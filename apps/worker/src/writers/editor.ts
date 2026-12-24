@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import * as z from "zod/mini";
 import type { DataOf, EntityOf } from "../../../web/src/protocol/index.ts";
-import type { Vendor } from "../../../web/src/protocol/settings.ts";
 import { askFor } from "../agents/ask.ts";
+import { HOUSE, withStandIns } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { WRITERS as MODEL_OF } from "../agents/standing.ts";
 import { AgentError, type Model } from "../agents/types.ts";
+import { fromVendor, signed, type Vendor } from "../providers/legacy.ts";
 import { type JobContext, JobError } from "../job.ts";
 import type { Snapshot } from "../snapshot.ts";
 import { describeRow, type Row, rowsOf } from "./breakdown.ts";
@@ -61,22 +61,23 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
   const takes = now.list("pitch").filter(({ data }) => data.round === round && !data.madeFrom && ["ready", "picked"].includes(data.status));
   if (takes.length === 0) throw new JobError("None of the writers finished a draft, so there is nothing to make a script from. Ask for another round.");
   const desk = new Desk(now, mixed(takes, id));
-  const first = MODEL_OF[editor];
-  const blank = { round, writer: writerOf(first), title: "", premise: "", lines: [], why: "", status: "writing", parts: [], madeFrom: [] } satisfies DataOf<"pitch">;
+  const first = HOUSE.find(({ provider }) => provider === fromVendor(editor));
+  if (!first) throw new JobError("That editor doesn't work here.");
+  const blank = { round, writer: signed(first), title: "", premise: "", lines: [], why: "", status: "writing", parts: [], madeFrom: [] } satisfies DataOf<"pitch">;
   if (!written) await writes.signedBy(WRITERS).change("start", "The editor started", [{ op: "create", kind: "pitch", id, projectId, data: blank }]);
   const idFor = (step: string): string => writes.idFor(`script/${step}`);
-  let writing = first;
+  let writing: Model = first;
   const card = new Card(ctx, id, (raw) => {
     const read = partial.safeParse(raw).data;
     if (!read) return undefined;
     // The last one is still being written, and half a mark is another line's.
     const done = read.parts.slice(0, -1).flatMap((one) => saidPart.safeParse(one).data ?? []);
     const { lines, parts } = desk.script({ parts: done, others: [], people: [], cast: read.cast }, idFor);
-    return { writer: writerOf(writing), ...(read.title && { title: read.title }), ...(read.premise && { premise: read.premise }), outline: read.outline, lines, parts };
+    return { writer: signed(writing), ...(read.title && { title: read.title }), ...(read.premise && { premise: read.premise }), outline: read.outline, lines, parts };
   });
   try {
     const role = page(await readRole("editor"), await readRole("kit"));
-    const { model, said } = await firstWho([first, ...Object.values(MODEL_OF).filter((one) => one !== first)], (one) => {
+    const { model, said } = await firstWho(withStandIns(first, "json"), (one) => {
       writing = one;
       return askFor({ model: one, role, shape: answer, prompt: desk.prompt(), check: (each) => desk.check(each), onPart: (raw) => card.show(raw) }, { folder, signal, minutes: MINUTES });
     });
@@ -84,7 +85,7 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
     const from = new Set(lines.map((line) => line.from));
     const left = desk.left(said.left);
     const data = {
-      ...blank, writer: writerOf(model), title: said.title.trim(), premise: said.premise.trim(), why: said.made.trim(), status: "ready" as const,
+      ...blank, writer: signed(model), title: said.title.trim(), premise: said.premise.trim(), why: said.made.trim(), status: "ready" as const,
       outline: parts.map(({ name }) => name), lines, parts, madeFrom: takes.map((take) => take.id).filter((take) => from.has(take)), ...(left.length > 0 && { left }),
     } satisfies DataOf<"pitch">;
     await castFilm(ctx, now, "casting", rolesIn(now, said.cast).flatMap(({ role, name }) => {
@@ -100,8 +101,6 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
     throw error;
   }
 }
-
-const writerOf = ({ vendor, model }: Model): DataOf<"pitch">["writer"] => ({ vendor, model });
 
 /** The first who can. When one has used up its subscription, the next one does it. */
 export async function firstWho<T>(models: readonly Model[], ask: (model: Model) => Promise<T>): Promise<{ model: Model; said: T }> {

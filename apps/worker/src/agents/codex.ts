@@ -80,7 +80,7 @@ export async function* turn(ask: Turn, { folder, signal }: { folder: string; sig
     const read = message.safeParse(line);
     if (!read.success) continue;
     const { id, method, error, result, params } = read.data;
-    if (error) throw troubleFrom("openai", error.message);
+    if (error) throw troubleFrom("codex", error.message);
     if (id !== undefined && method) {
       // Nobody is here to approve anything.
       child.write({ id, error: { code: -32601, message: "Not available." } });
@@ -97,14 +97,14 @@ export async function* turn(ask: Turn, { folder, signal }: { folder: string; sig
       send(3, "turn/start", { threadId: result?.thread?.id, input, effort: ask.model.effort, outputSchema: ask.schema ?? null });
     } else if (method === "turn/completed") {
       const wrong = params?.turn?.error;
-      if (wrong) throw troubleFrom("openai", `${JSON.stringify(wrong.codexErrorInfo)} ${wrong.message}`);
+      if (wrong) throw troubleFrom("codex", `${JSON.stringify(wrong.codexErrorInfo)} ${wrong.message}`);
       if (params?.turn?.status !== "completed") throw new AgentError("broken", "Codex stopped before it finished.");
       return;
     } else {
       yield read.data;
     }
   }
-  throw troubleFrom("openai", (await child.closed).said);
+  throw troubleFrom("codex", (await child.closed).said);
 }
 
 /** What is left of the subscription, as Codex says it. Asking uses none of it. */
@@ -115,13 +115,13 @@ export async function readLeft({ folder, signal }: { folder: string; signal: Abo
     const read = message.safeParse(line);
     if (!read.success) continue;
     const { id, error, result } = read.data;
-    if (error) throw troubleFrom("openai", error.message);
+    if (error) throw troubleFrom("codex", error.message);
     if (id === 1) {
       child.write({ method: "initialized" });
       child.write({ id: 4, method: "account/rateLimits/read" });
     } else if (id === 4) return result;
   }
-  throw troubleFrom("openai", (await child.closed).said);
+  throw troubleFrom("codex", (await child.closed).said);
 }
 
 const settings = (values: Record<string, string | number | boolean>): string[] =>

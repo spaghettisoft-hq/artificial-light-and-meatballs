@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { known, lookAtAll, onNews, VENDORS, WRITERS } from "./agents/standing.ts";
+import { HOUSE } from "./agents/models.ts";
+import { known, lookAtAll, onNews } from "./agents/standing.ts";
 import { type Http, Refused } from "./http.ts";
 import { detail, log } from "./log.ts";
+import { toVendor } from "./providers/legacy.ts";
 
 const LOOK_MS = 900_000;
 /** Three writers finish close together. */
@@ -18,9 +20,10 @@ export function reportStandings({ http, workDir, drawUntil, signal, lookMs = LOO
   const send = async (): Promise<void> => {
     soon = undefined;
     const { standings, allowance } = known();
-    const models = VENDORS.flatMap((vendor) => {
-      const standing = standings.get(vendor);
-      return standing ? [{ vendor, model: WRITERS[vendor].model, ...standing, says: standing.says.slice(0, 200) }] : [];
+    const models = HOUSE.flatMap(({ provider, model }) => {
+      const standing = standings.get(provider);
+      const vendor = toVendor(provider);
+      return standing && vendor ? [{ vendor, model, ...standing, says: standing.says.slice(0, 200) }] : [];
     });
     const chatgpt = allowance ? { ...allowance, drawUntil } : null;
     await http.send("/api/worker/status", { method: "PUT", json: { models, chatgpt }, signal, patienceMs: 0 }).catch((error: unknown) => {

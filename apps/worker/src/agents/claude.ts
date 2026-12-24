@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import * as z from "zod/mini";
+import type { ModelAsk } from "../providers/types.ts";
 import { startChild } from "./child.ts";
 import { troubleFrom } from "./trouble.ts";
-import { AgentError, type Model, type Runner } from "./types.ts";
+import { AgentError, type Runner } from "./types.ts";
 
 export const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("system"), subtype: z.string(), tools: z.optional(z.array(z.string())), mcp_servers: z.optional(z.array(z.object({ name: z.string() }))) }),
@@ -21,7 +22,7 @@ export const event = z.discriminatedUnion("type", [
 const ANSWER_TOOL = "StructuredOutput";
 
 /** Claude as somebody with only the words it is given, and ALM's tools when it has a server for them. */
-export const bareClaude = ({ model, effort }: Model, role: string, servers: object = {}): string[] => [
+export const bareClaude = ({ model, effort }: ModelAsk["model"], role: string, servers: object = {}): string[] => [
   "-p", "--model", model, "--effort", effort, "--system-prompt", role,
   // No built-in tools, and none of this Mac's settings, skills, hooks, memory or servers.
   "--tools", "", "--allowedTools", "mcp__alm", "--permission-mode", "dontAsk", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
@@ -64,11 +65,11 @@ export const claude: Runner = async (ask, { folder, signal }) => {
       const more = ask.schema ? delta?.partial_json : delta?.text;
       if (isAnswer && more) ask.onText?.((soFar += more));
     } else if (said.type === "result") {
-      if (said.is_error) throw troubleFrom("anthropic", said.result ?? said.subtype, resetsAt);
+      if (said.is_error) throw troubleFrom("claude", said.result ?? said.subtype, resetsAt);
       return ask.schema ? JSON.stringify(said.structured_output) : (said.result ?? "");
     }
   }
-  throw troubleFrom("anthropic", (await child.closed).said, resetsAt);
+  throw troubleFrom("claude", (await child.closed).said, resetsAt);
 };
 
 /** The tool lists what it was given before it starts. Anything beyond ALM's own tools ends the run. */

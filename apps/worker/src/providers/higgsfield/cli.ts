@@ -83,8 +83,13 @@ export function provenRefusal(error: unknown): NotSent | undefined {
   return said && NOTHING_BOUGHT.some((known) => known.test(said)) ? new NotSent(inPlainWords(said)) : undefined;
 }
 
+const SIGNED_OUT = /session expired|not authenticated|no workspace/i;
+
+/** Whether the director has to install the CLI or sign in before anything else can work. */
+export const isSignedOut = (error: unknown): boolean => neverStarted(error) !== undefined || (error instanceof CliError && SIGNED_OUT.test(saidBy(error) ?? ""));
+
 function inPlainWords(said: string): string {
-  if (/session expired|not authenticated|no workspace/i.test(said)) {
+  if (SIGNED_OUT.test(said)) {
     return "Higgsfield is signed out on the Mac that runs jobs. Run `higgsfield auth login` there, then try again.";
   }
   return `Higgsfield didn't accept this: ${said.replace(/\.?$/, ".")}`;

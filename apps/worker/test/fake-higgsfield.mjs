@@ -11,10 +11,12 @@ const end = (code, out, error) => {
   if (error) process.stderr.write(`Error: ${error}\n`);
   process.exitCode = code;
 };
-/** Every call that would have cost money, for a test to count. */
-if (args[1] === "create" && process.env.HIGGSFIELD_FAKE_LEDGER) appendFileSync(process.env.HIGGSFIELD_FAKE_LEDGER, `${prompt}\n`);
+/** Every call that would have cost money, for a test to count. An unknown setting is turned away before it is sent. */
+if (args[1] === "create" && prompt !== "unknown setting" && process.env.HIGGSFIELD_FAKE_LEDGER) appendFileSync(process.env.HIGGSFIELD_FAKE_LEDGER, `${prompt}\n`);
 
-if (prompt === "id then error") end(3, `["${ID}"]\n`, "Failed to read the result");
+if (args[0] === "account" && process.env.HIGGSFIELD_FAKE_SIGNED_OUT) end(1, "", "Not authenticated. Run auth login");
+else if (args[0] === "account") end(0, '{"credits": 12.5}\n');
+else if (prompt === "id then error") end(3, `["${ID}"]\n`, "Failed to read the result");
 else if (prompt === "id in broken json") end(1, `{"id": "${ID}", "sta`, "unexpected EOF");
 else if (prompt === "two ids then error") end(3, JSON.stringify([ID, ID.replace(/a$/, "b")]), "Something else");
 else if (prompt === "request id") end(3, `{"error": "Bad gateway", "request_id": "${ID}"}`, "Bad gateway");

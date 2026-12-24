@@ -1,11 +1,11 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { listOf, type Wish } from "../../../web/src/cards/note.ts";
-import { drawFrame } from "../agents/draw.ts";
+import { DRAWN, drawFrame } from "../agents/draw.ts";
 import { AgentError } from "../agents/types.ts";
 import { Refused } from "../http.ts";
 import { type JobContext, JobError } from "../job.ts";
-import { DRAWN, MINUTES } from "../jobs/empty-set.ts";
+import { MINUTES } from "../jobs/empty-set.ts";
 import { store } from "../jobs/generate.ts";
 import { drawMarks, marksWords } from "../jobs/marks.ts";
 import { toSend } from "../jobs/order.ts";

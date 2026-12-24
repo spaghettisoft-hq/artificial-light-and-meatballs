@@ -3,7 +3,7 @@ import { newId } from "../../../web/src/protocol/index.ts";
 import { askFor } from "../agents/ask.ts";
 import { MODELS } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { TOOL_NAMES } from "../agents/types.ts";
+import { toolName } from "../providers/registry.ts";
 import { type JobContext, JobError } from "../job.ts";
 import type { Snapshot } from "../snapshot.ts";
 import { describeBrand, describePerson } from "../writers/brief.ts";
@@ -21,7 +21,7 @@ export async function writeAlternates({ writes, folder, signal }: JobContext, no
   if (isApproved(now, scene.id)) throw new JobError("That scene is approved. Set it back to Revise first.");
   if (!beat.data.line.trim()) throw new JobError("There is no line there yet. Write one, and the crew will play with it.");
   const { line, speaker, alternates } = beat.data;
-  const author = { type: "agent" as const, name: TOOL_NAMES[MODELS.alternates.vendor] };
+  const author = { type: "agent" as const, name: toolName(MODELS.alternates.provider) };
 
   const around = now.beatsOf(scene.id).map((one) => `${one.id === beatId ? ">>> " : ""}${one.data.speaker ? `${one.data.speaker}: ` : ""}${one.data.line}${one.data.action ? ` (${one.data.action})` : ""}`);
   const cast = now.cast.find(({ data }) => data.name.toLowerCase() === speaker?.toLowerCase());

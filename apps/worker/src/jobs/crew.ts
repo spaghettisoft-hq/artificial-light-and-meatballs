@@ -1,10 +1,9 @@
 import * as z from "zod/mini";
 import { about, offer, spliceyContext } from "../../../web/src/protocol/splicey.ts";
 import { askWords } from "../agents/ask.ts";
-import { Overtaken } from "../agents/open-claude.ts";
 import { MODELS } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { AgentError } from "../agents/types.ts";
+import { AgentError, Overtaken } from "../agents/types.ts";
 import { writeAlternates } from "../crew/alternates.ts";
 import { Desk } from "../crew/desk.ts";
 import { scriptWithIds } from "../crew/script.ts";

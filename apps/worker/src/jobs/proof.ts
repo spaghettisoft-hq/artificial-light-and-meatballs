@@ -3,6 +3,7 @@ import type { Kit } from "../../../web/src/kit/kit-of.ts";
 import { emptySetPrompt } from "../../../web/src/production/prompt.ts";
 import { proofTag } from "../../../web/src/kit/proof-tag.ts";
 import { settingsIn, settingsResponse } from "../../../web/src/protocol/settings.ts";
+import { DRAWN } from "../agents/draw.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
 import { materialOf } from "../kits/material.ts";
 import { detail, log } from "../log.ts";
@@ -10,7 +11,6 @@ import { type Along, drawOnly } from "../people/draw-person.ts";
 import { assetIds, styleOf } from "../people/person.ts";
 import { showsHow } from "../people/style.ts";
 import { FIRST } from "../people/turns.ts";
-import { DRAWN } from "./empty-set.ts";
 import { store } from "./generate.ts";
 
 const STILL = "One still frame from a film, as the camera sees it. Everybody in the picture is invented and resembles no real person.";
