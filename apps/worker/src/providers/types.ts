@@ -65,7 +65,7 @@ export type Registry = z.infer<typeof RegistrySchema>;
 
 const twice = (all: readonly string[]): string[] => [...new Set(all.filter((one, index) => all.indexOf(one) !== index))];
 
-const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+export const LOOPBACK: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]", "localhost"]);
 const FILES: readonly Capability[] = ["draw", "video", "tts", "stt"];
 
 function* problemsOf({ category, auth, capabilities, locality, billing, http, models }: z.infer<typeof providerEntry>): Generator<string> {

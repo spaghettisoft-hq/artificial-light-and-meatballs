@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
+import { JobError } from "../job.ts";
 import { NotSent, type Order, type Provider, toCenticredits } from "./provider.ts";
 
 /** Calls one of ElevenLabs' tools, such as `user.getUserSubscriptionInfo`, and returns its answer. */
@@ -64,7 +65,7 @@ export function elevenlabs({ call, mostCharacters, now = Date.now }: Options): P
       const { text, voice } = read(order);
       // The plan may have changed since the quote, and only this check stands between a loop and the limit.
       await lengthOf(order).catch((error: unknown) => {
-        throw error instanceof NotSent ? error : new NotSent("ElevenLabs can't be reached.", { cause: error });
+        throw error instanceof NotSent ? error : new NotSent(error instanceof JobError ? error.message : "ElevenLabs can't be reached.", { cause: error });
       });
       const since = Math.floor(now() / 1000) - CLOCK_SLACK_SECONDS;
       const body = { text, model_id: order.recipe.model, voice_settings: { speed: voice.speed } };
