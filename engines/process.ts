@@ -144,7 +144,9 @@ async function killOnUnix(target: ChildProcess | number, pid: number, graceMs: n
 function signal(target: ChildProcess | number, pid: number, how: NodeJS.Signals | 0): boolean {
   try {
     return process.kill(-pid, how);
-  } catch {
+  } catch (error) {
+    // A Mac says this about a group that is still on its way out. Its programs can't be signalled any more, but they aren't gone yet.
+    if (error instanceof Error && "code" in error && error.code === "EPERM") return true;
     return signalOne(target, how);
   }
 }
