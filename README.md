@@ -27,11 +27,11 @@ It uses the subscriptions and accounts you already have. Your projects and media
 | --- | --- | --- | --- |
 | **Core and web app** | Built and tested | Built and tested | Built and tested |
 | **Server** (needs Postgres 18) | Works | Built and tested | M2 |
-| **Worker** (voices, drawings, renders) | Built and tested | Should work, not tested yet | M2 |
+| **Worker** (voices, drawings, renders) | Built and tested | Partly works, M2 finishes it | M2 |
 | **Desktop app** | Apple silicon, from source | M2 | M2 |
 | **One app with nothing else to install** | M1 to M2 | M1 to M2 | M1 to M2 |
 
-"Built and tested" means that CI does it for every change that touches it. M1 replaces Postgres with a database inside the app, and M2 brings the desktop app to Windows and Linux.
+"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. M1 replaces Postgres with a database inside the app, and M2 brings the desktop app to Windows and Linux.
 
 ## Try it
 

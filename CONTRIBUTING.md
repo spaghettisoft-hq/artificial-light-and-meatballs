@@ -44,7 +44,7 @@ The voice tests need the voice models, about 1 GB. `node engines/voice/install.t
 | --- | --- | --- | --- |
 | Core crates, web app | Yes | Yes | Yes |
 | API and its tests | Yes | Yes | Not until M2 |
-| Worker and engines | Yes | Should work, and CI doesn't try it yet | Not until M2 |
+| Worker and engines | Yes | Partly, and CI doesn't try it here until M2. iPhone photos, Apple sounds and some pictures don't work yet | Not until M2 |
 | Desktop app | Yes, on Apple silicon | Not until M2 | Not until M2 |
 
 On Windows you can work on the core crates and the web app. WSL has the rest of what Linux has.

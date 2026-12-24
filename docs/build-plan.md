@@ -23,14 +23,14 @@ flowchart TB
     UI["React 19 + TypeScript + Vite Studio UI<br/>UI SDK (@ui-sdk/core + /agent snapshot/act)<br/>json-render (@json-render/core + /react GenUI)<br/>IndexedDB crash-safe outbox + live film player"]
     Shell["Tauri 2 Rust Host<br/>Native window · OS Keychain (+ Linux file fallback)<br/>Auto-updater · First-run tools/ downloader · Process supervisor"]
     API["Embedded Studio API (Rust / Axum)<br/>127.0.0.1:ephemeral-port + per-launch session token<br/>Entity store · Revisions/Undo · Spending ledger · /mcp"]
-    DB[("Embedded SQLite<br/>(WAL mode)")]
+    DB[("Embedded SQLite (WAL mode)<br/>+ verified rolling backups")]
     Media[("Local Media Store<br/>Content-addressed SHA-256 blobs")]
     Worker["Managed Worker Sidecar (Bundled TS + Node 24)<br/>Runs jobs · Shares src/film with Web UI<br/>Drives UI SDK agent bridge & streams json-render specs"]
   end
 
   subgraph Tools["Space-Free spaghettisoft/alm/tools/ (Downloaded On-Demand, SHA-256 Verified)"]
     FFmpeg["FFmpeg + FFprobe<br/>Video/audio assembly"]
-    Voice["Kokoro 82M (TTS)<br/>Parakeet 0.6B (STT)"]
+    Voice["Local voice models from the catalog<br/>Defaults or the user's choice (TTS + STT)"]
     Browser["System Edge / Chrome / Chromium<br/>(via playwright-core)<br/>Titles, captions, slides"]
     CLIs["Official Subscription CLIs<br/>codex · claude · gemini · higgsfield"]
   end
@@ -61,9 +61,9 @@ flowchart TB
 
 Everything we name is space-free and grouped under `spaghettisoft/alm/`, which prevents most quoting bugs in Windows PowerShell, FFmpeg concat, and Linux shells. The folder above it belongs to the system or the user and can still have a space, as macOS's standard `~/Library/Application Support/` does. So M2 also passes every path as its own argument, quotes it in FFmpeg's concat lists, and tests with a space in it:
 
-- **Windows:** `%LOCALAPPDATA%\spaghettisoft\alm\` (`tools\`, `data\studio.db`, `media\`, `cache\`)
-- **macOS:** `~/Library/Application Support/spaghettisoft/alm/` (`tools/`, `data/studio.db`, `media/`, `cache/`)
-- **Linux (XDG):** `~/.local/share/spaghettisoft/alm/` (`tools/`, `data/studio.db`, `media/`), `~/.config/spaghettisoft/alm/`, `~/.cache/spaghettisoft/alm/`
+- **Windows:** `%LOCALAPPDATA%\spaghettisoft\alm\` (`tools\`, `data\studio.db`, `data\backups\`, `media\`, `cache\`)
+- **macOS:** `~/Library/Application Support/spaghettisoft/alm/` (`tools/`, `data/studio.db`, `data/backups/`, `media/`, `cache/`)
+- **Linux (XDG):** `~/.local/share/spaghettisoft/alm/` (`tools/`, `data/studio.db`, `data/backups/`, `media/`), `~/.config/spaghettisoft/alm/`, `~/.cache/spaghettisoft/alm/`
 
 ### Why Each Layer Earns Its Place
 
@@ -71,10 +71,10 @@ Everything we name is space-free and grouped under `spaghettisoft/alm/`, which p
 | :--- | :--- | :--- |
 | **Desktop Host** | **Tauri 2 (Rust)** | Small installer (~40 MB), native OS WebView, signed auto-updater, OS Keychain (`keyring` crate with encrypted `0600` fallback on minimalist Linux setups like Omarchy/Hyprland when no Secret Service daemon runs), and clean process supervision. |
 | **Core Domain** | **Rust (`crates/core`)** | Pure, IO-free business rules, state machines, merge semantics, spending caps, and rights checks. |
-| **Local Studio API** | **Rust + Axum + SQLite (`sqlx`)** | Embedded inside the Tauri binary on `127.0.0.1:0` with a per-launch secret token. Owns the event-sourced entity store, full revision/undo history, spending safety ledger, content-addressed media store, SSE push, and local `/mcp`. |
+| **Local Studio API** | **Rust + Axum + SQLite (`sqlx`)** | Embedded inside the Tauri binary on `127.0.0.1:0` with a per-launch secret token. Owns the event-sourced entity store, full revision/undo history, spending safety ledger, content-addressed media store, SSE push, and local `/mcp`. Backs the database up while it runs, and checks it at every start ([below](#protecting-the-directors-work-m1)). |
 | **Studio UI & Agent Surface** | **React 19 + TS + Vite + Vercel Labs UI SDK (`@ui-sdk/core`) + `json-render`** | Served locally from the embedded API (<1 ms load—so the old 90 KB web-budget objection to UI SDK no longer applies). **UI SDK (`@ui-sdk/core/agent`)** exposes live `snapshot` and `act` across every control so the voice/crew agent can see and operate the entire studio without DOM scraping. **`json-render` (`@json-render/core` + `/react`)** lets the agent stream safe, catalog-constrained GenUI views (`SpecStream` JSON patches) using our tested studio components. |
 | **Worker & Engines** | **Bundled TS (`esbuild`) on bundled Node 24 sidecar** | Runs all creative, AI, voice, and render jobs off the UI thread. Imports the exact same `src/film` timeline math and card templates as the UI, so **preview is mathematically frame-identical to the rendered MP4**. |
-| **Local Media & Voice** | **FFmpeg, Edge/Chrome/Chromium, Kokoro 82M, Parakeet 0.6B** | Keeps rough cuts, dictation, and final assembly **100% local and free**. Prebuilt Windows, macOS, and Linux binaries exist for `@fugood/whisper.node` (Parakeet), `onnxruntime-node` (Kokoro), and `sharp`. |
+| **Local Media & Voice** | **FFmpeg, Edge/Chrome/Chromium, and local voice models from a [catalog](#local-tools--model-catalog-m2)** | Keeps rough cuts, dictation, and final assembly **100% local and free**. No voice model is built in: Kokoro and Parakeet are what M0 uses, and the first candidates for the recommended defaults. |
 
 ### Linux Support Notes (Omarchy / Arch / Wayland / X11)
 - **WebKitGTK codecs:** Video playback on Linux uses GStreamer (`gst-libav`, `gst-plugins-good`, `gst-plugins-bad`). App checks codec availability on startup and prints an exact 1-line package hint (`pacman -S ...` / `apt install ...`) if missing.
@@ -82,13 +82,30 @@ Everything we name is space-free and grouped under `spaghettisoft/alm/`, which p
 - **Headless browser for cards/slides:** Auto-detect system Chromium/Chrome/Brave/Edge on Linux; fall back to downloading Playwright's lightweight Chromium headless shell into `alm/tools/` only if none is installed.
 - **Packaging:** GitHub Actions produces **AppImage**, **`.deb`**, and an **AUR `alm-bin` `PKGBUILD`** for Arch/Omarchy users.
 
-### What Downloads Into `alm/tools/` On-Demand (All SHA-256 Verified)
+### Protecting the Director's Work (M1)
+
+One SQLite file will hold every project, so losing or corrupting it is as serious as a double charge:
+
+- **Rolling online backups.** The app copies the live database by itself with `VACUUM INTO` or SQLite's backup API, never by copying the file under a running WAL. A backup counts, and an older one may go, only after it passes its own integrity check.
+- **A check at every start,** before anything writes. A damaged database is set aside and never overwritten or deleted. The app then offers the newest backup that is whole, and says what time it is from.
+- **Recovery can't spend.** A backup may be older than the last paid job. After a restore, a paid job whose outcome the backup can't know counts as `unknown` and is never submitted again.
+- **The browser's outbox survives it.** Edits that the restored database hasn't seen are merged in again, and none are dropped in silence.
+
+### Local Tools & Model Catalog (M2)
+
+What the app can download is **data and not code**. Each entry in the catalog names a tool or model, what it does (`tts`, `stt`, `media`, …), its files with their SHA-256, size, license, platforms, and the adapter that runs it.
+
+- **Accept Recommended Defaults** is one click, and the fast path for nearly everybody.
+- **Choose Models** opens a picker with the size, the license and a sample to listen to.
+- **It is open.** A new model that an existing adapter can run is one more entry. Users can add local TTS and STT models of their own. The app marks those as theirs and pins the checksum of what they added.
+
+M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings in prebuilt `libvips` (LGPL, through `sharp`) and `espeak-ng` (GPL, inside `phonemizer`), so without them neither is bundled in the installer. Whatever takes over a voice model's pronunciation has to pass the same license check.
 
 | Tool / Model | Size | When It Downloads | Purpose |
 | :--- | :--- | :--- | :--- |
-| **FFmpeg + FFprobe** | ~80 MB | Silently during onboarding tour | Proxies, waveforms, audio mix, frame-exact MP4 assembly |
-| **Kokoro 82M (ONNX)** | ~330 MB | Silently during onboarding tour | Free, fast, private local rough-cut voices |
-| **Parakeet TDT 0.6B** | ~650 MB | Opt-in during onboarding (or on first mic press) | Free, private local speech-to-text dictation |
+| **FFmpeg + FFprobe** | ~80 MB | In the background during onboarding | Proxies, waveforms, audio mix, frame-exact MP4 assembly |
+| **A local voice (TTS)** — candidate default: Kokoro 82M | ~330 MB | With the recommended defaults, or once chosen in the picker | Free, fast, private rough-cut voices |
+| **Local dictation (STT)** — candidate default: Parakeet TDT 0.6B | ~650 MB | Opt-in during onboarding (or on first mic press) | Free, private speech-to-text |
 | **Official CLIs (`codex`, `claude`, `gemini`, `higgsfield`)** | ~20–80 MB each | Only when user connects that provider | First-class subscription sign-in with zero terminal friction |
 
 ---
@@ -99,12 +116,12 @@ The studio does **not** hand an unconstrained coding agent the keys to your comp
 
 ```mermaid
 flowchart LR
-  Idea["1. Idea<br/>(Typed or spoken via local Parakeet)"]
+  Idea["1. Idea<br/>(Typed or spoken, transcribed locally)"]
   Pitch["2. Writers' Room (pitch job)<br/>1–3 models write blind in parallel<br/>Streamed live via partial JSON"]
   Edit["3. Editor (write job)<br/>Synthesizes 1 script from all takes<br/>Preserves user's exact lines<br/>Saves alternate ways per scene"]
   Draw["4. Storyboard (draw job)<br/>Draws empty sets first for consistency<br/>Then frames w/ cast & product refs"]
   Tune["5. Interactive Review & Crew (crew job)<br/>Fast warm session for voice/markup notes<br/>Scoped MCP Desk for structured edits"]
-  Rough["6. Free Rough Cut<br/>Local Kokoro voices + live timeline<br/>Judge the joke before spending $0.01"]
+  Rough["6. Free Rough Cut<br/>Local voices + live timeline<br/>Judge the joke before spending $0.01"]
   Prod["7. Paid Production<br/>Quote -> Human Cap Approval -> Generate<br/>(Higgsfield / fal.ai / ElevenLabs)"]
   Panel["8. Screening Panel & Export<br/>6 independent critics -> MP4 / PPTX"]
 
@@ -118,31 +135,35 @@ flowchart LR
    - **Real-time UI awareness & control (`@ui-sdk/core/agent`):** Every interactive control in the studio registers with UI SDK primitives so the crew/voice agent receives a live structured `snapshot` of the current screen and can execute `act()` actions directly (navigate rooms, jump to scenes, play/pause, pick takes, mute tracks, open dialogs)—building straight toward a voice-only directing flow.
    - **Streaming GenUI (`@json-render/core` + `@json-render/react`):** The agent composes dynamic views (take comparisons, cost quotes, pitch diffs, character cards, onboarding steps) by streaming strict Zod-validated JSON patches (`SpecStream`) mapped to our tested component catalog—never arbitrary HTML/JSX.
 4. **Unified `ModelRunner` & `Provider` Layer:**
+   - **Providers are plugins.** `providers/registry.json` is the only list of providers: their names, what they can do, how they sign in, their models and their currency unit. Each has one adapter file. **Adding a provider is one registry entry and one adapter,** with no edits to the core, the API, the UI or the worker. All four read the registry.
+   - **Money in the provider's own unit.** Quotes, caps and the ledger use what the provider charges in, such as credits or US dollars, and never add different units together. A metered API key also gets a **standing monthly cap**, and work that would go over it stops and asks.
    - **Subscription CLI Runners (First-Class):** `codex` (native binary + browser OAuth + subscription storyboard drawing), `claude` (official CLI + browser OAuth + guided Windows Git Bash check), `gemini` (official Gemini CLI via our bundled Node + Google OAuth).
    - **Direct API Runners:** OpenRouter (1-key multi-vendor), Anthropic, OpenAI, Google Gemini, xAI (Grok), and local Ollama / LM Studio—keys stored in OS Keychain.
    - **Paid Production Providers (`quote` / `submit` / `poll` / `fetch` / `cancel`):** Keep **Higgsfield** (in-app login) + add **`fal.ai`** (1 pay-per-use key covering Flux/Nano Banana/GPT-Image storyboard fallback *and* Kling/Veo/Seedance video takes) + direct **ElevenLabs** API key.
 
 ---
 
-## 3. Dream-Inspired Interactive Onboarding Flow (With Animated Mascot)
+## 3. Progressive, Value-First Onboarding (With Animated Mascot)
 
-The onboarding of the app Dream was our reference for a first run that teaches by doing. These are the patterns we take from it, adapted to a film studio.
+Onboarding, training and setup are **one flow, on the user's own film**. Each step shows something of value before it asks for anything, and an account is asked for only at the step that needs it. There is no pre-made sample commercial to sit through. The onboarding of the app Dream is still our reference for a first run that teaches by doing.
 
-### The Patterns, Adapted to ALM
-- **One unwavering split-screen frame** across the entire onboarding: calm editorial guidance + inline keycaps (`Space`, `Enter ↵`, `1–4`, `⌥`/`Alt`) on the left (~45%); dark cinema projection canvas on the right (~55%) where **our animated meatball projector mascot, **The Projectionist**,** spins his reels and projects each interactive studio card out of his lens beam.
-- **Playable Sample Commercial *Before* Account Setup (Background Downloads Running!):** The moment the app opens, FFmpeg + Kokoro voices begin downloading silently into `alm/tools/`. Meanwhile, the user spends 60–90 seconds directing one continuous 15-second sample commercial (with `Skip practice` always visible top-right):
-  1. **The Hierarchy & Rough Cut First (`1/7`):** Shows **Product** (brand kit) → **Project** (3-scene storyboard) → press `[Space]` to watch the bundled rough cut (*"There is always a film—before you spend a single credit"*).
-  2. **Swap a Punchline (`2/7`):** Press `Enter ↵` on a pre-filled alternate line; the timeline updates live with zero render wait.
-  3. **Cast Continuity (`3/7`):** One character note sticks across every scene automatically.
-  4. **Talk & Scribble on a Frame (`4/7`):** Primes real OS microphone permission inline (*"Enabling your microphone won't start a recording"* + `Skip for now`), lets the user hold `⌥`/`Alt` and say a sample note (or circle on the frame) with live editable transcript—zero stakes, nothing sent.
-  5. **Quote-Before-Spend & Pick a Take (`5/7`):** Shows a sample quote cap (`"3 shots · 12 credits — Sample, $0 charged"`), approve with `Enter ↵`, then compare two synced takes with `1` / `2`.
-  6. **Guest Screening & Batch Notes (`6/7`):** Export a guest screening page, one standalone bundle to hand to anyone (*"Guests watch it in their own browser, with no account and no connection to your studio"*), then review two sample timecoded notes and press `Send 2 notes to crew [Enter ↵]`.
-  7. **You're Ready (`7/7`):** Completion receipt of what they just directed → `Set up my studio [Enter ↵]`.
-- **4-Step Real Setup (After the Tour):**
-  - **Step 1 of 4 — Writers & Crew (Auto-Detected First):** Silently scans for already-installed `claude`, `codex`, and `gemini` CLIs (`This computer · ✓ Ready`). Missing CLIs offer a 1-click **Install & Sign in** (downloads into `alm/tools/` + browser OAuth with live `● Waiting for sign-in` indicator + Windows Git Bash helper for Claude). `+ Add API key (OpenRouter, Grok, OpenAI, Anthropic, Gemini)` sits right below.
-  - **Step 2 of 4 — Local Studio Engine:** Because downloads ran during the tour, most users immediately see `✓ FFmpeg ready` and `✓ Scratch voices ready` with a `▶ Audition` button, plus an opt-in toggle for Parakeet local dictation.
-  - **Step 3 of 4 — Production Video & Voices (Optional):** Connect **Higgsfield** (2-step guided sign-in + live waiting dot) and/or **`fal.ai`** / **ElevenLabs** API keys. Bottom CTA starts as `Skip for now` and morphs into primary `Continue [Enter ↵]` once any provider connects.
-  - **Step 4 of 4 — Create Your First Product (Zero Empty State):** Quick 1-field Product setup or `Start with a new idea right now [Enter ↵]` landing straight on Home with the Idea Box focused.
+**One steady split screen** holds all of it: calm guidance and inline keycaps (`Space`, `Enter ↵`, `1–4`, `⌥`/`Alt`) on the left (~45%), and a dark projection canvas on the right (~55%), where our animated meatball projector mascot, **The Projectionist**, projects the user's film out of his lens beam. FFmpeg and the chosen local models download in the background meanwhile.
+
+| Step | What the user does | What it teaches | What it needs |
+| :--- | :--- | :--- | :--- |
+| **1. Start with a picture** | Keeps the default image or uploads one of their own. It becomes the first scene. | There is always a film | Nothing. The picture stays on this machine |
+| **2. Change it, live** | Changes the line, title, framing or timing, and sees it on the canvas at once. | The rough cut is instant, local and free | **No LLM.** The app makes the change itself, in code |
+| **3. Grow it to three scenes** | Connects an LLM and has it write 2 more scenes. | Writers and crew, and that one key takes back what they did | One LLM: a CLI that is already installed (found by itself), a one-click install and sign-in, an API key, or a local model |
+| **4. Iterate on the rough cut** | Edits, reorders, talks or draws on a frame, and plays it again as often as they like. | Judge the film before paying for it | Local voices. The microphone only if they want it: *"Enabling your microphone won't start a recording"* |
+| **5. Shoot the final take** | Connects **Higgsfield** or **`fal.ai`**, reads the exact prompt, and approves a quote and a cap. | Nothing is spent without a yes | A production account and an explicit approval. **`Skip for now` is always there** |
+
+**Rules for every step:**
+
+- **Skipping is never a dead end.** Steps 1 and 2 need no account. Without an LLM the user writes the next scenes, and without a production account the finished rough cut is the result. Skipped setup waits in Settings.
+- **Before a picture or a word goes to a provider, the screen says what goes where.** Work in a `private` workspace stays on this machine, as everywhere else.
+- **The prompt is locked before the quote.** The user sees the exact text and references, and that is what gets sent, unchanged. Editing it makes a new version, which needs a new quote and a new approval.
+- **Local tools are one choice:** *Accept Recommended Defaults* or *Choose Models*, from the [catalog](#local-tools--model-catalog-m2).
+- **What they made is kept.** The flow ends on Home, with their film as the first project, so there is no empty state.
 
 ---
 
@@ -153,20 +174,21 @@ To avoid the trap of **5,000 brittle mock unit tests that slow CI down while rea
 ### A. The Testing Trophy
 1. **Tier 1 — Real Full-Stack End-to-End User Flows (Primary CI Gate):**
    - Boot the **real compiled Rust API (SQLite) + real bundled worker + real React UI in Playwright** with deterministic fake AI/video adapters and test actual user workflows end-to-end:
-     - **Onboarding & Tools Flow:** Fresh `alm/` directory → playable tour → provider connection → SHA-256 `tools/` download & verification → studio home.
-     - **Core Film Loop:** Spoken/typed idea → blind parallel writers → editor merge → storyboard draw → edit text & force crash/reload (verify zero lost keystrokes) → Kokoro rough voices → FFmpeg MP4 render → **assert actual playable MP4 exact frame count & audio loudness**.
+     - **Onboarding & Tools Flow:** Fresh `alm/` directory → SHA-256 `tools/` download & verification → image changed live with no LLM → fake LLM adds 2 scenes → free edits to the rough cut → production skipped, and in a second run quoted, capped and approved, with exactly the locked prompt sent → studio home with the film kept.
+     - **Core Film Loop:** Spoken/typed idea → blind parallel writers → editor merge → storyboard draw → edit text & force crash/reload (verify zero lost keystrokes) → local rough voices → FFmpeg MP4 render → **assert actual playable MP4 exact frame count & audio loudness**.
      - **Spending & Rights Safety:** Quote → human approval cap → paid take → simulated lost reply (`unknown`) → verify blocked duplicate charge; public export refuses uncleared/temp assets.
      - **Cross-Platform Real Desktop Smoke Test:** Launch the real compiled Tauri binary on **`windows-latest`**, **`macos-latest`**, and **`ubuntu-latest`** → verify embedded API boot, UI render, and clean exit with **zero orphaned child processes**.
 2. **Tier 2 — `anomalyco/tear` Deterministic Simulation & Property Tests (High-Risk State Machines Only):**
-   - Run thousands of randomized, interleaved action & crash sequences with deterministic replay tokens on the three subsystems where subtle bugs are catastrophic:
+   - Run thousands of randomized, interleaved action & crash sequences with deterministic replay tokens on the four subsystems where subtle bugs are catastrophic:
      1. **Spending ledger & paid-job transitions** (Rust `crates/core` + SQLite)
-     2. **IndexedDB outbox + multi-edit cut merge** (TypeScript `apps/web/src/store/merge`)
-     3. **Worker job leases & crash/restart recovery** (TypeScript + SQLite)
+     2. **IndexedDB outbox + multi-edit cut merge** (TypeScript `apps/web/src/store/merge`): no edit is lost
+     3. **SQLite backup, corruption & recovery** (Rust + SQLite): crashes in the middle of a write, a backup or a restore, and files that are cut short or damaged
+     4. **Worker job leases & crash/restart recovery** (TypeScript + SQLite)
 3. **Tier 3 — Tiny Surgical Pure-Logic Unit Tests Only:**
    - Frame-rate math, filename sanitization, policy rules, schema parsers. **Explicit PR rule:** do not write mock-heavy unit tests for glue code or UI trivia; new features prove themselves via an E2E user flow test.
 
 ### B. Deterministic Merge Gate & OSS Governance
-- **Blood-style `ci-merge-gate`:** Diff classifier maps changed paths to scope & risk (fails closed on unknown paths); Stage 1 builds Rust + Web + Worker once; Stage 2 fans out scoped checks (`clippy::pedantic -D warnings`, `cargo-deny`, TS strict, `tear` sims, Playwright E2E, Windows/Mac/Linux desktop builds) using **restore-only caches on PRs** and bounded runner concurrency (`maxWorkers=2`).
+- **Blood-style `ci-merge-gate`:** Diff classifier maps changed paths to scope & risk (fails closed on unknown paths); Stage 1 builds Rust + Web + Worker once; Stage 2 fans out scoped checks (`clippy::pedantic -D warnings`, `cargo-deny`, TS strict, `tear` sims, Playwright E2E, Windows/Mac/Linux desktop builds) using **restore-only caches on PRs** and bounded runner concurrency (`maxWorkers=2`). **At most one macOS runner for each run:** everything that needs a Mac shares one job, because GitHub cancels jobs that wait too long for a second.
 - **Branch protection on `main` from Day 1:** Require `ci-merge-gate`; no direct pushes.
 - **Separated immutable releases (`.github/workflows/release.yml`):** Tag `vX.Y.Z` builds & signs Windows NSIS `.exe`, macOS `.dmg` + `.app.tar.gz`, Linux AppImage + `.deb` + AUR `PKGBUILD`, generates SHA-256 checksums + Tauri `latest.json`, and publishes to GitHub Releases.
 - **OSS Community Hygiene:** `LICENSE` (MIT), demo-first `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, structured GitHub Issue Forms (`bug_report.yml`, which will accept the **Help → Export Redacted Diagnostics ZIP** that arrives in M4, and `feature_request.yml`), and PR template.
@@ -178,8 +200,8 @@ To avoid the trap of **5,000 brittle mock unit tests that slow CI down while rea
 | Milestone | Scope | Exit Proof |
 | :--- | :--- | :--- |
 | **M0 — Clean Repo, Brand & CI Gate** | Start a clean public history in `spaghettisoft-hq/artificial-light-and-meatballs` (MIT), with the name, bundle ID, URL scheme and projector-beam art in place. No ties to any private machine, network or account; changes are signed by a generic `owner`; every project carries a `studio` or `private` workspace. Stand up `ci-merge-gate`, the public-hygiene check, branch protection, and OSS templates. | Clean repo passes `ci-merge-gate` on Linux, macOS, and Windows. |
-| **M1 — Embedded SQLite + Single-Binary API** | Port the schema & Postgres-only SQL (`pg_advisory_xact_lock`, `jsonb_path_query`, `unnest`, `clock_timestamp`, `cross join lateral`) to `sqlx` SQLite (WAL). Add a per-launch loopback token. Embed Axum API inside Tauri on `127.0.0.1:0` serving bundled web dist. Add `tear` invariants on spending ledger & job leases. | SQLite integration + `tear` simulations pass; Tauri boots embedded API with zero external DB. |
-| **M2 — Windows, macOS & Linux Runtime + `spaghettisoft/alm/tools/` Manager** | `#[cfg]` split `mac.rs`; cross-platform Tauri plugins (`single-instance`, `dialog`, `opener`, `CmdOrCtrl` menus, Windows/Mac/Linux updater, Windows filename sanitizer, Linux keyring fallback + Wayland/GStreamer handling). `#[cfg(unix)]` gate `apps/api`. Fix worker/engines on Windows & Linux (replace `sips`/`afconvert`, fix FFmpeg `concat` & `.exe`, `taskkill /T /F`, Windows env vars, Edge/Chrome detection). Bundle worker with `esbuild` + Node sidecar + SHA-256 `tools/` downloader. | Real compiled Tauri app boots, renders a rough-cut MP4 end-to-end, and exits with zero orphan processes on **Windows, macOS, and Linux** runners. |
-| **M3 — Unified Provider Layer + UI SDK & `json-render` Agent Surface** | Refactor agents behind `ModelRunner`: first-class managed CLI runners (`codex`, `claude` + Windows Git Bash helper, `gemini`) + direct API runners (OpenRouter, Anthropic, OpenAI, Gemini, xAI/Grok, Ollama) with OS Keychain storage. Add `fal.ai` (storyboard fallback + video takes), in-app Higgsfield login, and direct ElevenLabs API key. Migrate studio interactive controls to **Vercel Labs UI SDK (`@ui-sdk/core` + `/agent` `snapshot`/`act`)** and wire **`@json-render/core` + `/react`** (`defineCatalog` + `SpecStream`) for live agent-driven UI control and GenUI views. Enforce the `private` workspace as local-only: no cloud model or provider may read it. | Full-stack E2E passes: writers → storyboard → production quote/submit, **plus** voice/crew agent drives real UI controls via UI SDK `snapshot`/`act` and renders a live `json-render` component card. |
-| **M4 — Dream-Inspired Onboarding, Animated Mascot & First Beta** | Build the split-screen playable sample-commercial onboarding with the animated **Projectionist**, background FFmpeg/Kokoro downloads, inline mic priming, auto-detected CLIs, Help → Redacted Diagnostics ZIP, and `.github/workflows/release.yml`. | **Ship Windows `.exe` (+ Mac `.dmg` & Linux AppImage) to a small group of beta testers** and validate fresh download → onboarding → finished rough cut & video with zero terminal commands. |
+| **M1 — Embedded SQLite + Single-Binary API** | Port the schema & Postgres-only SQL (`pg_advisory_xact_lock`, `jsonb_path_query`, `unnest`, `clock_timestamp`, `cross join lateral`) to `sqlx` SQLite (WAL). Add a per-launch loopback token. Embed Axum API inside Tauri on `127.0.0.1:0` serving bundled web dist. **Protect the director's work from data loss and corruption:** automatic rolling online backups (`VACUUM INTO` or the backup API), an integrity check at every start, and [safe recovery](#protecting-the-directors-work-m1). Add deterministic `tear` crash and corruption simulations for the web's IndexedDB outbox and cut merge, SQLite backup and recovery, the spending ledger, and job leases. | SQLite integration + all four `tear` simulations pass; a deliberately damaged database comes back from its newest whole backup with no paid job submitted twice; Tauri boots embedded API with zero external DB. |
+| **M2 — Windows, macOS & Linux Runtime + `spaghettisoft/alm/tools/` Manager** | `#[cfg]` split `mac.rs`; cross-platform Tauri plugins (`single-instance`, `dialog`, `opener`, `CmdOrCtrl` menus, Windows/Mac/Linux updater, Windows filename sanitizer, Linux keyring fallback + Wayland/GStreamer handling). `#[cfg(unix)]` gate `apps/api`. Fix worker/engines on Windows & Linux (replace `sips`/`afconvert`, fix FFmpeg `concat` & `.exe`, `taskkill /T /F`, Windows env vars, Edge/Chrome detection). Bundle worker with `esbuild` + Node sidecar + SHA-256 `tools/` downloader. Replace the built-in Kokoro and Parakeet with the **[pluggable catalog of local tools and models](#local-tools--model-catalog-m2)**: *Accept Recommended Defaults*, *Choose Models*, and local TTS/STT models that users add. Drop `kokoro-js` and `@huggingface/transformers`, and with them the bundled LGPL `libvips` and GPL `espeak-ng`. | Real compiled Tauri app boots, renders a rough-cut MP4 end-to-end, and exits with zero orphan processes on **Windows, macOS, and Linux** runners. A second TTS model works from a catalog entry alone, and the bundle has no `libvips` or `espeak-ng` in it. |
+| **M3 — Unified Provider Layer + UI SDK & `json-render` Agent Surface** | **Make providers plugins:** `providers/registry.json` is the single source of truth, with one adapter file for each provider, so a new one needs no edits anywhere else. Track money in each provider's own currency unit, and give metered API keys a standing monthly cap. Refactor agents behind `ModelRunner`: first-class managed CLI runners (`codex`, `claude` + Windows Git Bash helper, `gemini`) + direct API runners (OpenRouter, Anthropic, OpenAI, Gemini, xAI/Grok, Ollama) with OS Keychain storage. Add `fal.ai` (storyboard fallback + video takes), in-app Higgsfield login, and direct ElevenLabs API key. Migrate studio interactive controls to **Vercel Labs UI SDK (`@ui-sdk/core` + `/agent` `snapshot`/`act`)** and wire **`@json-render/core` + `/react`** (`defineCatalog` + `SpecStream`) for live agent-driven UI control and GenUI views. Enforce the `private` workspace as local-only: no cloud model or provider may read it. | Full-stack E2E passes: writers → storyboard → production quote/submit, **plus** voice/crew agent drives real UI controls via UI SDK `snapshot`/`act` and renders a live `json-render` component card. A fake provider is added with one registry entry and one adapter file and nothing else, and a metered key stops at its monthly cap. |
+| **M4 — Value-First Onboarding, Animated Mascot & First Beta** | Build the [progressive onboarding, training and setup flow](#3-progressive-value-first-onboarding-with-animated-mascot) with the animated **Projectionist**: a default or uploaded image → a live change with no LLM → connect an LLM for 2 more scenes → iterate free on the rough cut → connect Higgsfield or `fal.ai` (or skip), approve a quote and cap, and send the exact locked prompt for the final take. Background downloads, inline mic priming, auto-detected CLIs, Help → Redacted Diagnostics ZIP, and `.github/workflows/release.yml`. | **Ship Windows `.exe` (+ Mac `.dmg` & Linux AppImage) to a small group of beta testers** and validate fresh download → onboarding → finished rough cut & video with zero terminal commands. |
 | **M5 — Public Open-Source Launch Polish** | Apple Developer ID notarization + Windows Azure Trusted Signing (under **Spaghettisoft, LLC**), demo video in `README.md`, AUR `alm-bin` publish, verified `spaghettisoft.com` org badge, and public GitHub Releases auto-update test. | Clean Gatekeeper-approved `.dmg`, SmartScreen-clean `.exe`, and working Linux AppImage/AUR auto-updating from GitHub Releases. |

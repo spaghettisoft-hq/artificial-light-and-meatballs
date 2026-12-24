@@ -22,6 +22,7 @@ describe("a changed path", () => {
     [["web", "worker", "desktop"], "apps/web/src/main.tsx", "apps/web/README.md"],
     [["web", "worker"], "apps/worker/src/main.ts", "engines/tool.ts"],
     [["worker"], "agents/writer.md"],
+    [["core", "server", "web", "worker"], "providers/registry.json", "providers/fal/adapter.json"],
     [["desktop"], "apps/desktop/src-tauri/src/main.rs", "brand/icons/ALM.icns"],
     [["server", "web"], "fixtures/film/gaps.json", "seed/demo/last-fork.storyboard.json"],
     [["core", "server", "worker", "desktop"], "Cargo.toml", "Cargo.lock", "clippy.toml", "rustfmt.toml", "deny.toml", "rust-toolchain.toml", ".cargo/config.toml"],
@@ -48,6 +49,13 @@ describe("a changed path", () => {
   });
 
   it("is what narrows it, so no paths run everything", () => assert.deepEqual(scopesOf(), ALL));
+});
+
+describe("the workflow", () => {
+  it("asks for one Mac at most, because GitHub cancels jobs that wait too long for the next", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/ci-merge-gate.yml", import.meta.url), "utf8");
+    assert.deepEqual(workflow.match(/^[^#\n]*\bmacos-.*$/gm)?.map((line) => line.trim()), ["runs-on: macos-latest"]);
+  });
 });
 
 describe("an event", () => {

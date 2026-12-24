@@ -1,5 +1,8 @@
 # The one required check. `scope` decides what a change needs, those jobs run, and `ci-merge-gate`
 # at the end says yes or no. Pull requests from forks run all of it without any secret.
+#
+# At most one job may ask for a Mac. GitHub hands those out so slowly that it cancelled two of three
+# after 15 minutes in the queue. So whatever needs macOS goes into the `macos` job.
 name: CI
 
 on:
@@ -104,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -226,12 +229,19 @@ jobs:
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
 
-  worker:
+  # The only job on a Mac: what `portable` does elsewhere, then the Mac app, and then the worker. The
+  # worker is here until M2, because it still uses `sips`, `afconvert` and Menlo, which only a Mac has.
+  # It comes last because it takes the longest.
+  macos:
     needs: scope
-    if: needs.scope.outputs.worker == 'true'
+    if: needs.scope.outputs.core == 'true' || needs.scope.outputs.web == 'true' || needs.scope.outputs.worker == 'true' || needs.scope.outputs.desktop == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
+      CORE: ${{ needs.scope.outputs.core }}
+      WEB: ${{ needs.scope.outputs.web }}
+      WORKER: ${{ needs.scope.outputs.worker }}
+      DESKTOP: ${{ needs.scope.outputs.desktop }}
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       HOMEBREW_NO_ENV_HINTS: 1
     steps:
@@ -242,11 +252,93 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
-      # The worker's tests start the real API with a real Postgres.
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - name: Test the checks themselves
+        if: env.CORE == 'true' || env.WEB == 'true'
+        run: node --test scripts/ci-classify.test.mjs scripts/check-public-hygiene.test.mjs
+      # The worker's tests start the real API with a real Postgres, so they need Rust too.
+      - if: env.CORE == 'true' || env.WORKER == 'true' || env.DESKTOP == 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.0
+          components: clippy, rustfmt
+
+      # The core and the API build into the same folder, so they share a cache. It is saved after the API.
+      - id: cargo
+        if: env.CORE == 'true' || env.WORKER == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: core-api-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Lint the core
+        if: env.CORE == 'true'
+        run: cargo clippy -p alm-core -p alm-protocol --all-targets --locked -- -D warnings
+      - name: Test the core
+        if: env.CORE == 'true'
+        run: cargo test -p alm-core -p alm-protocol --locked
+
+      - name: Install the web app
+        if: env.WEB == 'true' || env.WORKER == 'true' || env.DESKTOP == 'true'
+        run: npm --prefix apps/web ci --no-audit --no-fund
+      - name: Install the worker's packages, which the web app's type check reads too
+        if: env.WEB == 'true' || env.WORKER == 'true'
+        run: npm --prefix apps/worker ci --no-audit --no-fund
+      - name: Check the web app's types
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web run typecheck
+      - name: Test the web app
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web test -- --maxWorkers=2
+      - name: Build the web app
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web run build
+
+      - if: env.DESKTOP == 'true'
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - id: desktop-cargo
+        if: env.DESKTOP == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+      - if: env.DESKTOP == 'true'
+        run: node apps/desktop/scripts/offline-page.mjs
+      - if: env.DESKTOP == 'true'
+        run: node --test apps/desktop/scripts/check-update.test.mjs
+      - if: env.DESKTOP == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+      - if: env.DESKTOP == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - if: env.DESKTOP == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked --features drive -- -D warnings
+      - if: env.DESKTOP == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+      - if: env.DESKTOP == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo deny --log-level error check
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DESKTOP == 'true' && steps.desktop-cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: ${{ steps.desktop-cargo.outputs.cache-primary-key }}
+
       - name: Install FFmpeg and Postgres 18
+        if: env.WORKER == 'true'
         run: |
           # The plain `ffmpeg` formula has no zscale, drawtext or libwebp. This one isn't linked into the PATH.
           if ! brew list --versions ffmpeg-full; then brew install ffmpeg-full; fi
@@ -256,37 +348,32 @@ jobs:
             echo "ALM_POSTGRES_BIN=$(brew --prefix postgresql@18)/bin"
             echo "ALM_MODEL_DIR=$RUNNER_TEMP/alm-models"
           } >> "$GITHUB_ENV"
-      - name: Install packages and a browser
+      - name: Install the engines and a browser
+        if: env.WORKER == 'true'
         run: |
-          npm --prefix apps/web ci --no-audit --no-fund
           npm --prefix engines ci --no-audit --no-fund
-          npm --prefix apps/worker ci --no-audit --no-fund
           node engines/node_modules/playwright-core/cli.js install --only-shell chromium
       - id: models
+        if: env.WORKER == 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ env.ALM_MODEL_DIR }}
           key: voice-models-${{ hashFiles('engines/voice/model.ts') }}
       - name: Get the voice models that aren't here, and check all of them
+        if: env.WORKER == 'true'
         run: node engines/voice/install.ts
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.models.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.WORKER == 'true' && steps.models.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ env.ALM_MODEL_DIR }}
           key: ${{ steps.models.outputs.cache-primary-key }}
-      - id: cargo
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: worker-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - run: npm --prefix apps/worker run typecheck
+      - name: Check the worker's types
+        if: env.WORKER == 'true'
+        run: npm --prefix apps/worker run typecheck
       - name: Build the API once, before several tests ask for it
+        if: env.WORKER == 'true'
         run: cargo build --locked --package alm-api
-      - run: npm --prefix apps/worker run test:ci
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.WORKER == 'true' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -294,61 +381,13 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
-
-  desktop:
-    needs: scope
-    if: needs.scope.outputs.desktop == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.0
-          components: clippy, rustfmt
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with:
-          tool: cargo-deny@0.22.2
-          fallback: none
-      - id: cargo
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
-      - run: npm --prefix apps/web ci --no-audit --no-fund
-      - run: node apps/desktop/scripts/offline-page.mjs
-      - run: node --test apps/desktop/scripts/check-update.test.mjs
-      - working-directory: apps/desktop/src-tauri
-        run: cargo fmt --check
-      - working-directory: apps/desktop/src-tauri
-        run: cargo clippy --all-targets --locked -- -D warnings
-      - working-directory: apps/desktop/src-tauri
-        run: cargo clippy --all-targets --locked --features drive -- -D warnings
-      - working-directory: apps/desktop/src-tauri
-        run: cargo test --locked
-      - working-directory: apps/desktop/src-tauri
-        run: cargo deny --log-level error check
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - name: Test the worker and the engines
+        if: env.WORKER == 'true'
+        run: npm --prefix apps/worker run test:ci
 
   ci-merge-gate:
     name: ci-merge-gate
-    needs: [scope, hygiene, portable, server, worker, desktop]
+    needs: [scope, hygiene, portable, server, macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -368,7 +407,6 @@ jobs:
             and ([
               { result: .portable.result, needed: ($scope.core == "true" or $scope.web == "true") },
               { result: .server.result, needed: ($scope.server == "true") },
-              { result: .worker.result, needed: ($scope.worker == "true") },
-              { result: .desktop.result, needed: ($scope.desktop == "true") }
+              { result: .macos.result, needed: ($scope.core == "true" or $scope.web == "true" or $scope.worker == "true" or $scope.desktop == "true") }
             ] | all(.result == "success" or (.result == "skipped" and (.needed | not))))
           ' <<< "$NEEDS" > /dev/null || { echo "::error::Something that this change needs did not pass."; exit 1; }
