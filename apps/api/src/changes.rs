@@ -14,9 +14,11 @@ use axum::{Extension, Json};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
+use sqlx::types::Json as Jsonb;
 use uuid::Uuid;
 
+use crate::db::{Id, uuids};
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
 use crate::{App, Shared, access, jobs, looks, making, splicey};
@@ -48,7 +50,8 @@ pub(crate) async fn apply(
     if let Some(first) = replay(&mut write.tx, request.id, &hash).await? {
         return Ok(first);
     }
-    let turn = splicey::turn_of(&mut write.tx, lease).await?;
+    let now = write.now();
+    let turn = splicey::turn_of(&mut write.tx, now, lease).await?;
     let (turn, shown) = turn.map(|turn| (turn.job, turn.pictures)).unzip();
     if let Some(looks) = looks::looks_in(author, &request.ops)? {
         let change = NewChange {
@@ -82,7 +85,7 @@ pub(crate) async fn apply(
         }
     }
     let allowed = Leave {
-        making: making::character_of(&mut write.tx, lease).await?,
+        making: making::character_of(&mut write.tx, now, lease).await?,
         shown: shown.unwrap_or_default(),
     };
     let mut snapshots =
@@ -133,9 +136,9 @@ pub(crate) async fn undo(
     if let Some(first) = replay(&mut write.tx, id, &hash).await? {
         return Ok((true, first));
     }
-    let (seq, undone, made_by): (i64, String, sqlx::types::Json<Author>) =
+    let (seq, undone, made_by): (i64, String, Jsonb<Author>) =
         sqlx::query_as("select seq, label, author from changes where id = $1")
-            .bind(target)
+            .bind(Id(target))
             .fetch_optional(&mut *write.tx)
             .await?
             .ok_or(ApiError::NotFound)?;
@@ -240,13 +243,13 @@ fn undo_label(undone: &str) -> String {
 /// The first answer to a change that already happened. An id that now carries something else is
 /// refused out loud, because answering would drop it.
 async fn replay(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Uuid,
     hash: &[u8],
 ) -> Result<Option<Entities>, ApiError> {
     let known: Option<(i64, Option<Vec<u8>>)> =
         sqlx::query_as("select seq, request from changes where id = $1")
-            .bind(id)
+            .bind(Id(id))
             .fetch_optional(&mut *db)
             .await?;
     let Some((seq, first)) = known else {
@@ -291,42 +294,40 @@ fn plan(current: &BTreeMap<Uuid, Entity>, bases: HashMap<(Uuid, i64), Fields>) -
 
 /// Fields at the older revisions that stale edits were based on.
 async fn load_bases(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     ops: &[Op],
     current: &BTreeMap<Uuid, Entity>,
 ) -> Result<HashMap<(Uuid, i64), Fields>, sqlx::Error> {
-    let mut stale = (Vec::new(), Vec::new());
+    let mut stale = Vec::new();
     for op in ops {
         if let Op::Patch { id, base_rev, .. } | Op::Delete { id, base_rev } = op
             && current
                 .get(id)
                 .is_some_and(|entity| entity.rev != *base_rev)
         {
-            stale.0.push(*id);
-            stale.1.push(*base_rev);
+            stale.push((*id, *base_rev));
         }
     }
-    if stale.0.is_empty() {
+    if stale.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows: Vec<(Uuid, i64, sqlx::types::Json<Fields>)> = sqlx::query_as(
+    let rows: Vec<(Id, i64, Jsonb<Fields>)> = sqlx::query_as(
         "select entity_id, rev, data from revisions
-         join unnest($1::uuid[], $2::bigint[]) as stale (id, base)
-             on entity_id = stale.id and rev = stale.base",
+         join json_each($1) as stale
+             on entity_id = stale.value ->> 0 and rev = stale.value ->> 1",
     )
-    .bind(stale.0)
-    .bind(stale.1)
+    .bind(Jsonb(stale))
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, rev, data)| ((id, rev), data.0))
+        .map(|(Id(id), rev, data)| ((id, rev), data.0))
         .collect())
 }
 
 /// Checks the plan and says what to store, or explains what stands in its way.
 async fn finish(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     plan: Plan,
     current: &BTreeMap<Uuid, Entity>,
     (mode, author, leave): (Mode, &Author, Leave),
@@ -371,7 +372,7 @@ async fn finish(
 /// takes off goes there, and every live file with those bytes says what is there. That includes one
 /// that comes back. This is what is there for each file in a change.
 async fn photos_in(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     settled: &Settled,
     current: &BTreeMap<Uuid, Entity>,
 ) -> Result<BTreeMap<String, bool>, sqlx::Error> {
@@ -401,7 +402,7 @@ async fn photos_in(
 
 /// The live files outside this change with the same bytes, where they say something else.
 async fn copies_to_mark(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     settled: &Settled,
     photos: &BTreeMap<String, bool>,
 ) -> Result<Vec<Snapshot>, sqlx::Error> {
@@ -421,8 +422,8 @@ async fn copies_to_mark(
 }
 
 /// What is known about these bytes.
-pub(crate) async fn is_photo(db: &mut PgConnection, sha: &str) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("select coalesce(bool_or(is_photo), false) from blobs where sha256 = $1")
+pub(crate) async fn is_photo(db: &mut SqliteConnection, sha: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select coalesce(max(is_photo), false) from blobs where sha256 = $1")
         .bind(sha)
         .fetch_one(db)
         .await
@@ -449,127 +450,149 @@ fn mark(file: &mut Fields, is_photo: bool) {
 
 /// The other live files with the same bytes, except for these.
 async fn copies_of(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     sha: &str,
     except: &[Uuid],
 ) -> Result<Vec<Entity>, sqlx::Error> {
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let ids = sqlx::query_scalar(
         "select id from entities
-         where kind = 'asset' and not deleted and data ->> 'sha256' = $1 and id <> all($2)",
+         where kind = 'asset' and not deleted and data ->> 'sha256' = $1
+             and id not in (select value from json_each($2))",
     )
     .bind(sha)
-    .bind(except)
+    .bind(Jsonb(except))
     .fetch_all(&mut *db)
     .await?;
-    Ok(store::load(db, &ids).await?.into_values().collect())
+    Ok(store::load(db, &uuids::<Vec<_>>(ids))
+        .await?
+        .into_values()
+        .collect())
 }
 
 /// Which of these films have an approved cut.
-async fn approved_films(db: &mut PgConnection, films: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+async fn approved_films(
+    db: &mut SqliteConnection,
+    films: &[Uuid],
+) -> Result<Vec<Uuid>, sqlx::Error> {
     if films.is_empty() {
         return Ok(Vec::new());
     }
-    sqlx::query_scalar(
+    let approved = sqlx::query_scalar(
         "select distinct project_id from entities
          where kind = 'cut' and not deleted and data ->> 'status' = 'approved'
-             and project_id = any($1)",
+             and project_id in (select value from json_each($1))",
     )
-    .bind(films)
+    .bind(Jsonb(films))
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(uuids(approved))
 }
 
 /// The live kits and films whose product is one of these. A film without one of its own is under its
 /// kit's, also when that version is deleted.
-async fn filed_under(db: &mut PgConnection, products: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+async fn filed_under(
+    db: &mut SqliteConnection,
+    products: &[Uuid],
+) -> Result<Vec<Uuid>, sqlx::Error> {
     if products.is_empty() {
         return Ok(Vec::new());
     }
-    let products: Vec<String> = products.iter().map(Uuid::to_string).collect();
-    sqlx::query_scalar(
+    let filed = sqlx::query_scalar(
         "select id from entities as one
          where kind in ('brand', 'project', 'campaign') and not deleted
              and coalesce(data ->> 'productId', (
-                 select coalesce(kit.data ->> 'productId', kit.id::text) from entities as kit
+                 select coalesce(kit.data ->> 'productId', kit.id) from entities as kit
                  where one.kind = 'project' and kit.kind = 'brand'
-                     and kit.id::text = one.data ->> 'brandId')) = any($1)",
+                     and kit.id = one.data ->> 'brandId')) in (select value from json_each($1))",
     )
-    .bind(products)
+    .bind(Jsonb(products))
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(uuids(filed))
 }
 
 /// The live lines and shots of these scenes.
 async fn inside_scenes(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     scenes: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Entity>, sqlx::Error> {
     if scenes.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let scenes: Vec<String> = scenes.iter().map(Uuid::to_string).collect();
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let ids = sqlx::query_scalar(
         "select id from entities
-         where kind in ('beat', 'shot') and not deleted and data ->> 'sceneId' = any($1)",
+         where kind in ('beat', 'shot') and not deleted
+             and data ->> 'sceneId' in (select value from json_each($1))",
     )
-    .bind(scenes)
+    .bind(Jsonb(scenes))
     .fetch_all(&mut *db)
     .await?;
-    store::load(db, &ids).await
+    store::load(db, &uuids::<Vec<_>>(ids)).await
 }
 
 /// Which of these belong to a scene that is approved now, and whether each can be seen or heard
 /// there. A shot can once it has a take with a file. A project counts once anything in it is approved.
 async fn under_approval(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     ids: &[Uuid],
 ) -> Result<BTreeMap<Uuid, bool>, sqlx::Error> {
     if ids.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let rows: Vec<(Uuid, bool)> = sqlx::query_as(
-        "with live as (
-             select id, id::text as key, kind, project_id, data from entities where not deleted),
+    let rows: Vec<(Id, bool)> = sqlx::query_as(
+        "with wanted as (select value as id from json_each($1)),
+         live as not materialized (
+             select id, kind, project_id, data from entities where not deleted),
          scenes as (select * from live where kind = 'scene' and data ->> 'status' = 'approved'),
          beats as (select * from live
-             where kind = 'beat' and data ->> 'sceneId' in (select key from scenes)),
+             where kind = 'beat' and data ->> 'sceneId' in (select id from scenes)),
          shots as (select * from live
-             where kind = 'shot' and data ->> 'sceneId' in (select key from scenes)),
+             where kind = 'shot' and data ->> 'sceneId' in (select id from scenes)),
          takes as (select * from live
-             where kind = 'take' and data ->> 'shotId' in (select key from shots)),
+             where kind = 'take' and data ->> 'shotId' in (select id from shots)),
          cuts as (select * from live
-             where kind = 'cut' and key in (select data -> 'source' ->> 'cutId' from scenes)),
-         shown (key) as (
+             where kind = 'cut' and id in (select data ->> '$.source.cutId' from scenes)),
+         shown (id) as (
              select data ->> 'frameAssetId' from scenes
              union select data ->> 'frameAssetId' from beats
              union select data ->> 'voiceAssetId' from beats
              union select data ->> 'assetId' from takes
              union select data ->> 'renderAssetId' from cuts
-             union select jsonb_path_query(data, '$.sheet[*].assetId') #>> '{}' from live
+             union select data ->> (place.fullkey || '.assetId')
+                 from live join json_each(data, '$.sheet') as place where kind = 'character'
+             union select data ->> (place.fullkey || '.assetId')
+                 from live join json_each(data, '$.looks') as look
+                     join json_each(data, look.fullkey || '.sheet') as place
                  where kind = 'character'
-             union select jsonb_path_query(data, '$.looks[*].sheet[*].assetId') #>> '{}' from live
-                 where kind = 'character'
-             union select jsonb_path_query(data, '$.sections[*].background') #>> '{}' from cuts
-             union select jsonb_path_query(data, '$.sections[*].logoAssetId') #>> '{}' from cuts
-             union select jsonb_path_query(data, '$.sections[*].fontAssetId') #>> '{}' from cuts
-             union select jsonb_path_query(data, '$.**.assetId') #>> '{}' from cuts)
-         select id, exists (select from takes
-             where data ->> 'shotId' = shots.key and data ->> 'assetId' is not null)
-             from shots where id = any($1)
-         union all select id, data ->> 'assetId' is not null from takes where id = any($1)
-         union all select id, true from cuts where id = any($1)
-         union all select id, true from scenes where id = any($1)
+             union select data ->> (section.fullkey || '.background')
+                 from cuts join json_each(data, '$.sections') as section
+             union select data ->> (section.fullkey || '.logoAssetId')
+                 from cuts join json_each(data, '$.sections') as section
+             union select data ->> (section.fullkey || '.fontAssetId')
+                 from cuts join json_each(data, '$.sections') as section
+             union select one.atom from cuts join json_tree(data) as one where one.key = 'assetId')
+         select id, exists (select 1 from takes
+             where takes.data ->> 'shotId' = shots.id and takes.data ->> 'assetId' is not null)
+             from shots where id in (select id from wanted)
+         union all select id, data ->> 'assetId' is not null
+             from takes where id in (select id from wanted)
+         union all select id, true from cuts where id in (select id from wanted)
+         union all select id, true from scenes where id in (select id from wanted)
          union all select id, true from live as project
-             where kind = 'project' and id = any($1) and exists (select from live
-                 where kind in ('scene', 'cut') and live.project_id = project.id
-                     and data ->> 'status' = 'approved')
+             where kind = 'project' and id in (select id from wanted) and exists (
+                 select 1 from live as part
+                 where part.kind in ('scene', 'cut') and part.project_id = project.id
+                     and part.data ->> 'status' = 'approved')
          union all select id, true from live
-             where kind = 'asset' and id = any($1) and key in (select key from shown)",
+             where kind = 'asset' and id in (select id from wanted) and id in (select id from shown)",
     )
-    .bind(ids)
+    .bind(Jsonb(ids))
     .fetch_all(db)
     .await?;
-    Ok(rows.into_iter().collect())
+    Ok(rows
+        .into_iter()
+        .map(|(Id(id), shown)| (id, shown))
+        .collect())
 }
 
 fn conflict_body(

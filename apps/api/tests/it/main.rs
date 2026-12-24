@@ -1,4 +1,4 @@
-//! Drives the real server over HTTP against a real Postgres. Run with `mise run check`.
+//! Drives the real server over HTTP against a real database. Run with `mise run check`.
 
 #![expect(
     clippy::expect_used,

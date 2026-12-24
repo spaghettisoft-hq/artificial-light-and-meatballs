@@ -3,7 +3,6 @@ use futures_util::future::join_all;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, delete, ok, patch, refusal};
@@ -46,8 +45,8 @@ async fn asset(alm: &Alm, id: &Value) -> Value {
 }
 
 #[sqlx::test]
-async fn an_interrupted_upload_carries_on(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_interrupted_upload_carries_on() {
+    let alm = Alm::start().await;
     let bytes = b"0123456789".repeat(1000);
     let started: Value = ok(alm.post("/api/uploads", &file(&bytes)).await).await;
     assert_eq!(started["offset"], 0);
@@ -88,8 +87,8 @@ async fn an_interrupted_upload_carries_on(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_wrong_offset_always_hears_the_right_one(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_wrong_offset_always_hears_the_right_one() {
+    let alm = Alm::start().await;
     let started: Value = ok(alm.post("/api/uploads", &file(b"0123456789")).await).await;
     ok::<Value>(send(&alm, &started, 0, b"0123").await).await;
     // The last would also run past the end of the file, or of a number.
@@ -103,8 +102,8 @@ async fn a_wrong_offset_always_hears_the_right_one(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_last_part_sent_many_times_leaves_nothing_behind(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_last_part_sent_many_times_leaves_nothing_behind() {
+    let alm = Alm::start().await;
     for round in 0..20_u8 {
         let bytes = [round; 64];
         let started: Value = ok(alm.post("/api/uploads", &file(&bytes)).await).await;
@@ -131,8 +130,8 @@ async fn a_last_part_sent_many_times_leaves_nothing_behind(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_damaged_file_is_thrown_away(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_damaged_file_is_thrown_away() {
+    let alm = Alm::start().await;
     let request = file(b"what was promised");
     let started: Value = ok(alm.post("/api/uploads", &request).await).await;
     let damaged = send(&alm, &started, 0, b"what truly arrive").await;
@@ -150,8 +149,8 @@ async fn a_damaged_file_is_thrown_away(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_same_file_is_stored_once(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_same_file_is_stored_once() {
+    let alm = Alm::start().await;
     let bytes = b"same";
     let first = upload(&alm, &file(bytes), bytes).await;
     assert_eq!(first, upload(&alm, &file(bytes), bytes).await);
@@ -179,8 +178,8 @@ async fn the_same_file_is_stored_once(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_cap_refuses_before_a_byte_is_sent(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| config.media_cap_bytes = 1500).await;
+async fn the_cap_refuses_before_a_byte_is_sent() {
+    let alm = Alm::start_with(|config| config.media_cap_bytes = 1500).await;
     let first = b"a".repeat(1000);
     ok::<Value>(alm.post("/api/uploads", &file(&first)).await).await;
     // The first has not arrived yet, but its room is taken.
@@ -195,8 +194,8 @@ async fn the_cap_refuses_before_a_byte_is_sent(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_upload_that_somebody_else_finished_gives_its_room_back(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_upload_that_somebody_else_finished_gives_its_room_back() {
+    let alm = Alm::start().await;
     let bytes = b"the same film";
     let (first, mut second) = (file(bytes), file(bytes));
     second["projectId"] = json!(alm.project().await);
@@ -206,7 +205,7 @@ async fn an_upload_that_somebody_else_finished_gives_its_room_back(pool: PgPool)
     let done: Value = ok(alm.post("/api/uploads", &second).await).await;
     assert!(done["assetId"].is_string());
     let left: i64 = sqlx::query_scalar("select count(*) from uploads")
-        .fetch_one(&alm.pool)
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     assert_eq!(left, 0);
@@ -215,8 +214,8 @@ async fn an_upload_that_somebody_else_finished_gives_its_room_back(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn ranges_work_the_way_safari_needs(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn ranges_work_the_way_safari_needs() {
+    let alm = Alm::start().await;
     let bytes = b"0123456789";
     upload(&alm, &file(bytes), bytes).await;
     let path = format!("/media/{}", sha(bytes));
@@ -268,8 +267,8 @@ async fn ranges_work_the_way_safari_needs(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_silent_only_original_reaches_nobody_but_its_worker(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_silent_only_original_reaches_nobody_but_its_worker() {
+    let alm = Alm::start().await;
     let bytes = b"a personal clip with sound";
     let mut request = file(bytes);
     request["silentOnly"] = json!(true);
@@ -358,8 +357,8 @@ async fn status(alm: &Alm, bytes: &[u8]) -> StatusCode {
 }
 
 #[sqlx::test]
-async fn a_clip_that_turns_silent_takes_its_old_copies_back(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_clip_that_turns_silent_takes_its_old_copies_back() {
+    let alm = Alm::start().await;
     let clip = b"a check-in with sound";
     let (loud, peaks, quiet) = (b"loud proxy", b"peaks of it", b"quiet proxy");
     let sound = b"its sound alone";
@@ -409,8 +408,8 @@ async fn a_clip_that_turns_silent_takes_its_old_copies_back(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn copies_of_a_first_derive_are_stale_once_a_clip_is_silent(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn copies_of_a_first_derive_are_stale_once_a_clip_is_silent() {
+    let alm = Alm::start().await;
     let done = upload(&alm, &file(b"clip"), b"clip").await;
     let id: Uuid = serde_json::from_value(done["assetId"].clone()).unwrap();
     // Uploaded in time, but attached too late.
@@ -427,8 +426,8 @@ async fn copies_of_a_first_derive_are_stale_once_a_clip_is_silent(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn another_clips_copies_keep_playing(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn another_clips_copies_keep_playing() {
+    let alm = Alm::start().await;
     let (mut ids, shared) = (Vec::new(), b"the same poster");
     for bytes in [b"one", b"two"] {
         let done = upload(&alm, &file(bytes), bytes).await;

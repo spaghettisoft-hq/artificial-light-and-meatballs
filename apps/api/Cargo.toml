@@ -30,7 +30,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 # The importer runs on a Mac against the live HTTPS address. The Linux server never makes a TLS
-# call, so it carries no TLS code and needs no C compiler.
+# call, so it carries no TLS code.
 [target.'cfg(target_os = "macos")'.dependencies]
 reqwest = { workspace = true, features = ["native-tls"] }
 

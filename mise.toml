@@ -8,10 +8,10 @@ description = "Formatting, lints and unit tests for Rust and the web app, and no
 depends = ["hygiene", "rust-fast", "web-fast", "worker-fast"]
 
 [tasks.check]
-description = "Everything: check-fast, the server against a real Postgres, dependencies and the web build"
+description = "Everything: check-fast, the whole server, dependencies and the web build"
 depends = ["check-fast"]
 run = [
-	"node scripts/throwaway-postgres.mjs cargo test --locked --package alm-api --test it",
+	"cargo test --locked --package alm-api --test it",
 	"node --test scripts/*.test.mjs",
 	"npm --prefix apps/worker test",
 	"cargo deny --log-level error check",

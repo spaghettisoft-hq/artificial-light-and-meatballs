@@ -1,9 +1,10 @@
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use alm_api::db::{Db, Id};
 use alm_protocol::Entities;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use uuid::Uuid;
@@ -13,20 +14,11 @@ use crate::harness::{beat_data, create, patch, project_data, scene_data};
 const EDITS: i64 = 80;
 
 /// The real program, so that a kill is a real kill.
-async fn start(pool: &PgPool, media: &std::path::Path) -> (Child, String) {
-    let options = pool.connect_options();
-    let socket = options.get_socket().map_or_else(
-        || options.get_host().to_owned(),
-        |socket| socket.display().to_string(),
-    );
-    let database = options.get_database().unwrap();
+async fn start(folder: &Path) -> (Child, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_alm-api"))
         .env("ALM_BIND", "127.0.0.1:0")
-        .env(
-            "ALM_DATABASE_URL",
-            format!("postgres://alm@localhost/{database}?host={socket}"),
-        )
-        .env("ALM_MEDIA_DIR", media)
+        .env("ALM_DATA_DIR", folder.join("data"))
+        .env("ALM_MEDIA_DIR", folder.join("media"))
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
@@ -62,8 +54,8 @@ async fn send(http: &reqwest::Client, origin: &str, change: &Value) -> Option<En
 /// The director types without a pause while the server is killed under him again and again. Every
 /// keystroke lands exactly once, in order.
 #[sqlx::test]
-async fn typing_survives_a_server_that_keeps_dying(pool: PgPool) {
-    let media = tempfile::tempdir().unwrap();
+async fn typing_survives_a_server_that_keeps_dying() {
+    let folder = tempfile::tempdir().unwrap();
     let http = reqwest::Client::new();
     let (project, scene, beat) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let mut outbox = vec![json!({ "id": Uuid::now_v7(), "label": "New", "ops": [
@@ -79,7 +71,7 @@ async fn typing_survives_a_server_that_keeps_dying(pool: PgPool) {
     let mut sent = 0;
     let mut kills = 0;
     while sent < outbox.len() {
-        let (mut server, origin) = start(&pool, media.path()).await;
+        let (mut server, origin) = start(folder.path()).await;
         // A little longer each time, so the kill lands at a different point in a request.
         let life = Duration::from_micros(3_000 + 1_700 * kills);
         let typing = async {
@@ -100,11 +92,17 @@ async fn typing_survives_a_server_that_keeps_dying(pool: PgPool) {
     }
     assert!(kills > 2, "the server was never killed while typing");
 
+    let db = Db::open(&folder.path().join("data")).await.unwrap();
+    let health: String = sqlx::query_scalar("pragma integrity_check")
+        .fetch_one(&db.reader)
+        .await
+        .unwrap();
+    assert_eq!(health, "ok");
     let lines: Vec<(i64, String)> = sqlx::query_as(
         "select rev, data ->> 'line' from revisions where entity_id = $1 order by rev",
     )
-    .bind(beat)
-    .fetch_all(&pool)
+    .bind(Id(beat))
+    .fetch_all(&db.reader)
     .await
     .unwrap();
     assert_eq!(lines.len(), outbox.len());
@@ -115,15 +113,16 @@ async fn typing_survives_a_server_that_keeps_dying(pool: PgPool) {
 
 /// After a rollback, the database holds a migration this release has never heard of.
 #[sqlx::test]
-async fn an_older_release_starts_on_a_newer_database(pool: PgPool) {
+async fn an_older_release_starts_on_a_newer_database() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = Db::open(&folder.path().join("data")).await.unwrap();
     sqlx::query(
         "insert into _sqlx_migrations (version, description, success, checksum, execution_time)
-         values (9999, 'from the future', true, '', 0)",
+         values (9999, 'from the future', true, x'', 0)",
     )
-    .execute(&pool)
+    .execute(&db.writer)
     .await
     .unwrap();
-    let media = tempfile::tempdir().unwrap();
-    let (mut server, _origin) = start(&pool, media.path()).await;
+    let (mut server, _origin) = start(folder.path()).await;
     server.kill().await.unwrap();
 }

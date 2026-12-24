@@ -1,4 +1,4 @@
-//! The one way anything is written: a [`Write`] records whole changes under one lock.
+//! The one way anything is written: a [`Write`] records whole changes, and there is one at a time.
 
 use std::collections::BTreeMap;
 
@@ -7,16 +7,15 @@ use alm_core::data::Kind;
 use alm_core::{Author, Fields};
 use alm_protocol::{ChangeEvent, Entities, Entity};
 use serde_json::Value;
-use sqlx::{FromRow, PgConnection, Postgres, Transaction};
+use sqlx::types::Json;
+use sqlx::{FromRow, Sqlite, SqliteConnection, Transaction};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use crate::App;
+use crate::db::{At, Id};
 use crate::looks::Looks;
-
-/// Any number will do, as long as every writer uses it.
-const WRITER_LOCK: i64 = 0x494C_4D00;
 
 /// Who is changing something, and what to call it.
 #[derive(Debug)]
@@ -46,22 +45,21 @@ impl<'a> NewChange<'a> {
 #[derive(Debug)]
 pub(crate) struct Write<'a> {
     app: &'a App,
-    pub(crate) tx: Transaction<'static, Postgres>,
+    pub(crate) tx: Transaction<'static, Sqlite>,
     queued_job: bool,
 }
 
 impl<'a> Write<'a> {
     pub(crate) async fn begin(app: &'a App) -> Result<Self, sqlx::Error> {
-        let mut tx = app.pool.begin().await?;
-        sqlx::query("select pg_advisory_xact_lock($1)")
-            .bind(WRITER_LOCK)
-            .execute(&mut *tx)
-            .await?;
         Ok(Self {
             app,
-            tx,
+            tx: app.db.begin().await?,
             queued_job: false,
         })
+    }
+
+    pub(crate) fn now(&self) -> OffsetDateTime {
+        self.app.clock.now()
     }
 
     /// Stores one change and the revisions it makes.
@@ -84,13 +82,13 @@ impl<'a> Write<'a> {
                 EntityRow {
                     id: snapshot.id,
                     kind: snapshot.kind,
-                    project_id: snapshot.project_id,
+                    project_id: snapshot.project_id.map(Id),
                     rev: snapshot.rev,
                     data: snapshot.data,
                     deleted: snapshot.deleted,
                     updated_at: at,
                     updated_by: author.clone(),
-                    seen_at,
+                    seen_at: seen_at.map(At),
                 }
                 .into(),
             );
@@ -107,17 +105,17 @@ impl<'a> Write<'a> {
     ) -> Result<i64, sqlx::Error> {
         let (seq, _) = self.add(change, true).await?;
         for (film, at) in looks {
+            sqlx::query("update entities set rev = rev + 1, seq = $2, seen_at = $3 where id = $1")
+                .bind(Id(*film))
+                .bind(seq)
+                .bind(At(*at))
+                .execute(&mut *self.tx)
+                .await?;
             sqlx::query(
-                "with film as (
-                     update entities set rev = rev + 1, seq = $2, seen_at = $3 where id = $1
-                     returning *
-                 )
-                 insert into revisions (entity_id, rev, seq, data, deleted)
-                 select id, rev, seq, data, deleted from film",
+                "insert into revisions (entity_id, rev, seq, data, deleted)
+                 select id, rev, seq, data, deleted from entities where id = $1",
             )
-            .bind(film)
-            .bind(seq)
-            .bind(at)
+            .bind(Id(*film))
             .execute(&mut *self.tx)
             .await?;
         }
@@ -129,19 +127,22 @@ impl<'a> Write<'a> {
         change: NewChange<'_>,
         is_look: bool,
     ) -> Result<(i64, OffsetDateTime), sqlx::Error> {
-        sqlx::query_as(
-            "insert into changes (seq, id, label, author, request, is_look, turn)
-             select coalesce(max(seq), 0) + 1, $1, $2, $3, $4, $5, $6 from changes
-             returning seq, at",
+        let at = self.now();
+        let seq = sqlx::query_scalar(
+            "insert into changes (seq, id, label, author, request, at, is_look, turn)
+             select coalesce(max(seq), 0) + 1, $1, $2, $3, $4, $5, $6, $7 from changes
+             returning seq",
         )
-        .bind(change.id)
+        .bind(Id(change.id))
         .bind(change.label)
-        .bind(sqlx::types::Json(change.author))
+        .bind(Json(change.author))
         .bind(change.request)
+        .bind(At(at))
         .bind(is_look)
-        .bind(change.turn)
+        .bind(change.turn.map(Id))
         .fetch_one(&mut *self.tx)
-        .await
+        .await?;
+        Ok((seq, at))
     }
 
     /// Tells waiting workers to look again, even if no job changed.
@@ -161,39 +162,44 @@ impl<'a> Write<'a> {
 
 /// Says up to when the director has seen it, which an edit leaves alone.
 async fn store(
-    tx: &mut PgConnection,
+    tx: &mut SqliteConnection,
     seq: i64,
     at: OffsetDateTime,
     author: &Author,
     snapshot: &Snapshot,
 ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
-    sqlx::query_scalar(
-        "with entity as (
-             insert into entities
-                 (id, kind, project_id, rev, seq, data, deleted, updated_at, updated_by)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-             on conflict (id) do update set
-                 rev = excluded.rev, seq = excluded.seq, data = excluded.data,
-                 deleted = excluded.deleted, updated_at = excluded.updated_at,
-                 updated_by = excluded.updated_by
-             returning seen_at
-         ), revision as (
-             insert into revisions (entity_id, rev, seq, data, deleted)
-             values ($1, $4, $5, $6, $7)
-         )
-         select seen_at from entity",
+    let seen_at: Option<At> = sqlx::query_scalar(
+        "insert into entities
+             (id, kind, project_id, rev, seq, data, deleted, updated_at, updated_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict (id) do update set
+             rev = excluded.rev, seq = excluded.seq, data = excluded.data,
+             deleted = excluded.deleted, updated_at = excluded.updated_at,
+             updated_by = excluded.updated_by
+         returning seen_at",
     )
-    .bind(snapshot.id)
+    .bind(Id(snapshot.id))
     .bind(snapshot.kind.name())
-    .bind(snapshot.project_id)
+    .bind(snapshot.project_id.map(Id))
     .bind(snapshot.rev)
     .bind(seq)
-    .bind(sqlx::types::Json(&snapshot.data))
+    .bind(Json(&snapshot.data))
     .bind(snapshot.deleted)
-    .bind(at)
-    .bind(sqlx::types::Json(author))
-    .fetch_one(tx)
-    .await
+    .bind(At(at))
+    .bind(Json(author))
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into revisions (entity_id, rev, seq, data, deleted) values ($1, $2, $3, $4, $5)",
+    )
+    .bind(Id(snapshot.id))
+    .bind(snapshot.rev)
+    .bind(seq)
+    .bind(Json(&snapshot.data))
+    .bind(snapshot.deleted)
+    .execute(tx)
+    .await?;
+    Ok(seen_at.map(OffsetDateTime::from))
 }
 
 /// The one field of a film that is no edit. It has a column of its own, and is with the film's
@@ -203,30 +209,32 @@ pub(crate) const SEEN_AT: &str = "seenAt";
 /// An entity as a query returns it.
 #[derive(Debug, FromRow)]
 pub(crate) struct EntityRow {
+    #[sqlx(try_from = "Id")]
     id: Uuid,
     #[sqlx(try_from = "String")]
     kind: Kind,
-    project_id: Option<Uuid>,
+    project_id: Option<Id>,
     rev: i64,
     #[sqlx(json)]
     data: Fields,
     deleted: bool,
+    #[sqlx(try_from = "At")]
     updated_at: OffsetDateTime,
     #[sqlx(json)]
     updated_by: Author,
-    seen_at: Option<OffsetDateTime>,
+    seen_at: Option<At>,
 }
 
 impl From<EntityRow> for Entity {
     fn from(mut row: EntityRow) -> Self {
-        let seen_at = row.seen_at.and_then(|at| at.format(&Rfc3339).ok());
+        let seen_at = row.seen_at.and_then(|At(at)| at.format(&Rfc3339).ok());
         if let Some(at) = seen_at {
             row.data.insert(SEEN_AT.to_owned(), Value::String(at));
         }
         Self {
             id: row.id,
             kind: row.kind,
-            project_id: row.project_id,
+            project_id: row.project_id.map(Uuid::from),
             rev: row.rev,
             data: row.data,
             deleted: row.deleted,
@@ -251,34 +259,38 @@ pub(crate) fn snapshot(mut entity: Entity) -> Snapshot {
 
 /// The latest revision of each entity that exists.
 pub(crate) async fn load(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     ids: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Entity>, sqlx::Error> {
-    let rows: Vec<EntityRow> =
-        sqlx::query_as("select * from entities where id = any($1) and kind = any($2)")
-            .bind(ids)
-            .bind(Kind::names())
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<EntityRow> = sqlx::query_as(
+        "select * from entities
+         where id in (select value from json_each($1)) and kind in (select value from json_each($2))",
+    )
+    .bind(Json(ids))
+    .bind(Json(Kind::names()))
+    .fetch_all(db)
+    .await?;
     Ok(rows.into_iter().map(|row| (row.id, row.into())).collect())
 }
 
 pub(crate) async fn load_one(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Uuid,
 ) -> Result<Option<Entity>, sqlx::Error> {
-    let row: Option<EntityRow> =
-        sqlx::query_as("select * from entities where id = $1 and kind = any($2)")
-            .bind(id)
-            .bind(Kind::names())
-            .fetch_optional(db)
-            .await?;
+    let row: Option<EntityRow> = sqlx::query_as(
+        "select * from entities where id = $1 and kind in (select value from json_each($2))",
+    )
+    .bind(Id(id))
+    .bind(Json(Kind::names()))
+    .fetch_optional(db)
+    .await?;
     Ok(row.map(Entity::from))
 }
 
 #[derive(Debug, FromRow)]
 struct ChangeRow {
     seq: i64,
+    #[sqlx(try_from = "Id")]
     id: Uuid,
     label: String,
     #[sqlx(json)]
@@ -287,7 +299,7 @@ struct ChangeRow {
 
 /// Changes after `seq`, oldest first, each with its entities as that change left them.
 pub(crate) async fn changes_after(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     seq: i64,
     limit: i64,
 ) -> Result<Vec<ChangeEvent>, sqlx::Error> {
@@ -314,7 +326,7 @@ pub(crate) async fn changes_after(
 /// The entities one change wrote, as it left them, or `back` revisions earlier. Each has the time
 /// and the author of its last edit, which a look is not.
 pub(crate) async fn revisions(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     seq: i64,
     back: i64,
 ) -> Result<Vec<Entity>, sqlx::Error> {
@@ -325,17 +337,17 @@ pub(crate) async fn revisions(
          join revisions as wanted
              on wanted.entity_id = written.entity_id and wanted.rev = written.rev - $2
          join entities on entities.id = written.entity_id
-         cross join lateral (
-             select at, author from revisions as edited join changes using (seq)
-             where edited.entity_id = wanted.entity_id and edited.rev <= wanted.rev and not is_look
-             order by edited.rev desc limit 1
-         ) as edit
-         where written.seq = $1 and kind = any($3)
+         join changes as edit on edit.seq = (
+             select edited.seq from revisions as edited join changes using (seq)
+             where edited.entity_id = wanted.entity_id and edited.rev <= wanted.rev
+                 and not changes.is_look
+             order by edited.rev desc limit 1)
+         where written.seq = $1 and kind in (select value from json_each($3))
          order by entities.id",
     )
     .bind(seq)
     .bind(back)
-    .bind(Kind::names())
+    .bind(Json(Kind::names()))
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Entity::from).collect())
@@ -343,25 +355,18 @@ pub(crate) async fn revisions(
 
 /// How an entity was first written.
 pub(crate) async fn first_revision(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Uuid,
 ) -> Result<Option<Fields>, sqlx::Error> {
-    let first: Option<sqlx::types::Json<Fields>> =
+    let first: Option<Json<Fields>> =
         sqlx::query_scalar("select data from revisions where entity_id = $1 and rev = 1")
-            .bind(id)
+            .bind(Id(id))
             .fetch_optional(db)
             .await?;
     Ok(first.map(|first| first.0))
 }
 
-/// The database's clock, which every deadline is measured by.
-pub(crate) async fn now(db: &mut PgConnection) -> Result<OffsetDateTime, sqlx::Error> {
-    sqlx::query_scalar("select clock_timestamp()")
-        .fetch_one(db)
-        .await
-}
-
-pub(crate) async fn head(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
+pub(crate) async fn head(db: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("select coalesce(max(seq), 0) from changes")
         .fetch_one(db)
         .await

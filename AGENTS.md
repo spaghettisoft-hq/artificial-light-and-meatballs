@@ -16,7 +16,7 @@ Read `docs/experience.md` for the bar every screen must meet, `docs/protocol.md`
 | Command | When |
 | --- | --- |
 | `mise run check-fast` | While working, and before every commit |
-| `mise run check` | Before a pull request. Adds the server against a real Postgres, the worker and the web build |
+| `mise run check` | Before a pull request. Adds the whole server on a real database, the worker and the web build |
 | `mise run check-desktop` | When you change `apps/desktop`. `node apps/desktop/scripts/verify.mjs` drives the real Mac app against a throwaway stack |
 | `node scripts/check-public-hygiene.mjs --working-tree` | Part of `check-fast`. Also runs on every push, once `git config core.hooksPath scripts/git-hooks` is set |
 | `mise run dev` | Starts a private stack with both demo storyboards. `node scripts/dev-stack.mjs --json` is the same for scripts and tests |

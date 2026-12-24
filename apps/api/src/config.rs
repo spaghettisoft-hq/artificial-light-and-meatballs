@@ -1,16 +1,20 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Barrier;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// Everything the server reads from its environment.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// `ALM_BIND`: a loopback address such as `127.0.0.1:4300`, or the path of a Unix socket.
+    /// `ALM_BIND`: a loopback address such as `127.0.0.1:4300`, or the path of a Unix socket where there
+    /// are any.
     pub bind: Bind,
-    /// `ALM_DATABASE_URL`: such as `postgres://alm@localhost/alm?host=/run/postgresql`.
-    pub database_url: String,
+    /// `ALM_DATA_DIR`: where the database lives. It has to be a disk of this machine, and no network folder.
+    pub data_dir: PathBuf,
     /// `ALM_MEDIA_DIR`: where files live, including ones still arriving.
     pub media_dir: PathBuf,
     /// `ALM_WEB_DIR`: the built web app. Without it the server has only its API.
@@ -26,6 +30,8 @@ pub struct Config {
     pub agent_addresses: Vec<IpAddr>,
     /// How long a worker's question for a job stays open when there is none.
     pub claim_wait: Duration,
+    /// Only a test has one. Every sync waits here twice between its two reads, so the test can write then.
+    pub sync_pause: Option<Arc<Barrier>>,
     /// `ALM_REVISION`: the commit this release was built from.
     pub revision: String,
 }
@@ -33,6 +39,7 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bind {
     Tcp(SocketAddr),
+    #[cfg(unix)]
     Unix(PathBuf),
 }
 
@@ -49,7 +56,7 @@ impl Config {
         let need = |name| env(name).ok_or(ConfigError::Missing(name));
         Ok(Self {
             bind: parse_bind(env("ALM_BIND").unwrap_or_else(|| "127.0.0.1:4300".to_owned()))?,
-            database_url: need("ALM_DATABASE_URL")?,
+            data_dir: need("ALM_DATA_DIR")?.into(),
             media_dir: need("ALM_MEDIA_DIR")?.into(),
             web_dir: env("ALM_WEB_DIR").map(Into::into),
             login: env("ALM_LOGIN"),
@@ -61,6 +68,7 @@ impl Config {
             },
             agent_addresses: parse_addresses(env("ALM_AGENT_ADDRESSES"))?,
             claim_wait: Duration::from_secs(25),
+            sync_pause: None,
             revision: env("ALM_REVISION").unwrap_or_else(|| "dev".to_owned()),
         })
     }
@@ -89,6 +97,7 @@ fn parse_addresses(value: Option<String>) -> Result<Vec<IpAddr>, ConfigError> {
 
 /// Only this machine may connect. Anybody else comes through a proxy on it.
 fn parse_bind(value: String) -> Result<Bind, ConfigError> {
+    #[cfg(unix)]
     if value.starts_with('/') {
         return Ok(Bind::Unix(value.into()));
     }
@@ -105,7 +114,7 @@ mod tests {
     fn config(bind: &str) -> Result<Config, ConfigError> {
         Config::from_env(|name| match name {
             "ALM_BIND" => Some(bind.to_owned()),
-            "ALM_DATABASE_URL" | "ALM_MEDIA_DIR" => Some("x".to_owned()),
+            "ALM_DATA_DIR" | "ALM_MEDIA_DIR" => Some("x".to_owned()),
             _ => None,
         })
     }
@@ -116,6 +125,7 @@ mod tests {
             config("127.0.0.1:4300").unwrap().bind,
             Bind::Tcp(([127, 0, 0, 1], 4300).into())
         );
+        #[cfg(unix)]
         assert_eq!(
             config("/run/alm/api.sock").unwrap().bind,
             Bind::Unix("/run/alm/api.sock".into())
@@ -134,8 +144,11 @@ mod tests {
     }
 
     #[test]
-    fn a_database_is_required() {
-        let error = Config::from_env(|name| (name != "ALM_DATABASE_URL").then(|| "/x".to_owned()));
-        assert_eq!(error.unwrap_err(), ConfigError::Missing("ALM_DATABASE_URL"));
+    fn a_place_for_the_database_is_required() {
+        let error = Config::from_env(|name| match name {
+            "ALM_DATA_DIR" | "ALM_BIND" => None,
+            _ => Some("/x".to_owned()),
+        });
+        assert_eq!(error.unwrap_err(), ConfigError::Missing("ALM_DATA_DIR"));
     }
 }

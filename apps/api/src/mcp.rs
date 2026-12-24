@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Shared;
+use crate::error::check_text;
 use desk::Desk;
 
 const CURRENT: &str = "2026-07-28";
@@ -173,7 +174,11 @@ async fn run(desk: &Desk<'_>, message: Message, is_current: bool) -> Result<Valu
             let name = name.unwrap_or_default();
             let arguments = message.params.get("arguments").cloned();
             let arguments = arguments.unwrap_or_else(|| json!({}));
-            let Some(done) = tools::call(desk, name, arguments).await else {
+            let called = match check_text(&message.params) {
+                Ok(()) => tools::call(desk, name, arguments).await,
+                Err(refusal) => Some(Err(refusal.into())),
+            };
+            let Some(done) = called else {
                 return Err(RpcError::bad(
                     INVALID_PARAMS,
                     format!("ALM has no tool called `{name}`."),

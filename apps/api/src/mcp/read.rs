@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::desk::{Desk, Item, Page, clip, of};
 use super::tools::{InProject, Nothing};
+use crate::db::Id;
 use crate::error::ApiError;
 use crate::store::EntityRow;
 use crate::{search, spending, sync};
@@ -33,7 +34,7 @@ pub(super) async fn list_projects(desk: &Desk<'_>, _: Nothing) -> Result<String,
     let rows: Vec<EntityRow> = sqlx::query_as(
         "select * from entities where kind = 'project' and not deleted order by updated_at desc",
     )
-    .fetch_all(&desk.app.pool)
+    .fetch_all(&desk.app.db.reader)
     .await?;
     let products = Products::load(desk).await?;
     let mut text = String::new();
@@ -61,7 +62,7 @@ struct Products(HashMap<Uuid, (Brand, bool)>);
 impl Products {
     async fn load(desk: &Desk<'_>) -> Result<Self, ApiError> {
         let rows: Vec<EntityRow> = sqlx::query_as("select * from entities where kind = 'brand'")
-            .fetch_all(&desk.app.pool)
+            .fetch_all(&desk.app.db.reader)
             .await?;
         let mut kits = HashMap::new();
         for entity in rows.into_iter().map(alm_protocol::Entity::from) {
@@ -209,10 +210,10 @@ async fn budgets(desk: &Desk<'_>, project: Uuid) -> Result<String, ApiError> {
          where kind = 'approval' and data ->> 'status' in ('requested', 'approved')
              and (project_id = $1 or project_id is null) order by id",
     )
-    .bind(project)
-    .fetch_all(&desk.app.pool)
+    .bind(Id(project))
+    .fetch_all(&desk.app.db.reader)
     .await?;
-    let stopped = spending::stopped_providers(&mut *desk.app.pool.acquire().await?).await?;
+    let stopped = spending::stopped_providers(&mut *desk.app.db.reader.acquire().await?).await?;
     let mut text = String::new();
     for row in rows {
         let item = Item::try_from(alm_protocol::Entity::from(row))?;
@@ -355,7 +356,7 @@ pub(super) async fn find(desk: &Desk<'_>, args: Find) -> Result<String, ApiError
     if let Some(project) = args.project_id {
         desk.project(project).await?;
     }
-    let pool = &desk.app.pool;
+    let pool = &desk.app.db.reader;
     let found = search::find(pool, &args.query, args.project_id).await?;
     let mut text = String::new();
     for result in found {
@@ -462,8 +463,8 @@ pub(super) async fn list_characters(
          where kind = 'character' and not deleted and (project_id is null or project_id = $1)
          order by data ->> 'name', id",
     )
-    .bind(args.project_id)
-    .fetch_all(&desk.app.pool)
+    .bind(args.project_id.map(Id))
+    .fetch_all(&desk.app.db.reader)
     .await?;
     let mut text = String::new();
     for row in rows.into_iter().take(MOST) {
@@ -645,7 +646,8 @@ pub(super) async fn job_status(desk: &Desk<'_>, args: OneJob) -> Result<String, 
         if let Some(charged) = paid.charged_centicredits {
             text.line(format_args!("charged: {}", credits(charged)));
         }
-        let stopped = spending::stopped_providers(&mut *desk.app.pool.acquire().await?).await?;
+        let stopped =
+            spending::stopped_providers(&mut *desk.app.db.reader.acquire().await?).await?;
         if stopped.contains(&paid.provider) {
             text.line(format_args!("{}", money::stopped(&paid.provider)));
         }
@@ -718,19 +720,19 @@ fn differences(before: &Fields, after: &Fields) -> String {
 }
 
 async fn project_history(desk: &Desk<'_>, project: Uuid) -> Result<String, ApiError> {
-    let rows: Vec<(Uuid, String, String, i64)> = sqlx::query_as(
+    let rows: Vec<(Id, String, String, i64)> = sqlx::query_as(
         "select changes.id, label, author ->> 'name', count(*)
          from changes join revisions using (seq) join entities on entities.id = entity_id
          where (project_id = $1 or entities.id = $1) and kind not in ('job', 'approval')
              and not is_look
          group by changes.seq order by changes.seq desc limit $2",
     )
-    .bind(project)
+    .bind(Id(project))
     .bind(RECENT)
-    .fetch_all(&desk.app.pool)
+    .fetch_all(&desk.app.db.reader)
     .await?;
     let mut text = String::new();
-    for (id, label, author, touched) in rows {
+    for (Id(id), label, author, touched) in rows {
         text.line(format_args!(
             "{label} by {author}, {touched} items change={id}"
         ));

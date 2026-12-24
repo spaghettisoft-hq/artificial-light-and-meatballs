@@ -17,13 +17,13 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
-# The server builds with nothing but Rust: no C compiler and no system libraries.
+# The server needs no system library, and SQLite is the only C in it.
 deny = [
 	{ crate = "native-tls", reason = "needs a system library" },
 	{ crate = "openssl-sys", reason = "needs a system library" },
-	{ crate = "aws-lc-sys", reason = "needs a C compiler. Postgres is on a local socket, so no TLS is needed" },
-	{ crate = "ring", reason = "needs a C compiler. Postgres is on a local socket, so no TLS is needed" },
-	{ crate = "zstd-sys", reason = "needs a C compiler. Use brotli or gzip" },
+	{ crate = "aws-lc-sys", reason = "is C and assembly. The server calls nobody, so it needs no TLS" },
+	{ crate = "ring", reason = "is C and assembly. The server calls nobody, so it needs no TLS" },
+	{ crate = "zstd-sys", reason = "is C. Use brotli or gzip" },
 ]
 
 [sources]

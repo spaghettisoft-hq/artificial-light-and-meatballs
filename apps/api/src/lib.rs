@@ -3,7 +3,9 @@
 mod access;
 mod asks;
 mod changes;
+pub mod clock;
 pub mod config;
+pub mod db;
 mod drawing;
 mod error;
 mod events;
@@ -29,15 +31,15 @@ use alm_protocol::{Health, Said};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
-use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
-use tokio::net::{TcpListener, UnixListener};
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::net::TcpListener;
+#[cfg(unix)]
+use tokio::net::UnixListener;
 use tokio::sync::{Notify, broadcast, watch};
 
+use clock::Clock;
 use config::{Bind, Config};
+use db::Db;
 use media::files::Files;
-pub use search::SEARCH;
 
 /// Any failure that ends the program.
 pub type Fatal = Box<dyn std::error::Error + Send + Sync>;
@@ -48,7 +50,8 @@ const MAX_BODY: usize = 8 * 1024 * 1024;
 #[derive(Debug)]
 struct App {
     config: Config,
-    pool: PgPool,
+    db: Db,
+    clock: Clock,
     files: Files,
     memos: Files,
     /// Wakes event streams after a commit.
@@ -70,12 +73,10 @@ type Shared = State<Arc<App>>;
 /// Stopping is abrupt on purpose. A change is one transaction, and a client that hears no answer
 /// sends it again with the same id.
 pub async fn run(config: Config) -> Result<(), Fatal> {
-    let pool = connect(&config).await?;
-    migrate(&pool).await?;
+    let db = Db::open(&config.data_dir).await?;
     let bind = config.bind.clone();
-    let router = router(config, pool)?;
+    let router = router(config, db, Clock::default())?;
 
-    let mut stop = signal(SignalKind::terminate())?;
     let served = async {
         match bind {
             Bind::Tcp(address) => {
@@ -83,6 +84,7 @@ pub async fn run(config: Config) -> Result<(), Fatal> {
                 tracing::info!("listening on http://{}", listener.local_addr()?);
                 axum::serve(listener, router).await
             }
+            #[cfg(unix)]
             Bind::Unix(path) => {
                 if path.exists() {
                     std::fs::remove_file(&path)?;
@@ -95,40 +97,36 @@ pub async fn run(config: Config) -> Result<(), Fatal> {
     };
     tokio::select! {
         result = served => result?,
-        _ = stop.recv() => {}
-        result = tokio::signal::ctrl_c() => result?,
+        result = told_to_stop() => result?,
     }
     Ok(())
 }
 
-async fn connect(config: &Config) -> Result<PgPool, Fatal> {
-    // The database is on this machine, and the binary has no TLS.
-    let options = config
-        .database_url
-        .parse::<PgConnectOptions>()?
-        .ssl_mode(PgSslMode::Disable);
-    // Small on purpose. A database role with few connections still has room for a command, and for the
-    // next release while this one stops.
-    let pool = PgPoolOptions::new().max_connections(6);
-    Ok(pool.connect_with(options).await?)
+#[cfg(unix)]
+async fn told_to_stop() -> std::io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut stop = signal(SignalKind::terminate())?;
+    tokio::select! {
+        _ = stop.recv() => Ok(()),
+        result = tokio::signal::ctrl_c() => result,
+    }
 }
 
-/// An older release has to start on a newer database after a rollback, so migrations only add,
-/// and ones this build does not know are fine.
-async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut migrator = sqlx::migrate!();
-    migrator.set_ignore_missing(true);
-    migrator.run(pool).await
+#[cfg(not(unix))]
+async fn told_to_stop() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await
 }
 
 impl App {
-    fn new(config: Config, pool: PgPool) -> Result<Self, Fatal> {
+    fn new(config: Config, db: Db, clock: Clock) -> Result<Self, Fatal> {
         let files = Files::open(&config.media_dir)?;
         Ok(Self {
             memos: files.memos(&config.media_dir)?,
             files,
             config,
-            pool,
+            db,
+            clock,
             changed: Notify::new(),
             job_queued: Notify::new(),
             settings_changed: watch::Sender::new(()),
@@ -139,9 +137,9 @@ impl App {
 }
 
 /// The whole server as a router, and the timer that takes jobs back from lost workers.
-pub fn router(config: Config, pool: PgPool) -> Result<Router, Fatal> {
+pub fn router(config: Config, db: Db, clock: Clock) -> Result<Router, Fatal> {
     let web = config.web_dir.as_deref().map(web::router);
-    let app = Arc::new(App::new(config, pool)?);
+    let app = Arc::new(App::new(config, db, clock)?);
     tokio::spawn(jobs::reclaim_lost(Arc::downgrade(&app)));
 
     let api = Router::new()

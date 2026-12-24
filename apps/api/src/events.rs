@@ -35,7 +35,7 @@ pub(crate) async fn events(
     Extension(author): Extension<Author>,
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let head = store::head(&mut *app.pool.acquire().await?).await?;
+    let head = store::head(&mut *app.db.reader.acquire().await?).await?;
     let cursor = match headers.get("last-event-id") {
         // An id that makes no sense starts over, below.
         Some(id) => id
@@ -101,7 +101,7 @@ impl Feed {
         // Listen before reading, so a change that lands in between still wakes this stream.
         let mut changed = pin!(self.app.changed.notified());
         changed.as_mut().enable();
-        let mut db = self.app.pool.acquire().await?;
+        let mut db = self.app.db.reader.acquire().await?;
         let missed = store::changes_after(&mut db, self.cursor, BATCH).await?;
         drop(db);
         if missed.is_empty() {
@@ -117,7 +117,7 @@ impl Feed {
                     self.ready.extend(event.and_then(Result::ok));
                 }
                 Ok(()) = self.asked.changed() => {
-                    for ask in asks::open(&self.app.pool).await? {
+                    for ask in asks::open(&self.app).await? {
                         if self.asks.insert(ask.id) {
                             let event = Event::default().event("ask").json_data(&ask);
                             self.ready.extend(event.ok());

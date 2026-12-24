@@ -10,10 +10,12 @@ use alm_core::{Author, Fields, Refusal};
 use alm_protocol::{ChangeRequest, ConflictBody, Entities, Entity, Op};
 use serde::Serialize;
 use serde_json::Value;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::App;
 use crate::changes;
+use crate::db::Id;
 use crate::error::ApiError;
 use crate::store::{self, EntityRow};
 
@@ -85,14 +87,14 @@ impl Desk<'_> {
 
     /// Anything an agent may see, even if it is deleted, because its history stays.
     pub(super) async fn check_any(&self, id: Uuid) -> Result<Kind, ApiError> {
-        let entity = store::load_one(&mut *self.app.pool.acquire().await?, id).await?;
+        let entity = store::load_one(&mut *self.app.db.reader.acquire().await?, id).await?;
         let item = Item::try_from(entity.ok_or(ApiError::NotFound)?)?;
         self.check(&item).await?;
         Ok(item.data.kind())
     }
 
     async fn live(&self, id: Uuid, kind: Kind) -> Result<Item, ApiError> {
-        let entity = store::load_one(&mut *self.app.pool.acquire().await?, id).await?;
+        let entity = store::load_one(&mut *self.app.db.reader.acquire().await?, id).await?;
         let entity = entity.filter(|entity| !entity.deleted && entity.kind == kind);
         let gone = || Refusal::new("not_found", format!("ALM has no {kind} with the id {id}."));
         Ok(Item::try_from(entity.ok_or_else(gone)?)?)
@@ -103,13 +105,14 @@ impl Desk<'_> {
         let kinds: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
         let rows: Vec<EntityRow> = sqlx::query_as(
             "select * from entities
-             where project_id = $1 and kind = any($2) and not deleted
-                 and (kind <> 'job' or data ->> 'type' = any($3)) order by id",
+             where project_id = $1 and kind in (select value from json_each($2)) and not deleted
+                 and (kind <> 'job' or data ->> 'type' in (select value from json_each($3)))
+             order by id",
         )
-        .bind(project)
-        .bind(kinds)
-        .bind(JobType::names())
-        .fetch_all(&self.app.pool)
+        .bind(Id(project))
+        .bind(Json(kinds))
+        .bind(Json(JobType::names()))
+        .fetch_all(&self.app.db.reader)
         .await?;
         let items: Result<Vec<Item>, Refusal> = rows
             .into_iter()

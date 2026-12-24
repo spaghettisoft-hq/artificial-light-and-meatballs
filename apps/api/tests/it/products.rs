@@ -1,5 +1,4 @@
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, create, delete, ok, patch, refusal};
@@ -47,8 +46,8 @@ fn new_kit(extra: Value) -> Value {
 }
 
 #[sqlx::test]
-async fn a_product_is_named_by_its_first_version(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_product_is_named_by_its_first_version() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let first = make(&alm, "Whistle-Stop", 1, json!({})).await;
     let other = make(&alm, "ALM", 1, json!({})).await;
@@ -88,8 +87,8 @@ async fn a_product_is_named_by_its_first_version(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_kit_never_takes_its_films_to_another_product_unasked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_kit_never_takes_its_films_to_another_product_unasked() {
+    let alm = Alm::start().await;
     let (film, elsewhere) = (alm.project().await, alm.project().await);
     let first = make(&alm, "Whistle-Stop", 1, json!({})).await;
     let old = make(&alm, "Whistle-Stop", 2, json!({ "previousId": first })).await;
@@ -118,8 +117,8 @@ async fn a_kit_never_takes_its_films_to_another_product_unasked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_undo_follows_a_kit_into_the_product_it_joined(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_undo_follows_a_kit_into_the_product_it_joined() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let old = make(&alm, "Whistle-Stop", 2, json!({})).await;
     let later = make(&alm, "Whistle-Stop", 3, json!({ "productId": old })).await;
@@ -145,8 +144,8 @@ async fn an_undo_follows_a_kit_into_the_product_it_joined(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_product_outlives_its_first_version(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_product_outlives_its_first_version() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let first = make(&alm, "Whistle-Stop", 1, json!({})).await;
     let second = make(&alm, "Whistle-Stop", 2, json!({ "productId": first })).await;
@@ -167,8 +166,8 @@ async fn a_product_outlives_its_first_version(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approved_film_moves_and_keeps_its_kit(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approved_film_moves_and_keeps_its_kit() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let film = story.project;
     let render = asset(&alm, "render.mp4", json!({ "rights": "cleared" })).await;
@@ -216,8 +215,8 @@ async fn an_approved_film_moves_and_keeps_its_kit(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn agents_read_which_product_a_film_is_for(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_read_which_product_a_film_is_for() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let agent = Agent::connect(&alm, "producer").await;
     let read = async || {
@@ -268,8 +267,8 @@ pub(crate) async fn picture(alm: &Alm, name: &str, extra: Value) -> Uuid {
 }
 
 #[sqlx::test]
-async fn an_icon_is_a_picture(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_icon_is_a_picture() {
+    let alm = Alm::start().await;
     let icon = picture(&alm, "icon", json!({})).await;
     let film = asset(&alm, "clip.mp4", json!({})).await;
     let studio = make(&alm, "ALM", 1, json!({ "logoAssetIds": [film] })).await;
@@ -288,8 +287,8 @@ async fn an_icon_is_a_picture(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_icon_changes_no_film(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_icon_changes_no_film() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let film = story.project;
     // Nobody has said that this picture may be used, and a film never shows it.
@@ -323,9 +322,9 @@ async fn an_icon_changes_no_film(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn owner_sends_for_an_icon(pool: PgPool) {
+async fn owner_sends_for_an_icon() {
     const PAGE: &str = "https://whistle-stop.example/press?x=1";
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let studio = make(&alm, "ALM", 1, json!({})).await;
     let mill = make(&alm, "Mill", 1, json!({ "workspace": "private" })).await;
@@ -376,8 +375,8 @@ async fn owner_sends_for_an_icon(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn private_is_a_workspace_like_any_other(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn private_is_a_workspace_like_any_other() {
+    let alm = Alm::start().await;
     // From before, when it was kept apart.
     let marked = json!({ "workspace": "private" });
     let film = alm.project_in("private").await;

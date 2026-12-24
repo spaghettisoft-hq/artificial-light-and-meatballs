@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 
 use alm_api::config::{Bind, Config};
+use alm_api::db::Id;
 use alm_api::grant::Grant;
 use futures_util::future::join_all;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, Story, character_data, create, ok, patch, refusal};
@@ -64,8 +64,8 @@ async fn approved(alm: &Alm, takes: usize, cap: u64) -> (Story, Uuid, Uuid) {
 }
 
 async fn expire_leases(alm: &Alm) {
-    sqlx::query("update job_leases set expires_at = now() - interval '1 second'")
-        .execute(&alm.pool)
+    sqlx::query("update job_leases set expires_at = 0")
+        .execute(&alm.db.writer)
         .await
         .unwrap();
 }
@@ -83,14 +83,15 @@ async fn wait_until(alm: &Alm, id: Uuid, pointer: &str, value: &str) -> Value {
 }
 
 async fn jobs(alm: &Alm, approval: Uuid) -> Vec<(Uuid, Value)> {
-    sqlx::query_as(
+    let jobs: Vec<(Id, Value)> = sqlx::query_as(
         "select id, data from entities
-         where kind = 'job' and data -> 'paid' ->> 'approvalId' = $1 order by id",
+         where kind = 'job' and data ->> '$.paid.approvalId' = $1 order by id",
     )
-    .bind(approval.to_string())
-    .fetch_all(&alm.pool)
+    .bind(Id(approval))
+    .fetch_all(&alm.db.reader)
     .await
-    .unwrap()
+    .unwrap();
+    jobs.into_iter().map(|(Id(id), data)| (id, data)).collect()
 }
 
 async fn takes(alm: &Alm, shot: Uuid) -> Vec<Value> {
@@ -98,15 +99,15 @@ async fn takes(alm: &Alm, shot: Uuid) -> Vec<Value> {
         "select data from entities where kind = 'take' and data ->> 'shotId' = $1
          order by data ->> 'number'",
     )
-    .bind(shot.to_string())
-    .fetch_all(&alm.pool)
+    .bind(Id(shot))
+    .fetch_all(&alm.db.reader)
     .await
     .unwrap()
 }
 
 #[sqlx::test]
-async fn owner_approves_once_and_takes_land_in_place(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn owner_approves_once_and_takes_land_in_place() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let items = [item(shot, "Turn"), item(shot, "Turn slowly")];
@@ -125,7 +126,7 @@ async fn owner_approves_once_and_takes_land_in_place(pool: PgPool) {
     let follows: Vec<Value> = sqlx::query_scalar(
         "select data -> 'input' from entities where data ->> 'type' = 'produce'",
     )
-    .fetch_all(&alm.pool)
+    .fetch_all(&alm.db.reader)
     .await
     .unwrap();
     assert_eq!(
@@ -156,8 +157,8 @@ async fn owner_approves_once_and_takes_land_in_place(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_new_recipe_shares_the_cap_and_a_new_shot_needs_a_new_yes(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_new_recipe_shares_the_cap_and_a_new_shot_needs_a_new_yes() {
+    let alm = Alm::start().await;
     let (story, shot, approval) = approved(&alm, 1, 1000).await;
     let path = format!("/api/approvals/{approval}/jobs");
     let again = quote(&alm, story.project, &[item(shot, "Slower")], 500).await;
@@ -182,8 +183,8 @@ async fn a_new_recipe_shares_the_cap_and_a_new_shot_needs_a_new_yes(pool: PgPool
 }
 
 #[sqlx::test]
-async fn only_owner_decides(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| {
+async fn only_owner_decides() {
+    let alm = Alm::start_with(|config| {
         config.agent_addresses = ["192.0.2.94", "2001:db8::5"]
             .map(|address| address.parse().unwrap())
             .to_vec();
@@ -229,16 +230,16 @@ async fn only_owner_decides(pool: PgPool) {
     // Nor through the way everything else is edited, and not by undoing.
     let raise = json!([patch(approval, 2, json!({ "capCenticredits": 90_000 }))]);
     assert_eq!(alm.refused(raise).await.0, "read_only");
-    let change: Uuid = sqlx::query_scalar("select id from changes order by seq desc limit 1")
-        .fetch_one(&alm.pool)
+    let Id(change) = sqlx::query_scalar("select id from changes order by seq desc limit 1")
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     assert_eq!(refusal(alm.revert(change).await).await.0, "read_only");
 }
 
 #[sqlx::test]
-async fn a_lost_reply_leaves_one_unclear_take_that_keeps_its_credits(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_lost_reply_leaves_one_unclear_take_that_keeps_its_credits() {
+    let alm = Alm::start().await;
     let (_, shot, approval) = approved(&alm, 2, 800).await;
     let provider = Provider::with(&[Mood::LoseReply]);
     let lost = work(&alm, &provider, Dies::Never).await.unwrap();
@@ -269,8 +270,8 @@ async fn a_lost_reply_leaves_one_unclear_take_that_keeps_its_credits(pool: PgPoo
 }
 
 #[sqlx::test]
-async fn an_overcharge_stops_the_provider_everywhere_until_owner_looks(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_overcharge_stops_the_provider_everywhere_until_owner_looks() {
+    let alm = Alm::start().await;
     let (_, _, first) = approved(&alm, 2, 1000).await;
     let (_, _, second) = approved(&alm, 1, 1000).await;
     let provider = Provider::with(&[Mood::Charge(450)]);
@@ -291,8 +292,8 @@ async fn an_overcharge_stops_the_provider_everywhere_until_owner_looks(pool: PgP
 }
 
 #[sqlx::test]
-async fn refunds_and_refusals_are_normal_endings(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn refunds_and_refusals_are_normal_endings() {
+    let alm = Alm::start().await;
     let (_, shot, approval) = approved(&alm, 3, 1200).await;
     let provider = Provider::with(&[Mood::RefuseContent, Mood::Refund, Mood::Charge(350)]);
     for _ in 0..3 {
@@ -314,8 +315,8 @@ async fn refunds_and_refusals_are_normal_endings(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_worker_killed_at_any_step_never_pays_twice(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_worker_killed_at_any_step_never_pays_twice() {
+    let alm = Alm::start().await;
     for (dies, then, sent) in [
         (Dies::BeforeAsking, "reserved", 0),
         (Dies::AfterAsking, "unknown", 0),
@@ -347,17 +348,17 @@ async fn a_worker_killed_at_any_step_never_pays_twice(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approval_that_runs_out_stops_what_was_not_sent(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approval_that_runs_out_stops_what_was_not_sent() {
+    let alm = Alm::start().await;
     let (_, shot, approval) = approved(&alm, 3, 1200).await;
     let provider = Provider::default();
     let sent = work(&alm, &provider, Dies::AfterItsId).await.unwrap();
     sqlx::query(
-        "update entities set data = jsonb_set(data, '{expiresAt}', '\"2020-01-01T00:00:00Z\"')
+        "update entities set data = json_set(data, '$.expiresAt', '2020-01-01T00:00:00Z')
          where id = $1",
     )
-    .bind(approval)
-    .execute(&alm.pool)
+    .bind(Id(approval))
+    .execute(&alm.db.writer)
     .await
     .unwrap();
     wait_until(&alm, approval, "/status", "expired").await;
@@ -376,8 +377,8 @@ async fn an_approval_that_runs_out_stops_what_was_not_sent(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_rules_are_checked_again_right_before_sending(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_rules_are_checked_again_right_before_sending() {
+    let alm = Alm::start().await;
     let (story, shot, approval) = approved(&alm, 2, 800).await;
     let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
     let gail = Uuid::now_v7();
@@ -403,22 +404,18 @@ async fn the_rules_are_checked_again_right_before_sending(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen(pool: PgPool) {
-    let alm = Alm::start(pool.clone()).await;
-    let options = pool.connect_options();
-    let socket = options.get_socket().unwrap().display().to_string();
+async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen() {
+    let alm = Alm::start().await;
     let config = Config {
-        bind: Bind::Unix("/dev/null".into()),
-        database_url: format!(
-            "postgres://alm@localhost/{}?host={socket}",
-            options.get_database().unwrap()
-        ),
+        bind: Bind::Tcp(([127, 0, 0, 1], 0).into()),
+        data_dir: alm.folder.path().join("data"),
         media_dir: alm.folder.path().join("media"),
         web_dir: None,
         login: None,
         agent_addresses: Vec::new(),
         media_cap_bytes: 1,
         claim_wait: Duration::ZERO,
+        sync_pause: None,
         revision: "test".to_owned(),
     };
     let args = |credits: &str| {
@@ -455,8 +452,8 @@ async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_paid_job_has_one_way_to_end(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_paid_job_has_one_way_to_end() {
+    let alm = Alm::start().await;
     approved(&alm, 1, 400).await;
     let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
     let job = claimed["job"]["id"].as_str().unwrap();
@@ -490,9 +487,9 @@ async fn a_paid_job_has_one_way_to_end(pool: PgPool) {
 
 /// Two workers that die at random and a provider in every mood, against the real server.
 #[sqlx::test]
-async fn two_careless_workers_never_pay_twice_or_pass_the_cap(pool: PgPool) {
+async fn two_careless_workers_never_pay_twice_or_pass_the_cap() {
     const CAP: u64 = 4000;
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let (_, _, approval) = approved(&alm, 10, CAP).await;
     let moods = [
         Mood::Charge(300),
@@ -537,9 +534,9 @@ async fn two_careless_workers_never_pay_twice_or_pass_the_cap(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn amounts_have_a_sane_limit(pool: PgPool) {
+async fn amounts_have_a_sane_limit() {
     const MOST: u64 = 100_000_000;
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let id = Uuid::now_v7();
@@ -576,9 +573,9 @@ async fn amounts_have_a_sane_limit(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn letting_a_provider_go_on_wakes_a_waiting_worker(pool: PgPool) {
+async fn letting_a_provider_go_on_wakes_a_waiting_worker() {
     let wait = Duration::from_secs(60);
-    let alm = Alm::start_with(pool, |config| config.claim_wait = wait).await;
+    let alm = Alm::start_with(|config| config.claim_wait = wait).await;
     approved(&alm, 1, 1000).await;
     approved(&alm, 1, 1000).await;
     work(&alm, &Provider::with(&[Mood::Charge(500)]), Dies::Never)
@@ -606,8 +603,8 @@ async fn letting_a_provider_go_on_wakes_a_waiting_worker(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approval_id_means_one_request(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approval_id_means_one_request() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let quote = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
@@ -632,8 +629,8 @@ async fn an_approval_id_means_one_request(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn more_takes_wait_for_the_first_yes(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn more_takes_wait_for_the_first_yes() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let first = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
@@ -645,8 +642,8 @@ async fn more_takes_wait_for_the_first_yes(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_failed_quote_says_so(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_failed_quote_says_so() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let id = Uuid::now_v7();
@@ -706,8 +703,8 @@ async fn arrive(alm: &Alm, claimed: &Value) -> (Value, Value) {
 }
 
 #[sqlx::test]
-async fn a_paid_voice_lands_on_its_line(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_paid_voice_lands_on_its_line() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (approval, claimed) = voiced(&alm, story).await;
     let elsewhere = alm.project().await;
@@ -730,8 +727,8 @@ async fn a_paid_voice_lands_on_its_line(pool: PgPool) {
     assert_eq!((beat.rev, &beat.data["gapFrames"]), (3, &json!(12)));
     assert_eq!(alm.data(approval).await["spentCenticredits"], 50);
     // Placing it is a step of its own, so the director can take that back and keep the money straight.
-    let change: Uuid = sqlx::query_scalar("select id from changes order by seq desc limit 1")
-        .fetch_one(&alm.pool)
+    let Id(change) = sqlx::query_scalar("select id from changes order by seq desc limit 1")
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     ok::<Value>(alm.revert(change).await).await;
@@ -740,9 +737,9 @@ async fn a_paid_voice_lands_on_its_line(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_paid_voice_never_replaces_one_chosen_since(pool: PgPool) {
+async fn a_paid_voice_never_replaces_one_chosen_since() {
     const NEWER: &str = "A newer voice is already there.";
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let chosen = upload(&alm, &file(b"his pick"), b"his pick").await["assetId"].clone();
     let mut scratch = file(b"scratch");
     scratch["origin"] = json!("scratch");
@@ -771,8 +768,8 @@ async fn a_paid_voice_never_replaces_one_chosen_since(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn settling_an_old_voice_never_replaces_a_newer_one(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn settling_an_old_voice_never_replaces_a_newer_one() {
+    let alm = Alm::start().await;
     let chosen = upload(&alm, &file(b"his pick"), b"his pick").await["assetId"].clone();
     let story = alm.story().await;
     let (_, claimed) = voiced(&alm, story).await;
@@ -808,8 +805,8 @@ async fn settling_an_old_voice_never_replaces_a_newer_one(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_paid_voice_never_goes_on_other_words(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_paid_voice_never_goes_on_other_words() {
+    let alm = Alm::start().await;
     for (change, why) in [
         (json!({ "line": "It’s eleven." }), "The line changed first."),
         (json!({ "speaker": "Percy" }), "The line changed first."),
@@ -841,8 +838,8 @@ async fn a_paid_voice_never_goes_on_other_words(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn words_changed_since_the_quote_count_too(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn words_changed_since_the_quote_count_too() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let words = [say(story.beat, "It’s ten p.m.")];
     let quote = quote(&alm, story.project, &words, 50).await;
@@ -859,8 +856,8 @@ async fn words_changed_since_the_quote_count_too(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn voices_and_takes_share_one_approval(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn voices_and_takes_share_one_approval() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let both = [item(shot, "Turn"), say(story.beat, "It’s ten p.m.")];
@@ -903,8 +900,8 @@ async fn voices_and_takes_share_one_approval(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_voice_follows_the_same_rules_before_it_goes_out(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_voice_follows_the_same_rules_before_it_goes_out() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let gail = Uuid::now_v7();
     let ask_for = async |words: &str| {
@@ -936,8 +933,8 @@ async fn a_voice_follows_the_same_rules_before_it_goes_out(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_provider_has_one_job_at_a_time_across_approvals(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_provider_has_one_job_at_a_time_across_approvals() {
+    let alm = Alm::start().await;
     let (story, shot, first) = approved(&alm, 2, 800).await;
     let (_, _, second) = approved(&alm, 1, 400).await;
     let held = async || {
@@ -992,8 +989,8 @@ async fn a_provider_has_one_job_at_a_time_across_approvals(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn one_take_of_a_shot_is_out_however_many_ask_at_once(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn one_take_of_a_shot_is_out_however_many_ask_at_once() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let mut approvals = Vec::new();
@@ -1022,8 +1019,8 @@ async fn one_take_of_a_shot_is_out_however_many_ask_at_once(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_finished_file_is_kept_when_its_cost_is_unclear(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_finished_file_is_kept_when_its_cost_is_unclear() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let both = [item(shot, "Turn"), say(story.beat, "It’s ten p.m.")];
@@ -1094,8 +1091,8 @@ async fn attack(alm: &Alm, project: Uuid, item: Value) -> Result<usize, String> 
 }
 
 #[sqlx::test]
-async fn a_line_linked_to_somebody_blocked_is_refused(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_line_linked_to_somebody_blocked_is_refused() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let gail = Uuid::now_v7();
     alm.change(json!([
@@ -1114,8 +1111,8 @@ async fn a_line_linked_to_somebody_blocked_is_refused(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_voice_for_somebody_blocked_is_refused_by_name(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_voice_for_somebody_blocked_is_refused_by_name() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([
         create(
@@ -1134,8 +1131,8 @@ async fn a_voice_for_somebody_blocked_is_refused_by_name(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_shot_somebody_blocked_speaks_in_is_refused_by_name(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_shot_somebody_blocked_speaks_in_is_refused_by_name() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     alm.change(json!([
@@ -1155,8 +1152,8 @@ async fn a_shot_somebody_blocked_speaks_in_is_refused_by_name(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn somebody_blocked_who_was_left_out_of_the_picture_is_still_refused(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn somebody_blocked_who_was_left_out_of_the_picture_is_still_refused() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let gail = Uuid::now_v7();
@@ -1178,8 +1175,8 @@ async fn somebody_blocked_who_was_left_out_of_the_picture_is_still_refused(pool:
 }
 
 #[sqlx::test]
-async fn an_agent_cannot_spend_an_old_approval_on_somebody_blocked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_cannot_spend_an_old_approval_on_somebody_blocked() {
+    let alm = Alm::start().await;
     let (story, shot, approval) = approved(&alm, 1, 1600).await;
     let provider = Provider::default();
     assert!(work(&alm, &provider, Dies::Never).await.is_some());
@@ -1215,8 +1212,8 @@ async fn an_agent_cannot_spend_an_old_approval_on_somebody_blocked(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn a_quote_remembers_who_was_in_the_shot(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_quote_remembers_who_was_in_the_shot() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let gail = Uuid::now_v7();
@@ -1248,8 +1245,8 @@ async fn a_quote_remembers_who_was_in_the_shot(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn somebody_blocked_after_the_yes_stays_here(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn somebody_blocked_after_the_yes_stays_here() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let gail = Uuid::now_v7();
@@ -1275,8 +1272,8 @@ async fn somebody_blocked_after_the_yes_stays_here(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_public_export_finds_an_unsigned_parody_by_name(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_public_export_finds_an_unsigned_parody_by_name() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let cut = Uuid::now_v7();
     let mut line = crate::harness::beat_data(story.scene, "Vote for me.");
@@ -1314,7 +1311,7 @@ async fn a_public_export_finds_an_unsigned_parody_by_name(pool: PgPool) {
 
 /// Every way a script may write somebody, and names that are somebody else.
 #[sqlx::test]
-async fn however_a_script_spells_somebody_blocked_they_stay_here(pool: PgPool) {
+async fn however_a_script_spells_somebody_blocked_they_stay_here() {
     const THEM: &[(&str, &[&str])] = &[
         (
             "Gail",
@@ -1375,7 +1372,7 @@ async fn however_a_script_spells_somebody_blocked_they_stay_here(pool: PgPool) {
         ("Gail Weathers", &["Gail Smith"]),
         ("The Mayor", &["The Director", "The"]),
     ];
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let blocked = Uuid::now_v7();
     let person = character_data("Gail", "blocked");
@@ -1422,8 +1419,8 @@ async fn however_a_script_spells_somebody_blocked_they_stay_here(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_line_that_only_names_somebody_blocked_says_how_to_fix_it(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_line_that_only_names_somebody_blocked_says_how_to_fix_it() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let elsewhere = alm.project().await;
@@ -1477,8 +1474,8 @@ async fn a_line_that_only_names_somebody_blocked_says_how_to_fix_it(pool: PgPool
 }
 
 #[sqlx::test]
-async fn whoever_was_in_a_quote_is_checked_when_owner_says_yes(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn whoever_was_in_a_quote_is_checked_when_owner_says_yes() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (shot, other) = (alm.shot(story).await, alm.shot(story).await);
     let gail = Uuid::now_v7();
@@ -1590,8 +1587,8 @@ fn unsettled() -> (String, String) {
 }
 
 #[sqlx::test]
-async fn a_shot_with_an_unclear_take_gets_no_price(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_shot_with_an_unclear_take_gets_no_price() {
+    let alm = Alm::start().await;
     let mut shots = Unclear::start(&alm).await;
     shots.lose(&alm).await;
     let project = shots.story.project;
@@ -1614,8 +1611,8 @@ async fn a_shot_with_an_unclear_take_gets_no_price(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_line_with_an_unclear_voice_gets_no_price(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_line_with_an_unclear_voice_gets_no_price() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (_, claimed) = voiced(&alm, story).await;
     let step = json!({ "type": "unclear", "error": "The answer got lost." });
@@ -1640,8 +1637,8 @@ async fn standing(alm: &Alm, approval: Uuid, shot: Uuid) -> (Value, Value) {
 }
 
 #[sqlx::test]
-async fn asking_leaves_out_a_shot_with_an_unclear_take(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn asking_leaves_out_a_shot_with_an_unclear_take() {
+    let alm = Alm::start().await;
     let mut shots = Unclear::start(&alm).await;
     let project = shots.story.project;
     let (window, street) = (item(shots.window, "Again"), item(shots.street, "Walk"));
@@ -1676,8 +1673,8 @@ async fn asking_leaves_out_a_shot_with_an_unclear_take(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_yes_leaves_out_a_shot_with_an_unclear_take(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_yes_leaves_out_a_shot_with_an_unclear_take() {
+    let alm = Alm::start().await;
     let mut shots = Unclear::start(&alm).await;
     let project = shots.story.project;
     let (window, street) = (item(shots.window, "Again"), item(shots.street, "Walk"));
@@ -1700,8 +1697,8 @@ async fn a_yes_leaves_out_a_shot_with_an_unclear_take(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_second_take_waits_until_the_first_ones_cost_is_settled(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_second_take_waits_until_the_first_ones_cost_is_settled() {
+    let alm = Alm::start().await;
     let mut shots = Unclear::start(&alm).await;
     let project = shots.story.project;
     let takes = [
@@ -1726,8 +1723,8 @@ async fn a_second_take_waits_until_the_first_ones_cost_is_settled(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_take_at_another_provider_is_not_sent_either(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_take_at_another_provider_is_not_sent_either() {
+    let alm = Alm::start().await;
     let mut shots = Unclear::start(&alm).await;
     let project = shots.story.project;
     let mut elsewhere = item(shots.window, "Turn");

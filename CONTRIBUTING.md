@@ -6,7 +6,7 @@ Bug reports, ideas and pull requests are welcome. For anything larger than a fix
 
 ## Set up
 
-With [mise](https://mise.jdx.dev), `mise install` gets Node, `cargo-deny` and `gitleaks`. You still need Rust through [rustup](https://rustup.rs), Postgres 18 and FFmpeg (`ffmpeg-full` on macOS, see below). `mise run check-fast` is the check to run while you work, and `mise run check` the one before a pull request.
+With [mise](https://mise.jdx.dev), `mise install` gets Node, `cargo-deny` and `gitleaks`. You still need Rust through [rustup](https://rustup.rs), a C compiler and FFmpeg (`ffmpeg-full` on macOS, see below). `mise run check-fast` is the check to run while you work, and `mise run check` the one before a pull request.
 
 Without mise:
 
@@ -14,7 +14,7 @@ Without mise:
 | --- | --- |
 | Rust, through [rustup](https://rustup.rs) | `rust-toolchain.toml` picks the version |
 | Node 24.18 or a newer 24 | The web app, the worker and all scripts |
-| Postgres 18 | The API and its tests, until M1. Nothing has to run: the tests start a private one. If they don't find it, set `ALM_POSTGRES_BIN` to its `bin` folder |
+| A C compiler, such as Xcode's command line tools on macOS or `cc` on Linux | SQLite, which is built into the API. There is no database to install |
 | FFmpeg and FFprobe, with `libx264`, `libwebp`, `zscale` and `drawtext` | The worker, on the `PATH` or in `ALM_FFMPEG_DIR` |
 
 On macOS, install FFmpeg with `brew install ffmpeg-full`. The plain `ffmpeg` formula leaves out parts that ALM needs (`zscale`, `drawtext` and `libwebp`, beside `libx264`). Homebrew doesn't link it, so put it on your `PATH`:
@@ -31,7 +31,7 @@ node scripts/check-public-hygiene.mjs --working-tree
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --lib --bins --locked
-node scripts/throwaway-postgres.mjs cargo test --workspace --locked --test it
+cargo test --workspace --locked --test it
 npm --prefix apps/web run typecheck && npm --prefix apps/web test
 npm --prefix apps/worker run typecheck && npm --prefix apps/worker test
 ```

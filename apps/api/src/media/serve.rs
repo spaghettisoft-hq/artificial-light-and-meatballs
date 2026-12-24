@@ -8,6 +8,7 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
+use crate::db::{At, Id};
 use crate::error::ApiError;
 use crate::{App, Shared};
 
@@ -25,23 +26,25 @@ pub(crate) async fn serve(
 ) -> Result<Response, ApiError> {
     let sha = Sha256Hex::try_from(sha).map_err(|_error| ApiError::NotFound)?;
     let (mime, silent_only, is_old_copy): (String, bool, bool) = sqlx::query_as(
+        // The second question looks at every file there is, so it only follows a yes to the first.
         "select mime, exists (
-             select from entities
+             select 1 from entities
              where kind = 'asset' and data ->> 'sha256' = $1 and data -> 'silentOnly' = 'true'
-         ), exists (
-             select from entities as asset join revisions on entity_id = asset.id
-             where kind = 'asset' and asset.data -> 'silentOnly' = 'true'
-                 and jsonb_path_query_array(revisions.data, '$.derived.*') ? $1
-         ) and not exists (
-             select from entities
+         ), case when exists (
+             select 1 from entities as asset
+                 join revisions on entity_id = asset.id
+                 join json_each(revisions.data, '$.derived') as copy
+             where kind = 'asset' and asset.data -> 'silentOnly' = 'true' and copy.value = $1
+         ) then not exists (
+             select 1 from entities
              where kind = 'asset' and (not deleted or data -> 'silentOnly' = 'true')
                  and (data ->> 'sha256' = $1
-                     or jsonb_path_query_array(data, '$.derived.*') ? $1)
-         )
+                     or $1 in (select value from json_each(data, '$.derived')))
+         ) else false end
          from blobs where sha256 = $1",
     )
     .bind(sha.as_str())
-    .fetch_optional(&app.pool)
+    .fetch_optional(&app.db.reader)
     .await?
     .ok_or(ApiError::NotFound)?;
     let for_worker = silent_only && holds_derive_lease(&app, request.headers(), &sha).await?;
@@ -103,17 +106,18 @@ async fn holds_derive_lease(
     };
     sqlx::query_scalar(
         "select exists (
-             select from job_leases
+             select 1 from job_leases
              join entities as job on job.id = job_id
-             join entities as asset on asset.id::text = job.data #>> '{input,assetId}'
-             where lease = $1 and expires_at > clock_timestamp()
+             join entities as asset on asset.id = job.data ->> '$.input.assetId'
+             where lease = $1 and expires_at > $3
                and job.data ->> 'type' = 'derive' and job.data ->> 'status' = 'running'
                and asset.kind = 'asset' and asset.data ->> 'sha256' = $2
          )",
     )
-    .bind(lease)
+    .bind(Id(lease))
     .bind(sha.as_str())
-    .fetch_one(&app.pool)
+    .bind(At(app.clock.now()))
+    .fetch_one(&app.db.reader)
     .await
 }
 

@@ -43,7 +43,7 @@ test("two stacks run at once and each cleans up only itself", async (t) => {
 
   assert.equal(await first.stop(), 0);
   for (const pid of Object.values(first.pids)) assert.equal(isRunning(pid), false);
-  assert.equal(existsSync(first.mediaDir), false);
+  for (const folder of [first.dataDir, first.mediaDir]) assert.equal(existsSync(folder), false);
   assert.deepEqual(await titles(second), ["Nine O’Clock Noodles", "The Last Fork"]);
 
   assert.equal(await second.stop(), 0);

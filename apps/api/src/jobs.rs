@@ -22,18 +22,21 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
+use sqlx::types::Json as Jsonb;
+use time::OffsetDateTime;
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::access::ByHand;
+use crate::db::{At, Id, uuids};
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
 use crate::{
     App, Shared, access, changes, drawing, making, media, policy, settings, spending, splicey,
 };
 
-const LEASE_SECONDS: f64 = 60.0;
+const LEASE: Duration = Duration::from_secs(60);
 
 /// `POST /api/jobs`
 pub(crate) async fn create(
@@ -105,11 +108,15 @@ pub(crate) async fn start(
 }
 
 /// Keeps the map of his screen for the worker, and lets go of those from long ago.
-async fn keep_map(db: &mut PgConnection, job: Uuid, map: Option<Value>) -> Result<(), sqlx::Error> {
+async fn keep_map(
+    db: &mut SqliteConnection,
+    job: Uuid,
+    map: Option<Value>,
+) -> Result<(), sqlx::Error> {
     let Some(map) = map else { return Ok(()) };
     sqlx::query("insert into job_maps (job_id, map) values ($1, $2)")
-        .bind(job)
-        .bind(sqlx::types::Json(map))
+        .bind(Id(job))
+        .bind(Jsonb(map))
         .execute(&mut *db)
         .await?;
     sqlx::query(
@@ -167,19 +174,19 @@ pub(crate) async fn stop_run(
     Path(run): Path<Uuid>,
 ) -> Result<Json<Entities>, ApiError> {
     let mut write = Write::begin(&app).await?;
-    let going: Vec<Uuid> = sqlx::query_scalar(
+    let going: Vec<Id> = sqlx::query_scalar(
         "select id from entities
-         where kind = 'job' and data -> 'input' ->> 'run' = $1
+         where kind = 'job' and data ->> '$.input.run' = $1
              and data ->> 'status' in ('queued', 'running') and data -> 'paid' is null
-             and data ->> 'type' = any($2)
+             and data ->> 'type' in (select value from json_each($2))
          order by id",
     )
-    .bind(run.to_string())
-    .bind(JobType::names())
+    .bind(Id(run))
+    .bind(Jsonb(JobType::names()))
     .fetch_all(&mut *write.tx)
     .await?;
     let mut entities = Vec::with_capacity(going.len());
-    for id in going {
+    for Id(id) in going {
         entities.extend(step_all(&mut write, id, "Stopped a job", &author, Job::cancel).await?);
     }
     let seq = store::head(&mut write.tx).await?;
@@ -205,16 +212,16 @@ pub(crate) async fn cancel(
 }
 
 /// A job that ended as stopped is what says that its run is over.
-async fn check_run(db: &mut PgConnection, input: &Fields) -> Result<(), ApiError> {
+async fn check_run(db: &mut SqliteConnection, input: &Fields) -> Result<(), ApiError> {
     let Some(run) = input.get("run") else {
         return Ok(());
     };
     let is_stopped: bool = sqlx::query_scalar(
-        "select exists (select from entities
-             where kind = 'job' and data -> 'input' -> 'run' = $1
+        "select exists (select 1 from entities
+             where kind = 'job' and data -> '$.input.run' = $1
                  and data ->> 'status' = 'cancelled')",
     )
-    .bind(run)
+    .bind(Jsonb(run))
     .fetch_one(db)
     .await?;
     if is_stopped {
@@ -226,11 +233,13 @@ async fn check_run(db: &mut PgConnection, input: &Fields) -> Result<(), ApiError
 /// Whether this job may start now.
 async fn check(
     app: &App,
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     author: &Author,
     (request, lease): (&JobRequest, Option<Uuid>),
 ) -> Result<(), ApiError> {
-    let turn = splicey::turn_of(db, lease).await?.unwrap_or_default();
+    let turn = splicey::turn_of(db, app.clock.now(), lease)
+        .await?
+        .unwrap_or_default();
     if SpliceyInput::is_for(request.r#type, &request.input) {
         check_shown(db, &request.input).await?;
     }
@@ -268,7 +277,7 @@ fn take_map(request: &mut JobRequest) -> Result<Option<Value>, Refusal> {
 }
 
 /// What he shows Splicey has to be a picture that is there.
-async fn check_shown(db: &mut PgConnection, input: &Fields) -> Result<(), ApiError> {
+async fn check_shown(db: &mut SqliteConnection, input: &Fields) -> Result<(), ApiError> {
     let said = SpliceyInput::read(input, None)?;
     let shown = store::load(db, &said.context.pictures).await?;
     let is_picture = |id| {
@@ -296,7 +305,7 @@ async fn check_phrase(app: &App, request: &JobRequest) -> Result<(), ApiError> {
 /// Only the director says where to look, because an agent may repeat an address that a page told it. The
 /// kit has to be there, in no other project than the job.
 async fn check_icon(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     author: &Author,
     request: &JobRequest,
 ) -> Result<(), ApiError> {
@@ -315,7 +324,7 @@ async fn check_icon(
 }
 
 pub(crate) async fn live_project(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Uuid,
 ) -> Result<alm_core::data::Project, ApiError> {
     let gone = || Refusal::new("bad_reference", "That project isn't in ALM any more.");
@@ -398,13 +407,14 @@ pub(crate) async fn claim(
 async fn next_ready(app: &App, types: &[JobType]) -> Result<Option<Duration>, sqlx::Error> {
     let types: Vec<&str> = types.iter().map(|wanted| wanted.name()).collect();
     let seconds: Option<f64> = sqlx::query_scalar(
-        "select extract(epoch from min((data ->> 'notBefore')::timestamptz) - clock_timestamp())::float8
-         from entities
-         where kind = 'job' and not deleted and data ->> 'status' = 'queued' and data ->> 'type' = any($1)
-             and (data ->> 'notBefore')::timestamptz > clock_timestamp()",
+        "select min(unixepoch(data ->> 'notBefore', 'subsec')) - $2 / 1e6 from entities
+         where kind = 'job' and not deleted and data ->> 'status' = 'queued'
+             and data ->> 'type' in (select value from json_each($1))
+             and unixepoch(data ->> 'notBefore', 'subsec') * 1e6 > $2",
     )
-    .bind(types)
-    .fetch_one(&app.pool)
+    .bind(Jsonb(types))
+    .bind(At(app.clock.now()))
+    .fetch_one(&app.db.reader)
     .await?;
     // A moment more, so that it is ready when it is looked for.
     Ok(
@@ -420,7 +430,8 @@ async fn try_claim(app: &App, request: &ClaimRequest) -> Result<Option<Claim>, A
     let mut write = Write::begin(app).await?;
     let worker = Author::agent(&request.worker);
     let claim = loop {
-        let Some(id) = next_job(&mut write.tx, &request.types).await? else {
+        let now = write.now();
+        let Some(id) = next_job(&mut write.tx, now, &request.types).await? else {
             break None;
         };
         let (entity, job) = load_job(&mut write.tx, id).await?;
@@ -428,7 +439,9 @@ async fn try_claim(app: &App, request: &ClaimRequest) -> Result<Option<Claim>, A
         let started = step(&mut write, id, "Started a job", &worker, Job::start).await?;
         match allowed {
             Ok(()) => {
-                let lease = lend(&mut write.tx, id, &request.worker).await?;
+                // The jobs that were refused first take nothing from this one's time.
+                let now = write.now();
+                let lease = lend(&mut write.tx, now, id, &request.worker).await?;
                 let mut job = started;
                 put_map_back(&mut write.tx, &mut job).await?;
                 break Some(Claim { lease, job });
@@ -442,10 +455,10 @@ async fn try_claim(app: &App, request: &ClaimRequest) -> Result<Option<Claim>, A
 }
 
 /// Gives the worker the map where the page had put it.
-async fn put_map_back(db: &mut PgConnection, job: &mut Entity) -> Result<(), sqlx::Error> {
-    let map: Option<sqlx::types::Json<Value>> =
+async fn put_map_back(db: &mut SqliteConnection, job: &mut Entity) -> Result<(), sqlx::Error> {
+    let map: Option<Jsonb<Value>> =
         sqlx::query_scalar("select map from job_maps where job_id = $1")
-            .bind(job.id)
+            .bind(Id(job.id))
             .fetch_optional(db)
             .await?;
     let context = job.data.get_mut("input");
@@ -457,7 +470,11 @@ async fn put_map_back(db: &mut PgConnection, job: &mut Entity) -> Result<(), sql
 }
 
 /// Whether a job may still go out. One that is out already has to be followed up, whatever the rules say.
-async fn may_go(db: &mut PgConnection, project: Option<Uuid>, job: &Job) -> Result<(), ApiError> {
+async fn may_go(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    job: &Job,
+) -> Result<(), ApiError> {
     let paid = job.paid.as_ref();
     if paid.is_some_and(|paid| paid.state == PaidState::Submitted) {
         return Ok(());
@@ -474,25 +491,31 @@ async fn may_go(db: &mut PgConnection, project: Option<Uuid>, job: &Job) -> Resu
 
 /// A paid job is ready once its credits are set aside, or when the provider has it already and
 /// somebody has to follow up.
-async fn next_job(db: &mut PgConnection, types: &[JobType]) -> Result<Option<Uuid>, sqlx::Error> {
+async fn next_job(
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
+    types: &[JobType],
+) -> Result<Option<Uuid>, sqlx::Error> {
     let types: Vec<&str> = types.iter().map(|wanted| wanted.name()).collect();
-    sqlx::query_scalar(
+    let next: Option<Id> = sqlx::query_scalar(
         "select id from entities as job
-         where kind = 'job' and data ->> 'status' = 'queued' and data ->> 'type' = any($1)
-             and coalesce((data ->> 'notBefore')::timestamptz <= clock_timestamp(), true)
+         where kind = 'job' and data ->> 'status' = 'queued'
+             and data ->> 'type' in (select value from json_each($1))
+             and coalesce(unixepoch(data ->> 'notBefore', 'subsec') * 1e6 <= $2, true)
              and (data -> 'paid' is null
-                 or data -> 'paid' ->> 'state' = 'submitted'
-                 or data -> 'paid' ->> 'state' = 'reserved' and not exists (
-                     select from entities as other
+                 or data ->> '$.paid.state' = 'submitted'
+                 or data ->> '$.paid.state' = 'reserved' and not exists (
+                     select 1 from entities as other
                      where other.kind = 'job' and other.data -> 'paid' is not null
-                         and other.data -> 'paid' -> 'stoppedProvider' = 'true'
-                         and other.data -> 'paid' ->> 'provider'
-                             = job.data -> 'paid' ->> 'provider'))
+                         and other.data -> '$.paid.stoppedProvider' = 'true'
+                         and other.data ->> '$.paid.provider' = job.data ->> '$.paid.provider'))
          order by id limit 1",
     )
-    .bind(types)
+    .bind(Jsonb(types))
+    .bind(At(now))
     .fetch_optional(db)
-    .await
+    .await?;
+    Ok(next.map(Uuid::from))
 }
 
 /// Ends a job that the rules stopped after it was queued.
@@ -514,34 +537,42 @@ async fn refuse(
     Ok(())
 }
 
-async fn lend(db: &mut PgConnection, id: Uuid, worker: &str) -> Result<Uuid, sqlx::Error> {
+async fn lend(
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
+    id: Uuid,
+    worker: &str,
+) -> Result<Uuid, sqlx::Error> {
     let lease = Uuid::now_v7();
     sqlx::query(
         "insert into job_leases (job_id, lease, worker, expires_at)
-         values ($1, $2, $3, clock_timestamp() + make_interval(secs => $4))
+         values ($1, $2, $3, $4)
          on conflict (job_id) do update set
              lease = excluded.lease, worker = excluded.worker, expires_at = excluded.expires_at",
     )
-    .bind(id)
-    .bind(lease)
+    .bind(Id(id))
+    .bind(Id(lease))
     .bind(worker)
-    .bind(LEASE_SECONDS)
+    .bind(At(now + LEASE))
     .execute(db)
     .await?;
     Ok(lease)
 }
 
 /// Keeps a job with the worker that holds it, or says that it has gone.
-pub(crate) async fn renew(db: &mut PgConnection, id: Uuid, lease: Uuid) -> Result<(), ApiError> {
-    let renewed = sqlx::query(
-        "update job_leases set expires_at = clock_timestamp() + make_interval(secs => $3)
-         where job_id = $1 and lease = $2",
-    )
-    .bind(id)
-    .bind(lease)
-    .bind(LEASE_SECONDS)
-    .execute(db)
-    .await?;
+pub(crate) async fn renew(
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
+    id: Uuid,
+    lease: Uuid,
+) -> Result<(), ApiError> {
+    let renewed =
+        sqlx::query("update job_leases set expires_at = $3 where job_id = $1 and lease = $2")
+            .bind(Id(id))
+            .bind(Id(lease))
+            .bind(At(now + LEASE))
+            .execute(db)
+            .await?;
     if renewed.rows_affected() == 0 {
         return Err(ApiError::LeaseLost);
     }
@@ -556,7 +587,8 @@ pub(crate) async fn report(
     Body(report): Body<JobReport>,
 ) -> Result<Json<Entity>, ApiError> {
     let mut write = Write::begin(&app).await?;
-    renew(&mut write.tx, id, report.lease).await?;
+    let now = write.now();
+    renew(&mut write.tx, now, id, report.lease).await?;
     let (entity, job) = load_job(&mut write.tx, id).await?;
     check_report(&job, &report)?;
     let outcome = match report.status {
@@ -607,13 +639,14 @@ pub(crate) async fn said(
     Body(request): Body<SaidRequest>,
 ) -> Result<StatusCode, ApiError> {
     let is_theirs: bool = sqlx::query_scalar(
-        "select exists (select from job_leases join entities on id = job_id
-             where job_id = $1 and lease = $2 and expires_at > clock_timestamp()
+        "select exists (select 1 from job_leases join entities on id = job_id
+             where job_id = $1 and lease = $2 and expires_at > $3
                  and data ->> 'status' = 'running')",
     )
-    .bind(id)
-    .bind(request.lease)
-    .fetch_one(&app.pool)
+    .bind(Id(id))
+    .bind(Id(request.lease))
+    .bind(At(app.clock.now()))
+    .fetch_one(&app.db.reader)
     .await?;
     if !is_theirs {
         return Err(ApiError::LeaseLost);
@@ -638,8 +671,8 @@ pub(crate) async fn pictures(
     Path(id): Path<Uuid>,
     Body(request): Body<PicturesRequest>,
 ) -> Result<Json<Pictures>, ApiError> {
-    let mut db = app.pool.begin().await?;
-    renew(&mut db, id, request.lease).await?;
+    let mut db = app.db.begin().await?;
+    renew(&mut db, app.clock.now(), id, request.lease).await?;
     let (entity, job) = load_job(&mut db, id).await?;
     let makes = matches!(
         job.r#type,
@@ -678,7 +711,7 @@ pub(crate) async fn pictures(
 
 /// Whether a picture may leave with a job, as if the job had named it from the start.
 async fn may_go_along(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     job: &Job,
     picture: Uuid,
@@ -728,24 +761,26 @@ pub(crate) async fn reclaim_lost(app: Weak<App>) {
 
 async fn reclaim(app: &Arc<App>) -> Result<(), ApiError> {
     const LOST: &str = "select id from entities join job_leases on job_id = id
-        where kind = 'job' and data ->> 'status' = 'running' and expires_at < clock_timestamp()
-            and data ->> 'type' = any($1)";
+        where kind = 'job' and data ->> 'status' = 'running' and expires_at < $2
+            and data ->> 'type' in (select value from json_each($1))";
     // Look without the lock first, because there is nearly always nothing to do.
-    let lost: Vec<Uuid> = sqlx::query_scalar(LOST)
-        .bind(JobType::names())
-        .fetch_all(&app.pool)
+    let lost: Vec<Id> = sqlx::query_scalar(LOST)
+        .bind(Jsonb(JobType::names()))
+        .bind(At(app.clock.now()))
+        .fetch_all(&app.db.reader)
         .await?;
     if lost.is_empty() {
         return Ok(());
     }
     let mut write = Write::begin(app).await?;
-    let lost: Vec<Uuid> = sqlx::query_scalar(LOST)
-        .bind(JobType::names())
+    let lost: Vec<Id> = sqlx::query_scalar(LOST)
+        .bind(Jsonb(JobType::names()))
+        .bind(At(write.now()))
         .fetch_all(&mut *write.tx)
         .await?;
-    for id in lost {
+    for Id(id) in lost {
         sqlx::query("delete from job_leases where job_id = $1")
-            .bind(id)
+            .bind(Id(id))
             .execute(&mut *write.tx)
             .await?;
         let system = Author::system("ALM");
@@ -766,7 +801,10 @@ async fn reclaim(app: &Arc<App>) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(crate) async fn load_job(db: &mut PgConnection, id: Uuid) -> Result<(Entity, Job), ApiError> {
+pub(crate) async fn load_job(
+    db: &mut SqliteConnection,
+    id: Uuid,
+) -> Result<(Entity, Job), ApiError> {
     let entity = store::load_one(db, id).await?.ok_or(ApiError::NotFound)?;
     let Data::Job(job) = Data::parse(entity.kind, entity.data.clone())? else {
         return Err(ApiError::NotFound);
@@ -819,7 +857,7 @@ async fn step_all(
 /// The drafts, or the script, nobody goes on with after their job was stopped. Otherwise they look like they are
 /// still being written, for ever.
 async fn stopped_drafts(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     job: &Job,
 ) -> Result<Vec<Snapshot>, ApiError> {
@@ -827,15 +865,16 @@ async fn stopped_drafts(
     {
         return Ok(Vec::new());
     }
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let ids = sqlx::query_scalar(
         "select id from entities
          where kind = 'pitch' and project_id = $1 and not deleted
              and data -> 'round' = $2 and data ->> 'status' = 'writing'",
     )
-    .bind(project)
-    .bind(job.input.get("round"))
+    .bind(project.map(Id))
+    .bind(job.input.get("round").map(Jsonb))
     .fetch_all(&mut *db)
     .await?;
+    let ids: Vec<Uuid> = uuids(ids);
     let mut stopped = Vec::with_capacity(ids.len());
     for stored in store::load(db, &ids).await?.into_values() {
         let Data::Pitch(mut pitch) = Data::parse(stored.kind, stored.data.clone())? else {

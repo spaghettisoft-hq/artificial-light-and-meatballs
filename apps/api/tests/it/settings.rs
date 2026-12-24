@@ -4,7 +4,6 @@ use alm_protocol::Entities;
 use futures_util::future::join_all;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::events::Events;
@@ -49,8 +48,8 @@ fn status(says: &str, at: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn two_devices_set_different_things_and_both_stay(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn two_devices_set_different_things_and_both_stay() {
+    let alm = Alm::start().await;
     let first = json!({ "settings": defaults(), "models": [], "chatgpt": null });
     assert_eq!(now(&alm).await, first);
 
@@ -87,8 +86,8 @@ async fn two_devices_set_different_things_and_both_stay(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_row_that_cannot_be_read_means_the_defaults(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_row_that_cannot_be_read_means_the_defaults() {
+    let alm = Alm::start().await;
     for (chosen, worker) in [
         ("5", "\"what\""),
         ("null", "null"),
@@ -98,12 +97,12 @@ async fn a_row_that_cannot_be_read_means_the_defaults(pool: PgPool) {
         ),
     ] {
         sqlx::query(
-            "insert into settings (chosen, worker) values ($1::jsonb, $2::jsonb)
-             on conflict (only_one) do update set chosen = $1::jsonb, worker = $2::jsonb",
+            "insert into settings (chosen, worker) values ($1, $2)
+             on conflict (only_one) do update set chosen = $1, worker = $2",
         )
         .bind(chosen)
         .bind(worker)
-        .execute(&alm.pool)
+        .execute(&alm.db.writer)
         .await
         .unwrap();
         let read = json!({ "settings": defaults(), "models": [], "chatgpt": null });
@@ -117,7 +116,7 @@ async fn a_row_that_cannot_be_read_means_the_defaults(pool: PgPool) {
     // A choice can still be made, and what a newer release wrote stays for it.
     ok::<Value>(set(&alm, json!({ "editor": "openai" })).await).await;
     let chosen: Value = sqlx::query_scalar("select chosen from settings")
-        .fetch_one(&alm.pool)
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     let wanted = json!({ "editor": "openai", "writers": "all", "sparkle": true });
@@ -125,8 +124,8 @@ async fn a_row_that_cannot_be_read_means_the_defaults(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn other_devices_hear_of_it_once(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn other_devices_hear_of_it_once() {
+    let alm = Alm::start().await;
     alm.project().await;
     let mut device = Events::open(&alm, 0).await;
     device.change().await;
@@ -172,8 +171,8 @@ fn pitch(project: Uuid, run: Option<Uuid>) -> Value {
 }
 
 #[sqlx::test]
-async fn a_running_film_goes_on_as_it_began(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_running_film_goes_on_as_it_began() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (project, shot) = (story.project, alm.shot(story).await);
     let run = Uuid::now_v7();
@@ -227,10 +226,10 @@ async fn a_running_film_goes_on_as_it_began(pool: PgPool) {
     let ask = json!({ "projectId": project, "type": "pitch", "input": input });
     agent.ok("start_job", ask).await;
     let theirs: Value = sqlx::query_scalar(
-        "select data #> '{input,settings}' from entities
-         where kind = 'job' and data #> '{input,round}' = '2'",
+        "select data -> '$.input.settings' from entities
+         where kind = 'job' and data ->> '$.input.round' = 2",
     )
-    .fetch_one(&alm.pool)
+    .fetch_one(&alm.db.reader)
     .await
     .unwrap();
     assert_eq!(theirs, kept(new["settings"].clone()));
@@ -243,8 +242,8 @@ async fn a_running_film_goes_on_as_it_began(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn no_other_job_vouches_for_made_up_settings(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn no_other_job_vouches_for_made_up_settings() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let run = Uuid::now_v7();
     let mut made_up = kept(defaults());
@@ -259,11 +258,11 @@ async fn no_other_job_vouches_for_made_up_settings(pool: PgPool) {
     crew["input"].as_object_mut().unwrap().remove("settings");
     ok::<Entities>(alm.post_as("scout", "/api/jobs", &crew).await).await;
     sqlx::query(
-        "update entities set data = jsonb_set(data, '{input,settings}', $1)
+        "update entities set data = json_set(data, '$.input.settings', json($1))
          where data ->> 'type' = 'crew'",
     )
     .bind(&made_up)
-    .execute(&alm.pool)
+    .execute(&alm.db.writer)
     .await
     .unwrap();
     let mut job = pitch(project, Some(run));

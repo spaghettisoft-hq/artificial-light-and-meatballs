@@ -1,9 +1,9 @@
 //! What the director says to Splicey, who works on the whole studio.
 
+use alm_api::db::Id;
 use alm_protocol::Entities;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::drawing::picture;
@@ -35,8 +35,8 @@ async fn ask(alm: &Alm, job: &Value) -> Response {
 }
 
 #[sqlx::test]
-async fn he_hears_owner_and_sees_the_screen_of_any_film(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn he_hears_owner_and_sees_the_screen_of_any_film() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let blocked = Uuid::now_v7();
     let data = character_data("Neighbor", "blocked");
@@ -68,8 +68,8 @@ async fn he_hears_owner_and_sees_the_screen_of_any_film(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_owner_talks_to_him(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| {
+async fn only_owner_talks_to_him() {
+    let alm = Alm::start_with(|config| {
         config.agent_addresses = vec!["192.0.2.94".parse().unwrap()];
     })
     .await;
@@ -91,8 +91,8 @@ async fn only_owner_talks_to_him(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn he_only_looks_at_pictures_that_may_go(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn he_only_looks_at_pictures_that_may_go() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let blocked = asset(
         &alm,
@@ -122,8 +122,8 @@ async fn he_only_looks_at_pictures_that_may_go(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn his_words_reach_the_page_as_they_come(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn his_words_reach_the_page_as_they_come() {
+    let alm = Alm::start().await;
     let turn = job(None, said("Hello?", &[]));
     ok::<Entities>(ask(&alm, &turn).await).await;
     let claimed = claim(&alm, "mini", &["crew"]).await.unwrap();
@@ -169,8 +169,8 @@ async fn his_words_reach_the_page_as_they_come(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_page_that_loads_gets_the_newest_of_the_conversation(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_page_that_loads_gets_the_newest_of_the_conversation() {
+    let alm = Alm::start().await;
     let turns = async || {
         let all = alm.sync("scope=studio").await.entities;
         let said = all
@@ -216,8 +216,8 @@ async fn turn(alm: &Alm, pictures: &[Uuid]) -> (Uuid, Value) {
 }
 
 #[sqlx::test]
-async fn he_uses_what_owner_pasted_and_nothing_else_of_his(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn he_uses_what_owner_pasted_and_nothing_else_of_his() {
+    let alm = Alm::start().await;
     let (elon, new) = (Uuid::now_v7(), Uuid::now_v7());
     let mut mockup = character_data("New", "fictional");
     mockup["stage"] = json!("mockup");
@@ -251,8 +251,8 @@ async fn he_uses_what_owner_pasted_and_nothing_else_of_his(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn what_the_page_did_for_him_goes_with_it(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn what_the_page_did_for_him_goes_with_it() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let status = |rev, status: &str| json!([patch(story.scene, rev, json!({ "status": status }))]);
     alm.change(status(1, "approved")).await;
@@ -289,8 +289,8 @@ async fn what_the_page_did_for_him_goes_with_it(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn one_undo_takes_back_a_whole_turn(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn one_undo_takes_back_a_whole_turn() {
+    let alm = Alm::start().await;
     let (one, two) = (alm.story().await, alm.story().await);
     let new = Uuid::now_v7();
     let line = |text: &str| json!({ "line": text });
@@ -382,12 +382,12 @@ impl Asks<'_> {
     /// Lets time go by for this one.
     async fn wait(&self, id: Uuid, seconds: f64) {
         sqlx::query(
-            "update asks set asked_at = asked_at - make_interval(secs => $2),
-                 taken_at = taken_at - make_interval(secs => $2) where id = $1",
+            "update asks set asked_at = asked_at - cast($2 * 1000000 as integer),
+                 taken_at = taken_at - cast($2 * 1000000 as integer) where id = $1",
         )
-        .bind(id)
+        .bind(Id(id))
         .bind(seconds)
-        .execute(&self.alm.pool)
+        .execute(&self.alm.db.writer)
         .await
         .unwrap();
     }
@@ -406,8 +406,8 @@ async fn code(response: Response) -> (StatusCode, String) {
 }
 
 #[sqlx::test]
-async fn the_page_does_it_once_and_says_how_it_went(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_page_does_it_once_and_says_how_it_went() {
+    let alm = Alm::start().await;
     let asks = asks(&alm).await;
     let head = alm.sync("scope=studio").await.seq;
     let mut events = Events::open(&alm, head).await;
@@ -451,16 +451,16 @@ async fn the_page_does_it_once_and_says_how_it_went(pool: PgPool) {
         json!({ "answer": { "isDone": true, "says": "Approved." } })
     );
     let words: String = sqlx::query_scalar("select words from asks where id = $1")
-        .bind(id)
-        .fetch_one(&alm.pool)
+        .bind(Id(id))
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     assert_eq!(words, "Go.");
 }
 
 #[sqlx::test]
-async fn a_page_that_is_too_late_does_nothing(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_page_that_is_too_late_does_nothing() {
+    let alm = Alm::start().await;
     let asks = asks(&alm).await;
     let (away, slow, stopped) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     asks.ask(away).await;
@@ -489,8 +489,8 @@ async fn a_page_that_is_too_late_does_nothing(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn no_agent_presses_for_owner(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn no_agent_presses_for_owner() {
+    let alm = Alm::start().await;
     let asks = asks(&alm).await;
     let id = Uuid::now_v7();
     asks.ask(id).await;

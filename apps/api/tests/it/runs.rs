@@ -1,7 +1,7 @@
+use alm_api::db::Id;
 use alm_protocol::Entities;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, ok, refusal};
@@ -23,8 +23,8 @@ async fn later(alm: &Alm, claimed: &Value, until: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn a_job_waits_until_there_is_room_and_goes_on_by_itself(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_job_waits_until_there_is_room_and_goes_on_by_itself() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let id = Uuid::now_v7();
     ok::<Entities>(
@@ -44,9 +44,9 @@ async fn a_job_waits_until_there_is_room_and_goes_on_by_itself(pool: PgPool) {
     later(&alm, &first, "2999-01-01T00:00:00Z").await;
     assert!(claim(&alm, "mini", &["pitch"]).await.is_none());
 
-    sqlx::query("update entities set data = jsonb_set(data, '{notBefore}', '\"2020-01-01T00:00:00Z\"') where id = $1")
-        .bind(id)
-        .execute(&alm.pool)
+    sqlx::query("update entities set data = json_set(data, '$.notBefore', '2020-01-01T00:00:00Z') where id = $1")
+        .bind(Id(id))
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     let again = claim(&alm, "mini", &["pitch"]).await.unwrap();
@@ -55,8 +55,8 @@ async fn a_job_waits_until_there_is_room_and_goes_on_by_itself(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_stopped_run_starts_nothing_more_and_leaves_others_alone(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_stopped_run_starts_nothing_more_and_leaves_others_alone() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (run, other) = (Uuid::now_v7(), Uuid::now_v7());
     let ids: Vec<Uuid> = (0..3).map(|_| Uuid::now_v7()).collect();
@@ -84,8 +84,8 @@ async fn a_stopped_run_starts_nothing_more_and_leaves_others_alone(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn a_draft_of_a_stopped_run_is_not_written_for_ever(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_draft_of_a_stopped_run_is_not_written_for_ever() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let run = Uuid::now_v7();
     ok::<Entities>(
@@ -113,8 +113,8 @@ async fn a_draft_of_a_stopped_run_is_not_written_for_ever(pool: PgPool) {
     assert!(stopped.entities.iter().any(|entity| entity.id == ids[0]));
     for (id, status) in ids.iter().zip(["failed", "ready", "writing"]) {
         let is: String = sqlx::query_scalar("select data ->> 'status' from entities where id = $1")
-            .bind(id)
-            .fetch_one(&alm.pool)
+            .bind(Id(*id))
+            .fetch_one(&alm.db.reader)
             .await
             .unwrap();
         assert_eq!(is, status);

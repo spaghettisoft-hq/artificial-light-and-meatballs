@@ -21,7 +21,7 @@ pub(crate) struct Files {
 pub(crate) enum Append {
     /// The file is now this long.
     Written(u64),
-    /// The part does not start where the file ends, or another part is being written.
+    /// The part does not start where the file ends, or the file is in use.
     WrongOffset(u64),
 }
 
@@ -80,7 +80,8 @@ impl Files {
     ) -> io::Result<Append> {
         let path = self.arriving(upload);
         blocking(move || {
-            let mut file = File::options().append(true).open(path)?;
+            // Windows locks and shortens no file that is open only for appending.
+            let mut file = File::options().write(true).open(path)?;
             let locked = file.try_lock();
             let length = file.metadata()?.len();
             match locked {
@@ -88,6 +89,7 @@ impl Files {
                 Ok(()) | Err(TryLockError::WouldBlock) => return Ok(Append::WrongOffset(length)),
                 Err(TryLockError::Error(error)) => return Err(error),
             }
+            file.seek(SeekFrom::End(0))?;
             if let Err(error) = file.write_all(&part) {
                 // A full disk may keep half a part. Give the space back.
                 file.set_len(length)?;
@@ -103,6 +105,8 @@ impl Files {
         let path = self.arriving(upload);
         blocking(move || {
             let mut file = File::open(path)?;
+            // Windows refuses to read what a part that is being written has locked.
+            file.lock_shared()?;
             file.seek(SeekFrom::Start(from))?;
             let mut part = Vec::new();
             file.take(to.saturating_sub(from)).read_to_end(&mut part)?;
@@ -118,7 +122,8 @@ impl Files {
     pub(crate) async fn keep(&self, upload: Uuid, sha: &Sha256Hex) -> io::Result<bool> {
         let (from, to, sha) = (self.arriving(upload), self.whole(sha), sha.clone());
         blocking(move || {
-            let mut file = File::open(&from)?;
+            // Windows flushes only a file that is open for writing.
+            let mut file = File::options().read(true).write(true).open(&from)?;
             if hash(&mut file)? != sha {
                 return Ok(false);
             }
@@ -131,6 +136,8 @@ impl Files {
                 Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
                 Ok(()) | Err(_) => {}
             }
+            // Windows can't flush a folder, and doesn't need it.
+            #[cfg(unix)]
             File::open(folder)?.sync_all()?;
             Ok(true)
         })
@@ -167,6 +174,8 @@ pub(crate) fn hash(file: &mut impl Read) -> io::Result<Sha256Hex> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     /// A part can lose a race with the one that finished the upload and discarded its file.
@@ -180,5 +189,24 @@ mod tests {
             fs::read_dir(root.path().join("arriving")).unwrap().count(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn a_reader_waits_for_the_part_that_is_being_written() {
+        let root = tempfile::tempdir().unwrap();
+        let files = Files::open(root.path()).unwrap();
+        let upload = Uuid::now_v7();
+        files.begin(upload).await.unwrap();
+        let mut writer = File::options()
+            .write(true)
+            .open(files.arriving(upload))
+            .unwrap();
+        writer.lock().unwrap();
+        let mut reading = Box::pin(files.part(upload, 0, 5));
+        let early = tokio::time::timeout(Duration::from_millis(50), &mut reading).await;
+        writer.write_all(b"words").unwrap();
+        drop(writer);
+        assert!(early.is_err(), "it read a file that was locked");
+        assert_eq!(reading.await.unwrap(), "words");
     }
 }

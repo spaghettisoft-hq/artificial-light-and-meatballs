@@ -18,6 +18,6 @@ disallowed-methods = [
 	{ path = "std::env::var_os", reason = "the app reads the environment once, in its config parser. Take the value as a parameter, and add a field to the config if it is new" },
 	{ path = "std::env::vars", reason = "the app reads the environment once, in its config parser. Take the value as a parameter, and add a field to the config if it is new" },
 	{ path = "std::thread::sleep", reason = "it blocks the async runtime and every request on it. In server code, await a timer. In a test, poll for the result with a deadline, and do not sleep for a guessed time" },
-	{ path = "std::time::SystemTime::now", reason = "code that reads the clock cannot be tested at a chosen time. Take the time as a parameter, or let Postgres read its clock" },
-	{ path = "time::OffsetDateTime::now_utc", reason = "code that reads the clock cannot be tested at a chosen time. Take the time as a parameter, or let Postgres read its clock" },
+	{ path = "std::time::SystemTime::now", reason = "code that reads the clock cannot be tested at a chosen time. Take the time as a parameter, or ask the `Clock` in `App`" },
+	{ path = "time::OffsetDateTime::now_utc", reason = "code that reads the clock cannot be tested at a chosen time. Take the time as a parameter, or ask the `Clock` in `App`" },
 ]

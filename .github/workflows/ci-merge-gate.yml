@@ -174,8 +174,6 @@ jobs:
     if: needs.scope.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      ALM_POSTGRES_BIN: /usr/lib/postgresql/18/bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,14 +190,6 @@ jobs:
         with:
           tool: cargo-deny@0.22.2
           fallback: none
-      - name: Install Postgres 18
-        # From the Postgres project's own repository. Its setup script and key come with postgresql-common.
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-common ca-certificates
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install --yes --no-install-recommends postgresql-18
-          "$ALM_POSTGRES_BIN/postgres" --version
       - id: cargo
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -213,8 +203,8 @@ jobs:
       - name: Build every test once
         run: cargo test --workspace --locked --no-run
       - run: cargo test --workspace --lib --bins --locked
-      - name: Test the server against a real Postgres
-        run: node scripts/throwaway-postgres.mjs cargo test --workspace --locked --test it
+      - name: Test the whole server
+        run: cargo test --workspace --locked --test it
       - run: cargo deny --log-level error check
       - name: Test the scripts that run the whole stack
         run: |
@@ -255,7 +245,7 @@ jobs:
       - name: Test the checks themselves
         if: env.CORE == 'true' || env.WEB == 'true'
         run: node --test scripts/ci-classify.test.mjs scripts/check-public-hygiene.test.mjs
-      # The worker's tests start the real API with a real Postgres, so they need Rust too.
+      # The worker's tests start the real API, so they need Rust too.
       - if: env.CORE == 'true' || env.WORKER == 'true' || env.DESKTOP == 'true'
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -337,15 +327,13 @@ jobs:
             apps/desktop/src-tauri/target
           key: ${{ steps.desktop-cargo.outputs.cache-primary-key }}
 
-      - name: Install FFmpeg and Postgres 18
+      - name: Install FFmpeg
         if: env.WORKER == 'true'
         run: |
           # The plain `ffmpeg` formula has no zscale, drawtext or libwebp. This one isn't linked into the PATH.
           if ! brew list --versions ffmpeg-full; then brew install ffmpeg-full; fi
-          if ! brew list --versions postgresql@18; then brew install postgresql@18; fi
           {
             echo "ALM_FFMPEG_DIR=$(brew --prefix ffmpeg-full)/bin"
-            echo "ALM_POSTGRES_BIN=$(brew --prefix postgresql@18)/bin"
             echo "ALM_MODEL_DIR=$RUNNER_TEMP/alm-models"
           } >> "$GITHUB_ENV"
       - name: Install the engines and a browser

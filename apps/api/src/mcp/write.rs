@@ -16,6 +16,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::desk::{Desk, Page, Patch, create, of};
+use crate::db::Id;
 use crate::error::ApiError;
 use crate::{changes, jobs, spending, store};
 
@@ -206,7 +207,7 @@ pub(super) async fn add_character_note(
         id: Uuid::now_v7().to_string(),
         text: args.text,
         author: desk.author.clone(),
-        at: store::now(&mut *desk.app.pool.acquire().await?).await?,
+        at: desk.app.clock.now(),
     });
     let patch = Patch::default().set("notes", notes)?;
     let label = format!("Added a note about {}", character.name);
@@ -495,10 +496,10 @@ pub(super) struct Undo {
 }
 
 pub(super) async fn undo(desk: &Desk<'_>, args: Undo) -> Result<String, ApiError> {
-    let mut db = desk.app.pool.acquire().await?;
+    let mut db = desk.app.db.reader.acquire().await?;
     let found: Option<(i64, String)> =
         sqlx::query_as("select seq, label from changes where id = $1")
-            .bind(args.change_id)
+            .bind(Id(args.change_id))
             .fetch_optional(&mut *db)
             .await?;
     let (seq, label) = found.ok_or(ApiError::NotFound)?;

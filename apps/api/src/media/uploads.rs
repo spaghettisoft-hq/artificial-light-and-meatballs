@@ -12,11 +12,13 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::{Extension, Json};
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
 use sqlx::types::Json as Jsonb;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::files::Append;
+use crate::db::{At, Id};
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
 use crate::{App, Shared, changes, jobs};
@@ -41,21 +43,23 @@ pub(crate) async fn start(
         write.commit().await?;
         return Ok(Json(state));
     }
-    let known: Option<Uuid> = sqlx::query_scalar("select id from uploads where request = $1")
+    let known: Option<Id> = sqlx::query_scalar("select id from uploads where request = $1")
         .bind(Jsonb(&request))
         .fetch_optional(&mut *write.tx)
         .await?;
-    if let Some(upload_id) = known {
+    if let Some(Id(upload_id)) = known {
         let offset = app.files.begin(upload_id).await?;
         return Ok(Json(UploadState::Started { upload_id, offset }));
     }
-    clear_abandoned(&app, &mut write.tx).await?;
+    let now = write.now();
+    clear_abandoned(&app, &mut write.tx, now).await?;
     check_room(&mut write.tx, request.bytes, app.config.media_cap_bytes).await?;
     let upload_id = Uuid::now_v7();
-    sqlx::query("insert into uploads (id, request, bytes) values ($1, $2, $3)")
-        .bind(upload_id)
+    sqlx::query("insert into uploads (id, request, bytes, started_at) values ($1, $2, $3, $4)")
+        .bind(Id(upload_id))
         .bind(Jsonb(&request))
         .bind(size(request.bytes)?)
+        .bind(At(now))
         .execute(&mut *write.tx)
         .await?;
     let offset = app.files.begin(upload_id).await?;
@@ -109,7 +113,7 @@ pub(crate) async fn append(
         .map_err(finished)?;
     let mut write = Write::begin(&app).await?;
     sqlx::query("delete from uploads where id = $1")
-        .bind(id)
+        .bind(Id(id))
         .execute(&mut *write.tx)
         .await?;
     if !whole {
@@ -121,12 +125,15 @@ pub(crate) async fn append(
         )
         .into());
     }
+    let now = write.now();
     sqlx::query(
-        "insert into blobs (sha256, bytes, mime) values ($1, $2, $3) on conflict do nothing",
+        "insert into blobs (sha256, bytes, mime, stored_at) values ($1, $2, $3, $4)
+         on conflict do nothing",
     )
     .bind(request.sha256.as_str())
     .bind(size(request.bytes)?)
     .bind(&request.mime)
+    .bind(At(now))
     .execute(&mut *write.tx)
     .await?;
     let state = settle(&mut write, &author, request).await?;
@@ -164,7 +171,7 @@ fn check(request: &UploadRequest) -> Result<(), Refusal> {
 }
 
 /// The project and the file it is a copy of have to exist.
-async fn check_belongs(db: &mut PgConnection, request: &UploadRequest) -> Result<(), ApiError> {
+async fn check_belongs(db: &mut SqliteConnection, request: &UploadRequest) -> Result<(), ApiError> {
     if let Some(project) = request.project_id {
         jobs::live_project(db, project).await?;
     }
@@ -180,18 +187,18 @@ async fn check_belongs(db: &mut PgConnection, request: &UploadRequest) -> Result
 /// The same bytes under a new name are still a clip without its sound. A
 /// clip that never had any sound may be its own silent copy. A copy belongs to its file for good,
 /// also after the file let go of it.
-async fn check_bytes(db: &mut PgConnection, request: &UploadRequest) -> Result<(), ApiError> {
+async fn check_bytes(db: &mut SqliteConnection, request: &UploadRequest) -> Result<(), ApiError> {
     let is_silent: bool = sqlx::query_scalar(
         "select
-             coalesce(bool_or((data ->> 'silentOnly')::boolean and data ->> 'sha256' = $1), false)
-                 and not coalesce(bool_or(id = $2 and data ->> 'sha256' = $1), false)
+             coalesce(max(data -> 'silentOnly' = 'true' and data ->> 'sha256' = $1), false)
+                 and not coalesce(max(id = $2 and data ->> 'sha256' = $1), false)
          from entities
          where kind = 'asset' and (data ->> 'sha256' = $1
-             or id in (select entity_id from revisions
-                 where jsonb_path_query_array(data, '$.derived.*') ? $1))",
+             or exists (select 1 from revisions join json_each(revisions.data, '$.derived') as copy
+                 where entity_id = entities.id and copy.value = $1))",
     )
     .bind(request.sha256.as_str())
-    .bind(request.derived_from)
+    .bind(request.derived_from.map(Id))
     .fetch_one(db)
     .await?;
     if is_silent && !request.silent_only.unwrap_or(false) {
@@ -204,7 +211,7 @@ async fn check_bytes(db: &mut PgConnection, request: &UploadRequest) -> Result<(
 /// A copy of a silent-only clip has to be made knowing that it is one. A worker that began before
 /// the clip turned silent doesn't know.
 async fn check_quiet(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     source: Uuid,
     request: &UploadRequest,
 ) -> Result<(), ApiError> {
@@ -220,10 +227,10 @@ async fn check_quiet(
 
 async fn is_stored(
     app: &App,
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     request: &UploadRequest,
 ) -> Result<bool, ApiError> {
-    let known: bool = sqlx::query_scalar("select exists (select from blobs where sha256 = $1)")
+    let known: bool = sqlx::query_scalar("select exists (select 1 from blobs where sha256 = $1)")
         .bind(request.sha256.as_str())
         .fetch_one(db)
         .await?;
@@ -233,27 +240,31 @@ async fn is_stored(
 /// Forgets what had arrived of an upload that isn't needed any more.
 async fn drop_half(
     app: &App,
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     request: &UploadRequest,
 ) -> Result<(), ApiError> {
-    let half: Vec<Uuid> = sqlx::query_scalar("delete from uploads where request = $1 returning id")
+    let half: Vec<Id> = sqlx::query_scalar("delete from uploads where request = $1 returning id")
         .bind(Jsonb(request))
         .fetch_all(db)
         .await?;
-    for id in half {
+    for Id(id) in half {
         app.files.discard(id).await?;
     }
     Ok(())
 }
 
 /// Half a file nobody came back for in a week gives its room back.
-async fn clear_abandoned(app: &App, db: &mut PgConnection) -> Result<(), ApiError> {
-    let abandoned: Vec<Uuid> = sqlx::query_scalar(
-        "delete from uploads where started_at < now() - interval '7 days' returning id",
-    )
-    .fetch_all(db)
-    .await?;
-    for id in abandoned {
+async fn clear_abandoned(
+    app: &App,
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
+) -> Result<(), ApiError> {
+    let abandoned: Vec<Id> =
+        sqlx::query_scalar("delete from uploads where started_at < $1 returning id")
+            .bind(At(now - Duration::WEEK))
+            .fetch_all(db)
+            .await?;
+    for Id(id) in abandoned {
         app.files.discard(id).await?;
     }
     Ok(())
@@ -261,14 +272,14 @@ async fn clear_abandoned(app: &App, db: &mut PgConnection) -> Result<(), ApiErro
 
 /// Uploads count in full from the start, so two at once can't pass the cap together.
 pub(super) async fn check_room(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     bytes: u64,
     cap: u64,
 ) -> Result<(), ApiError> {
     let used: i64 = sqlx::query_scalar(
-        "select (coalesce((select sum(bytes) from blobs), 0)
+        "select coalesce((select sum(bytes) from blobs), 0)
                + coalesce((select sum(bytes) from uploads), 0)
-               + coalesce((select sum(bytes) from memos), 0))::bigint",
+               + coalesce((select sum(bytes) from memos), 0)",
     )
     .fetch_one(db)
     .await?;
@@ -297,15 +308,15 @@ pub(super) fn size(bytes: u64) -> Result<i64, Refusal> {
 async fn find(app: &App, id: Uuid) -> Result<UploadRequest, ApiError> {
     let request: Option<Jsonb<UploadRequest>> =
         sqlx::query_scalar("select request from uploads where id = $1")
-            .bind(id)
-            .fetch_optional(&app.pool)
+            .bind(Id(id))
+            .fetch_optional(&app.db.reader)
             .await?;
     Ok(request.ok_or(ApiError::NotFound)?.0)
 }
 
 /// An agent can't clear a file by adding it again.
 async fn rights_for(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     author: &Author,
     request: &UploadRequest,
 ) -> Result<Rights, ApiError> {
@@ -324,13 +335,13 @@ async fn rights_for(
 
 /// What these bytes are made from: what the uploader says, and what is known about them anywhere.
 async fn sources_of(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     request: &UploadRequest,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let mut sources = request.made_from.clone().unwrap_or_default();
     let known: Vec<Jsonb<Vec<Uuid>>> = sqlx::query_scalar(
         "select data -> 'madeFrom' from entities
-         where kind = 'asset' and data ->> 'sha256' = $1 and data ? 'madeFrom'
+         where kind = 'asset' and data ->> 'sha256' = $1 and data -> 'madeFrom' is not null
          order by id",
     )
     .bind(request.sha256.as_str())
@@ -393,20 +404,20 @@ async fn settle(
     }
     let silent_only = request.silent_only.unwrap_or(false);
     // An asset that is already silent-only wins. One that isn't can't stand in for one that is.
-    let existing: Option<Uuid> = sqlx::query_scalar(
+    let existing: Option<Id> = sqlx::query_scalar(
         "select id from entities
          where kind = 'asset' and not deleted and data ->> 'sha256' = $1
            and (project_id is null or project_id = $2)
-           and ((data ->> 'silentOnly')::boolean or not $3)
+           and (data -> 'silentOnly' = 'true' or not $3)
          order by id limit 1",
     )
     .bind(request.sha256.as_str())
-    .bind(request.project_id)
+    .bind(request.project_id.map(Id))
     .bind(silent_only)
     .fetch_optional(&mut *write.tx)
     .await?;
     let sources = sources_of(&mut write.tx, &request).await?;
-    if let Some(asset_id) = existing {
+    if let Some(Id(asset_id)) = existing {
         add_sources(write, author, asset_id, sources).await?;
         return Ok(UploadState::Asset { asset_id });
     }

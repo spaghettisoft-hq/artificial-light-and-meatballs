@@ -26,16 +26,16 @@ It uses the subscriptions and accounts you already have. Your projects and media
 | | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | **Core and web app** | Built and tested | Built and tested | Built and tested |
-| **Server** (needs Postgres 18) | Works | Built and tested | M2 |
+| **Server** (with its own SQLite database) | Works | Built and tested | M2 |
 | **Worker** (voices, drawings, renders) | Built and tested | Partly works, M2 finishes it | M2 |
 | **Desktop app** | Apple silicon, from source | M2 | M2 |
 | **One app with nothing else to install** | M1 to M2 | M1 to M2 | M1 to M2 |
 
-"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. M1 replaces Postgres with a database inside the app, and M2 brings the desktop app to Windows and Linux.
+"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. The database is a SQLite file that the server makes itself, so there is none to install. M2 brings the desktop app to Windows and Linux.
 
 ## Try it
 
-On macOS or Linux, with [mise](https://mise.jdx.dev), [Rust](https://rustup.rs), Postgres 18 and FFmpeg installed (on macOS `ffmpeg-full`, see below):
+On macOS or Linux, with [mise](https://mise.jdx.dev), [Rust](https://rustup.rs) and FFmpeg installed (on macOS `ffmpeg-full`, see below):
 
 ```sh
 git clone https://github.com/spaghettisoft-hq/artificial-light-and-meatballs.git
@@ -51,7 +51,7 @@ It prints an address. Behind it is a studio with two demo storyboards and a data
 <details>
 <summary><strong>Without mise</strong></summary>
 
-You need [Rust](https://rustup.rs), Node 24.18 or a newer 24, Postgres 18 and FFmpeg. Postgres doesn't have to run, because ALM starts a private one. If it isn't found, set `ALM_POSTGRES_BIN` to its `bin` folder.
+You need [Rust](https://rustup.rs), Node 24.18 or a newer 24, and FFmpeg.
 
 ```sh
 npm --prefix apps/web ci

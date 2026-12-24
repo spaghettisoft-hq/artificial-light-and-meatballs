@@ -1,4 +1,4 @@
-// The jobs against the real API and a throwaway Postgres.
+// The jobs against the real API and a throwaway database.
 import assert from "node:assert/strict";
 import { readdir, writeFile } from "node:fs/promises";
 import { it } from "node:test";

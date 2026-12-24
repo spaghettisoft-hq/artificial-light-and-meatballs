@@ -1,7 +1,7 @@
+use alm_api::db::Id;
 use alm_protocol::Entities;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{
@@ -9,8 +9,8 @@ use crate::harness::{
 };
 
 #[sqlx::test]
-async fn sending_a_change_again_returns_the_first_answer(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn sending_a_change_again_returns_the_first_answer() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let change = json!({
         "id": Uuid::now_v7(), "label": "Rewrite", "ops": [patch(story.beat, 1, json!({ "line": "Ten." }))]
@@ -32,8 +32,8 @@ async fn sending_a_change_again_returns_the_first_answer(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn stale_edits_to_different_fields_both_land(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn stale_edits_to_different_fields_both_land() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([patch(
         story.beat,
@@ -51,8 +51,8 @@ async fn stale_edits_to_different_fields_both_land(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn stale_edits_to_the_same_field_keep_both_texts(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn stale_edits_to_the_same_field_keep_both_texts() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([patch(story.beat, 1, json!({ "line": "Theirs" }))]))
         .await;
@@ -80,8 +80,8 @@ async fn stale_edits_to_the_same_field_keep_both_texts(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn words_typed_into_something_deleted_come_back_as_a_conflict(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn words_typed_into_something_deleted_come_back_as_a_conflict() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([delete(story.beat, 1)])).await;
     let ops = json!([patch(story.beat, 1, json!({ "line": "Still typing" }))]);
@@ -101,8 +101,8 @@ async fn words_typed_into_something_deleted_come_back_as_a_conflict(pool: PgPool
 }
 
 #[sqlx::test]
-async fn splitting_a_scene_is_one_step_and_undoes_in_one(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn splitting_a_scene_is_one_step_and_undoes_in_one() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (change, second, new_beat) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let mut after = scene_data();
@@ -137,8 +137,8 @@ async fn splitting_a_scene_is_one_step_and_undoes_in_one(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn undo_walks_back_and_redo_walks_forward(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn undo_walks_back_and_redo_walks_forward() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let mut changes = Vec::new();
     for (rev, line) in [(1, "One"), (2, "Two")] {
@@ -211,8 +211,8 @@ async fn undo_walks_back_and_redo_walks_forward(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn deleting_undoes_with_everything_it_held(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn deleting_undoes_with_everything_it_held() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let id = Uuid::now_v7();
     let ops = json!([delete(story.scene, 1), delete(story.beat, 1)]);
@@ -239,8 +239,8 @@ async fn sent(alm: &Alm, ops: Value) -> Uuid {
 }
 
 #[sqlx::test]
-async fn an_agent_never_leaves_a_line_without_its_scene(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_never_leaves_a_line_without_its_scene() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let late = Uuid::now_v7();
@@ -304,8 +304,8 @@ async fn an_agent_never_leaves_a_line_without_its_scene(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_scene_owner_deletes_comes_back_with_a_line_he_did_not_name(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_scene_owner_deletes_comes_back_with_a_line_he_did_not_name() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let late = Uuid::now_v7();
     let new = beat_data(story.scene, "One more thing.");
@@ -322,8 +322,8 @@ async fn a_scene_owner_deletes_comes_back_with_a_line_he_did_not_name(pool: PgPo
 }
 
 #[sqlx::test]
-async fn an_agent_undoes_only_what_an_agent_did(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_undoes_only_what_an_agent_did() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let line = |rev: i64, line: &str| json!([patch(story.beat, rev, json!({ "line": line }))]);
     let his = sent(&alm, line(1, "Hello.")).await;
@@ -341,8 +341,8 @@ async fn an_agent_undoes_only_what_an_agent_did(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_edit_that_goes_with_a_delete_leaves_nothing_behind(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_edit_that_goes_with_a_delete_leaves_nothing_behind() {
+    let alm = Alm::start().await;
     let (kit, other) = (Uuid::now_v7(), Uuid::now_v7());
     alm.change(json!([
         create("brand", kit, None, brand(1, json!({}))),
@@ -359,8 +359,8 @@ async fn an_edit_that_goes_with_a_delete_leaves_nothing_behind(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn undoing_an_old_delete_keeps_newer_words(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn undoing_an_old_delete_keeps_newer_words() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let first = sent(&alm, json!([delete(story.beat, 1)])).await;
     ok::<Entities>(alm.revert(first).await).await;
@@ -381,8 +381,8 @@ async fn undoing_an_old_delete_keeps_newer_words(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_undo_with_nothing_to_do_records_nothing(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_undo_with_nothing_to_do_records_nothing() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let edit = sent(
         &alm,
@@ -399,8 +399,8 @@ async fn an_undo_with_nothing_to_do_records_nothing(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_cleared_field_counts_as_an_edit(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_cleared_field_counts_as_an_edit() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (beat, mut data) = (Uuid::now_v7(), beat_data(story.scene, "Hi"));
     data["speaker"] = json!("Gail");
@@ -422,8 +422,8 @@ async fn a_cleared_field_counts_as_an_edit(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_reused_change_id_never_swallows_new_words(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_reused_change_id_never_swallows_new_words() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let id = Uuid::now_v7();
     let change = |base, line: &str| {
@@ -465,8 +465,8 @@ async fn a_reused_change_id_never_swallows_new_words(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approved_scene_moves_and_nothing_in_it_does(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approved_scene_moves_and_nothing_in_it_does() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([patch(
         story.scene,
@@ -501,8 +501,8 @@ async fn an_approved_scene_moves_and_nothing_in_it_does(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_film_can_have_a_target_length(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_film_can_have_a_target_length() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let set = |rev, frames: Value| json!([patch(project, rev, json!({ "targetFrames": frames }))]);
     let done = alm.change(set(1, json!(720))).await;
@@ -515,8 +515,8 @@ async fn a_film_can_have_a_target_length(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approved_scene_and_its_beats_are_locked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approved_scene_and_its_beats_are_locked() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let approve = Uuid::now_v7();
     let ops = json!([patch(story.scene, 1, json!({ "status": "approved" }))]);
@@ -559,8 +559,8 @@ async fn an_approved_scene_and_its_beats_are_locked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn notes_move_only_along_their_path(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn notes_move_only_along_their_path() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (note, finding) = (Uuid::now_v7(), Uuid::now_v7());
     alm.change(json!([
@@ -603,8 +603,8 @@ async fn notes_move_only_along_their_path(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn references_must_be_real_and_close_to_home(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn references_must_be_real_and_close_to_home() {
+    let alm = Alm::start().await;
     let (story, other) = (alm.story().await, alm.story().await);
     for bad in [
         patch(story.beat, 1, json!({ "sceneId": Uuid::now_v7() })),
@@ -632,8 +632,8 @@ async fn references_must_be_real_and_close_to_home(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn takes_cuts_and_money_can_not_be_rewritten(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn takes_cuts_and_money_can_not_be_rewritten() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (shot, take, cut) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     alm.change(json!([
@@ -692,8 +692,8 @@ async fn takes_cuts_and_money_can_not_be_rewritten(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn bad_requests_get_plain_answers(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn bad_requests_get_plain_answers() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     for bad in [
         patch(story.beat, 1, json!({ "lin": "typo" })),
@@ -708,6 +708,13 @@ async fn bad_requests_get_plain_answers(pool: PgPool) {
             "{bad}"
         );
     }
+    let hidden = [
+        alm.get("/api/search?q=a%00b").await,
+        alm.post("/api/providers/a%00b/resume", &json!({})).await,
+    ];
+    for response in hidden {
+        assert!(refusal(response).await.1.contains("hidden character"));
+    }
     assert_eq!(
         alm.revert(Uuid::now_v7()).await.status(),
         StatusCode::NOT_FOUND
@@ -719,8 +726,8 @@ async fn bad_requests_get_plain_answers(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_owner_gets_in_and_agents_sign_their_work(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| {
+async fn only_owner_gets_in_and_agents_sign_their_work() {
+    let alm = Alm::start_with(|config| {
         config.login = Some("director@example.com".to_owned());
     })
     .await;
@@ -794,8 +801,8 @@ fn brand(version: u32, extra: Value) -> Value {
 }
 
 #[sqlx::test]
-async fn a_kit_knows_the_version_it_came_from(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_kit_knows_the_version_it_came_from() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
     alm.change(json!([create("brand", first, None, brand(1, json!({})))]))
@@ -822,8 +829,8 @@ async fn a_kit_knows_the_version_it_came_from(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_version_belongs_to_its_film_whatever_it_is_called(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_version_belongs_to_its_film_whatever_it_is_called() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let cut = |name: &str, more: Value| {
         let mut data = json!({
@@ -885,8 +892,8 @@ async fn a_version_belongs_to_its_film_whatever_it_is_called(pool: PgPool) {
 
 /// Music plays on when its scene is left out of a cut, and remembers it.
 #[sqlx::test]
-async fn music_remembers_a_scene_that_may_be_deleted_later(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn music_remembers_a_scene_that_may_be_deleted_later() {
+    let alm = Alm::start().await;
     let (story, elsewhere) = (alm.story().await, alm.story().await);
     let stored = crate::media::upload(&alm, &crate::media::file(b"bed"), b"bed").await;
     let mix = |scene: Value| {
@@ -943,8 +950,8 @@ async fn music_remembers_a_scene_that_may_be_deleted_later(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_end_card_is_a_file_or_words(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_end_card_is_a_file_or_words() {
+    let alm = Alm::start().await;
     let stored = crate::media::upload(&alm, &crate::media::file(b"card"), b"card").await;
     let file = &stored["assetId"];
     let kit = Uuid::now_v7();
@@ -968,10 +975,10 @@ async fn an_end_card_is_a_file_or_words(pool: PgPool) {
 
     // A kit from before had plain strings. The next write makes them typed.
     let plain = json!([file, "Pasta night."]);
-    sqlx::query("update entities set data = jsonb_set(data, '{endCards}', $2) where id = $1")
-        .bind(kit)
+    sqlx::query("update entities set data = json_set(data, '$.endCards', json($2)) where id = $1")
+        .bind(Id(kit))
         .bind(&plain)
-        .execute(&alm.pool)
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     let done = alm

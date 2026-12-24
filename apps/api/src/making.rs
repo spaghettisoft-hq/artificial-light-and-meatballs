@@ -10,24 +10,29 @@ use alm_core::job::{DevelopInput, JobType, KitInput, MockupInput};
 use alm_core::{Author, Fields, Refusal};
 use alm_protocol::JobRequest;
 use serde_json::Value;
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
+use sqlx::types::Json;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::db::{At, Id, uuids};
 use crate::error::ApiError;
 use crate::store;
 
 /// Whose sheet the worker fills in with this lease. It is over with the job.
 pub(crate) async fn character_of(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
     lease: Option<Uuid>,
 ) -> Result<Option<Uuid>, sqlx::Error> {
     let Some(lease) = lease else { return Ok(None) };
     let who: Option<String> = sqlx::query_scalar(
-        "select data #>> '{input,characterId}' from job_leases join entities on id = job_id
-         where lease = $1 and expires_at > clock_timestamp()
+        "select data ->> '$.input.characterId' from job_leases join entities on id = job_id
+         where lease = $1 and expires_at > $2
              and data ->> 'type' = 'develop' and data ->> 'status' = 'running'",
     )
-    .bind(lease)
+    .bind(Id(lease))
+    .bind(At(now))
     .fetch_optional(db)
     .await?;
     Ok(who.and_then(|who| who.parse().ok()))
@@ -35,7 +40,7 @@ pub(crate) async fn character_of(
 
 /// Whether this job makes sense now. What may leave is checked for every job, with its people.
 pub(crate) async fn check(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     author: &Author,
     request: &JobRequest,
 ) -> Result<(), ApiError> {
@@ -63,7 +68,7 @@ pub(crate) async fn check(
 }
 
 async fn person(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Uuid,
     project: Option<Uuid>,
 ) -> Result<Character, ApiError> {
@@ -103,7 +108,7 @@ fn front_of(places: &[Place]) -> Option<Uuid> {
     fronts.find_map(|place| place.asset_id)
 }
 
-async fn check_kit(db: &mut PgConnection, request: &JobRequest) -> Result<(), ApiError> {
+async fn check_kit(db: &mut SqliteConnection, request: &JobRequest) -> Result<(), ApiError> {
     let input = KitInput::read(&request.input)?;
     if request.project_id.is_some() {
         return Err(Refusal::invalid("This is for a workspace, so leave out the project.").into());
@@ -124,14 +129,14 @@ async fn check_kit(db: &mut PgConnection, request: &JobRequest) -> Result<(), Ap
         }
     }
     let is_going: bool = sqlx::query_scalar(
-        "select exists (select from entities
+        "select exists (select 1 from entities
              where kind = 'job' and data ->> 'status' in ('queued', 'running')
-                 and data ->> 'type' = $1 and data #>> '{input,productId}' = $2
-                 and data #>> '{input,campaignId}' is not distinct from $3)",
+                 and data ->> 'type' = $1 and data ->> '$.input.productId' = $2
+                 and data ->> '$.input.campaignId' is not distinct from $3)",
     )
     .bind(request.r#type.name())
-    .bind(input.product_id.to_string())
-    .bind(input.campaign_id.map(|id| id.to_string()))
+    .bind(Id(input.product_id))
+    .bind(input.campaign_id.map(Id))
     .fetch_one(db)
     .await?;
     if is_going {
@@ -159,7 +164,7 @@ pub(crate) fn shown_by_him(r#type: JobType, input: &Fields) -> BTreeSet<Uuid> {
 /// makes, those that show the look, the approved fronts of the usual cast, and drawn pictures of
 /// anybody ALM knows. A new workspace has nothing else yet that shows how its people are made.
 pub(crate) async fn pictures(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     input: &Fields,
     wanted: &[Uuid],
@@ -198,21 +203,25 @@ pub(crate) async fn pictures(
 
 /// Those that show somebody as they are drawn: chosen on a sheet, or what they came to ALM with. An
 /// upload may be a photo of somebody. Whether the person is blocked is checked with every picture.
-async fn drawn(db: &mut PgConnection, wanted: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
+async fn drawn(db: &mut SqliteConnection, wanted: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+    let drawn = sqlx::query_scalar(
         "select id from entities as asset
-         where kind = 'asset' and id = any($1)
-             and not coalesce((data ->> 'photoOfPerson')::boolean, false)
-             and exists (select from entities as person
+         where kind = 'asset' and id in (select value from json_each($1))
+             and not coalesce(data -> 'photoOfPerson' = 'true', false)
+             and exists (select 1 from entities as person
                  where person.kind = 'character' and not person.deleted
-                     and (jsonb_path_query_array(person.data, '$.**.sheet[*].assetId')
-                             ? asset.id::text
-                         or asset.data ->> 'origin' = 'import'
-                             and person.data -> 'referenceAssetIds' ? asset.id::text))",
+                     and (exists (
+                             select 1 from json_tree(person.data) as sheet
+                                 join json_each(person.data, sheet.fullkey) as place
+                             where sheet.key = 'sheet'
+                                 and person.data ->> (place.fullkey || '.assetId') = asset.id)
+                         or asset.data ->> 'origin' = 'import' and asset.id in (
+                             select value from json_each(person.data, '$.referenceAssetIds'))))",
     )
-    .bind(wanted)
+    .bind(Json(wanted))
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(uuids(drawn))
 }
 
 fn id_in(input: &Fields, field: &str) -> Option<Uuid> {
@@ -220,7 +229,7 @@ fn id_in(input: &Fields, field: &str) -> Option<Uuid> {
 }
 
 /// The approved fronts of these people, in every look.
-async fn fronts(db: &mut PgConnection, cast: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
+async fn fronts(db: &mut SqliteConnection, cast: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
     let mut found = Vec::new();
     for entity in store::load(db, cast).await?.into_values() {
         let person = Data::parse(entity.kind, entity.data)?;
@@ -235,7 +244,7 @@ async fn fronts(db: &mut PgConnection, cast: &[Uuid]) -> Result<Vec<Uuid>, ApiEr
 /// What a job's pictures are made like. A look that is `made_for` a workspace is like that one, and
 /// everything else is like the film, or like the workspace the job names.
 async fn kit_for(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     made_for: Option<Uuid>,
     input: &Fields,
@@ -261,7 +270,7 @@ async fn kit_for(
 }
 
 async fn held<T: Holds + Clone>(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     id: Option<Uuid>,
 ) -> Result<Option<T>, ApiError> {
     let Some(id) = id else { return Ok(None) };
@@ -273,14 +282,14 @@ async fn held<T: Holds + Clone>(
 }
 
 /// The version of a workspace's kit that new work gets.
-async fn newest_kit(db: &mut PgConnection, product: Uuid) -> Result<Option<Brand>, ApiError> {
-    let id: Option<Uuid> = sqlx::query_scalar(
+async fn newest_kit(db: &mut SqliteConnection, product: Uuid) -> Result<Option<Brand>, ApiError> {
+    let id: Option<Id> = sqlx::query_scalar(
         "select id from entities
-         where kind = 'brand' and not deleted and coalesce(data ->> 'productId', id::text) = $1
-         order by (data ->> 'version')::int desc, id desc limit 1",
+         where kind = 'brand' and not deleted and coalesce(data ->> 'productId', id) = $1
+         order by data ->> 'version' desc, id desc limit 1",
     )
-    .bind(product.to_string())
+    .bind(Id(product))
     .fetch_optional(&mut *db)
     .await?;
-    held(db, id).await
+    held(db, id.map(Uuid::from)).await
 }
