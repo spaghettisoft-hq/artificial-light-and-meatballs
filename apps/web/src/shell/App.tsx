@@ -15,6 +15,7 @@ import { KeySheet } from "./KeySheet";
 import { LostWords } from "./LostWords";
 import { Palette } from "./Palette";
 import { Rail } from "./Rail";
+import { RecoveryNotice } from "./RecoveryNotice";
 import { crew, lazily, pages } from "./rooms";
 import { go, here, type Place, usePlace } from "./router";
 import { StatusLine } from "./StatusLine";
@@ -48,6 +49,7 @@ export function App() {
       </main>
       <CrewPanel open={crewOpen} onClose={() => setCrewOpen(false)} projectId={projectId} />
       <StatusLine />
+      <RecoveryNotice />
       <LostWords />
       <Palette
         open={open === "palette"}

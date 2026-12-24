@@ -46,6 +46,8 @@ export type Meta = {
   cursor: number;
   /** Which kind of full copy this device has. See `COPY` in sync.ts. */
   copy?: number | string;
+  /** How often the studio had come back from a backup when these copies were read. Older devices saved none, and then it never had. */
+  epoch?: number;
   /** Projects whose entities are all here. */
   projects: string[];
 };

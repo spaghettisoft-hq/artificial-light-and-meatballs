@@ -27,7 +27,7 @@ export function LostWords() {
   const button = { deleted: "Put it back", changed: "Keep mine", refused: isFixed ? "Make a new version" : "Try again" }[why];
   const keep = () => {
     if (why === "deleted") void store.bringBack(edit.changeId);
-    else if (isFixed) goOn(store, edit.entity.id);
+    else if (isFixed) goOn(store, edit.id);
     else store.resolve(edit.changeId, "yours");
   };
   return (
@@ -67,8 +67,8 @@ function goOn(store: Store, cutId: string): void {
 }
 
 function reason({ entity, why, message }: LostEdit): string {
-  const title = "title" in entity.data ? entity.data.title : "";
-  const name = title ? `“${title}”` : entity.kind === "beat" ? "This line" : "This";
+  const title = entity && "title" in entity.data ? entity.data.title : "";
+  const name = title ? `“${title}”` : entity?.kind === "beat" ? "This line" : "This";
   if (why === "deleted") return `${name} was deleted while you were writing in it.`;
   if (why === "changed") return `${name} changed while you were writing in it.`;
   return `${message ?? "The studio could not take this."} Your words are still here.`;

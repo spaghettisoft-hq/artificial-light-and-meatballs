@@ -58,14 +58,45 @@ A **change** is one atomic, undoable step. Splitting a scene is one change with 
 
 ## Reading and live updates
 
-- `GET /api/sync?scope=studio` returns `{ seq, entities }` for everything with a null `projectId`, plus every `project`, `asset`, `approval` and unfinished `job` or `note`.
+- `GET /api/sync?scope=studio` returns `{ seq, epoch, recovery?, entities }` for everything with a null `projectId`, plus every `project`, `asset`, `approval` and unfinished `job` or `note`.
 - `GET /api/sync?scope=project&project=<id>` returns the project itself and every live entity in it, finished jobs included. The film finds a voice by its words among a project's finished `voice` jobs, so they stay for as long as the project does.
 - A note is finished when it is `seen` or `superseded`. A job is finished when it is not `queued` or `running`, unless its `paid` has the state `unknown` or a `stoppedProvider`.
 - `seq` and `entities` come from one moment.
 - Add `&since=<seq>` to get only what changed, including deleted entities and notes and jobs that just finished.
+- `epoch` and `recovery` are about [coming back from a backup](#coming-back-from-a-backup).
 - `GET /api/events` is a server-sent event stream. Each `change` event has `id: <seq>` and data `{ seq, changeId, label, author, entities }`. `Last-Event-ID` resumes, and a client sends it on its first connection too, with the `seq` of its last sync. If the gap is over 1,000 changes, or the client is ahead of the server, the server sends `reset` with `{ seq }`, the client syncs again, and the stream goes on from there. A quiet stream sends a `ping` event every 15 seconds. The `said` and `ask` events are in "Splicey". A `settings` event with the data `{}` says that `GET /api/settings` has a new answer. It has no `id` and isn't sent again to a client that was away, so read the settings again on each connection. Ignore an event you don't know.
 
 The client keeps a replica in memory and IndexedDB. Reads never touch the network. Edits go to an IndexedDB outbox before they are sent, and leave it only after a 200.
+
+## Coming back from a backup
+
+When the database is damaged, the server sets it aside at its next start and goes on from a backup. So history can lose its newest changes, and a client may know more than the server.
+
+- **`epoch`** counts how often that happened. It starts at 0, only goes up, and changes only while the server is down. Every sync has it. Keep it with your copies. Revisions and `seq` from another epoch say nothing about what is here, even when the numbers fit.
+- **`X-ALM-Epoch: <epoch>`** says which epoch your copies are from. Send it with every write and with `GET /api/events`. A write from another epoch gets 425 `other_epoch` and changes nothing. An event stream from another epoch starts with `reset`, also when `Last-Event-ID` looks fine. A client without copies leaves it out.
+- **`GET /api/sync?scope=…&base=<epoch>`** returns everything a client can edit, deleted entities too, as the first recovery after that epoch left it. That is the last point both histories share. With the server's own epoch, it is everything as it is now. Jobs and approvals aren't in it.
+- **`recovery`** is there until the director has acknowledged it, and never for an agent:
+
+```ts
+type Recovery = { epoch: number, at: string,
+  backup: string, backupAt: string,   // the file it came back from, and when that was made
+  salvaged: number,                   // later changes that could still be read in the damaged file
+  quarantine: string }                // the folder with the damaged file, which nothing changes or deletes
+```
+
+- `GET /api/recovery` returns `{ epoch, recovery: Recovery | null }`. A `settings` event also says that this has a new answer.
+- `POST /api/recovery/acknowledge` `{ epoch }` returns the same. It covers that recovery and any before it. Sending it again is harmless. Agents get 403 for both.
+
+**Money is frozen until then.** The backup may be from before something was bought, so in the same step that brings it back:
+
+- Every `requested` or `approved` approval is `expired`, a budget recorded with `alm-api grant` too.
+- Every paid job that was `quoted`, `approved`, `reserved` or `submitted` is `unknown`, with its price set aside. It is never sent again, and [the director settles it](#what-needs-the-director).
+- Every lease is void. A worker gets 409 `lease_lost`, and a free job starts again.
+- `POST /api/approvals`, `/api/approvals/{id}/jobs`, `/api/approvals/{id}/decide` and `alm-api grant` are refused with 422 `recovered`. A quote is free and still works, and so does `settle`.
+
+**The client loses nothing in silence.** At a new epoch the web app reads `base` and what is there now, before it replaces any copy. What it had on top of `base` goes out again, in up to two changes for each project: first what the server had once told it, and then what the director did there since. Their ids come from the epoch and their contents. So after a crash, or from a second device that knew the same, each counts once. If the server refuses one, each entity in it goes by itself, and the director is asked about whatever still can't go. What the server had once told it never goes over something newer. The director is asked about that too, and about anything here that somebody has deleted there since. When no device has the thing itself any more, they still see the words they wrote in it.
+
+**While the server runs,** damage that SQLite finds stops every write with 503 `damaged`, until the server is started again. A client keeps what it could not send, as after any 5xx.
 
 ## Kinds
 
@@ -389,6 +420,9 @@ stateDiagram-v2
   submitted --> refunded: settled
   submitted --> failed: settled, or certainly never sent
   submitted --> unknown: unclear, or the worker vanished before the provider's id
+  quoted --> unknown: ALM came back from a backup
+  approved --> unknown: ALM came back from a backup
+  reserved --> unknown: ALM came back from a backup
   unknown --> succeeded: the director settles it, and the file is here
   unknown --> failed: the director settles it, and there is no file
   quoted --> failed: declined or expired
@@ -454,7 +488,7 @@ These two calls and `decide` get 403 from agents. A job that needs them stays in
 
 ### Budgets given elsewhere
 
-`alm-api grant --credits 200 --provider higgsfield --note "The director, by chat" --expires 2026-12-31`, run on the server as ALM's user and with its settings, records an approval that the director gave somewhere else. It has `standing: true`, no `shotIds`, covers any shot or line, and shows the note as its `reason`. That and the director's own click are the only two ways an approval can exist. Recording the same note twice is refused while the first one runs.
+`alm-api grant --credits 200 --provider higgsfield --note "The director, by chat" --expires 2026-12-31`, run on the server as ALM's user and with its settings, records an approval that the director gave somewhere else. It has `standing: true`, no `shotIds`, covers any shot or line, and shows the note as its `reason`. That and the director's own click are the only two ways an approval can exist. Recording the same note twice is refused while the first one runs. ALM must not be running, because the two would take turns on one database, and it may be about to be replaced. It has to have been started with this database once. When the database is damaged, or older than its own backup, nothing is recorded: start ALM first, so that it comes back.
 
 ## What may leave
 
@@ -485,7 +519,7 @@ A finished film, a poster or a set of slides carries `madeFrom`: the files, scen
 ## Requests
 
 - Every write needs `X-ALM: 1`, except at `/mcp`. With `ALM_LOGIN` set, a proxy in front supplies `X-ALM-User`, which must match it. Without it nobody is asked. Agents and the worker send `X-ALM-Agent: <name>`, which sets the author.
-- **Deciding about money** (`decide`, `settle`, `resume`) is refused with 403 for any request with `X-ALM-Agent`, and for any request from an address in `ALM_AGENT_ADDRESSES`. That setting is optional, with commas between addresses. List each agent machine's IPv4 and IPv6 address, because it may call from either. The server won't start if the two don't come in equal numbers.
+- **Deciding about money** (`decide`, `settle`, `resume`, and acknowledging a recovery) is refused with 403 for any request with `X-ALM-Agent`, and for any request from an address in `ALM_AGENT_ADDRESSES`. That setting is optional, with commas between addresses. List each agent machine's IPv4 and IPv6 address, because it may call from either. The server won't start if the two don't come in equal numbers.
 - The address is `X-Forwarded-For`. The proxy has to replace whatever a client sends there with the address it really called from. With the setting on, a request without exactly one such address is refused, because it did not come through the proxy.
 - This stops mistakes and not a hostile agent. A shell on the server can reach the API's own port and write any header, and a shell on one of the director's own devices looks like the director.
 - **Only this machine's names get in.** `Host` has to be `127.0.0.1`, `localhost` or `[::1]`, with or without a port. Anything else gets 403, also at `/mcp` and `/api/health`, so a web page that points its own name at this machine reads nothing. A proxy in front has to pass one of these on.

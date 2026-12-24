@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::Shared;
 use crate::config::Config;
-use crate::error::ApiError;
+use crate::error::{ApiError, Damaged};
 
 /// A page on another site can point its own name at this machine, and the browser then lets it read
 /// every answer. Its requests still say that name, so only the names of this machine get in. A
@@ -66,6 +66,15 @@ pub(crate) async fn check(
     } else if !request.method().is_safe() && text(headers, "x-alm") != Some("1") {
         return Err(ApiError::Forbidden("Writes need the X-ALM header."));
     }
+    if !request.method().is_safe() {
+        if app.db.is_damaged() {
+            return Err(ApiError::Damaged);
+        }
+        // A page's edits are about the copies it has. After a recovery those have to be looked at first.
+        if headers.contains_key(EPOCH) && epoch_in(headers) != Some(app.db.epoch) {
+            return Err(ApiError::OtherEpoch);
+        }
+    }
     let author = match headers.get("x-alm-agent") {
         Some(name) => Author::agent(name.to_str().unwrap_or("An agent")),
         None => Author::owner(),
@@ -75,7 +84,18 @@ pub(crate) async fn check(
     if by_hand {
         request.extensions_mut().insert(ByHand);
     }
-    Ok(next.run(request).await)
+    let response = next.run(request).await;
+    if response.extensions().get::<Damaged>().is_some() {
+        app.db.note_damage();
+    }
+    Ok(response)
+}
+
+/// The epoch of the copies that a page has.
+const EPOCH: &str = "x-alm-epoch";
+
+pub(crate) fn epoch_in(headers: &HeaderMap) -> Option<i64> {
+    text(headers, EPOCH)?.parse().ok()
 }
 
 /// The director is asking, as far as ALM can tell. A handler that takes this can't be used by an

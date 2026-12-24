@@ -24,6 +24,10 @@ export class Library {
   private readonly entities = new Map<string, Entity>();
   private readonly seen = new Map<string, number>();
   private readonly reading = new Map<string, Promise<void>>();
+  /** How often the API had come back from a backup, when it was last read. */
+  private epoch: number | undefined;
+  /** Goes up whenever everything here was thrown away. */
+  private life = 0;
 
   /** With `keepsAll` it knows the notes and every job as well. */
   constructor(http: Http, keepsAll = false) {
@@ -49,7 +53,7 @@ export class Library {
 
   /** Everything a film of this project can use, the studio's shared things too. */
   async project(projectId: string, signal?: AbortSignal): Promise<Entity[]> {
-    await Promise.all([this.refresh(null, signal), this.refresh(projectId, signal)]);
+    await this.refreshAll([null, projectId], signal);
     return [...this.entities.values()].filter((one) => !one.deleted && (one.projectId === null || one.projectId === projectId));
   }
 
@@ -61,7 +65,7 @@ export class Library {
 
   /** Everything in the studio and in these films. */
   async everything(projectIds: Iterable<string>, signal?: AbortSignal): Promise<Entity[]> {
-    await Promise.all([null, ...projectIds].map((id) => this.refresh(id, signal)));
+    await this.refreshAll([null, ...projectIds], signal);
     return [...this.entities.values()].filter((one) => !one.deleted);
   }
 
@@ -105,6 +109,14 @@ export class Library {
     return this.keep(entities);
   }
 
+  private async refreshAll(projectIds: readonly (string | null)[], signal?: AbortSignal): Promise<void> {
+    // When one read finds that the API went back, what another one brought just before that is gone too.
+    for (let life: number | undefined; life !== this.life; ) {
+      life = this.life;
+      await Promise.all(projectIds.map((id) => this.refresh(id, signal)));
+    }
+  }
+
   private async refresh(projectId: string | null, signal?: AbortSignal): Promise<void> {
     const scope = scopeOf(projectId);
     // A read that began before this call may miss what this caller needs, so wait and read again.
@@ -115,13 +127,20 @@ export class Library {
   }
 
   private async read(scope: string, signal?: AbortSignal): Promise<void> {
+    const { life } = this;
     const since = this.seen.get(scope) ?? 0;
-    let sync = await this.http.json(syncResponse, `/api/sync?${scope}${since ? `&since=${since}` : ""}`, { signal });
-    if (sync.seq < since) {
-      // The database went back in time, such as after a restore. Nothing we hold can be trusted.
+    const sync = await this.http.json(syncResponse, `/api/sync?${scope}${since ? `&since=${since}` : ""}`, { signal });
+    // Another read found that out while this one was on its way, so this answer is about what was thrown away.
+    if (life !== this.life) return this.read(scope, signal);
+    const isOtherEpoch = this.epoch !== undefined && sync.epoch !== this.epoch;
+    this.epoch = sync.epoch;
+    if (isOtherEpoch || sync.seq < since) {
+      // The database went back in time, such as after a restore. Nothing we hold can be trusted, also when there are
+      // as many changes again by now.
       this.entities.clear();
       this.seen.clear();
-      sync = await this.http.json(syncResponse, `/api/sync?${scope}`, { signal });
+      this.life += 1;
+      return this.read(scope, signal);
     }
     this.keep(sync.entities);
     this.seen.set(scope, sync.seq);

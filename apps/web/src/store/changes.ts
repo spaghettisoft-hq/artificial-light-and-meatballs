@@ -34,6 +34,11 @@ export type Pending = {
   n: number;
   /** The tab that owns it. Another tab adopts it only after that one is gone. */
   owner: string;
+  /**
+   * The changes that this one took the place of. A page can die when only its journal has this one, and then they are
+   * still on the disk. The journal can't say that something is gone, so this does.
+   */
+  insteadOf?: string[];
   /** Counts saves, so a page-close journal can tell which copy is newer. */
   version: number;
   at: string;
@@ -54,6 +59,12 @@ export type Pending = {
   takesBack?: boolean;
   /** open: still being typed. ready: waiting to send. held: refused, waiting for the director. */
   state: "open" | "ready" | "held";
+  /**
+   * The studio lost this when it came back from a backup, or had not heard of it by then. None of it may go without a
+   * word, also when no words of his are in it. `copy` is what the studio had said itself. Another device may know a
+   * newer version of that, so it never goes over anything. `his` is what he did here since.
+   */
+  comesBack?: "copy" | "his";
   /** Keystrokes with the same key join one change. */
   burst?: string;
   /** What this change makes and he has written in since. Turning the change down does not lose it. */

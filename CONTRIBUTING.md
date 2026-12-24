@@ -16,6 +16,7 @@ Without mise:
 | Node 24.18 or a newer 24 | The web app, the worker and all scripts |
 | A C compiler, such as Xcode's command line tools on macOS or `cc` on Linux | SQLite, which is built into the API. There is no database to install |
 | FFmpeg and FFprobe, with `libx264`, `libwebp`, `zscale` and `drawtext` | The worker, on the `PATH` or in `ALM_FFMPEG_DIR` |
+| [Bun](https://bun.sh) | Only the simulations |
 
 On macOS, install FFmpeg with `brew install ffmpeg-full`. The plain `ffmpeg` formula leaves out parts that ALM needs (`zscale`, `drawtext` and `libwebp`, beside `libx264`). Homebrew doesn't link it, so put it on your `PATH`:
 
@@ -32,6 +33,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --lib --bins --locked
 cargo test --workspace --locked --test it
+node scripts/sims.mjs
 npm --prefix apps/web run typecheck && npm --prefix apps/web test
 npm --prefix apps/worker run typecheck && npm --prefix apps/worker test
 ```
@@ -75,7 +77,7 @@ A finding shows the place and the rule, and never the text. Maintainers also kee
 We build a trophy and not a pyramid. In this order:
 
 1. **Whole user flows** against the real API, worker and browser, with fakes only for models and paid providers. A new feature proves itself here.
-2. **Randomized simulation** with [`tear`](https://github.com/anomalyco/tear) for the state machines where a bug costs money or words: the spending ledger, the outbox and its merges, and job leases. It arrives in M1. Until then these have property and crash tests.
+2. **Randomized simulation** with [`tear`](https://github.com/anomalyco/tear) for the state machines where a bug costs money or words: the spending ledger, the outbox and its merges, job leases, and coming back from a backup. `node scripts/sims.mjs` runs them, and [Simulations](docs/simulations.md) says how to read a failure. It needs [Bun](https://bun.sh).
 3. **Small tests of pure logic,** such as frame math, file names, policy rules and parsers.
 
 Please don't send unit tests that mock everything around a piece of glue, or that repeat what the code says. They break on every change and catch nothing.

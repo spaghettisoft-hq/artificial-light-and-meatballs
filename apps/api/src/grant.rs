@@ -7,9 +7,11 @@ use alm_core::spending::credits;
 use time::format_description::well_known::{Iso8601, Rfc3339};
 use time::{Date, OffsetDateTime, Time};
 
+use crate::backup::Backups;
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::db::Db;
+use crate::recovery::{Lock, Looked, look_over};
 use crate::{App, Fatal, spending};
 
 const USAGE: &str = "usage: alm-api grant --credits <whole number> --provider <name> \
@@ -52,6 +54,29 @@ impl Grant {
 
     /// Returns what it did, in a sentence.
     pub async fn run(self, config: Config) -> Result<String, Fatal> {
+        // Whoever has this may be about to put another database in the place of this one, and an approval in the
+        // old one would be gone, or would make it look newer than its backup.
+        let _lock = Lock::try_take(&config.data_dir)?.ok_or(
+            "ALM is running with this data folder, so nothing was recorded. Quit it, run this again, and then \
+             start it",
+        )?;
+        let backups = Backups::new(&config.data_dir, &config.revision, config.fuse.clone());
+        let why = match look_over(&config.data_dir, &backups).await? {
+            // The server makes a backup before it changes an older one.
+            Looked::Ready(place) if place.schema < Db::schema() => {
+                Some("it is from an older ALM".to_owned())
+            }
+            Looked::Ready(_) => None,
+            Looked::New => Some("there is none yet".to_owned()),
+            Looked::Lost(why) => Some(why),
+        };
+        if let Some(why) = why {
+            return Err(format!(
+                "the database here isn't ready ({why}), so nothing was recorded. Start ALM once first, and quit \
+                 it again"
+            )
+            .into());
+        }
         let db = Db::open(&config.data_dir).await?;
         let app = App::new(config, db, Clock::default())?;
         let budget = (self.provider.as_str(), self.cap_centicredits);

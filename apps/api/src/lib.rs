@@ -2,6 +2,7 @@
 
 mod access;
 mod asks;
+mod backup;
 mod changes;
 pub mod clock;
 pub mod config;
@@ -11,12 +12,14 @@ mod error;
 mod events;
 pub mod grant;
 pub mod import;
+mod integrity;
 mod jobs;
 mod looks;
 mod making;
 mod mcp;
 mod media;
 mod policy;
+mod recovery;
 mod search;
 mod settings;
 mod spending;
@@ -25,21 +28,25 @@ mod store;
 mod sync;
 mod web;
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use alm_protocol::{Health, Said};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
+use time::OffsetDateTime;
 use tokio::net::TcpListener;
 #[cfg(unix)]
 use tokio::net::UnixListener;
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{Mutex, Notify, broadcast, watch};
 
+use backup::Backups;
 use clock::Clock;
 use config::{Bind, Config};
 use db::Db;
 use media::files::Files;
+use recovery::Lock;
 
 /// Any failure that ends the program.
 pub type Fatal = Box<dyn std::error::Error + Send + Sync>;
@@ -66,6 +73,89 @@ struct App {
     asked: watch::Sender<()>,
 }
 
+/// How often ALM makes a backup while something changes.
+const BACKUP_EVERY: Duration = Duration::from_mins(15);
+
+/// A studio that has its data folder to itself.
+///
+/// [`run`] is this with a socket and a timer. A simulation calls [`Studio::tick`] itself, so that nothing
+/// happens between two of its steps.
+#[derive(Debug)]
+pub struct Studio {
+    app: Arc<App>,
+    backups: Backups,
+    /// The change that the last backup ends with, and when it was made.
+    last: Mutex<Option<(i64, OffsetDateTime)>>,
+    _lock: Lock,
+}
+
+impl Studio {
+    /// Looks the database over, and comes back from a backup if it is damaged.
+    pub async fn open(config: Config, clock: Clock) -> Result<Self, Fatal> {
+        let lock = Lock::take(&config.data_dir).await?;
+        let lock = lock.ok_or("ALM is running already with this data folder")?;
+        let db = recovery::open(&config, &clock).await?;
+        let backups = Backups::new(&config.data_dir, &config.revision, config.fuse.clone());
+        Ok(Self {
+            app: Arc::new(App::new(config, db, clock)?),
+            backups,
+            last: Mutex::new(None),
+            _lock: lock,
+        })
+    }
+
+    pub fn router(&self) -> Router {
+        routes(&self.app)
+    }
+
+    /// Does what is due by the clock: takes jobs back from lost workers, ends approvals and makes a backup.
+    pub async fn tick(&self) -> Result<(), Fatal> {
+        jobs::look_after(&self.app).await?;
+        self.back_up().await
+    }
+
+    /// Makes a backup right after the start, and then whenever something changed and it has been a while.
+    /// Not when ALM quits, which has to be quick.
+    async fn back_up(&self) -> Result<(), Fatal> {
+        let mut last = self.last.lock().await;
+        let now = self.app.clock.now();
+        let made = store::head(&mut *self.app.db.reader.acquire().await?).await;
+        let made = made.inspect_err(|error| self.app.db.note(error))?;
+        // A clock that was put back must not keep the next one away.
+        let is_recent = |at| at <= now && now - at < BACKUP_EVERY;
+        let is_kept = last.is_some_and(|(seq, at)| seq == made || is_recent(at));
+        if is_kept || self.app.db.is_damaged() {
+            return Ok(());
+        }
+        // One that fails is tried again only after as long, and then also if nothing has changed.
+        *last = Some((-1, now));
+        match self.backups.take(now, false).await {
+            Ok(backup) => {
+                *last = Some((backup.manifest.seq, now));
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(error) = error.downcast_ref::<sqlx::Error>() {
+                    self.app.db.note(error);
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Makes backups for as long as the studio lives.
+async fn keep_backing_up(studio: Weak<Studio>) {
+    loop {
+        let Some(open) = studio.upgrade() else { return };
+        if let Err(error) = open.back_up().await {
+            tracing::error!("could not make a backup: {error}");
+        }
+        drop(open);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+    }
+}
+
 type Shared = State<Arc<App>>;
 
 /// Connects, migrates and serves until told to stop.
@@ -73,9 +163,11 @@ type Shared = State<Arc<App>>;
 /// Stopping is abrupt on purpose. A change is one transaction, and a client that hears no answer
 /// sends it again with the same id.
 pub async fn run(config: Config) -> Result<(), Fatal> {
-    let db = Db::open(&config.data_dir).await?;
     let bind = config.bind.clone();
-    let router = router(config, db, Clock::default())?;
+    let studio = Arc::new(Studio::open(config, Clock::default()).await?);
+    let router = studio.router();
+    tokio::spawn(jobs::reclaim_lost(Arc::downgrade(&studio.app)));
+    tokio::spawn(keep_backing_up(Arc::downgrade(&studio)));
 
     let served = async {
         match bind {
@@ -136,12 +228,16 @@ impl App {
     }
 }
 
-/// The whole server as a router, and the timer that takes jobs back from lost workers.
+/// The whole server as a router, and the timer that takes jobs back from lost workers. It takes the database
+/// as it is. [`Studio`] looks it over first.
 pub fn router(config: Config, db: Db, clock: Clock) -> Result<Router, Fatal> {
-    let web = config.web_dir.as_deref().map(web::router);
     let app = Arc::new(App::new(config, db, clock)?);
     tokio::spawn(jobs::reclaim_lost(Arc::downgrade(&app)));
+    Ok(routes(&app))
+}
 
+fn routes(app: &Arc<App>) -> Router {
+    let web = app.config.web_dir.as_deref().map(web::router);
     let api = Router::new()
         .route("/changes", post(changes::create))
         .route("/changes/{id}/revert", post(changes::revert))
@@ -159,6 +255,8 @@ pub fn router(config: Config, db: Db, clock: Clock) -> Result<Router, Fatal> {
         .route("/approvals/{id}/decide", post(spending::decide))
         .route("/providers/{provider}/resume", post(spending::resume))
         .route("/exports/check", post(policy::check_export))
+        .route("/recovery", get(recovery::read))
+        .route("/recovery/acknowledge", post(recovery::acknowledge))
         .route("/search", get(search::search))
         .route("/settings", get(settings::read).patch(settings::change))
         .route("/worker/status", put(settings::report))
@@ -190,14 +288,14 @@ pub fn router(config: Config, db: Db, clock: Clock) -> Result<Router, Fatal> {
     if let Some(web) = web {
         router = router.fallback_service(web);
     }
-    Ok(router
+    router
         .layer(middleware::from_fn_with_state(
-            Arc::clone(&app),
+            Arc::clone(app),
             access::check,
         ))
         .route("/api/health", get(health))
         .layer(middleware::from_fn(access::check_host))
-        .with_state(app))
+        .with_state(Arc::clone(app))
 }
 
 async fn health(State(app): Shared) -> Json<Health> {

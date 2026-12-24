@@ -90,6 +90,13 @@ export class UndoStack {
     this.undone = this.undone.map((step) => (step.changeId === changeId ? { ...step, local: true } : step));
   }
 
+  /** The studio came back from a backup, and may know none of these changes. Undoing one works it out here. */
+  startOver(): void {
+    const here = (step: Step): Step => ({ ...step, local: true });
+    this.done = this.done.map(here);
+    this.undone = this.undone.map(here);
+  }
+
   /** The change can be neither undone nor redone. */
   forget(changeId: string): void {
     this.done = this.done.filter((step) => step.changeId !== changeId);

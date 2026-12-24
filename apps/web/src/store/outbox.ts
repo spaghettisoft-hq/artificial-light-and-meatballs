@@ -1,4 +1,4 @@
-import { type Entity, type FieldConflict, newId } from "../protocol";
+import { type Entity, type FieldConflict, idFrom, newId } from "../protocol";
 import type { Api, SendResult } from "./api";
 import { isGlance, isWhole, applyOps, type LocalOp, type Pending, rebase, rebaseStep, toRequest } from "./changes";
 import type { Disk } from "./disk";
@@ -16,6 +16,7 @@ import {
 } from "./journal";
 import { canTakeBack, isMerged, isTakenBack, mergeOnto, type Tie, tieLine } from "./merge";
 import { same } from "./same";
+import { clash, type Draft } from "./recovery";
 import type { Replica } from "./replica";
 import { Saver } from "./saver";
 import type { UndoStack } from "./undo";
@@ -36,6 +37,8 @@ export type OutboxHost = {
   onServerCopies: (entities: readonly Entity[]) => void;
   /** The studio would not undo or redo something, so it is as it was. */
   onUndoRefused: (pending: Pending) => void;
+  /** Reads again what the studio has of these. It throws when the studio can't be asked. */
+  readAgain: (ops: readonly LocalOp[]) => Promise<void>;
   /** Whether this page's code and its copies are those of the studio's release. */
   isCurrent: () => Promise<boolean | "unknown">;
 };
@@ -56,7 +59,15 @@ export class Outbox {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
   private sending = false;
+  /** Nothing goes out while the copies here are replaced after a recovery. */
+  private isPaused = false;
+  /** The copies here are still those from before a recovery, and nothing may be put on top of their revisions. */
+  private isOnOldCopies = false;
+  /** Goes up at a recovery. An answer to what was sent before it says nothing about the studio there is now. */
+  private era = 0;
   private journaled = true;
+  /** The last place in the queue that this tab gave to anything. */
+  private lastPlace = 0;
   /** What was made again, and its new id. The caret follows it. */
   readonly moved = new Map<string, string>();
   /** Closed tabs whose journals this one has read and still has to put in IndexedDB. */
@@ -95,15 +106,118 @@ export class Outbox {
     this.releaseOwner();
   }
 
+  // After a recovery
+
+  /**
+   * What could go out now. The rest is what he has to decide about, and what he did on top of that, which only makes
+   * sense behind it.
+   */
+  get free(): Pending[] {
+    return this.waiting.filter((each) => each.state !== "held" && !isBlocked(each, this.waiting));
+  }
+
+  /**
+   * Puts what this device has and the studio lost in the place of what could go out, which is part of it. The rest
+   * stays. Nothing goes out until `goOn`.
+   */
+  startOver(drafts: readonly Draft[]): void {
+    this.era += 1;
+    this.isPaused = true;
+    this.isOnOldCopies = true;
+    clearTimeout(this.retryTimer);
+    const old = this.free;
+    const held = this.waiting.filter((each) => !old.includes(each));
+    const versions = new Map(this.waiting.map(({ id, version }) => [id, version]));
+    const at = new Date().toISOString();
+    // The same one may be here from before a crash.
+    const added = drafts.filter(({ id }) => !held.some((each) => each.id === id)).map((draft): Pending => ({ ...draft, n: 0, owner: this.owner, version: versions.get(draft.id) ?? 0, at }));
+    this.waiting = [...added, ...held];
+    this.renumber(added, old.filter(({ id }) => !added.some((each) => each.id === id)));
+    this.host.replica.refresh(this.around([...old, ...added].flatMap(({ ops }) => ops.map(({ id }) => id))));
+  }
+
+  /**
+   * The next copies are from after the recovery, where a revision of the same number can be something else. So
+   * whatever was made on an older one has none, until its words fit onto what is there now. That is also what he did
+   * since `startOver`, while the disk was busy.
+   */
+  forgetRevisions(drafts: readonly Draft[]): void {
+    this.isOnOldCopies = false;
+    const made = this.waiting.filter(({ id, state }) => state !== "held" && !drafts.some((draft) => draft.id === id));
+    for (const each of made) {
+      for (const op of each.ops) if ("baseRev" in op) op.baseRev = 0;
+      this.save(each);
+    }
+  }
+
+  goOn(): void {
+    this.isPaused = false;
+    void this.drain();
+  }
+
+  /** Saves these, and any other whose place in the queue is another one now, in one write with what goes. */
+  private renumber(changed: readonly Pending[], gone: readonly Pending[]): void {
+    const moved = this.waiting.filter((each, index) => {
+      const isMoved = each.n !== index + 1;
+      each.n = index + 1;
+      return isMoved || changed.includes(each);
+    });
+    for (const each of moved) each.version += 1;
+    for (const each of changed) replaces(each, gone);
+    this.saver.queue({ save: moved, remove: gone.map(({ id }) => id) });
+    this.protect();
+  }
+
+  /**
+   * The studio wouldn't take all that he had back at once. Each thing goes by itself, so that only what it won't take
+   * has to wait for him. What another device brought back first is there already. If it was deleted there since, he is
+   * asked. False when there is nothing to split.
+   */
+  private split(pending: Pending): boolean {
+    const { asked: _, ...rest } = pending;
+    const parts = pending.ops.flatMap((op): Pending[] => {
+      const part: Pending = { ...rest, id: idFrom(`${pending.id}/${op.id}`), ops: [op], version: 0 };
+      const there = op.op === "create" ? this.host.replica.serverCopy(op.id) : undefined;
+      // One of revision 0 is only kept here for his words to show on.
+      if (op.op !== "create" || !there || there.rev === 0) return [part];
+      const both = clash({ id: op.id, data: op.data as Entity["data"] }, there);
+      return both ? [{ ...part, ...both }] : [];
+    });
+    if (pending.ops.length === 1 && parts[0]?.ops[0] === pending.ops[0]) return false;
+    this.host.history.forget(pending.id);
+    this.waiting = this.waiting.flatMap((each) => (each === pending ? parts : [each]));
+    this.renumber(parts, [pending]);
+    this.catchUp(pending);
+    this.refresh(pending);
+    return true;
+  }
+
   // Adding and changing
 
   add(entry: Pick<Pending, "id" | "label" | "ops" | "state"> & Partial<Pending>): Pending {
-    const n = Math.max(0, ...this.waiting.map((each) => each.n)) + 1;
+    // Never a place that was somebody's before. The page can die before the disk hears that that one is gone, and
+    // then both are there, with nothing else to say which came first.
+    const n = Math.max(this.lastPlace, ...this.waiting.map((each) => each.n)) + 1;
+    this.lastPlace = n;
     const pending: Pending = { ...entry, n, owner: this.owner, version: 0, at: new Date().toISOString() };
+    for (const op of pending.ops) this.ownUp(op);
     this.waiting.push(pending);
     this.save(pending);
     this.refresh(pending);
     return pending;
+  }
+
+  /**
+   * He writes on what is on his screen. With an earlier change of his still on top, that can be older than what the
+   * studio says by now, and then this step is not made on the studio's copy. It gets a base when the two agree. That
+   * goes for deleting too, or it would take words along that he never saw.
+   */
+  private ownUp(op: LocalOp): void {
+    const copy = this.host.replica.serverCopy(op.id);
+    if (!copy || op.op === "create" || op.op === "restore") return;
+    const now: Record<string, unknown> = copy.data;
+    const isWhatHeSaw = op.op === "delete" ? same(now, op.seen) : Object.keys(op.patch).every((field) => same(now[field], op.before[field]));
+    if (!isWhatHeSaw) op.baseRev = 0;
   }
 
   /** Changes a field inside a change that is still here, for typing that continues. */
@@ -129,9 +243,10 @@ export class Outbox {
     // Later words he took back again must not come back by being folded in.
     for (const each of this.waiting.slice(this.waiting.indexOf(pending) + 1)) if (each.burst !== undefined) this.wasUndone(each);
     const { waiting, folded } = foldLater(pending, this.waiting);
+    const inside = this.waiting.filter(({ id }) => folded.includes(id));
     this.waiting = waiting;
     for (const id of folded) this.host.history.detach(id);
-    this.save(pending, folded);
+    this.save(pending, inside);
     this.refresh(pending);
     this.host.replica.poke();
   }
@@ -194,7 +309,10 @@ export class Outbox {
     const collided = (id: string, field: string) => fields.some((each) => each.id === id && each.field === field);
     // One patch can lose a field and keep the rest. Anything larger only makes sense whole.
     const partly = heldReason(held.held) === "changed" && held.ops.length === 1;
+    const about = this.host.replica.serverCopy(held.ops[0]?.id ?? "");
+    const isMergedBack = held.comesBack === "copy" && partly && about !== undefined && !about.deleted && isMerged(about.kind);
     const gone = fields.some(isDeletion);
+    const isChoice = heldReason(held.held) === "changed";
     // A line he wrote in after he cut it from this one is not part of what he is asked about.
     const stays = choice === "theirs" && fields.length > 0 ? this.wroteIn(held) : new Set<string>();
     const kept = held.ops.flatMap((op): LocalOp[] => {
@@ -202,12 +320,13 @@ export class Outbox {
       const server = this.host.replica.serverCopy(op.id);
       const data: Record<string, unknown> = server?.data ?? {};
       if (op.op === "delete") return choice === "yours" ? [{ ...op, seen: data, baseRev: server?.rev ?? op.baseRev }] : [];
-      const keep = Object.keys(op.patch).filter((field) => choice === "yours" || (partly && !collided(op.id, field)));
+      const keep = Object.keys(op.patch).filter((field) => choice === "yours" || isMergedBack || (partly && !collided(op.id, field)));
       if (keep.length === 0) return [];
       const pick = (from: Record<string, unknown>) => Object.fromEntries(keep.map((field) => [field, from[field]]));
       // Choosing his words over theirs means over what is there now. Bringing something back does not:
-      // it may hold other words by then, and he has not seen those.
-      const seen = server && !gone ? data : op.before;
+      // it may hold other words by then, and he has not seen those. Trying again what was refused doesn't either, because
+      // he was only told why. Two versions of a cut are put together either way.
+      const seen = server && isChoice && !isMergedBack ? data : op.before;
       return [{ ...op, patch: pick(op.patch), before: pick(seen) }];
     });
     if (kept.length === 0) {
@@ -221,6 +340,10 @@ export class Outbox {
     const next: Pending = { ...held, id: newId(), ops: kept, state: "ready", version: 0, owner: this.owner };
     delete next.held;
     delete next.wroteIn;
+    // He has seen both by now, so from here on it is his like anything else.
+    if (next.comesBack) next.comesBack = "his";
+    // Where both changed the same thing, theirs stays then. The rest of his is still put together with it.
+    if (isMergedBack && choice === "theirs") next.takesBack = true;
     if (gone && choice === "yours") {
       // It goes behind the change that brings the entity back, and ahead of other words that were lost with it.
       const lostToo = (each: Pending) => each.held?.fields.some((field) => isDeletion(field) && kept.some((op) => op.id === field.id)) ?? false;
@@ -242,9 +365,10 @@ export class Outbox {
     this.host.history.replace(held.id, next);
     for (const op of kept) {
       const server = this.host.replica.serverCopy(op.id);
-      if (server) rebase(next, server);
+      if (server && isMergedBack) this.rebaseOnto([server]);
+      else if (server) rebase(next, server);
     }
-    this.save(next, [held.id]);
+    this.save(next, [held]);
     this.refresh(held);
     this.host.replica.poke();
     void this.drain();
@@ -283,6 +407,8 @@ export class Outbox {
     this.sending = true;
     try {
       for (;;) {
+        if (this.isPaused) return;
+        const { era } = this;
         // On this device first. A crash after sending words that were never saved would resend older ones.
         await this.saver.idle();
         // After another release, what a whole field is missing would be gone. Such a change waits on this
@@ -290,6 +416,7 @@ export class Outbox {
         // before anything is picked, because he can go on, or decide about a change, until the answer is here.
         const isCurrent = !this.waiting.some((each) => each.state === "ready" && isWhole(each)) || (await this.host.isCurrent());
         if (this.closing.signal.aborted) return;
+        if (era !== this.era) continue;
         // The line can be fine otherwise, so nothing else would ask again.
         if (isCurrent === "unknown") this.tryLater();
         // One that was sent and never answered goes first. The studio may have it, and then everything else
@@ -305,14 +432,26 @@ export class Outbox {
           this.save(next);
           await this.saver.idle();
           if (this.closing.signal.aborted) return;
+          if (era !== this.era) continue;
         }
         const { api } = this.host;
         const bases = basesOf(next);
         const result = await (next.revertOf ? api.revert(next.revertOf, next.id) : api.send(toRequest(next)));
         if (this.closing.signal.aborted) return;
+        if (era !== this.era) continue;
         if (result.kind === "retry") {
           this.tryLater();
           return;
+        }
+        if (result.kind === "refused" && next.comesBack) {
+          // Another device may have brought some of it back first, and the refusal doesn't say so.
+          const isRead = await this.host.readAgain(next.ops).then(() => true, () => false);
+          if (this.closing.signal.aborted) return;
+          if (era !== this.era) continue;
+          if (!isRead) {
+            this.tryLater();
+            return;
+          }
         }
         this.failures = 0;
         if (result.kind === "reused") this.rename(next);
@@ -338,11 +477,11 @@ export class Outbox {
   }
 
   private rename(pending: Pending): void {
-    const old = pending.id;
+    const old = { ...pending };
     pending.id = newId();
     delete pending.asked;
-    this.host.history.replace(old, pending);
-    for (const each of this.waiting) if (each.revertOf === old) each.revertOf = pending.id;
+    this.host.history.replace(old.id, pending);
+    for (const each of this.waiting) if (each.revertOf === old.id) each.revertOf = pending.id;
     this.save(pending, [old]);
   }
 
@@ -420,7 +559,8 @@ export class Outbox {
       this.resolve(pending, "theirs");
       return;
     }
-    if (wordsIn(pending.ops).length > 0) {
+    if (pending.comesBack && this.split(pending)) return;
+    if (pending.comesBack || wordsIn(pending.ops).length > 0) {
       this.hold(pending, fields, result.kind === "refused" ? result.message : undefined);
       // He asked for it back while this was on its way. It goes after that, and he is not asked twice.
       if (fields.some((each) => isDeletion(each) && this.restoring(each.id))) this.resolve(pending, "yours");
@@ -508,14 +648,20 @@ export class Outbox {
   };
 
   /** `insteadOf` goes in the same write, so the disk never has a moment with neither. */
-  private save(pending: Pending, insteadOf: string[] = []): void {
+  private save(pending: Pending, insteadOf: readonly Pending[] = []): void {
     pending.version += 1;
-    this.saver.queue({ save: [pending], remove: insteadOf });
+    replaces(pending, insteadOf);
+    this.saver.queue({ save: [pending], remove: insteadOf.map(({ id }) => id) });
     this.protect();
   }
 
   private refresh({ ops }: Pending): void {
-    this.host.replica.refresh(this.around(ops.map((op) => op.id)));
+    const ids = ops.map((op) => op.id);
+    this.host.replica.refresh(this.around(ids));
+    for (const id of new Set(ids)) {
+      const copy = this.host.replica.serverCopy(id);
+      if (copy) this.showNow(copy);
+    }
   }
 
   /** These entities and the ones they sit in, which stay on screen for as long as they do. */
@@ -556,8 +702,12 @@ export class Outbox {
     const journals = readJournals(database, isAlive);
     for (const each of journals.owners) this.inherited.add(each);
     for (const owner of owners) this.watch(owner);
-    for (const pending of [...outbox, ...journals.entries]) {
-      if (isAlive(pending.owner)) continue;
+    const all = [...outbox, ...journals.entries].filter(({ owner }) => !isAlive(owner));
+    const gone = new Set(all.flatMap(({ insteadOf = [] }) => insteadOf));
+    // They go now. What took their place is sent and forgotten before long, and then nothing would keep them away.
+    if (gone.size > 0) this.saver.queue({ remove: [...gone] });
+    for (const pending of all) {
+      if (gone.has(pending.id)) continue;
       if (!known.has(pending.id) && pending.version > (found.get(pending.id)?.version ?? -1)) found.set(pending.id, pending);
     }
     const taken = [...found.values()];
@@ -614,9 +764,36 @@ export class Outbox {
    * merges his change with theirs. Then every later change is merged with the ones before it.
    */
   rebaseOnto(entities: readonly Entity[]): void {
+    // The next ones are on their way, and then all of it is put on top of those.
+    if (this.isOnOldCopies) return;
     for (const entity of entities) {
       if (isMerged(entity.kind) && !entity.deleted) this.mergeWith(entity);
       else for (const pending of this.waiting) rebase(pending, entity);
+      this.showNow(entity);
+    }
+  }
+
+  /**
+   * He is asked about his words and what is there, with whatever of his is on its way. Both can change while he
+   * thinks, and keeping his goes over what is there then. So he always sees that, or he would let go of words that he
+   * was never shown.
+   */
+  private showNow(entity: Entity): void {
+    // One of revision 0 is only kept here for his words to show on.
+    if (this.isOnOldCopies || entity.deleted || entity.rev === 0) return;
+    let now = entity;
+    for (const pending of this.waiting) {
+      if (!pending.held) {
+        now = applyOps(now, entity.id, pending.ops) ?? now;
+        continue;
+      }
+      if (heldReason(pending.held) !== "changed") continue;
+      const data: Record<string, unknown> = now.data;
+      const old = pending.held.fields.filter(({ id, field, theirs }) => id === entity.id && !same(theirs ?? null, data[field] ?? null));
+      if (old.length === 0) continue;
+      for (const each of old) each.theirs = data[each.field] ?? null;
+      this.save(pending);
+      this.host.replica.poke();
     }
   }
 
@@ -635,7 +812,7 @@ export class Outbox {
       let isMoved = false;
       for (const op of pending.ops) {
         if (op.id !== entity.id) continue;
-        const met = op.op === "patch" ? mergeOnto(op, entity, now.data, pending.takesBack ?? pending.revertOf !== undefined) : undefined;
+        const met = op.op === "patch" ? this.mergeOne(op, pending, entity, now) : undefined;
         if (met) {
           isMoved = true;
           // Taking something back is not writing over anybody.
@@ -652,6 +829,17 @@ export class Outbox {
     if (hasMoved) this.host.replica.refresh([entity.id]);
     const line = tieLine(ties);
     if (line) this.host.say(line);
+  }
+
+  private mergeOne(op: Extract<LocalOp, { op: "patch" }>, { comesBack, takesBack, revertOf }: Pending, entity: Entity, now: Entity): readonly Tie[] | undefined {
+    if (comesBack !== "copy") return mergeOnto(op, entity, now.data, takesBack ?? revertOf !== undefined);
+    // Nobody can say whether what this device was told is newer than what is there. So where both changed the same
+    // thing the step stays as it is, the studio refuses it, and he is asked.
+    const tried = structuredClone(op);
+    const met = mergeOnto(tried, entity, now.data);
+    if (met && met.length > 0) return undefined;
+    if (met) Object.assign(op, tried);
+    return met;
   }
 
   /** The held change that one of these steps collided with. */
@@ -686,7 +874,7 @@ function inOrder(queues: readonly (readonly Pending[])[]): Pending[] {
 const sentAt = ({ asked }: Pending): string => (typeof asked === "string" ? asked : "");
 
 /** The same value with some ids in it replaced, wherever they are. */
-function renamed<T>(value: T, names: ReadonlyMap<string, string>): T {
+export function renamed<T>(value: T, names: ReadonlyMap<string, string>): T {
   const swap = (each: unknown): unknown => {
     if (typeof each === "string") return names.get(each) ?? each;
     if (Array.isArray(each)) return each.map(swap);
@@ -695,6 +883,12 @@ function renamed<T>(value: T, names: ReadonlyMap<string, string>): T {
   };
   // Only strings change, and each for another string.
   return swap(value) as T;
+}
+
+/** Everything in these is in this one now, and so is whatever was in those before them. */
+function replaces(pending: Pending, others: readonly Pending[]): void {
+  const ids = others.flatMap(({ id, insteadOf = [] }) => [id, ...insteadOf]).filter((id) => id !== pending.id);
+  if (ids.length > 0) pending.insteadOf = [...new Set([...(pending.insteadOf ?? []), ...ids])];
 }
 
 /** The copy of the studio that each step was made on. */

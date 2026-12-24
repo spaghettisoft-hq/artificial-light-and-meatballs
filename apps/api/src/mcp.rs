@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Shared;
-use crate::error::check_text;
+use crate::error::{ApiError, check_text};
 use desk::Desk;
 
 const CURRENT: &str = "2026-07-28";
@@ -184,6 +184,9 @@ async fn run(desk: &Desk<'_>, message: Message, is_current: bool) -> Result<Valu
                     format!("ALM has no tool called `{name}`."),
                 ));
             };
+            if let Err(ApiError::Database(error)) = &done {
+                desk.app.db.note(error);
+            }
             let is_error = done.is_err();
             let text = done.unwrap_or_else(|error| desk::explain(&error));
             Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))

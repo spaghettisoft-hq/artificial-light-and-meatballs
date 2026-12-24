@@ -12,6 +12,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::integrity::is_damage;
+
 /// Every way a request can fail.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ApiError {
@@ -32,11 +34,19 @@ pub(crate) enum ApiError {
     Forbidden(&'static str),
     #[error("not found")]
     NotFound,
+    #[error("the studio came back from a backup since")]
+    OtherEpoch,
+    #[error("the database is damaged")]
+    Damaged,
     #[error("the database failed: {0}")]
     Database(#[from] sqlx::Error),
     #[error("a file failed: {0}")]
     File(io::Error),
 }
+
+/// On an answer that found the database damaged, so that whoever passes it on can stop all writing.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Damaged;
 
 impl From<io::Error> for ApiError {
     fn from(error: io::Error) -> Self {
@@ -94,6 +104,26 @@ impl IntoResponse for ApiError {
                 "not_found",
                 "ALM doesn't have that.".to_owned(),
             ),
+            // A page keeps what it could not send, and sends it again after this.
+            Self::OtherEpoch => (
+                StatusCode::TOO_EARLY,
+                "other_epoch",
+                "ALM came back from a backup. Read everything again before you send this."
+                    .to_owned(),
+            ),
+            Self::Database(error) if is_damage(&error) => {
+                tracing::error!("the database failed: {error}");
+                return Self::Damaged.into_response();
+            }
+            Self::Damaged => {
+                let message = "The studio's database is damaged. Start ALM again, and it comes back from its \
+                               last backup. What you do until then stays on this device.";
+                let error = detail("damaged", message);
+                let mut response =
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(ErrorBody { error })).into_response();
+                response.extensions_mut().insert(Damaged);
+                return response;
+            }
             Self::Database(_) | Self::File(_) => {
                 tracing::error!("{self}");
                 (

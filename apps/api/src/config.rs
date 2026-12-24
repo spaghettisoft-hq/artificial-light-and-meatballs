@@ -1,6 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::sync::Barrier;
@@ -32,8 +33,39 @@ pub struct Config {
     pub claim_wait: Duration,
     /// Only a test has one. Every sync waits here twice between its two reads, so the test can write then.
     pub sync_pause: Option<Arc<Barrier>>,
+    /// Only a test lights one, to stop a backup or a recovery partway as a crash would.
+    pub fuse: Fuse,
     /// `ALM_REVISION`: the commit this release was built from.
     pub revision: String,
+}
+
+/// Burns down a little at each step that a crash could come between.
+#[derive(Debug, Clone, Default)]
+pub struct Fuse(Option<Arc<AtomicU32>>);
+
+impl Fuse {
+    /// One that goes off after this many steps, and at each one from then on.
+    pub fn lit(steps: u32) -> Self {
+        Self(Some(Arc::new(AtomicU32::new(steps))))
+    }
+
+    /// Whether it went off.
+    pub fn is_out(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|left| left.load(Ordering::Relaxed) == 0)
+    }
+
+    pub(crate) fn burn(&self) -> Result<(), &'static str> {
+        let Some(left) = &self.0 else { return Ok(()) };
+        let burnt = left.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+            left.checked_sub(1)
+        });
+        if burnt.is_ok_and(|before| before > 1) {
+            return Ok(());
+        }
+        Err("a test stopped this here")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +101,7 @@ impl Config {
             agent_addresses: parse_addresses(env("ALM_AGENT_ADDRESSES"))?,
             claim_wait: Duration::from_secs(25),
             sync_pause: None,
+            fuse: Fuse::default(),
             revision: env("ALM_REVISION").unwrap_or_else(|| "dev".to_owned()),
         })
     }

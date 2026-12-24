@@ -39,6 +39,11 @@ export class Replica {
     }
   }
 
+  /** Everything the studio ever said something about here. */
+  get ids(): Iterable<string> {
+    return this.server.keys();
+  }
+
   serverCopy(id: string): Entity | undefined {
     return this.server.get(id);
   }

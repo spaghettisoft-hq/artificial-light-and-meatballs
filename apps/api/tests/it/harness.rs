@@ -1,8 +1,9 @@
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::Duration;
 
 use alm_api::clock::Clock;
-use alm_api::config::{Bind, Config};
+use alm_api::config::{Bind, Config, Fuse};
 use alm_api::db::{Db, Id};
 use alm_protocol::{Entities, Entity};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
@@ -30,22 +31,15 @@ impl Alm {
     /// The same with a clock that the test may set by hand.
     pub(crate) async fn start_at(clock: Clock, adjust: impl FnOnce(&mut Config)) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let mut config = Config {
-            bind: Bind::Tcp(SocketAddr::from(([127, 0, 0, 1], 0))),
-            data_dir: folder.path().join("data"),
-            media_dir: folder.path().join("media"),
-            web_dir: None,
-            login: None,
-            agent_addresses: Vec::new(),
-            media_cap_bytes: 64 * 1024 * 1024,
-            // One look is enough, because a test asks after it queued something.
-            claim_wait: Duration::from_millis(100),
-            sync_pause: None,
-            revision: "test".to_owned(),
-        };
+        let mut config = config_in(folder.path());
         adjust(&mut config);
         let db = Db::open(&config.data_dir).await.unwrap();
         let router = alm_api::router(config, db.clone(), clock).unwrap();
+        Self::serve(folder, db, router).await
+    }
+
+    /// Listens with a router that is there already.
+    pub(crate) async fn serve(folder: TempDir, db: Db, router: axum::Router) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(axum::serve(listener, router).into_future());
@@ -167,6 +161,23 @@ impl Alm {
             scene,
             beat,
         }
+    }
+}
+
+pub(crate) fn config_in(folder: &Path) -> Config {
+    Config {
+        bind: Bind::Tcp(SocketAddr::from(([127, 0, 0, 1], 0))),
+        data_dir: folder.join("data"),
+        media_dir: folder.join("media"),
+        web_dir: None,
+        login: None,
+        agent_addresses: Vec::new(),
+        media_cap_bytes: 64 * 1024 * 1024,
+        // One look is enough, because a test asks after it queued something.
+        claim_wait: Duration::from_millis(100),
+        sync_pause: None,
+        fuse: Fuse::default(),
+        revision: "test".to_owned(),
     }
 }
 

@@ -8,7 +8,8 @@
 //! 2. A job is sent to its provider once. The answer to [`Step::Submitting`] is the only
 //!    permission to send, and it is given once.
 //! 3. When nobody can say whether the provider charged, the job stays `unknown` with its credits
-//!    set aside until the director settles it.
+//!    set aside until the director settles it. After a restore that is every job that wasn't over,
+//!    because the backup may be from before it was sent. See [`Account::after_restore`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -593,6 +594,34 @@ impl Account {
     /// Whether an overcharge under this approval still stops its provider.
     pub fn stops_provider(&self) -> bool {
         self.paid().any(|paid| paid.stopped_provider)
+    }
+
+    /// A backup took the place of the database, so this account may be older than what really happened.
+    /// Any job in it that wasn't over may have been approved, sent and charged since. Nobody can say, so
+    /// each is `unknown` with its price set aside, and what was allowed then allows nothing now.
+    pub fn after_restore(&mut self) {
+        if matches!(
+            self.approval.status,
+            ApprovalStatus::Requested | ApprovalStatus::Approved
+        ) {
+            self.approval.status = ApprovalStatus::Expired;
+        }
+        for job in self.jobs.values_mut() {
+            let Some(paid) = &mut job.paid else { continue };
+            if matches!(
+                paid.state,
+                PaidState::Quoted
+                    | PaidState::Approved
+                    | PaidState::Reserved
+                    | PaidState::Submitted
+            ) {
+                paid.reserved_centicredits = paid.quote_centicredits;
+                let why =
+                    "ALM came back from a backup, which may be from before this one was sent.";
+                lose_track(job, why);
+            }
+        }
+        self.add_up();
     }
 
     fn cancel_unsent(&mut self, why: &str) {

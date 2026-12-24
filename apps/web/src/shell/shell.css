@@ -251,6 +251,47 @@
     animation: rise var(--glide);
   }
 
+  /* At the other end of the screen from words that need a decision, because both can be there. */
+  .recovery-notice {
+    position: fixed;
+    z-index: 42;
+    top: calc(var(--alm-topbar) + var(--alm-space-4) + env(safe-area-inset-top));
+    right: var(--alm-gutter);
+    display: grid;
+    gap: var(--alm-space-3);
+    width: min(440px, calc(100vw - 2 * var(--alm-gutter)));
+    max-height: calc(100dvh - var(--alm-topbar) - 2 * var(--alm-space-4));
+    padding: var(--alm-space-5);
+    border-radius: var(--alm-radius-lg);
+    background: var(--alm-paper);
+    box-shadow:
+      0 0 0 1px var(--alm-border-hairline),
+      var(--alm-shadow-float);
+    overflow: auto;
+    animation: rise var(--glide);
+  }
+
+  .recovery-notice h2 {
+    font-size: var(--alm-text-lead);
+  }
+
+  .recovery-notice p {
+    color: var(--alm-text-secondary);
+  }
+
+  .recovery-notice strong {
+    color: var(--alm-text-primary);
+  }
+
+  .recovery-notice .data {
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .recovery-notice .button {
+    justify-self: start;
+  }
+
   .lost-words p {
     color: var(--alm-text-secondary);
   }

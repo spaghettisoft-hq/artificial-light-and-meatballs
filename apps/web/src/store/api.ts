@@ -20,6 +20,8 @@ import {
   type JobType,
   parseEntities,
   type QuoteRequest,
+  type Recovery,
+  recovered,
   syncResponse,
   type UploadRequest,
   uploadPart,
@@ -63,8 +65,16 @@ export type UploadOptions = { signal?: AbortSignal; onProgress?: (fraction: numb
 /** The studio gives this many entries of a history at a time. */
 const HISTORY_PAGE = 500;
 
+export type Synced = { seq: number; epoch: number; recovery: Recovery | null; entities: Entity[] };
+
 /** The HTTP half of docs/protocol.md. */
 export class Api {
+  /**
+   * How often the studio had come back from a backup when this device's copies were read. Every write says it. After
+   * another recovery the studio takes none, until this device has looked at what is different.
+   */
+  epoch: number | undefined;
+
   constructor(
     private readonly fetch: Fetch = (path, init) => globalThis.fetch(path, init),
     private readonly patienceMs = PATIENCE_MS,
@@ -79,11 +89,29 @@ export class Api {
     return this.write(`/api/changes/${changeId}/revert`, { id });
   }
 
-  async sync(scope: { project: string } | "studio", since?: number): Promise<{ seq: number; entities: Entity[] }> {
-    const query = new URLSearchParams(scope === "studio" ? { scope } : { scope: "project", project: scope.project });
-    if (since !== undefined) query.set("since", String(since));
-    const { seq, entities } = syncResponse.parse(await this.json(`/api/sync?${query}`));
-    return { seq, entities: parseEntities(entities) };
+  sync(scope: { project: string } | "studio", since?: number): Promise<Synced> {
+    return this.read(scope, since === undefined ? {} : { since: String(since) });
+  }
+
+  /** Everything he could have edited, as the first recovery after this epoch left it, deleted things too. */
+  base(scope: { project: string } | "studio", epoch: number): Promise<Synced> {
+    return this.read(scope, { base: String(epoch) });
+  }
+
+  private async read(scope: { project: string } | "studio", more: Record<string, string>): Promise<Synced> {
+    const query = new URLSearchParams({ ...(scope === "studio" ? { scope } : { scope: "project", project: scope.project }), ...more });
+    const { seq, epoch, recovery, entities } = syncResponse.parse(await this.json(`/api/sync?${query}`));
+    return { seq, epoch, recovery: recovery ?? null, entities: parseEntities(entities) };
+  }
+
+  /** The last recovery that the director hasn't acknowledged. */
+  async recovery(): Promise<Recovery | null> {
+    return recovered.parse(await this.json("/api/recovery", undefined, this.soon())).recovery;
+  }
+
+  /** He has seen it, so spending can be approved again. Answers with a later one, if there is. */
+  async acknowledge(epoch: number): Promise<Recovery | null> {
+    return recovered.parse(await this.json("/api/recovery/acknowledge", { epoch }, this.soon())).recovery;
   }
 
   /** The release the studio runs. Throws unless it answers. */
@@ -115,7 +143,7 @@ export class Api {
     let timer = setTimeout(() => silence.abort(), SILENCE_MS);
     try {
       const response = await this.fetch("/api/events", {
-        headers: { Accept: "text/event-stream", "Last-Event-ID": String(cursor) },
+        headers: { Accept: "text/event-stream", "Last-Event-ID": String(cursor), ...this.from() },
         signal: AbortSignal.any([signal, silence.signal]),
         cache: "no-store",
       });
@@ -282,7 +310,7 @@ export class Api {
     let response: Response;
     try {
       // With no answer it goes again under the same id. A change that did arrive is only answered again.
-      response = await this.fetch(path, { ...post(body), signal: this.soon(), ...options });
+      response = await this.fetch(path, { ...post(body, this.from()), signal: this.soon(), ...options });
     } catch {
       return { kind: "retry" };
     }
@@ -309,10 +337,12 @@ export class Api {
     return parseEntities(changeResponse.parse(await this.json(path, body)).entities);
   }
 
+  private from = (): Record<string, string> => (this.epoch === undefined ? {} : { "X-ALM-Epoch": String(this.epoch) });
+
   private soon = (): AbortSignal => AbortSignal.timeout(this.patienceMs);
 
   private async json(path: string, body?: unknown, signal?: AbortSignal, method = "POST"): Promise<unknown> {
-    const response = await this.fetch(path, { ...(body === undefined ? { cache: "no-store" } : { ...post(body), method }), ...(signal && { signal }) });
+    const response = await this.fetch(path, { ...(body === undefined ? { cache: "no-store" } : { ...post(body, this.from()), method }), ...(signal && { signal }) });
     if (!response.ok) throw new RequestError(response.status, await readMessage(response));
     return response.status === 204 ? null : response.json();
   }
@@ -328,9 +358,9 @@ export class RequestError extends Error {
   }
 }
 
-const post = (body: unknown): RequestInit => ({
+const post = (body: unknown, more: Record<string, string>): RequestInit => ({
   method: "POST",
-  headers: { "Content-Type": "application/json", "X-ALM": "1" },
+  headers: { "Content-Type": "application/json", "X-ALM": "1", ...more },
   body: JSON.stringify(body),
 });
 

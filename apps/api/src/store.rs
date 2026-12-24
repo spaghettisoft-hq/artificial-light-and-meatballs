@@ -69,7 +69,7 @@ impl<'a> Write<'a> {
         snapshots: Vec<Snapshot>,
     ) -> Result<Entities, sqlx::Error> {
         let author = change.author;
-        let (seq, at) = self.add(change, false).await?;
+        let (seq, at) = self.add(change, false, snapshots.len()).await?;
         let mut entities = Vec::with_capacity(snapshots.len());
         for snapshot in snapshots {
             self.queued_job |= snapshot.kind == Kind::Job
@@ -103,7 +103,7 @@ impl<'a> Write<'a> {
         change: NewChange<'_>,
         looks: &Looks,
     ) -> Result<i64, sqlx::Error> {
-        let (seq, _) = self.add(change, true).await?;
+        let (seq, _) = self.add(change, true, looks.len()).await?;
         for (film, at) in looks {
             sqlx::query("update entities set rev = rev + 1, seq = $2, seen_at = $3 where id = $1")
                 .bind(Id(*film))
@@ -122,15 +122,17 @@ impl<'a> Write<'a> {
         Ok(seq)
     }
 
+    /// `wrote` is how many revisions it is about to write.
     async fn add(
         &mut self,
         change: NewChange<'_>,
         is_look: bool,
+        wrote: usize,
     ) -> Result<(i64, OffsetDateTime), sqlx::Error> {
         let at = self.now();
         let seq = sqlx::query_scalar(
-            "insert into changes (seq, id, label, author, request, at, is_look, turn)
-             select coalesce(max(seq), 0) + 1, $1, $2, $3, $4, $5, $6, $7 from changes
+            "insert into changes (seq, id, label, author, request, at, is_look, turn, wrote)
+             select coalesce(max(seq), 0) + 1, $1, $2, $3, $4, $5, $6, $7, $8 from changes
              returning seq",
         )
         .bind(Id(change.id))
@@ -140,6 +142,7 @@ impl<'a> Write<'a> {
         .bind(At(at))
         .bind(is_look)
         .bind(change.turn.map(Id))
+        .bind(i64::try_from(wrote).map_err(|error| sqlx::Error::Encode(error.into()))?)
         .fetch_one(&mut *self.tx)
         .await?;
         Ok((seq, at))

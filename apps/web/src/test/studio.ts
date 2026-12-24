@@ -8,6 +8,7 @@ import {
   isKind,
   newId,
   parseEntity,
+  type Recovery,
 } from "../protocol";
 import { type Settings, type SettingsResponse, settings } from "../protocol/settings";
 import { same } from "../store/same";
@@ -31,6 +32,10 @@ export class FakeStudio {
   /** The release it runs. */
   revision = newId();
   seq = 0;
+  /** How often it came back from a backup, and with which change each time. */
+  epoch = 0;
+  private readonly forks: { epoch: number; seq: number }[] = [];
+  recovery: Recovery | null = null;
   /** Events older than this get a `reset`. */
   oldestEvent = 0;
 
@@ -43,7 +48,7 @@ export class FakeStudio {
   isDown = false;
   /** Answers to changes are lost, though the studio took them. Live events still come. */
   isMute = false;
-  private readonly streams = new Set<(change: string) => void>();
+  private readonly streams = new Map<(change: string) => void, () => void>();
   private readonly events: { seq: number; text: string }[] = [];
 
   /** A stand-in for fetch. */
@@ -56,7 +61,11 @@ export class FakeStudio {
     this.requests.push(`${request.method} ${url.pathname}`);
     if (area === "media") return this.serve(name);
     if (request.method !== "GET" && request.headers.get("X-ALM") !== "1") return refuse(403, "forbidden", "Writes need X-ALM.");
+    const from = request.headers.get("X-ALM-Epoch");
+    if (request.method === "POST" && from !== null && Number(from) !== this.epoch) return refuse(425, "other_epoch", "ALM came back from a backup.");
     const route = `${request.method} ${name}`;
+    if (route === "GET recovery") return json({ epoch: this.epoch, recovery: this.recovery });
+    if (route === "POST recovery") return this.acknowledge((await request.json()) as { epoch: number });
     if (route === "GET health") return json({ ok: true, revision: this.revision });
     if (route === "GET sync") return json(this.sync(url.searchParams));
     if (route === "GET settings") return json(this.settings);
@@ -88,26 +97,63 @@ export class FakeStudio {
     return this.apply({ id: newId(), ...change }, author);
   }
 
-  private sync(query: URLSearchParams): { seq: number; entities: Entity[] } {
+  /** Comes back from a backup that ends with this change. Whatever came after is gone, and nobody is connected. */
+  restore(seq: number): void {
+    const kept = [...this.applied].filter(([, change]) => change.seq <= seq);
+    for (const each of [this.applied, this.entities, this.fieldRevs]) each.clear();
+    for (const [id, change] of kept) this.keep(id, change);
+    this.events.splice(0, this.events.length, ...this.events.filter((event) => event.seq <= seq));
+    this.seq = seq;
+    this.epoch += 1;
+    // It only remembers coming back before if the backup is from after that.
+    this.forks.splice(0, this.forks.length, ...this.forks.filter((fork) => fork.seq <= seq), { epoch: this.epoch, seq });
+    this.recovery = { epoch: this.epoch, at: now(), backup: `studio-s${seq}.db`, backupAt: now(), salvaged: 0, quarantine: "/data/quarantine/1" };
+    for (const close of [...this.streams.values()]) close();
+  }
+
+  /** Everything that ever made something, by what it made. The studio never does the same thing twice. */
+  get made(): string[] {
+    return [...this.applied.values()].flatMap(({ before, after }) => [...after.keys()].filter((id) => !before.get(id)));
+  }
+
+  private acknowledge({ epoch }: { epoch: number }): Response {
+    if (this.recovery && this.recovery.epoch <= epoch) this.recovery = null;
+    for (const send of [...this.streams.keys()]) send("event: settings\ndata: {}\n\n");
+    return json({ epoch: this.epoch, recovery: this.recovery });
+  }
+
+  /** Everything as it was with this change. */
+  private asOf(seq: number): Entity[] {
+    const then = new Map<string, Entity>();
+    for (const change of this.applied.values()) if (change.seq <= seq) for (const [id, entity] of change.after) then.set(id, entity);
+    return [...then.values()];
+  }
+
+  private sync(query: URLSearchParams): { seq: number; epoch: number; recovery?: Recovery; entities: Entity[] } {
+    const about = { epoch: this.epoch, ...(this.recovery && { recovery: this.recovery }) };
     const since = Number(query.get("since") ?? 0);
     const project = query.get("project");
     const wanted = (entity: Entity) => {
       if (project) return entity.projectId === project || entity.id === project;
       return entity.projectId === null || ["project", "asset", "approval", "note", "job"].includes(entity.kind);
     };
+    if (query.has("base")) {
+      const seq = this.forks.find(({ epoch }) => epoch > Number(query.get("base")))?.seq ?? this.seq;
+      return { ...about, seq, entities: this.asOf(seq).filter((entity) => wanted(entity) && entity.kind !== "job" && entity.kind !== "approval") };
+    }
     const changed = new Set<string>();
     for (const change of this.applied.values()) if (change.seq > since) for (const id of change.after.keys()) changed.add(id);
     const entities = [...this.entities.values()].filter(
       (entity) => wanted(entity) && (since > 0 ? changed.has(entity.id) : !entity.deleted),
     );
-    return { seq: this.seq, entities };
+    return { ...about, seq: this.seq, entities };
   }
 
   /** Another device or the worker changed them. */
   set(change: Partial<Settings>, more: Partial<SettingsResponse> = {}): Response {
     if (change.roughVoices === "elevenlabs") return refuse(422, "invalid", "ElevenLabs needs a cap first.");
     this.settings = { ...this.settings, ...more, settings: { ...this.settings.settings, ...change } };
-    for (const send of [...this.streams]) send("event: settings\ndata: {}\n\n");
+    for (const send of [...this.streams.keys()]) send("event: settings\ndata: {}\n\n");
     return json(this.settings);
   }
 
@@ -125,14 +171,18 @@ export class FakeStudio {
           }
         };
         send(": hello\n\n");
-        if (from < this.oldestEvent || from > this.seq) send("event: reset\ndata: {}\n\n");
+        const epoch = request.headers.get("X-ALM-Epoch");
+        if (from < this.oldestEvent || from > this.seq || (epoch !== null && Number(epoch) !== this.epoch)) send("event: reset\ndata: {}\n\n");
         else for (const event of this.events) if (event.seq > from) send(event.text);
         const ping = setInterval(() => send("event: ping\ndata: {}\n\n"), 15_000);
         stop = () => {
           clearInterval(ping);
           this.streams.delete(send);
         };
-        this.streams.add(send);
+        this.streams.set(send, () => {
+          stop();
+          controller.close();
+        });
         request.signal.addEventListener("abort", () => {
           stop();
           try {
@@ -225,6 +275,9 @@ export class FakeStudio {
       const data: Fields = { ...current.data };
       const old: Fields = { ...before?.data };
       const written: Fields = { ...after.data };
+      // What it made goes only as it made it. Somebody may have written in it since.
+      const isAsMade = [...new Set([...Object.keys(data), ...Object.keys(written)])].every((field) => field === "seenAt" || same(data[field], written[field]));
+      if (before === null && !current.deleted && !isAsMade) return json({ conflicts: [], entities: [current] }, 409);
       for (const field of new Set([...Object.keys(old), ...Object.keys(written)])) {
         if (before === null || same(old[field], written[field])) continue;
         if (!same(data[field], written[field])) return json({ conflicts: [], entities: [current] }, 409);
@@ -240,21 +293,25 @@ export class FakeStudio {
   private commit(id: string, label: string, author: Author, next: Map<string, Entity>, contents = ""): Response {
     this.seq += 1;
     const before = new Map([...next.keys()].map((each) => [each, this.entities.get(each) ?? null]));
-    for (const [each, entity] of next) {
-      const old: Fields = { ...before.get(each)?.data };
+    this.keep(id, { contents, seq: this.seq, label, author, before, after: next });
+    const entities = [...next.values()];
+    const data = JSON.stringify({ seq: this.seq, changeId: id, label, author, entities });
+    const text = `id: ${this.seq}\nevent: change\ndata: ${data}\n\n`;
+    this.events.push({ seq: this.seq, text });
+    if (!this.isSlow && !this.isDown) for (const send of [...this.streams.keys()]) send(text);
+    return json({ seq: this.seq, entities });
+  }
+
+  private keep(id: string, change: Applied): void {
+    for (const [each, entity] of change.after) {
+      const old: Fields = { ...change.before.get(each)?.data };
       for (const [field, value] of Object.entries(entity.data)) {
         if (!same(old[field], value)) this.fieldRevs.set(`${each}:${field}`, entity.rev);
       }
       for (const field of Object.keys(old)) if (!(field in entity.data)) this.fieldRevs.set(`${each}:${field}`, entity.rev);
       this.entities.set(each, entity);
     }
-    this.applied.set(id, { contents, seq: this.seq, label, author, before, after: next });
-    const entities = [...next.values()];
-    const data = JSON.stringify({ seq: this.seq, changeId: id, label, author, entities });
-    const text = `id: ${this.seq}\nevent: change\ndata: ${data}\n\n`;
-    this.events.push({ seq: this.seq, text });
-    if (!this.isSlow && !this.isDown) for (const send of [...this.streams]) send(text);
-    return json({ seq: this.seq, entities });
+    this.applied.set(id, change);
   }
 
   private lockedScene(entity: Entity, read: (id: string) => Entity | undefined, patch: Fields): string | null {

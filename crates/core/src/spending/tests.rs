@@ -365,6 +365,57 @@ fn nothing_is_bought_again_for_a_shot_whose_last_take_is_unclear() {
 }
 
 #[test]
+fn after_a_restore_nothing_goes_out_and_every_open_job_is_unclear() {
+    use PaidState::{Approved, Failed, Quoted, Reserved, Submitted, Succeeded, Unknown};
+    let mut open = approved(1000, &[100; 5]);
+    for at in 0..3 {
+        start(&mut open, at);
+        open.report(job(at), Step::Submitting {}, true).unwrap();
+        open.report(job(at), accepted(&format!("p{at}")), true)
+            .unwrap();
+        release([&mut open], BTreeSet::new());
+    }
+    open.report(job(0), settled(Settlement::Succeeded, 90), true)
+        .unwrap();
+    open.report(job(1), settled(Settlement::Failed, 0), true)
+        .unwrap();
+    release([&mut open], BTreeSet::new());
+    let states = |account: &Account| [0, 1, 2, 3, 4].map(|at| state(account, at));
+    assert_eq!(
+        states(&open),
+        [Succeeded, Failed, Submitted, Reserved, Approved]
+    );
+    let mut asked = account(300);
+    asked
+        .add(job(9), APPROVAL, &input(SHOT, "fake"), 300)
+        .unwrap();
+    assert_eq!(state(&asked, 9), Quoted);
+
+    for _ in 0..2 {
+        open.after_restore();
+        asked.after_restore();
+    }
+    assert_eq!(
+        states(&open),
+        [Succeeded, Failed, Unknown, Unknown, Unknown]
+    );
+    assert_eq!(state(&asked, 9), Unknown);
+    for account in [&open, &asked] {
+        assert_eq!(account.approval.status, ApprovalStatus::Expired);
+        assert_eq!(account.approval.reserved_centicredits, 300);
+    }
+    assert_eq!(open.approval.spent_centicredits, 90);
+    release([&mut open, &mut asked], BTreeSet::new());
+    assert_eq!(state(&open, 4), Unknown);
+    assert!(open.decide(Decision::Approved, None).is_err());
+    let sent = open.report(job(3), Step::Submitting {}, true);
+    assert!(sent.is_err());
+    // Only the director ends them, with what the provider's own records say.
+    open.settle_unknown(job(3), 0).unwrap();
+    assert_eq!(state(&open, 3), Failed);
+}
+
+#[test]
 fn an_unclear_job_that_cost_too_much_stops_the_provider_too() {
     let mut account = approved(1000, &[300, 300]);
     start(&mut account, 0);
