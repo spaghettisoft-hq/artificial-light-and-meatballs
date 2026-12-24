@@ -22,6 +22,7 @@ There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it rea
 | `ALM_CONFIRMED_PROVIDERS` | Providers whose terms the director said allow a commercial, with commas. None by default. `codex` stands for the free drawings. A paid clip that starts from one is no freer than the drawing. |
 | `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
 | `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. `ALM_TOOLS_DIR` by default, and then the `PATH`. |
+| `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions and slides. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
 | `ALM_TOOLS_DIR` | Programs ALM downloads. `tools` in ALM's folder by default. |
 | `ALM_MODEL_DIR` | The voice models. `models` in ALM's folder by default. A Mac that has them only in `~/.local/share/spaghettisoft/alm/models`, where they were before, uses those. |
 
@@ -59,7 +60,9 @@ ALM_FAKE_SECONDS=12 node scripts/dev-stack.mjs --worker apps/worker/test/fake-wo
 
 ## How a render works
 
-`engines/cut` takes the player's own `Film`. Each segment becomes a file of its own, named by everything that decides how it looks. FFmpeg reads clips. Chromium draws stills and cards with the player's own layers, one numbered frame at a time. The sections are then joined without encoding again, so a new title changes only its own frames. Raise `ENGINE` in `render.ts` when the way sections are made changes.
+`engines/cut` takes the player's own `Film`. Each segment becomes a file of its own, named by everything that decides how it looks. FFmpeg reads clips. Chromium draws stills and cards with the player's own layers, one numbered frame at a time. The sections are then joined without encoding again, so a new title changes only its own frames. Raise `ENGINE` in `render.ts` when the way sections are made changes. A new version of the browser or of FFmpeg changes the names by itself.
+
+iPhone photos (HEIC) and Apple sounds (CAF) are opened by macOS on a Mac, and by FFmpeg elsewhere. FFmpeg reads HEIC from version 8 on. `engines/media/photo.ts` checks that a photo came out whole and upright, and when it didn't, the director is asked for a JPEG or PNG.
 
 `engines/slides` makes a PowerPoint file or a PDF of a talk. `plan.ts` cuts the film at its clicks. `draw.ts` draws each slide with the same page as a render, once without its words, and measures where the words were. `pptx.ts` puts them back as text. `test/slides.test.ts` draws each slide again from nothing but the file and compares it with the frame.
 

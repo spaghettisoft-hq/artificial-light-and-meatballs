@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { TO_JPEG } from "../../../../engines/media/filters.ts";
+import { bringLabelFont } from "../../../../engines/media/label.ts";
 import { ffmpeg } from "../../../../engines/tool.ts";
 import type { EntityOf } from "../../../web/src/protocol/index.ts";
 import { placed, type Section, timecode } from "../crew/timing.ts";
@@ -10,7 +12,6 @@ const MOST = 6 * COLUMNS * ROWS;
 /** At least one frame this often. */
 const EVERY_SECONDS = 2;
 const AT_ONCE = 6;
-const FONT = "/System/Library/Fonts/Menlo.ttc";
 
 export type Range = { start: number; end: number };
 
@@ -38,13 +39,14 @@ type SheetRequest = { video: string; frames: readonly number[]; fps: number; fol
 /** Contact sheets, twelve frames on each, every frame with its time under it. */
 export async function makeSheets({ video, frames, fps, folder, signal }: SheetRequest): Promise<string[]> {
   const pictureOf = (index: number): string => join(folder, `frame-${String(index).padStart(3, "0")}.jpg`);
+  const font = await bringLabelFont(folder);
   for (let from = 0; from < frames.length; from += AT_ONCE) {
     await Promise.all(
       frames.slice(from, from + AT_ONCE).map((frame, index) => {
         const label = timecode(frame, fps).replaceAll(":", "\\:");
-        const filters = `scale=480:270:force_original_aspect_ratio=decrease,pad=480:300:(ow-iw)/2:0:black,drawtext=fontfile=${FONT}:text='${label}':fontcolor=white:fontsize=20:x=(w-tw)/2:y=275`;
+        const filters = `scale=480:270:force_original_aspect_ratio=decrease:${TO_JPEG},pad=480:300:(ow-iw)/2:0:black,drawtext=fontfile=${font}:text='${label}':fontcolor=white:fontsize=20:x=(w-tw)/2:y=275`;
         // FFmpeg gives the first frame at or after a time. Half a frame early, so rounding can't skip one.
-        return ffmpeg(["-ss", (Math.max(0, frame - 0.5) / fps).toFixed(4), "-i", video, "-frames:v", "1", "-vf", filters, "-q:v", "4", pictureOf(from + index)], { signal });
+        return ffmpeg(["-ss", (Math.max(0, frame - 0.5) / fps).toFixed(4), "-i", video, "-frames:v", "1", "-vf", filters, "-q:v", "4", pictureOf(from + index)], { signal, cwd: folder });
       }),
     );
   }

@@ -171,14 +171,17 @@ describe("a render beside its preview", () => {
     const whole = { x: 0, y: 0, w: 1, h: 1 };
     const still = (move?: { from: typeof box; to: typeof box }): Section => ({ id: "s", type: "still", assetId: "still", frames: 25, ...(move && { move }) });
     const { path } = await render(cutOf([still({ from: whole, to: box })]), assets);
-    const grab = async (filter: string, source: string): Promise<Buffer> => ffmpeg(["-i", source, "-vf", `${filter},scale=64:36:flags=area,format=gray`, "-frames:v", "1", "-f", "rawvideo", "-"]);
+    // Red, green and blue first. FFmpeg 6 takes the gray of a film from its bt709 brightness, and that of a PNG by the
+    // bt601 rule, which is 11 of 255 apart on these colours. FFmpeg 8 uses the same rule for both.
+    const grab = async (filter: string, source: string): Promise<Buffer> => ffmpeg(["-i", source, "-vf", `${filter},format=gbrp,scale=64:36:flags=area,format=gray`, "-frames:v", "1", "-f", "rawvideo", "-"]);
     // Smoothstep is halfway at its middle frame of 25, where 12 / 25 eases to 0.4700.
     const eased = 0.48 * 0.48 * (3 - 2 * 0.48);
     const side = 1 - 0.5 * eased;
     const expected = await grab(`crop=iw*${side}:ih*${side}:(iw-ow)/2:(ih-oh)/2`, at("still.png"));
     const actual = await grab("select='eq(n,12)'", path);
     const error = expected.reduce((sum, value, index) => sum + Math.abs(value - (actual[index] ?? 0)), 0) / expected.length;
-    assert(error < 4, `Off by ${error.toFixed(1)} of 255 on average.`);
+    // The frames beside it are 6 off.
+    assert(error < 2, `Off by ${error.toFixed(1)} of 255 on average.`);
   });
 
   it("goes on at the same pace in both halves of a moving still that was split", async () => {

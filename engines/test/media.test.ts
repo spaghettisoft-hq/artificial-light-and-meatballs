@@ -143,6 +143,8 @@ describe("pictures and sound", () => {
     await ffmpeg(["-f", "lavfi", "-i", "color=black:s=320x180:r=24:d=1", at("dark.mp4")]);
     await makePoster(at("dark.mp4"), at("dark.jpg"));
     assert((await picture(at("dark.jpg"))).width === 320);
+    // Nothing there is an error, whatever was in that place and whatever FFmpeg thinks.
+    await assert.rejects(makePoster(at("dark.mp4"), at("dark.jpg"), { frame: 1000 }), ToolError);
   });
 
   it("makes a web picture no bigger than it was, and keeps it see-through", async () => {

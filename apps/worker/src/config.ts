@@ -1,4 +1,5 @@
 import { availableParallelism, homedir, hostname } from "node:os";
+import { resolve } from "node:path";
 import * as z from "zod/mini";
 import { appPaths } from "../../../engines/paths.ts";
 
@@ -49,7 +50,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
   return {
     api: values.ALM_API.replace(/\/+$/, ""),
     name: values.ALM_WORKER_NAME,
-    workDir: appPaths({ env, platform: process.platform, home: homedir() }).work,
+    workDir: resolve(appPaths({ env, platform: process.platform, home: homedir() }).work),
     slots: new Map(slots.map(([type = "", count]) => [type, Number(count)])),
     cacheBytes: values.ALM_CACHE_GB * 1e9,
     drainMs: values.ALM_DRAIN_SECONDS * 1000,

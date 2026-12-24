@@ -1,5 +1,5 @@
 import type { Segment, VideoPicture } from "../../apps/web/src/film/index.ts";
-import { evenFrames, TAG_BT709, toBt709, toStandardRange } from "../media/filters.ts";
+import { EXACT, evenFrames, TAG_BT709, toBt709, toStandardRange } from "../media/filters.ts";
 import type { PictureFacts } from "../media/probe.ts";
 import { countFrames } from "../media/proxy.ts";
 import { rateText } from "../media/rate.ts";
@@ -95,7 +95,7 @@ function readClip(
   // as the proxy, which read the file from its beginning.
   const seek = Math.max(0, first - Math.ceil(facts.fps));
   const { width: w, height: h } = { width, height };
-  const shape = `scale=${w}:${h}:flags=lanczos:force_divisible_by=2:${toBt709(facts)}`;
+  const shape = `scale=${w}:${h}:flags=${EXACT}:force_divisible_by=2:${toBt709(facts)}`;
   return {
     input: [...(seek > 0 ? ["-ss", (seek / facts.fps).toFixed(6)] : []), "-i", path],
     filters: [

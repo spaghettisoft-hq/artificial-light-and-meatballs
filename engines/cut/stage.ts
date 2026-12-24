@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
-import { openBrowser } from "../browser.ts";
+import type { Browser, CDPSession, Page } from "playwright-core";
+import { launchBrowser, type OpenBrowser } from "../browser.ts";
 import type { Drawing, StageApi, Words } from "./page/api.ts";
 
 declare const window: { stage: StageApi };
@@ -42,7 +42,7 @@ async function bundlePage(): Promise<Bundle> {
     logLevel: "silent",
   });
   const files = new Map<string, Asset>();
-  const hash = createHash("sha256").update(chromium.executablePath());
+  const hash = createHash("sha256");
   for (const { path, contents } of result.outputFiles) {
     files.set(path, { body: Buffer.from(contents), type: TYPES[path.split(".").at(-1) ?? ""] ?? "application/octet-stream" });
     hash.update(path).update(contents);
@@ -52,21 +52,30 @@ async function bundlePage(): Promise<Bundle> {
   return { files, hash: hash.digest("hex") };
 }
 
-/** Changes whenever a card, a font or the browser does, so old sections are drawn again. */
-export async function stageVersion(): Promise<string> {
-  return (await pageBundle()).hash;
-}
-
 /** A headless browser that draws exact frames. It starts when first needed. */
 export class Stage implements AsyncDisposable {
-  private browser: Promise<Browser> | undefined;
+  private opened: Promise<OpenBrowser> | undefined;
   private readonly idle: Easel[] = [];
+  private readonly open: () => Promise<OpenBrowser>;
+
+  constructor(open: () => Promise<OpenBrowser> = launchBrowser) {
+    this.open = open;
+  }
+
+  /**
+   * Changes whenever a card, a font or the browser does, so old sections are drawn again. It asks the browser that is
+   * running, because Chrome and Edge update themselves in place, and one film must not show both versions.
+   */
+  async version(): Promise<string> {
+    const [{ hash }, { browser, path }] = await Promise.all([pageBundle(), this.launch()]);
+    return createHash("sha256").update(JSON.stringify([hash, path, browser.version()])).digest("hex");
+  }
 
   /** Lends out a page of the right size. */
   async use<T>(size: Size, work: (easel: Easel) => Promise<T>): Promise<T> {
     const at = this.idle.findIndex((one) => one.size.width === size.width && one.size.height === size.height);
     const easel = at >= 0 ? this.idle.splice(at, 1)[0] : undefined;
-    const mine = easel ?? (await Easel.open(await this.launch(), size));
+    const mine = easel ?? (await Easel.open((await this.launch()).browser, size));
     try {
       const result = await work(mine);
       this.idle.push(mine);
@@ -78,12 +87,12 @@ export class Stage implements AsyncDisposable {
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
-    await (await this.browser?.catch(() => undefined))?.close();
+    await (await this.opened?.catch(() => undefined))?.browser.close();
   }
 
-  private launch(): Promise<Browser> {
-    this.browser ??= openBrowser();
-    return this.browser;
+  private launch(): Promise<OpenBrowser> {
+    this.opened ??= this.open();
+    return this.opened;
   }
 }
 

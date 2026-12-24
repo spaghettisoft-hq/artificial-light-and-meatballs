@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, afterEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
@@ -251,7 +251,7 @@ it("reads its settings, and refuses ones that make no sense", () => {
   assert.deepEqual([...config.slots], [["derive", 2], ["render", 0]]);
   assert.throws(() => readConfig({ ALM_CONCURRENCY: "derive:2" }), /ALM_CONCURRENCY/);
   assert.throws(() => readConfig({ ALM_API: "nowhere" }), /ALM_API/);
-  assert.equal(readConfig({ ALM_WORK_DIR: "/elsewhere" }).workDir, "/elsewhere");
+  assert.equal(readConfig({ ALM_WORK_DIR: "/elsewhere" }).workDir, resolve("/elsewhere"));
   assert.match(readConfig({}).workDir, /spaghettisoft.alm.work$/);
 });
 

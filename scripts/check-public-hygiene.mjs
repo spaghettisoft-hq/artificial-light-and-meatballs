@@ -158,7 +158,7 @@ function loadDenylist(env) {
 // Files
 // ---------------------------------------------------------------------------------------------
 
-const BINARY = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".icns", ".woff2"]);
+const BINARY = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".icns", ".woff2", ".ttf"]);
 const FORBIDDEN_ENDINGS = [
   ".key", ".pem", ".p8", ".p12", ".pfx", ".mobileprovision", ".jks", ".keystore", ".dump", ".bak", ".sql.gz",
   ".sqlite", ".db", ".har", ".pcap", ".ds_store", ".mp4", ".mov", ".wav", ".zip",
@@ -226,6 +226,35 @@ function checkWebp(bytes) {
   return at === bytes.length ? undefined : "webp-broken";
 }
 
+/** What a font needs to be drawn, and its name and license. An editor's own notes go in other tables. */
+const TTF_TABLES = new Set([
+  "cmap", "cvt ", "fpgm", "gasp", "GDEF", "glyf", "GPOS", "GSUB", "head", "hhea", "hmtx", "kern", "loca", "maxp", "name", "OS/2", "post", "prep",
+]);
+
+function checkTtf(bytes) {
+  if (bytes.length < 12 || bytes.readUInt32BE(0) !== 0x00010000) return "ttf-broken";
+  const count = bytes.readUInt16BE(4);
+  const directoryEnd = 12 + count * 16;
+  if (count === 0 || directoryEnd > bytes.length) return "ttf-broken";
+  const spans = [];
+  for (let at = 12; at < directoryEnd; at += 16) {
+    if (!TTF_TABLES.has(bytes.toString("latin1", at, at + 4))) return "ttf-table";
+    const start = bytes.readUInt32BE(at + 8);
+    const end = start + bytes.readUInt32BE(at + 12);
+    if (start < directoryEnd || end > bytes.length) return "ttf-broken";
+    spans.push([start, end]);
+  }
+  // Tables may be anywhere and in any order, so they are walked as they lie. Each may be filled up to a multiple of four.
+  spans.sort((one, other) => one[0] - other[0] || one[1] - other[1]);
+  let cursor = directoryEnd;
+  for (const [start, end] of spans) {
+    if (start < cursor) return "ttf-broken";
+    if (start - cursor >= 4) return "ttf-hidden-bytes";
+    cursor = end;
+  }
+  return bytes.length - cursor < 4 ? undefined : "ttf-trailing-bytes";
+}
+
 const METADATA_MARKS = ["caBX", "c2pa", "jumb", "Exif\0\0", "<x:xmpmeta"];
 
 /** Icon files hold whole PNGs, so those are walked too. */
@@ -238,7 +267,7 @@ function checkOther(bytes) {
   return undefined;
 }
 
-const CHECKS = { ".png": checkPng, ".jpg": checkJpeg, ".jpeg": checkJpeg, ".webp": checkWebp };
+const CHECKS = { ".png": checkPng, ".jpg": checkJpeg, ".jpeg": checkJpeg, ".webp": checkWebp, ".ttf": checkTtf };
 
 /** The text of a file, or undefined when it isn't UTF-8 text. */
 function textOf(bytes) {

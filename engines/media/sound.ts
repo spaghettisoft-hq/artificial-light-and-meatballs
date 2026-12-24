@@ -1,5 +1,5 @@
 import { open } from "node:fs/promises";
-import { ffmpeg, run, type RunOptions } from "../tool.ts";
+import { CantRead, ffmpeg, run, type RunOptions, ToolError } from "../tool.ts";
 import { probe } from "./probe.ts";
 
 const FRAME_BYTES = 8;
@@ -39,11 +39,23 @@ export async function isCaf(path: string): Promise<boolean> {
 }
 
 /**
- * The same sound as an `.m4a`. macOS reads every kind of CAF, so it opens the file. FFmpeg writes the
- * copy, because what macOS writes starts a moment late in a browser.
+ * The same sound as an `.m4a`. macOS reads every kind of CAF, so there it opens the file. Elsewhere FFmpeg has to,
+ * and which kinds it knows depends on its version. FFmpeg always writes the copy, because what macOS writes starts a
+ * moment late in a browser.
  */
-export async function convertCaf(source: string, target: string, options?: RunOptions): Promise<void> {
-  const plain = `${target}.wav`;
-  await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI24", source, plain], options);
-  await ffmpeg(["-i", plain, "-map_metadata", "-1", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", target], options);
+export async function convertCaf(source: string, target: string, { platform = process.platform, ...options }: RunOptions & { platform?: NodeJS.Platform } = {}): Promise<void> {
+  const copy = (from: string): Promise<Buffer> =>
+    ffmpeg(["-i", from, "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", target], options);
+  if (platform === "darwin") {
+    const plain = `${target}.wav`;
+    await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI24", source, plain], options);
+    await copy(plain);
+    return;
+  }
+  try {
+    await copy(source);
+  } catch (error) {
+    if (!(error instanceof ToolError)) throw error;
+    throw new CantRead("This computer can't open that CAF sound. Save it as a WAV, M4A or MP3 and add that file instead.", { cause: error });
+  }
 }

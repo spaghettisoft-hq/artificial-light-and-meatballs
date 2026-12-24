@@ -1,5 +1,5 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Caption, Film, Segment, Span } from "../../apps/web/src/film/index.ts";
 import { FileCache, keyOf } from "../cache.ts";
 import { type PictureFacts, probe } from "../media/probe.ts";
@@ -11,10 +11,10 @@ import { audibleClips, mixFilm, SAMPLE_RATE } from "./mix.ts";
 import type { PlacedOverlay } from "./page/api.ts";
 import { encoderArgs, type Look, renderSection, type SourceFile } from "./section.ts";
 import { type CardLook, cardLookOf, fontsIn } from "../../apps/web/src/player/cards/look.ts";
-import { type FaceFile, type Stage, stageVersion } from "./stage.ts";
+import type { FaceFile, Stage } from "./stage.ts";
 
 /** Raise this when the way sections or sound are made changes, so old ones are not reused. */
-const ENGINE = 1;
+const ENGINE = 2;
 const AT_ONCE = 4;
 
 export type RenderRequest = {
@@ -63,7 +63,7 @@ export async function renderFilm(request: RenderRequest, target: string, tools: 
       const logo = await logoOf(film, segment, tools);
       const font = await fontOf(film, segment, tools);
       const overlays = overlaysFor(segment, request);
-      const name = `${await sectionKey(film, segment, look, source, logo, font, overlays, words)}.mp4`;
+      const name = `${await sectionKey(film, segment, look, source, logo, font, overlays, words, tools.stage)}.mp4`;
       const reused = await tools.sections.has(name);
       paths[index] = await tools.sections.get(name, (path) =>
         renderSection({ segment, look, source, logo, font, overlays, words, faces }, path, { stage: tools.stage, signal }),
@@ -150,6 +150,7 @@ async function sectionKey(
   font: SourceFile | undefined,
   overlays: readonly PlacedOverlay[],
   words: CardLook | undefined,
+  stage: Stage,
 ): Promise<string> {
   const { type: _type, ...rest } = picture;
   const assetId = picture.type === "card" ? picture.background : picture.assetId;
@@ -157,16 +158,16 @@ async function sectionKey(
   return keyOf([
     ENGINE,
     await ffmpegVersion(),
-    drawn && (await stageVersion()),
+    drawn && (await stage.version()),
     encoderArgs(look),
     look.width,
     look.height,
     frames,
     picture.type,
     { ...rest, assetId: assetId && (film.media[assetId]?.sha256 ?? assetId) },
-    source?.path.split("/").at(-1),
-    logo?.path.split("/").at(-1),
-    font?.path.split("/").at(-1),
+    source && basename(source.path),
+    logo && basename(logo.path),
+    font && basename(font.path),
     source?.picture,
     overlays,
     // The faces are named after what is in their files.
@@ -190,10 +191,21 @@ async function renderSound(request: RenderRequest, tools: RenderTools, signal: A
   });
 }
 
+/**
+ * What FFmpeg's `concat` reads. Everything between single quotes stands for itself, so only a quote needs care. With
+ * forward slashes a Windows path means the same, and can't be taken for an escape. A line break is refused, because
+ * FFmpeg ends an entry there and would read what follows as an order of its own.
+ */
+export function concatList(paths: readonly string[], platform: NodeJS.Platform = process.platform): string {
+  if (paths.some((path) => /[\r\n]/.test(path))) throw new Error("FFmpeg can't join files with a line break in their path.");
+  const plain = (path: string): string => (platform === "win32" ? path.replaceAll("\\", "/") : path);
+  return paths.map((path) => `file '${plain(path).replaceAll("'", "'\\''")}'\n`).join("");
+}
+
 /** Copies the sections one after another. Nothing is encoded again, so nothing else can change. */
 async function joinSections(paths: readonly string[], sound: string, target: string, folder: string, look: Look, signal: AbortSignal): Promise<void> {
   const list = join(folder, "sections.txt");
-  await writeFile(list, paths.map((path) => `file '${path.replaceAll("'", "'\\''")}'\n`).join(""));
+  await writeFile(list, concatList(paths));
   const scale = encoderArgs(look).at(-1) ?? "12288";
   await ffmpeg(
     [

@@ -1,5 +1,7 @@
+import { stat } from "node:fs/promises";
+import { rmWithRetry } from "../process.ts";
 import { ffmpeg, type RunOptions, ToolError } from "../tool.ts";
-import { fitInside, toStandardRange } from "./filters.ts";
+import { fitInside, TO_JPEG, toStandardRange } from "./filters.ts";
 import type { PictureFacts } from "./probe.ts";
 
 /** Darker than this on average (of 255) is a black frame. */
@@ -9,9 +11,15 @@ const WEB_SIZE = 1920;
 
 /** A frame of a clip. Without one, it is the first, or the first you can see when the clip opens on black. */
 export async function makePoster(video: string, target: string, { size = POSTER_SIZE, frame, ...options }: RunOptions & { size?: number; frame?: number | undefined } = {}): Promise<void> {
-  const scale = `scale='min(${size},iw)':-2`;
-  const take = (input: string[], filters: string): Promise<Buffer> =>
-    ffmpeg([...input, "-i", video, "-map", "0:v:0", "-vf", filters, "-frames:v", "1", "-q:v", "3", target], options);
+  const scale = `scale='min(${size},iw)':-2:${TO_JPEG}`;
+  const take = async (input: string[], filters: string): Promise<void> => {
+    // One from an earlier try would look like this one's.
+    await rmWithRetry(target);
+    await ffmpeg([...input, "-i", video, "-map", "0:v:0", "-vf", filters, "-frames:v", "1", "-q:v", "3", target], options);
+    // Until version 7, FFmpeg was content when no frame got through, and wrote nothing.
+    const made = await stat(target).catch(() => undefined);
+    if (!made?.size) throw new ToolError("No frame of that video got through.");
+  };
   if (frame !== undefined) {
     await take([], `select='gte(n,${frame})',${scale}`);
     return;
@@ -20,7 +28,7 @@ export async function makePoster(video: string, target: string, { size = POSTER_
   try {
     await take(["-t", "10"], `${visible},${scale}`);
   } catch (error) {
-    // FFmpeg calls it an error when no frame got through, so all of it is black.
+    // No frame got through, so all of it is black.
     if (!(error instanceof ToolError)) throw error;
     await take([], scale);
   }
@@ -48,7 +56,7 @@ export async function makeStrip(
   const width = Math.max(2, Math.round((TILE_HEIGHT * clip.width) / clip.height / 2) * 2);
   // A frame is kept when it is the first at or past the next tile's place.
   const pick = `select='gte(n,floor(selected_n*${clip.frames}/${tiles}))'`;
-  const filters = `${pick},scale=${width}:${TILE_HEIGHT}:flags=area,tile=${columns}x${rows}`;
+  const filters = `${pick},scale=${width}:${TILE_HEIGHT}:flags=area:${TO_JPEG},tile=${columns}x${rows}`;
   await ffmpeg(["-i", video, "-map", "0:v:0", "-vf", filters, "-frames:v", "1", "-fps_mode", "passthrough", "-q:v", "4", target], options);
   return { tiles };
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { ffmpeg, ffprobe, type RunOptions } from "../tool.ts";
-import { evenFrames, fitInside, TAG_BT709, toBt709, toStandardRange } from "./filters.ts";
+import { EXACT, evenFrames, fitInside, TAG_BT709, toBt709, toStandardRange } from "./filters.ts";
 import type { PictureFacts } from "./probe.ts";
 
 /** Long side of an ordinary proxy. */
@@ -29,7 +29,7 @@ export async function makeProxy(
   const filters = [
     evenFrames(facts),
     ...toStandardRange(facts),
-    `scale=${width}:${height}:flags=lanczos:${toBt709(facts)}`,
+    `scale=${width}:${height}:flags=${EXACT}:${toBt709(facts)}`,
     "setsar=1",
     "format=yuv420p",
   ];
