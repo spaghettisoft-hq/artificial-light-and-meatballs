@@ -42,6 +42,10 @@ describe("the registry", () => {
     assert.deepEqual(ids(providersByCapability("images")), ["codex", "claude", "openai", "anthropic", "gemini-api", "openrouter", "xai"]);
   });
 
+  it("gives ALM's tools only to who can use them, which no API can yet", () => {
+    assert.deepEqual(ids(providersByCapability("tools")), ["codex", "claude", "google"]);
+  });
+
   it("calls only Codex free to draw with, as `FREE` in crates/core/src/drawing.rs does", () => {
     assert.deepEqual([...ids(listProviders()), "nobody"].filter(isFreeDrawingProvider), ["codex"]);
   });
@@ -143,12 +147,13 @@ const paid = (name: string, change: Partial<Provider> = {}): Provider => ({
 });
 const fal = (change: Partial<Adapter> = {}, job: Partial<Provider> = {}): Adapter => ({ id: "fal", unit: "usd", probe, media: { ...paid("fal", job), makes: ["draw", "video"] }, ...change });
 
+const accepts = (id: string) => (["json", "tools", "images"] as const).filter((one) => getProvider(id)?.capabilities.includes(one));
 const writes = (id: string, change: Partial<Adapter> = {}): Adapter => ({
   id,
   unit: "usd",
   probe,
   models: {
-    accepts: ["json", "tools", "images"],
+    accepts: accepts(id),
     async run({ prompt }) {
       const response = await post(prompt);
       if (!response.ok) throw new AgentError("broken", "It stopped before it finished.");
@@ -206,7 +211,7 @@ describe("an adapter that breaks a promise", () => {
 
   it("is caught: a model's error has the key in it", async () => {
     const run = async (): Promise<string> => { throw new AgentError("broken", "It stopped.", { cause: await (await post("[refuse]")).text() }); };
-    assert.deepEqual(await verifyAdapterContract(entryOf("openai"), writes("openai", { models: { accepts: ["json", "tools", "images"], run } }), bench), ["The error from run has the key in it."]);
+    assert.deepEqual(await verifyAdapterContract(entryOf("openai"), writes("openai", { models: { accepts: accepts("openai"), run } }), bench), ["The error from run has the key in it."]);
   });
 
   it("counts a lost order apart from what a refused one cost", async () => {
@@ -239,6 +244,6 @@ it("lets providers share an adapter, and loads nothing that isn't in the map", a
   const adapters = new Map<string, AdapterLoader>([["openai-compatible", () => Promise.resolve({ default: ({ id }, { secret }) => writes(`${id} ${secret}`) })]]);
   for (const id of ["xai", "openrouter"]) assert.equal((await loadAdapter(entryOf(id), { secret: "x" }, adapters)).id, `${id} x`);
   await assert.rejects(loadAdapter(entryOf("fal"), {}, adapters), /fal\.ai has no adapter yet/);
-  await assert.rejects(loadAdapter(entryOf("xai"), {}), /Grok has no adapter yet/);
+  await assert.rejects(loadAdapter({ ...entryOf("xai"), adapter: "nobody" }, {}), /Grok has no adapter yet/);
   for (const adapter of ["../provider", "file:///etc/hosts", "constructor", "__proto__"]) await assert.rejects(loadAdapter({ ...entryOf("xai"), adapter }, {}, adapters), /has no adapter yet/);
 });
