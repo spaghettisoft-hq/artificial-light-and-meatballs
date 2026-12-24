@@ -1,0 +1,150 @@
+import * as z from "zod/mini";
+import type { Standing } from "../agents/standing.ts";
+import type { Ask, Model } from "../agents/types.ts";
+import type { Made, Order, Provider } from "./provider.ts";
+
+export type { Standing };
+
+const CAPABILITIES = ["text", "json", "tools", "images", "draw", "video", "tts", "stt"] as const;
+/** `images` is looking at pictures, and `draw` is making them. */
+export type Capability = (typeof CAPABILITIES)[number];
+
+/** What a provider counts in. Amounts in two units are never added up. */
+const billingUnit = z.enum(["none", "credits", "usd"]);
+export type BillingUnit = z.infer<typeof billingUnit>;
+
+const name = z.string().check(z.regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/));
+const words = z.string().check(z.regex(/^\S(.*\S)?$/));
+
+const providerEntry = z
+  .strictObject({
+    /** As it is spelled in recipes and approvals. */
+    id: name,
+    label: words,
+    category: z.enum(["llm", "media", "voice"]),
+    /** The module in `src/providers/adapters` that speaks to it. Several entries can share one. */
+    adapter: name,
+    auth: z.strictObject({
+      kind: z.enum(["cli", "apiKey", "inAppLogin", "none"]),
+      /** Where the key is in the keychain. */
+      slot: z.optional(name),
+      helpUrl: z.optional(z.string().check(z.regex(/^https:\/\//), z.url())),
+    }),
+    capabilities: z.array(z.enum(CAPABILITIES)).check(z.minLength(1)),
+    /** `loopback` never leaves this machine. */
+    locality: z.enum(["outside", "loopback"]),
+    /** `metered` costs something with every use. `quoted` names its price first, so the director can approve it. */
+    billing: z.strictObject({ kind: z.enum(["free", "subscription", "metered", "quoted"]), unit: billingUnit }),
+    limits: z.strictObject({ concurrent: z.int().check(z.positive()) }),
+    /** `dialect` is what the adapter has to do differently for this one. */
+    http: z.optional(z.strictObject({ baseUrl: z.url(), dialect: z.optional(z.record(z.string(), z.unknown())) })),
+    /** What each part is played by until somebody chooses. */
+    models: z.optional(z.partialRecord(z.enum(["writer", "editor", "fast", "draw", "video", "voice"]), words)),
+    /** False while its adapter isn't there yet. */
+    enabledByDefault: z.boolean(),
+  })
+  .check((ctx) => {
+    for (const message of problemsOf(ctx.value)) ctx.issues.push({ code: "custom", message, input: ctx.value });
+  });
+export type ProviderEntry = z.infer<typeof providerEntry>;
+
+/** `providers/registry.json`. */
+export const RegistrySchema = z
+  .strictObject({ adapters: z.array(name), providers: z.array(providerEntry) })
+  .check((ctx) => {
+    const { adapters, providers } = ctx.value;
+    const problems = [
+      ...twice(adapters).map((one) => `The adapter ${one} is there twice.`),
+      ...twice(providers.map(({ id }) => id)).map((one) => `The provider ${one} is there twice.`),
+      ...twice(providers.flatMap(({ auth }) => auth.slot ?? [])).map((one) => `Two providers keep their key in ${one}.`),
+      ...providers.filter(({ adapter }) => !adapters.includes(adapter)).map(({ id, adapter }) => `${id} has the adapter ${adapter}, which isn't in the list.`),
+    ];
+    for (const message of problems) ctx.issues.push({ code: "custom", message, input: ctx.value });
+  });
+export type Registry = z.infer<typeof RegistrySchema>;
+
+const twice = (all: readonly string[]): string[] => [...new Set(all.filter((one, index) => all.indexOf(one) !== index))];
+
+const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+const FILES: readonly Capability[] = ["draw", "video", "tts", "stt"];
+
+function* problemsOf({ category, auth, capabilities, locality, billing, http, models }: z.infer<typeof providerEntry>): Generator<string> {
+  const can = (...any: Capability[]): boolean => any.some((one) => capabilities.includes(one));
+  if (twice(capabilities).length > 0) yield "A capability is there twice.";
+  if (can("json", "tools", "images") && !can("text")) yield "json, tools and images are ways to ask for text, so it needs text too.";
+  if (category === "llm" && !can("text")) yield "An llm has to do text.";
+  if (category === "media" && !can("draw", "video")) yield "A media provider has to draw or make video.";
+  if (category === "voice" && !can("tts", "stt")) yield "A voice provider has to do tts or stt.";
+  if ((models?.writer || models?.editor || models?.fast) && !can("text")) yield "It has a model to write with and doesn't do text.";
+  if (models?.draw && !can("draw")) yield "It has a model to draw with and doesn't draw.";
+  if (models?.video && !can("video")) yield "It has a model for video and makes none.";
+  if (models?.voice && !can("tts")) yield "It has a model for voices and has none.";
+
+  const isPaid = billing.kind === "metered" || billing.kind === "quoted";
+  if (isPaid === (billing.unit === "none")) yield `Something ${billing.kind} can't be counted in ${billing.unit}.`;
+  // Nobody can approve a price they never saw.
+  if (billing.kind === "metered" && can(...FILES)) yield "Pictures, video and sound that cost money have to be quoted.";
+
+  if ((auth.kind === "apiKey") !== (auth.slot !== undefined)) yield "An API key needs a slot, and nothing else has one.";
+  if (auth.kind === "apiKey" && !http) yield "An API key needs an address in http.";
+  if (auth.kind === "cli" && http) yield "A command line tool has no address in http.";
+
+  // An address that can't be read is a problem of its own by now.
+  const url = http && URL.parse(http.baseUrl);
+  if (url && (url.username || url.password || url.search || url.hash || http?.baseUrl.endsWith("/"))) yield "baseUrl can't have a sign-in, a query or a slash at its end.";
+  const isHere = url ? LOOPBACK.has(url.hostname) : false;
+  if (locality === "loopback" && !isHere) yield "Only an address on this machine is loopback.";
+  if (locality === "loopback" && url && url.protocol !== "http:" && url.protocol !== "https:") yield "An address on this machine needs http or https.";
+  if (locality === "loopback" && isPaid) yield "Nothing on this machine costs money.";
+  if (locality === "outside" && isHere) yield "An address on this machine isn't outside.";
+  if (locality === "outside" && url && url.protocol !== "https:") yield "Anything outside needs https.";
+}
+
+export type Limits = { folder: string; signal: AbortSignal };
+/** A question for a model of this provider. It is `Ask` without the vendor, because the adapter knows who it is. */
+export type ModelAsk = Omit<Ask, "model"> & { model: Pick<Model, "model" | "effort"> };
+
+/** Somebody who writes. */
+export type ModelRunner = {
+  /** What a question can bring along besides words. */
+  accepts: readonly Extract<Capability, "json" | "tools" | "images">[];
+  /** Answers with the final text, and throws `AgentError`. */
+  run: (ask: ModelAsk, limits: Limits) => Promise<string>;
+};
+
+/** Somebody who makes pictures and clips, at a price that is known first. Amounts are hundredths of the adapter's `unit`, whatever the field is called. */
+export type MediaProvider = Provider & { makes: readonly Extract<Capability, "draw" | "video">[] };
+
+export type VoiceProvider = {
+  /** Says a line, at a price that is known first. It can be the same `Provider` that makes pictures. */
+  speech?: Provider;
+  /** Writes down what is said in a file, for nothing. There is no way to quote it yet, so nobody who costs money can have it. */
+  transcribe?: (path: string, limits: Limits) => Promise<string>;
+};
+
+/** What the director does, or waits for, to connect a provider. */
+export type ConnectStep =
+  | { kind: "openUrl"; url: string; says: string }
+  | { kind: "enterKey"; slot: string; helpUrl?: string }
+  | { kind: "wait"; says: string }
+  | { kind: "done"; standing: Standing };
+
+/** Everything ALM can do with one provider. It has the parts that its entry's `capabilities` name, and no others. */
+export type Adapter = {
+  /** The id of its entry. */
+  id: string;
+  unit: BillingUnit;
+  /** Says whether it can be used now. Free, always. */
+  probe: (signal: AbortSignal) => Promise<Standing>;
+  connect?: (signal: AbortSignal) => AsyncIterable<ConnectStep>;
+  models?: ModelRunner;
+  /** Draws for nothing, on a subscription or on this machine. A drawing that costs something goes through `media`. */
+  draw?: (order: Order, limits: Limits) => Promise<Made>;
+  media?: MediaProvider;
+  voice?: VoiceProvider;
+};
+
+/** What an adapter gets from outside. */
+export type Access = { secret?: string };
+/** The default export of a module in `src/providers/adapters`, which `ADAPTERS` in `registry.ts` lists. */
+export type MakeAdapter = (entry: ProviderEntry, access: Access) => Adapter;
