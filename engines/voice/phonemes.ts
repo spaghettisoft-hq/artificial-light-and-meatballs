@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { shipped } from "../shipped.ts";
 import { ToolsError } from "../tools/folder.ts";
 
 export type PhonemeRequest = { id: number; text: string; language: string };
@@ -46,7 +47,7 @@ export class Phonemizer {
   }
 
   private start(): ChildProcess {
-    const program = fileURLToPath(new URL("./phonemizer-child.ts", import.meta.url));
+    const program = fileURLToPath(shipped("phonemes-child.js", new URL("./phonemizer-child.ts", import.meta.url)));
     const child = spawn(process.execPath, [program, this.folder], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
     const gone = (error: Error): void => {
       if (this.child !== child) return;

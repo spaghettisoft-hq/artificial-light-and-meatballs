@@ -1,11 +1,12 @@
 // Runs in its own process. The model stays loaded here, and a crash in it can't take the worker down.
+import { endOwnGroup } from "../process.ts";
 import type { SttAdapterName } from "../tools/catalog.ts";
 import { type Plan, type SttAdapter, sttAdapter } from "./adapter.ts";
 import type { HearReply, HearRequest } from "./listener.ts";
 
 const reply = (message: HearReply): void => void process.send?.(message);
-// The model aborts when a process exits around it, and macOS files that as a crash. This doesn't.
-process.on("disconnect", () => process.kill(process.pid, "SIGKILL"));
+// The model aborts when a process exits around it, and macOS files that as a crash. This doesn't, and it takes along what an adapter started.
+process.on("disconnect", endOwnGroup);
 // Ctrl-C reaches the whole group. The parent decides when this ends.
 process.on("SIGINT", () => undefined);
 

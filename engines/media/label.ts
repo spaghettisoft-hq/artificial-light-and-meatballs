@@ -1,8 +1,9 @@
 import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
+import { shipped } from "../shipped.ts";
 
 /** The app's own typeface for numbers, so a label looks the same on every system. */
-const MONO = new URL("../fonts/JetBrainsMono-Regular.ttf", import.meta.url);
+const MONO = shipped("fonts/JetBrainsMono-Regular.ttf", new URL("../fonts/JetBrainsMono-Regular.ttf", import.meta.url));
 const NAME = "mono.ttf";
 
 /**

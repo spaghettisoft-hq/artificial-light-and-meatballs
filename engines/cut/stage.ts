@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { launchBrowser, type OpenBrowser } from "../browser.ts";
+import { onlyInBundle } from "../shipped.ts";
 import type { Drawing, StageApi, Words } from "./page/api.ts";
 
 declare const window: { stage: StageApi };
 
 const ORIGIN = "http://stage.alm";
-const TYPES: Readonly<Record<string, string>> = { js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml" };
+const TYPES: Readonly<Record<string, string>> = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml" };
 export type Size = { width: number; height: number };
 /** Long side of a printed page. */
 const PRINT_INCHES = 13.333;
@@ -23,33 +24,29 @@ type Bundle = { files: Map<string, Asset>; hash: string };
 
 let bundle: Promise<Bundle> | undefined;
 
-/** Bundles the page once for each process. It takes a few dozen milliseconds. */
+/** Gets the page once for each process. */
 function pageBundle(): Promise<Bundle> {
-  bundle ??= bundlePage();
+  bundle ??= loadPage();
   return bundle;
 }
 
-async function bundlePage(): Promise<Bundle> {
-  const result = await build({
-    entryPoints: [fileURLToPath(new URL("./page/stage.ts", import.meta.url))],
-    bundle: true,
-    write: false,
-    format: "esm",
-    outdir: "/",
-    entryNames: "stage",
-    assetNames: "[name]-[hash]",
-    loader: { ".woff2": "file", ".woff": "file", ".svg": "file", ".png": "file", ".webp": "file" },
-    logLevel: "silent",
-  });
+/** `ALM_STAGE_DIR`: the page as somebody built it before. Without it, that is the one in the worker's bundle, and from source it is built now. */
+async function loadPage(): Promise<Bundle> {
+  const built = process.env.ALM_STAGE_DIR || onlyInBundle("stage/");
+  const page = built ? await readFolder(built) : await (await import("./build-stage.ts")).buildStage();
   const files = new Map<string, Asset>();
   const hash = createHash("sha256");
-  for (const { path, contents } of result.outputFiles) {
-    files.set(path, { body: Buffer.from(contents), type: TYPES[path.split(".").at(-1) ?? ""] ?? "application/octet-stream" });
-    hash.update(path).update(contents);
+  // In one order, so the same page has the same hash wherever it comes from.
+  for (const [name, contents] of [...page].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    files.set(name === "index.html" ? "/" : `/${name}`, { body: Buffer.from(contents), type: TYPES[name.split(".").at(-1) ?? ""] ?? "application/octet-stream" });
+    hash.update(name).update(contents);
   }
-  const html = '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/stage.css"><script type="module" src="/stage.js"></script>';
-  files.set("/", { body: Buffer.from(html), type: "text/html" });
   return { files, hash: hash.digest("hex") };
+}
+
+async function readFolder(folder: string | URL): Promise<Map<string, Uint8Array>> {
+  const path = typeof folder === "string" ? folder : fileURLToPath(folder);
+  return new Map(await Promise.all((await readdir(path)).map(async (name) => [name, await readFile(join(path, name))] as const)));
 }
 
 /** A headless browser that draws exact frames. It starts when first needed. */
