@@ -22,6 +22,18 @@ export function toBt709({ matrix, highDynamicRange }: PictureFacts): string {
   return `in_color_matrix=${from}:out_color_matrix=bt709:out_range=tv`;
 }
 
+/**
+ * How `scale` makes a picture smaller. Without the last two it takes a shortcut whenever it changes the colour matrix,
+ * and every pixel comes out one or two levels too dark, by an amount that depends on FFmpeg's version.
+ */
+export const EXACT = "lanczos+accurate_rnd+full_chroma_int";
+
+/**
+ * Colour settings for the `scale` before a JPEG. Everything reads a JPEG as bt601, whatever it was made from, and
+ * FFmpeg copies the colours of a bt709 film into one as they are.
+ */
+export const TO_JPEG = "out_color_matrix=bt601:out_range=pc";
+
 export const TAG_BT709 = [
   "-color_primaries", "bt709",
   "-color_trc", "bt709",

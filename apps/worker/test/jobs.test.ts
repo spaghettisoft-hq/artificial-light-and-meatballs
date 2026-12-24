@@ -1,14 +1,15 @@
 // The jobs against the real API and a throwaway database.
 import assert from "node:assert/strict";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { it } from "node:test";
 import { FileCache } from "../../../engines/cache.ts";
 import { probe } from "../../../engines/media/probe.ts";
 import { makeProxy } from "../../../engines/media/proxy.ts";
-import { ffmpeg, ffprobe, run as toolRun } from "../../../engines/tool.ts";
+import { ffmpeg, ffprobe } from "../../../engines/tool.ts";
 import { Listener } from "../../../engines/voice/listener.ts";
 import { Speaker } from "../../../engines/voice/speaker.ts";
-import { numberedClip, withOrientation } from "../../../engines/test/helpers.ts";
+import { appleSound, TILED, TURNED } from "../../../engines/test/apple.ts";
+import { numberedClip } from "../../../engines/test/helpers.ts";
 import { buildFilm } from "../../web/src/film/index.ts";
 import { newId, parseEntities, rankBetween, syncResponse } from "../../web/src/protocol/index.ts";
 import { Stacks } from "../src/crew/stacks.ts";
@@ -101,22 +102,59 @@ it("prepares a logo drawn as an SVG, and an Apple sound", async () => {
   assert.deepEqual([await mimeOf(logo.data.derived.proxy), await mimeOf(logo.data.derived.poster)], ["image/webp", "image/webp"]);
 
   await ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", at("ping.wav")]);
-  await toolRun("/usr/bin/afconvert", ["-f", "caff", "-d", "ima4", at("ping.wav"), at("ping.caf")]);
-  const ping = await derived(await upload(at("ping.caf"), { mime: "audio/x-caf" }));
+  const ping = await derived(await upload(await appleSound(at("ping.wav"), at("ping.caf")), { mime: "audio/x-caf" }));
   assert.deepEqual(Object.keys(ping.data.derived).sort(), ["peaks", "proxy"]);
   assert.equal(ping.data.durationMs, 2000);
   assert.equal(await mimeOf(ping.data.derived.proxy), "audio/mp4");
 });
 
-it("stands an iPhone photo upright", async () => {
-  const plain = await ffmpeg(["-f", "lavfi", "-i", "color=red:s=400x200", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"]);
-  await writeFile(at("held.jpg"), withOrientation(plain, 6));
-  await toolRun("/usr/bin/sips", ["-s", "format", "heic", at("held.jpg"), "--out", at("held.heic")]);
-  const { data } = await derived(await upload(at("held.heic"), { mime: "image/heic" }));
-  assert.deepEqual([data.width, data.height], [200, 400]);
-  await writeFile(at("held.webp"), Buffer.from(await (await http.send(`/media/${data.derived.proxy}`)).arrayBuffer()));
-  const { picture } = await probe(at("held.webp"));
-  assert.deepEqual([picture?.width, picture?.height], [200, 400]);
+/** Lets the worker, which runs in this process, take this machine for another. */
+async function onLinux<T>(work: () => Promise<T>): Promise<T> {
+  const real = process.platform;
+  Object.defineProperty(process, "platform", { value: "linux" });
+  try {
+    return await work();
+  } finally {
+    Object.defineProperty(process, "platform", { value: real });
+  }
+}
+
+/** What became of an iPhone photo: its size and the size of its copy, or what the director was told. */
+async function preparePhoto(name: string, photo: Buffer): Promise<(number | undefined)[] | string | undefined> {
+  await writeFile(at(name), photo);
+  const id = await upload(at(name), { mime: "image/heic" });
+  const job = await run("derive", { assetId: id });
+  if (job.status === "failed") return job.error;
+  const { data } = await derived(id);
+  await writeFile(at("copy.webp"), Buffer.from(await (await http.send(`/media/${data.derived.proxy}`)).arrayBuffer()));
+  const { picture } = await probe(at("copy.webp"));
+  return [data.width, data.height, picture?.width, picture?.height];
+}
+
+const NO_HEIC = "This computer can't open that HEIC photo. Save it as a JPEG or PNG and add that file instead.";
+
+it("stands an iPhone photo upright and keeps all its tiles, or asks for another file", async () => {
+  // The bytes differ, because the same file is only prepared once.
+  const again = (photo: Buffer): Buffer => Buffer.concat([photo, Buffer.from("\0\0\0\u0008free")]);
+  const seen = [await preparePhoto("held.heic", TURNED), await preparePhoto("tiled.heic", TILED)];
+  const elsewhere = await onLinux(async () => [await preparePhoto("held-2.heic", again(TURNED)), await preparePhoto("tiled-2.heic", again(TILED))]);
+  const wanted = [[200, 400, 200, 400], [1200, 600, 1200, 600]];
+  if (process.platform === "darwin") assert.deepEqual(seen, wanted);
+  for (const [index, one] of [...seen, ...elsewhere].entries()) if (one !== NO_HEIC) assert.deepEqual(one, wanted[index % 2]);
+  assert.equal(await onLinux(() => preparePhoto("broken.heic", Buffer.from("This is no photo."))), NO_HEIC);
+});
+
+it("prepares an Apple sound without a Mac, and asks for another file when it can't", async () => {
+  await ffmpeg(["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=2", "-c:a", "pcm_s16be", at("plain.caf")]);
+  const broken = await readFile(at("plain.caf"));
+  broken.write("zzzz", broken.indexOf("lpcm"), "latin1");
+  await writeFile(at("broken.caf"), broken);
+  await onLinux(async () => {
+    const { data } = await derived(await upload(at("plain.caf"), { mime: "audio/x-caf" }));
+    assert.equal(data.durationMs, 2000);
+    const job = await run("derive", { assetId: await upload(at("broken.caf"), { mime: "audio/x-caf" }) });
+    assert.equal(job.error, "This computer can't open that CAF sound. Save it as a WAV, M4A or MP3 and add that file instead.");
+  });
 });
 
 it("ends with silent copies when a clip turns silent-only while it is prepared", async () => {

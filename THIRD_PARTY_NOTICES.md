@@ -14,6 +14,7 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 | [libvips](https://github.com/libvips/libvips) and the libraries in it, prebuilt as `@img/sharp-libvips-*` | LGPL-3.0-or-later | sharp links to it dynamically. **Ship it as a separate shared library that a user can replace**, with its license text and a way to its source. Never link it statically or pack it into another binary. The Windows and WebAssembly builds of sharp (`@img/sharp-win32-*`, `@img/sharp-wasm32`) carry it inside their own package, so look at those again before a Windows release. |
 | [SQLite](https://sqlite.org), compiled into the server from the copy in [`libsqlite3-sys`](https://github.com/rusqlite/rusqlite) | SQLite is in the [public domain](https://sqlite.org/copyright.html). `libsqlite3-sys` is MIT | Nothing for SQLite. Keep the notice of `libsqlite3-sys`. |
 | Hubot Sans, Mona Sans, JetBrains Mono and Bebas Neue, from [Fontsource](https://fontsource.org) | OFL-1.1 | The web build ships the font files. The license texts are in `apps/web/public/licenses` and go with them. |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) Regular 2.304, unchanged, in `engines/fonts` | OFL-1.1 | Copyright 2020 The JetBrains Mono Project Authors. The worker writes the numbers on contact sheets with it, and FFmpeg can't read the web build's compressed copy. Ship `JetBrainsMono-OFL.txt` with it. |
 | `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` and `selectors` | MPL-2.0 | Rust crates that Tauri brings into the desktop app, unchanged. A release has to say where their source is: [crates.io](https://crates.io), at the versions in `apps/desktop/src-tauri/Cargo.lock`. A changed copy has to stay under MPL-2.0. `apps/desktop/src-tauri/deny.toml` allows this license there and nowhere else. |
 
 ## Used to build it
@@ -34,7 +35,7 @@ They are not in this repository or in an installer. `engines/voice/model.ts` pin
 
 ## Chromium headless shell
 
-Playwright downloads [Chromium's headless shell](https://playwright.dev/docs/browsers#chromium-headless-shell) to the user's machine on demand, and it is not in this repository. ALM draws titles, captions and slides with it. [Chromium](https://www.chromium.org) is under the [BSD-3-Clause license](https://chromium.googlesource.com/chromium/src/+/HEAD/LICENSE), and the parts in it that come from others are under licenses of their own, which `chrome://credits` lists.
+ALM draws titles, captions and slides with the Chrome, Edge or other Chromium that is installed, and brings none. Where there is none, it uses the one that Playwright gets: Playwright downloads [Chromium's headless shell](https://playwright.dev/docs/browsers#chromium-headless-shell) to the user's machine on demand, and it is not in this repository. [Chromium](https://www.chromium.org) is under the [BSD-3-Clause license](https://chromium.googlesource.com/chromium/src/+/HEAD/LICENSE), and the parts in it that come from others are under licenses of their own, which `chrome://credits` lists.
 
 ## FFmpeg and FFprobe
 

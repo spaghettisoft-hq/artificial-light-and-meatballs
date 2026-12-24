@@ -4,7 +4,7 @@ import type { Film, VideoPicture } from "../../apps/web/src/film/index.ts";
 import type { Drawing, Words } from "../cut/page/api.ts";
 import { cardLookOf } from "../../apps/web/src/player/cards/look.ts";
 import type { Easel, FaceFile, Size, Stage } from "../cut/stage.ts";
-import { fitInside, TAG_BT709, toBt709, toStandardRange } from "../media/filters.ts";
+import { EXACT, fitInside, TAG_BT709, TO_JPEG, toBt709, toStandardRange } from "../media/filters.ts";
 import { type PictureFacts, probe } from "../media/probe.ts";
 import { ffmpeg, ffprobe } from "../tool.ts";
 import type { Slide } from "./plan.ts";
@@ -101,7 +101,7 @@ async function drawSlide(
     const from = Math.min(length - 1, Math.round((clip.picture.in * 1000) / fps));
     const still = `${path}.jpg`;
     // Half a frame early, because asking for the very moment of a frame may give the one after it.
-    await grab(file.path, Math.max(0, from - 500 / fps), still, tools);
+    await grab(file.path, facts, Math.max(0, from - 500 / fps), still, tools);
     await easel.show({ overlays, fps, ...worn }, undefined, undefined, undefined, tools.faces);
     const picture = { path: still, mime: "image/jpeg" };
     const framed = `${path}-framed.jpg`;
@@ -152,7 +152,7 @@ async function prepareMovie(source: File, target: string, isHeard: boolean, { si
   const isPlain = picture?.codec_name === "h264" && picture.pix_fmt === "yuv420p" && !facts.highDynamicRange;
   const fits = Math.max(facts.width, facts.height) <= CLIP_SIDE;
   const { width, height } = fitInside(facts.width, facts.height, CLIP_SIDE);
-  const filters = [...toStandardRange(facts), `scale=${width}:${height}:flags=lanczos:${toBt709(facts)}`, "setsar=1", "format=yuv420p"].join(",");
+  const filters = [...toStandardRange(facts), `scale=${width}:${height}:flags=${EXACT}:${toBt709(facts)}`, "setsar=1", "format=yuv420p"].join(",");
   await ffmpeg(
     [
       "-i", source.path, "-map", "0:v:0", ...(isHeard ? ["-map", "0:a:0?"] : []), "-sn", "-dn", "-map_metadata", "-1",
@@ -168,8 +168,8 @@ async function prepareMovie(source: File, target: string, isHeard: boolean, { si
 }
 
 /** One whole frame of a clip. */
-async function grab(video: string, ms: number, target: string, { signal }: DeckTools): Promise<void> {
-  await ffmpeg(["-ss", (ms / 1000).toFixed(3), "-i", video, "-map", "0:v:0", "-frames:v", "1", "-q:v", "2", target], { signal });
+async function grab(video: string, { matrix }: PictureFacts, ms: number, target: string, { signal }: DeckTools): Promise<void> {
+  await ffmpeg(["-ss", (ms / 1000).toFixed(3), "-i", video, "-map", "0:v:0", "-vf", `scale=in_color_matrix=${matrix}:${TO_JPEG}:flags=${EXACT}`, "-frames:v", "1", "-q:v", "2", target], { signal });
 }
 
 async function frameOf(

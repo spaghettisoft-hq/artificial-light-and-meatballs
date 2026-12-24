@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { copyFile, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { chromium } from "playwright-core";
 import { buildFilm, type Entity, type EntityOf } from "../../apps/web/src/film/index.ts";
 import type { DataOf } from "../../apps/web/src/protocol/index.ts";
+import { openBrowser } from "../browser.ts";
 import { Stage } from "../cut/stage.ts";
+import { EXACT } from "../media/filters.ts";
 import { probe } from "../media/probe.ts";
 import { type DeckRequest, type DeckType, makeDeck } from "../slides/deck.ts";
 import { planSlides } from "../slides/plan.ts";
@@ -69,7 +70,7 @@ const film = buildFilm([...talk, ...assets], { projectId: "p" });
 const actions = new Map([["b1", "Wait for quiet"]]);
 
 const stage = new Stage();
-const browser = await chromium.launch();
+const browser = await openBrowser();
 after(async () => {
   await stage[Symbol.asyncDispose]();
   await browser.close();
@@ -82,7 +83,10 @@ const make = async (type: DeckType, request: Partial<DeckRequest> = {}): Promise
 };
 
 const WIDTH = 640;
-/** How far apart two pictures are on average, of 255, once they are small enough to forgive a font. */
+/**
+ * How far apart two pictures are on average, of 255, once they are small enough to forgive a font. Both are PNGs, so no
+ * version of FFmpeg has a choice about their colours.
+ */
 async function apart(a: string, b: string): Promise<number> {
   const small = (path: string) => ffmpeg(["-i", path, "-vf", "scale=64:36:flags=area,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]);
   const [one, two] = await Promise.all([small(a), small(b)]);
@@ -116,7 +120,7 @@ describe("a talk of ten clicks", async () => {
       const [shown, wanted] = [at(`shown-${index}.png`), at(`wanted-${index}.png`)];
       await page.setContent(htmlOf(slide, deck, WIDTH));
       await page.screenshot({ path: shown });
-      await ffmpeg(["-i", movie, "-vf", `select='eq(n,${frames[index]})'`, "-frames:v", "1", wanted]);
+      await ffmpeg(["-i", movie, "-vf", `select='eq(n,${frames[index]})',scale=flags=${EXACT},format=rgb24`, "-frames:v", "1", wanted]);
       const off = await apart(shown, wanted);
       seen.push(off.toFixed(1));
       assert(off < (slide.words.length > 0 ? 10 : 3), `Slide ${index + 1} is off by ${off.toFixed(1)} of 255.`);

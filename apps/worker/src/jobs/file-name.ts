@@ -9,8 +9,22 @@ import type { Production } from "./production.ts";
 export function fileName({ project, cut, film }: Pick<Production, "project" | "cut" | "film">, words: readonly string[], ending: string, shape = shapeOf(film)?.replace(":", "x")): string {
   const seconds = cut?.data.targetFrames && Math.round(cut.data.targetFrames / film.fps);
   const parts = [project.data.title.trim() || "Untitled", ...(seconds ? [`${seconds} seconds`] : []), ...(shape && shape !== "16x9" ? [shape] : []), ...words];
-  // A slash or a colon would break the name where it is saved.
-  return `${parts.join(", ").replaceAll(/[/\\:]/gu, "-")}.${ending}`;
+  return `${safeStem(parts.join(", "))}.${ending}`;
+}
+
+/**
+ * `stem` as every system can keep it, because a film made on a Mac may be saved or unpacked on Windows. The desktop app
+ * does the same to what it downloads, in `downloads.rs`.
+ */
+export function safeStem(stem: string): string {
+  const safe = stem
+    .replaceAll(/[<>:"|?*\\/]|\p{Cc}/gu, "-")
+    // A dot in front hides a file, and Windows drops dots and spaces from the end by itself.
+    .replace(/^[.\s]+/u, "")
+    .replace(/[.\s]+$/u, "");
+  if (!safe) return "Untitled";
+  // Windows takes these for a device, such as the printer, whatever comes after the first dot.
+  return /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])\s*(?:\.|$)/iu.test(safe) ? `_${safe}` : safe;
 }
 
 /** Only the master in the film's own shape says what it is. Every other file is the one to send out. */

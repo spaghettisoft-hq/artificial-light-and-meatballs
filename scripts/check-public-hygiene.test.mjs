@@ -208,6 +208,54 @@ describe("files", () => {
 
   it("have clean names", () => assert.deepEqual(inFile(`docs/${word("il", "m")}.md`, "x"), ["path legacyBrand"]));
 
+  it("that are fonts hold letters and nothing else", () => {
+    const font = (table, more = "") => {
+      const head = Buffer.alloc(28);
+      head.writeUInt32BE(0x00010000, 0);
+      head.writeUInt16BE(1, 4);
+      head.write(table, 12, "latin1");
+      head.writeUInt32BE(28, 20);
+      head.writeUInt32BE(5, 24);
+      return Buffer.concat([head, Buffer.from(`abcde\0\0\0${more}`)]);
+    };
+    assert.deepEqual(inFile("a.ttf", font("glyf")), []);
+    assert.deepEqual(inFile("a.ttf", font("FFTM")), ["ttf-table"]);
+    assert.deepEqual(inFile("a.ttf", font("glyf", "more")), ["ttf-trailing-bytes"]);
+    assert.deepEqual(inFile("a.ttf", font("glyf").subarray(0, 30)), ["ttf-broken"]);
+    assert.deepEqual(inFile("a.ttf", "not a font"), ["ttf-broken"]);
+  });
+
+  it("that are fonts have nothing hidden before, between or under their tables", () => {
+    const font = (...tables) => {
+      const bytes = Buffer.alloc(200);
+      bytes.writeUInt32BE(0x00010000, 0);
+      bytes.writeUInt16BE(tables.length, 4);
+      for (const [index, [table, start, length]] of tables.entries()) {
+        const at = 12 + index * 16;
+        bytes.write(table, at, "latin1");
+        bytes.writeUInt32BE(start, at + 8);
+        bytes.writeUInt32BE(length, at + 12);
+      }
+      return bytes;
+    };
+    // The directory of two tables ends at 44.
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 44, 53], ["head", 100, 100])), []);
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 100, 100], ["head", 44, 53])), [], "in any order");
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 80, 20], ["head", 100, 100])), ["ttf-hidden-bytes"], "before the first");
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 44, 20], ["head", 100, 100])), ["ttf-hidden-bytes"], "between two");
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 44, 100], ["head", 100, 100])), ["ttf-broken"], "one over another");
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 0, 100], ["head", 100, 100])), ["ttf-broken"], "over the directory");
+    assert.deepEqual(inFile("a.ttf", font(["glyf", 44, 56], ["head", 100, 101])), ["ttf-broken"], "past the end");
+
+    const real = readFileSync(new URL("../engines/fonts/JetBrainsMono-Regular.ttf", import.meta.url));
+    assert.deepEqual(inFile("a.ttf", real), []);
+    // The same font with a kilobyte slipped in after its directory, and every table moved along.
+    const directoryEnd = 12 + real.readUInt16BE(4) * 16;
+    const stuffed = Buffer.concat([real.subarray(0, directoryEnd), Buffer.alloc(1024, "x"), real.subarray(directoryEnd)]);
+    for (let at = 12; at < directoryEnd; at += 16) stuffed.writeUInt32BE(real.readUInt32BE(at + 8) + 1024, at + 8);
+    assert.deepEqual(inFile("a.ttf", stuffed), ["ttf-hidden-bytes"]);
+  });
+
   it("that are PNGs hold a picture and nothing else", () => {
     assert.deepEqual(inFile("a.png", png(chunk("sRGB", "\0"), chunk("pHYs", "x".repeat(9)))), []);
     for (const kind of ["tEXt", "iTXt", "zTXt", "eXIf", word("ca", "BX")]) assert.deepEqual(inFile("a.png", png(chunk(kind, "who"))), ["png-chunk"], kind);

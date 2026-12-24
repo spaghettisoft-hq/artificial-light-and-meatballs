@@ -6,8 +6,9 @@ import { type Probe, probe } from "../../../../engines/media/probe.ts";
 import { makeProxy } from "../../../../engines/media/proxy.ts";
 import { drawSvg } from "../../../../engines/media/drawing.ts";
 import { convertCaf, copySound, isCaf } from "../../../../engines/media/sound.ts";
+import { convertHeic } from "../../../../engines/media/photo.ts";
 import { makePoster, makeStrip, makeWebImage } from "../../../../engines/media/stills.ts";
-import { run, ToolError } from "../../../../engines/tool.ts";
+import { CantRead, ToolError } from "../../../../engines/tool.ts";
 import type { DataOf, EntityOf } from "../../../web/src/protocol/index.ts";
 import { LIGHT_SLOTS } from "../config.ts";
 import { Refused } from "../http.ts";
@@ -33,6 +34,7 @@ export const derive = defineJob({
     if ((await find())?.data.silentOnly !== silentOnly) return { made: [] };
     if ("error" in made) {
       if (!(made.error instanceof ToolError)) throw made.error;
+      if (made.error instanceof CantRead) throw new JobError(made.error.message, { cause: made.error });
       throw new JobError(`ALM can't read ${name}. Export it again and add the new file.`, { cause: made.error });
     }
     const copies = await storeCopies(ctx, assetId, made.copies, { workspace, projectId: asset.projectId, silentOnly });
@@ -135,9 +137,8 @@ async function makeCaf(ctx: JobContext, original: string, silent: boolean): Prom
 async function makeImage({ folder, signal }: JobContext, original: string, mime: string): Promise<Made> {
   let source = original;
   if (/^image\/hei[cf]/.test(mime)) {
-    // iPhone photos are tiles that FFmpeg reads one at a time. macOS reads them whole.
     source = join(folder, "photo.png");
-    await run("/usr/bin/sips", ["-s", "format", "png", original, "--out", source], { signal });
+    await convertHeic(original, source, { signal });
   }
   const { picture } = await probe(source, { signal });
   if (!picture) throw new JobError("ALM can't read that picture. Export it as a PNG or JPEG.");

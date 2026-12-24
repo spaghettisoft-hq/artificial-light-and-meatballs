@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { bringLabelFont } from "../../../../engines/media/label.ts";
 import { ffmpeg } from "../../../../engines/tool.ts";
 import { clipFrames } from "../../../web/src/film/timing.ts";
 import { stripTiles } from "../../../web/src/media/address.ts";
@@ -55,16 +56,16 @@ async function movement(strip: string, tiles: number, signal: AbortSignal): Prom
 
 const CELL = { width: 480, height: 300 } as const;
 const PER_ROW = 4;
-const FONT = "/System/Library/Fonts/Menlo.ttc";
 
 /** Small pictures from the library on one sheet, numbered from 1. */
 export async function numberedSheet({ files, folder, signal }: Tools, posters: readonly string[]): Promise<string> {
+  const font = await bringLabelFont(folder);
   await Promise.all(
     posters.map(async (sha256, index) => {
       const source = await files.download(sha256, "image/jpeg", signal);
       const { width, height } = CELL;
-      const filters = `scale=${width}:${height - 30}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:0:black,drawtext=fontfile=${FONT}:text='${index + 1}':fontcolor=white:fontsize=24:x=(w-tw)/2:y=${height - 26}`;
-      await ffmpeg(["-i", source, "-vf", filters, "-frames:v", "1", "-q:v", "4", join(folder, `choice-${String(index).padStart(2, "0")}.jpg`)], { signal });
+      const filters = `scale=${width}:${height - 30}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:0:black,drawtext=fontfile=${font}:text='${index + 1}':fontcolor=white:fontsize=24:x=(w-tw)/2:y=${height - 26}`;
+      await ffmpeg(["-i", source, "-vf", filters, "-frames:v", "1", "-q:v", "4", join(folder, `choice-${String(index).padStart(2, "0")}.jpg`)], { signal, cwd: folder });
     }),
   );
   const sheet = join(folder, "library.jpg");

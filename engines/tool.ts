@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { constants, homedir, setPriority } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { finished } from "node:stream/promises";
 import { appPaths } from "./paths.ts";
 import { findOnPath, killTree, programName, spawnSafe } from "./process.ts";
@@ -17,6 +17,8 @@ export type RunOptions = {
   group?: boolean;
   /** All the tool gets to see of the environment. Without it, that is everything ALM has. */
   env?: Record<string, string>;
+  /** The folder the tool runs in. */
+  cwd?: string;
 };
 
 /** A tool that stopped with an error. `message` holds its last words. */
@@ -24,10 +26,16 @@ export class ToolError extends Error {
   override name = "ToolError";
 }
 
+/** A file that this computer's tools can't open. `message` is a plain sentence that says what to add instead. */
+export class CantRead extends ToolError {
+  override name = "CantRead";
+}
+
 /** `ALM_FFMPEG_DIR`: the folder with FFmpeg and ffprobe. Without it they come from ALM's own tools, and then from the `PATH`. */
 export function tool(name: "ffmpeg" | "ffprobe"): string {
   const { env, platform } = process;
-  const own = join(appPaths({ env, platform, home: homedir() }).ffmpeg, programName(name));
+  // Whole, because a tool may run in another folder.
+  const own = resolve(join(appPaths({ env, platform, home: homedir() }).ffmpeg, programName(name)));
   if (env.ALM_FFMPEG_DIR || existsSync(own)) return own;
   return findOnPath(name) ?? name;
 }
@@ -53,10 +61,10 @@ export async function ffmpegReport(args: readonly string[], options?: RunOptions
 export async function run(
   command: string,
   args: readonly string[],
-  { signal, feed, take, hear, group = false, env }: RunOptions = {},
+  { signal, feed, take, hear, group = false, env, cwd }: RunOptions = {},
 ): Promise<Buffer> {
   signal?.throwIfAborted();
-  const child = spawnSafe({ command, args, group, ...(env && { env }), stdio: [feed ? "pipe" : "ignore", "pipe", "pipe"] });
+  const child = spawnSafe({ command, args, group, ...(env && { env }), ...(cwd && { cwd }), stdio: [feed ? "pipe" : "ignore", "pipe", "pipe"] });
   if (child.pid) yieldToSpeech(child.pid);
   let killing: Promise<void> | undefined;
   let isClosed = false;

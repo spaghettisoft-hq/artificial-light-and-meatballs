@@ -5,10 +5,11 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { QUIET_MIX } from "../../../engines/test/bench.ts";
+import { appleSound } from "../../../engines/test/apple.ts";
 import { numberedClip, readNumbers, scratch } from "../../../engines/test/helpers.ts";
 import { probe } from "../../../engines/media/probe.ts";
 import { countFrames } from "../../../engines/media/proxy.ts";
-import { ffmpeg, run as toolRun } from "../../../engines/tool.ts";
+import { ffmpeg } from "../../../engines/tool.ts";
 import { type DataOf, newId, type Section } from "../../web/src/protocol/index.ts";
 import { Files } from "../src/files.ts";
 import { type JobContext, JobError } from "../src/job.ts";
@@ -107,8 +108,7 @@ it("shows a silent-only clip in a render through its silent copy", async () => {
 it("renders with an SVG logo and an Apple sound through their copies", async () => {
   await writeFile(at("mark.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="white"/></svg>');
   await ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", at("ping.wav")]);
-  await toolRun("/usr/bin/afconvert", ["-f", "caff", "-d", "ima4", at("ping.wav"), at("ping.caf")]);
-  const [mark, ping] = [await upload(at("mark.svg"), { mime: "image/svg+xml" }), await upload(at("ping.caf"), { mime: "audio/x-caf" })];
+  const [mark, ping] = [await upload(at("mark.svg"), { mime: "image/svg+xml" }), await upload(await appleSound(at("ping.wav"), at("ping.caf")), { mime: "audio/x-caf" })];
   await Promise.all([derived(mark), derived(ping)]);
   const sting = { assetId: ping, at: 0, in: 0, frames: 24, gainDb: 0, fadeIn: 0, fadeOut: 0 };
   const track = { id: newId(), role: "effects" as const, name: "Sting", clips: [sting], gainDb: 0, muted: false, solo: false };

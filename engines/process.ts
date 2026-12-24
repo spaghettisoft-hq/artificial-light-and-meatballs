@@ -9,7 +9,7 @@ import { type Env, readEnv } from "./paths.ts";
 /** What finding a program asks of the disk, so a test can be a Windows machine. */
 export type Disk = { canRun: (path: string) => boolean; read: (path: string) => string };
 
-const realDisk: Disk = {
+export const realDisk: Disk = {
   canRun(path) {
     try {
       accessSync(path, constants.X_OK);
