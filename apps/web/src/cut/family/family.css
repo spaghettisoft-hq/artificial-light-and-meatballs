@@ -1,0 +1,182 @@
+@layer rooms {
+  /* The film's lengths and shapes */
+
+  .cut-versions {
+    display: flex;
+    gap: var(--alm-space-1);
+    align-items: center;
+    margin: 0 calc(-1 * var(--alm-space-2)) var(--alm-space-3);
+  }
+
+  .cut-versions[data-alone] {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .cut-versions ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+
+  .cut-versions li button {
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--fade), color var(--fade);
+  }
+
+  .cut-versions [aria-pressed="true"] {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  @media (hover: hover) {
+    .cut-versions li button:hover {
+      color: var(--alm-text-primary);
+    }
+  }
+
+  .family-news {
+    display: grid;
+    gap: var(--alm-space-2);
+    margin-bottom: var(--alm-space-4);
+    padding: var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    background: var(--alm-bg-hover);
+    animation: rise var(--glide);
+  }
+
+  .family-news > div {
+    display: flex;
+    gap: var(--alm-space-1);
+  }
+
+  .shorter {
+    margin-top: var(--alm-space-5);
+  }
+
+  .shorter header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: var(--alm-space-1);
+  }
+
+  .shorter h3 {
+    font-weight: 560;
+  }
+
+  .shorter .data {
+    color: var(--alm-text-secondary);
+  }
+
+  .shorter [data-over] {
+    color: var(--alm-accent-attention);
+  }
+
+  .shorter ul {
+    margin: 0 calc(-1 * var(--alm-space-2));
+  }
+
+  .shorter li button {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: var(--alm-space-3);
+    align-items: center;
+    width: 100%;
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-2);
+    border-radius: 6px;
+    text-align: start;
+  }
+
+  .shorter li span:not(.data) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .shorter li .lucide {
+    width: 16px;
+    height: 16px;
+    color: var(--alm-accent-primary);
+  }
+
+  .shorter [aria-checked="false"] {
+    color: var(--alm-text-muted);
+  }
+
+  .shorter [aria-checked="false"] .lucide {
+    visibility: hidden;
+  }
+
+  @media (hover: hover) {
+    .shorter li button:hover {
+      background: var(--alm-bg-hover);
+    }
+  }
+
+  /* Choosing what stays in the frame. The line under the picture says how much there is on each side. */
+
+  .reframe {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    outline: none;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .reframe[data-held] {
+    cursor: grabbing;
+  }
+
+  .reframe > span {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    left: 12px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--alm-stage-line);
+    opacity: 0;
+    transition: opacity var(--fade);
+    pointer-events: none;
+  }
+
+  .reframe > span::before {
+    position: absolute;
+    top: 0;
+    left: calc(var(--at) * 68%);
+    width: 32%;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--alm-stage-ink);
+    content: "";
+  }
+
+  .reframe[data-tall] > span {
+    inset: 12px 10px 12px auto;
+    width: 3px;
+    height: auto;
+  }
+
+  .reframe[data-tall] > span::before {
+    top: calc(var(--at) * 68%);
+    left: 0;
+    width: 100%;
+    height: 32%;
+  }
+
+  .reframe:is([data-held], :focus-visible) > span {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .reframe:hover > span {
+      opacity: 1;
+    }
+  }
+}

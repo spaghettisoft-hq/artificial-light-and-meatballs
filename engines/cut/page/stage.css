@@ -1,0 +1,72 @@
+html,
+body {
+  background: transparent !important;
+}
+.alm-deck {
+  container-type: size;
+}
+.alm-deck.is-clear {
+  background: transparent;
+}
+.alm-signs > [hidden] {
+  display: none;
+}
+/*
+ * The player keeps layers ready so that moves are smooth, and lets the browser choose when to redraw
+ * them sharply. Here every frame is drawn at its own size, so it is always sharp and always the same.
+ */
+.alm-layer,
+.alm-still img {
+  will-change: auto !important;
+}
+.alm-layer {
+  transform: none !important;
+}
+.alm-render-notice {
+  position: absolute;
+  top: 3.4cqmin;
+  right: 3.4cqmin;
+  padding: 0.9cqmin 1.5cqmin;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font: 550 1.9cqmin / 1.2 var(--alm-font-mono);
+  letter-spacing: 0.08em;
+}
+/* The same words in the same place as the player's captions. */
+.alm-render-caption {
+  position: absolute;
+  inset: auto 8% 6%;
+  color: #fff;
+  font: 560 4cqmin / 1.35 var(--alm-font-sans);
+  text-align: center;
+  text-wrap: balance;
+  white-space: pre-line;
+  text-shadow:
+    0 0 0.1em rgb(0 0 0 / 0.9),
+    0 0.03em 0.24em rgb(0 0 0 / 0.75);
+}
+/* The same picture without its words, for a file that sets them again as words. */
+.alm-deck.is-bare * {
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+}
+.alm-page {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  break-after: page;
+  break-inside: avoid;
+}
+/* A PDF has no soft shadows. They come out as boxes. */
+.alm-page * {
+  text-shadow: none !important;
+}
+.alm-page:last-child {
+  break-after: auto;
+}
+/* Printed, the page is as long as all of them. */
+html:has(.alm-page),
+body:has(.alm-page) {
+  height: auto !important;
+  overflow: visible !important;
+}

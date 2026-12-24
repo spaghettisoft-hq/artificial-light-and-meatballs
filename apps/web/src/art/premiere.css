@@ -1,0 +1,171 @@
+/* The premiere. Transform and opacity only. */
+
+@layer shell {
+  .premiere {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: radial-gradient(circle at 12% 92%, #14305f 0%, #0a1633 38%, var(--alm-art-night) 78%);
+    color: var(--alm-art-ice);
+    cursor: none;
+    animation: premiere-house 700ms ease both;
+  }
+
+  .premiere::backdrop {
+    background: transparent;
+  }
+
+  .premiere-projector {
+    position: absolute;
+    bottom: max(-3vh, -40px);
+    left: 1vw;
+    width: min(32vw, 44vh);
+    min-width: 170px;
+    transform: rotate(-20deg);
+    animation: premiere-rise 900ms cubic-bezier(0.2, 0.9, 0.2, 1) 250ms both;
+  }
+
+  /* It starts behind the glass in Projector's drawing, so it is as wide as the glass where it comes out. */
+  .premiere-beam {
+    position: absolute;
+    top: 59.3%;
+    left: 50%;
+    width: 220vmax;
+    height: 220vmax;
+    margin-top: -110vmax;
+    background: conic-gradient(
+      from 66deg at 0 50%,
+      transparent 0deg,
+      rgba(79, 184, 255, 0.16) 3deg,
+      rgba(150, 220, 255, 0.46) 12deg,
+      rgba(200, 238, 255, 0.62) 24deg,
+      rgba(150, 220, 255, 0.46) 36deg,
+      rgba(79, 184, 255, 0.16) 45deg,
+      transparent 48deg
+    );
+    mask-image: radial-gradient(circle at 0 50%, black 0, rgb(0 0 0 / 0.55) 30vmax, transparent 105vmax);
+    transform-origin: 0 50%;
+    animation: premiere-light 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 1000ms both;
+  }
+
+  .premiere-words {
+    position: absolute;
+    top: 47vh;
+    right: 4vw;
+    left: 34vw;
+    display: grid;
+    gap: 1.6vh;
+    text-align: center;
+    transform: translateY(-50%);
+  }
+
+  .premiere-words p {
+    font: 400 clamp(16px, 2.4vw, 40px) / 1.1 var(--alm-font-title-card);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    text-wrap: balance;
+    animation: premiere-in 700ms ease 1500ms both;
+  }
+
+  .premiere-words small {
+    font-size: 0.62em;
+    opacity: 0.75;
+  }
+
+  .premiere-words strong {
+    font: 400 15vw / 0.86 var(--alm-font-title-card);
+    letter-spacing: 0.005em;
+    text-transform: uppercase;
+    text-wrap: balance;
+    animation: premiere-name 1500ms cubic-bezier(0.16, 1, 0.3, 1) 2200ms both;
+  }
+
+  .premiere-words[data-size="medium"] strong {
+    font-size: 10vw;
+  }
+
+  .premiere-words[data-size="small"] strong {
+    font-size: 6.4vw;
+  }
+
+  .premiere-skip {
+    position: absolute;
+    right: 24px;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    font-size: var(--alm-text-small);
+    opacity: 0.6;
+    animation: premiere-in 600ms ease 2600ms backwards;
+  }
+
+  @media (max-width: 700px) {
+    .premiere-words {
+      top: 38vh;
+      right: 5vw;
+      left: 5vw;
+    }
+
+    .premiere-words strong {
+      font-size: 23vw;
+    }
+
+    .premiere-words[data-size="medium"] strong {
+      font-size: 17vw;
+    }
+
+    .premiere-words[data-size="small"] strong {
+      font-size: 11vw;
+    }
+
+    .premiere-projector {
+      width: 62vw;
+      transform: rotate(-58deg);
+    }
+  }
+
+  @keyframes premiere-house {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes premiere-rise {
+    from {
+      opacity: 0;
+      transform: translateY(30%) rotate(-4deg);
+    }
+  }
+
+  @keyframes premiere-light {
+    from {
+      opacity: 0;
+      transform: scale(0.02, 0.4);
+    }
+  }
+
+  @keyframes premiere-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes premiere-name {
+    from {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .premiere,
+    .premiere * {
+      animation: premiere-in 160ms linear both !important;
+    }
+  }
+}

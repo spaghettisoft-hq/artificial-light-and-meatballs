@@ -1,0 +1,78 @@
+import { useRef, useState } from "react";
+import { score } from "../shell/match";
+import { useSelect, useStore } from "../store";
+import type { Shot } from "../story/read";
+import { Popover } from "../ui";
+import { ChevronDown, Search } from "../ui/icons";
+import { missingFor, type Model, models } from "./models/models";
+import { materialsOf } from "./read";
+import { modelFor, suggested } from "./recipe";
+
+const curated = models.filter(({ good }) => good);
+const others = models.length - curated.length;
+
+/** Which model makes a shot, and why. The good ones have a sentence each, and the rest are a search away. */
+export function ModelPicker({ shot }: { shot: Shot }) {
+  const store = useStore();
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const { model, why } = modelFor(store, shot);
+  const choose = (chosen: Model) => {
+    const isSuggested = suggested(store, shot).model.id === chosen.id;
+    store.change("Choose a model", (tx) => tx.patch("shot", shot.id, { model: isSuggested ? null : chosen.id }));
+    setOpen(false);
+  };
+  return (
+    <>
+      <button ref={button} type="button" className="model-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        <strong>{model.name}</strong>
+        {why && <span>because {why}</span>}
+        <ChevronDown />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={button} label="Choose a model" className="models">
+        <Models shot={shot} chosen={model.id} onChoose={choose} />
+      </Popover>
+    </>
+  );
+}
+
+function Models({ shot, chosen, onChoose }: { shot: Shot; chosen: string; onChoose: (model: Model) => void }) {
+  const [query, setQuery] = useState("");
+  const materials = useSelect((store) => JSON.stringify(materialsOf(store, shot)));
+  const found = query.trim()
+    ? models
+        .map((model) => ({ model, rank: score(query, model.name) }))
+        .filter(({ rank }) => rank > 0)
+        .sort((a, b) => b.rank - a.rank)
+        .map(({ model }) => model)
+    : curated;
+  const groups = [
+    { label: "Moving", list: found.filter(({ makes }) => makes === "video") },
+    { label: "Still", list: found.filter(({ makes }) => makes === "image") },
+  ].filter(({ list }) => list.length > 0);
+  return (
+    <>
+      <label className="models-search">
+        <Search />
+        <input type="search" placeholder={`Search ${others} more`} aria-label="Search every model" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <div className="models-list">
+        {groups.map(({ label, list }) => (
+          <div key={label} role="radiogroup" aria-label={label}>
+            <h3>{label}</h3>
+            {list.map((model) => {
+              const missing = missingFor(model, JSON.parse(materials));
+              return (
+                <button key={model.id} type="button" role="radio" aria-checked={model.id === chosen} disabled={missing !== undefined} onClick={() => onChoose(model)}>
+                  <strong>{model.name}</strong>
+                  <span>{missing ?? model.good}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        {groups.length === 0 && <p>No model has that name.</p>}
+      </div>
+    </>
+  );
+}

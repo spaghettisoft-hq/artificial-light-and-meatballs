@@ -1,0 +1,51 @@
+.alm-deck {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  background: #000;
+  isolation: isolate;
+}
+.alm-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /*
+   * Waiting pictures sit on top, all but invisible. A browser does not bother to draw what
+   * is covered up, and then shows black for a frame when it is uncovered.
+   */
+  z-index: 3;
+  opacity: 0.001;
+  transform: translateZ(0);
+  pointer-events: none;
+}
+.alm-layer[data-front] {
+  z-index: 2;
+  opacity: 1;
+}
+/* The picture before stays underneath until the new one has surely been drawn. */
+.alm-layer[data-leaving] {
+  z-index: 1;
+  opacity: 1;
+}
+.alm-video {
+  display: block;
+  object-fit: var(--fit, cover);
+  object-position: var(--focus, 50% 50%);
+}
+.alm-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--focus, 50% 50%);
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.alm-signs {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}

@@ -1,0 +1,136 @@
+@layer rooms {
+  .shoot-opening {
+    display: grid;
+    gap: var(--alm-space-4);
+    align-content: start;
+    overflow: hidden auto;
+    height: 100%;
+    padding: var(--alm-space-6);
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  .shoot-opening h2 {
+    font-size: var(--alm-text-lead);
+    font-weight: 560;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  .shoot-price {
+    display: grid;
+    gap: var(--alm-space-1);
+    min-height: 68px;
+  }
+
+  .shoot-price strong {
+    font-size: 34px;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .shoot-price[data-asking] strong {
+    color: var(--alm-text-secondary);
+    animation: asking 1.4s ease-in-out infinite alternate;
+  }
+
+  .shoot-price span,
+  .shoot-then,
+  .shoot-cap {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .shoot-refused {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: start;
+  }
+
+  .shoot-go {
+    justify-content: center;
+    min-height: 48px;
+  }
+
+  .shoot-shots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--alm-space-1);
+  }
+
+  .shoot-shots li {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  .shoot-shots img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .shoot-shots :is(span, b) {
+    position: absolute;
+    bottom: 0;
+    padding: 1px var(--alm-space-1);
+    background: var(--alm-stage-veil);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .shoot-shots span {
+    left: 0;
+  }
+
+  .shoot-shots b {
+    right: 0;
+  }
+
+  .shoot-opening > .button-quiet {
+    justify-self: start;
+  }
+
+  .take-critic {
+    display: flex;
+    gap: var(--alm-space-2);
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    line-height: 1.45;
+  }
+
+  .take-critic[data-wrong] {
+    color: var(--alm-text-primary);
+  }
+
+  .shoot-odd {
+    padding: var(--alm-space-3) var(--alm-space-2) var(--alm-space-4);
+  }
+
+  .shoot-odd h2 {
+    font-size: inherit;
+    font-weight: 560;
+  }
+
+  .shoot-odd button {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: baseline;
+    width: 100%;
+    min-height: var(--alm-control);
+    color: var(--alm-text-secondary);
+    text-align: start;
+  }
+
+  .shoot-odd button:hover {
+    color: var(--alm-text-primary);
+  }
+
+  .shoot-odd .data {
+    color: var(--alm-text-primary);
+  }
+}

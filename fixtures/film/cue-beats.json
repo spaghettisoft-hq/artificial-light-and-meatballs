@@ -1,0 +1,262 @@
+{
+  "description": "A presentation. Each cue beat runs its natural length, then waits on its last frame.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 30,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Slides",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "frameAssetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "Welcome",
+        "action": "",
+        "advance": {
+          "type": "cue"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "Here is the plan in nine short words for you",
+        "action": "",
+        "advance": {
+          "type": "cue",
+          "label": "Plan"
+        },
+        "gapFrames": 3,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a2",
+        "line": "Thanks",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 45
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "56f46fa2fb116aeb992a5e8047d790e99150d6e767b3b1b18d6223a09a349590",
+        "name": "slide.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1280,
+        "height": 720
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "frames": 194,
+    "segments": [
+      {
+        "id": "scene/01900000-0000-7000-8000-000200000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 194,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 194
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [],
+    "tracks": [],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 30,
+        "text": "Welcome"
+      },
+      {
+        "at": 33,
+        "frames": 116,
+        "text": "Here is the plan in nine short words for you"
+      },
+      {
+        "at": 149,
+        "frames": 45,
+        "text": "Thanks"
+      }
+    ],
+    "cues": [
+      {
+        "at": 29,
+        "beatId": "01900000-0000-7000-8000-000300000001"
+      },
+      {
+        "at": 148,
+        "beatId": "01900000-0000-7000-8000-000300000002",
+        "label": "Plan"
+      }
+    ],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Slides",
+        "status": "open",
+        "at": 0,
+        "frames": 194,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 30,
+        "gap": 0,
+        "line": "Welcome"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 33,
+        "frames": 116,
+        "gap": 3,
+        "line": "Here is the plan in nine short words for you"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 149,
+        "frames": 45,
+        "gap": 0,
+        "line": "Thanks"
+      }
+    ],
+    "shots": [],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "56f46fa2fb116aeb992a5e8047d790e99150d6e767b3b1b18d6223a09a349590",
+        "mime": "image/png",
+        "media": "image",
+        "width": 1280,
+        "height": 720
+      }
+    }
+  }
+}

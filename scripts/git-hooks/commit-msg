@@ -1,0 +1,4 @@
+#!/bin/sh
+# Looks for private things and AI attribution in a commit's message, before there is a commit.
+# scripts/git-hooks/pre-push says how to turn it on.
+exec node scripts/check-public-hygiene.mjs --commit-msg "$1"

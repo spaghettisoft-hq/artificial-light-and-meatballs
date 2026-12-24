@@ -1,0 +1,78 @@
+@layer shell {
+  /* A title card is a picture, so it keeps its own palette in every theme. */
+
+  .title-card {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    align-items: center;
+    overflow: hidden;
+    background: radial-gradient(circle at 0% 100%, #14305f 0%, #0a1633 45%, var(--alm-art-night) 100%);
+    color: var(--alm-art-ice);
+    container-type: size;
+  }
+
+  .title-card-beam {
+    position: absolute;
+    inset: 0;
+    background: conic-gradient(
+      from 40deg at -6% 108%,
+      transparent 0deg,
+      rgba(79, 184, 255, 0.16) 6deg,
+      rgba(150, 220, 255, 0.4) 14deg,
+      rgba(79, 184, 255, 0.2) 22deg,
+      rgba(120, 205, 255, 0.28) 30deg,
+      transparent 42deg
+    );
+  }
+
+  .title-card-text {
+    position: relative;
+    display: grid;
+    gap: 2cqh;
+    max-width: 92%;
+    padding: 0 9cqw;
+  }
+
+  .title-card-text > span {
+    font: 400 max(10px, 2.4cqw) / 1 var(--alm-font-title-card);
+    letter-spacing: 0.24em;
+    opacity: 0.8;
+    text-transform: uppercase;
+  }
+
+  .title-card-text > strong {
+    font: 400 12cqw / 0.92 var(--alm-font-title-card);
+    letter-spacing: 0.005em;
+    overflow-wrap: anywhere;
+    text-transform: uppercase;
+    text-wrap: balance;
+  }
+
+  .title-card[data-size="medium"] strong {
+    font-size: 8.6cqw;
+  }
+
+  .title-card[data-size="small"] strong {
+    font-size: 6cqw;
+  }
+
+  /* A square or a tall card has less width to give, so its words take more of it. */
+  @container (max-aspect-ratio: 5 / 4) {
+    .title-card-text {
+      max-width: 100%;
+    }
+
+    .title-card-text > strong {
+      font-size: 17cqw;
+    }
+
+    .title-card[data-size="medium"] strong {
+      font-size: 13cqw;
+    }
+
+    .title-card[data-size="small"] strong {
+      font-size: 9.5cqw;
+    }
+  }
+}

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The menu bar shows the short one, because it cuts a long name. The file has the long one. -->
+	<key>CFBundleName</key>
+	<string>ALM</string>
+	<key>CFBundleDisplayName</key>
+	<string>Artificial Light and Meatballs</string>
+	<!-- macOS shows this once, with the first download. -->
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>ALM saves the films and files you download here.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ALM listens while you tell it an idea. The words are made on this computer.</string>
+	<!-- The studio is on this machine, and has no certificate. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.spaghettisoft.alm</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>alm</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,1177 @@
+@layer rooms {
+  /* The names of things run down one side, and the things themselves stand beside them. */
+  .sheet {
+    display: grid;
+    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+    /* The turnaround scrolls sideways on a phone, so nothing else keeps its row from closing up. */
+    grid-auto-rows: max-content;
+    column-gap: clamp(32px, 4vw, 72px);
+    align-content: start;
+    padding-top: var(--alm-space-5);
+  }
+
+  .sheet > .dossier-back,
+  .sheet > .sheet-tray {
+    grid-column: 1 / -1;
+  }
+
+  .sheet h2,
+  .sheet h3 {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    font-weight: 540;
+  }
+
+  .sheet-who {
+    display: grid;
+    gap: var(--alm-space-5);
+    align-content: start;
+    padding-bottom: var(--alm-space-7);
+  }
+
+  .sheet-name {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: start;
+    margin-bottom: calc(-1 * var(--alm-space-4));
+  }
+
+  .sheet-name h1 {
+    flex: 1;
+    min-width: 0;
+    color: var(--alm-text-primary);
+    font: 640 clamp(34px, 3vw, 46px) / 1.08 var(--alm-font-display);
+    letter-spacing: -0.035em;
+  }
+
+  .sheet-lead {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-lead);
+  }
+
+  .sheet-lead[data-long] {
+    font-size: var(--alm-text-body);
+  }
+
+  /* Five lines beside the pictures, and the rest for whoever wants it or writes in it. */
+  .sheet-more:not([data-open]):not(:has(textarea:focus)) > .editable,
+  .sheet-more:not([data-open]):not(:has(textarea:focus)) > .draft-text {
+    display: block;
+    max-height: calc(5 * 1.5em);
+    overflow: hidden;
+  }
+
+  .sheet-more > button {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .sheet-more > button:hover {
+    color: var(--alm-text-primary);
+  }
+
+  .sheet-more:has(textarea:focus) > button {
+    display: none;
+  }
+
+  .sheet summary {
+    width: fit-content;
+    color: var(--alm-text-secondary);
+    cursor: default;
+  }
+
+  .sheet summary:hover {
+    color: var(--alm-text-primary);
+  }
+
+  /* Pictures. Each keeps its own shape. In a row they share a height, so nothing is cropped or stretched. */
+
+  .turnaround {
+    --height: min(66vh, 660px);
+    --least: 170px;
+    padding-bottom: var(--alm-space-7);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .turnaround > div:first-child {
+    display: grid;
+    gap: 2px;
+    /* Four wide pictures would be ribbons on a phone, so there they go past the edge. */
+    min-width: calc(var(--least) * var(--shapes));
+    max-width: calc(var(--height) * var(--shapes) + 6px);
+  }
+
+  .turnaround[data-start] {
+    display: flex;
+    gap: var(--alm-space-6);
+    align-items: center;
+  }
+
+  .turnaround[data-start] > div:first-child {
+    flex: none;
+    width: 150px;
+  }
+
+  .turnaround-start {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+    max-width: 52ch;
+    padding-top: var(--alm-space-3);
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-lead);
+  }
+
+  .turnaround-start p {
+    flex: 1 0 100%;
+    text-wrap: balance;
+  }
+
+  .turnaround-start .button {
+    font-size: var(--alm-text-body);
+  }
+
+  .sheet-place {
+    min-width: 0;
+  }
+
+  .sheet-place > button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: var(--shape);
+    overflow: hidden;
+    background: var(--alm-stage);
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-place > button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .sheet-place img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  /* It comes in a moment. */
+  .sheet-place[data-coming] > :is(button, .new-face-empty) {
+    border: 1px solid var(--alm-border-hairline);
+    background: linear-gradient(100deg, transparent 30%, var(--alm-bg-hover) 50%, transparent 70%) 0 0 / 300% 100%;
+    animation: sheet-coming 2.4s linear infinite;
+  }
+
+  .sheet-place[data-coming] img {
+    opacity: 0.6;
+  }
+
+  @keyframes sheet-coming {
+    from {
+      background-position: 150% 0;
+    }
+
+    to {
+      background-position: -150% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sheet-place[data-coming] > :is(button, .new-face-empty) {
+      animation: none;
+    }
+  }
+
+  .sheet-place[data-state="empty"] > button {
+    border: 1px solid var(--alm-border-hairline);
+    background: none;
+  }
+
+  .sheet-place[data-state="empty"] > button:hover {
+    background: var(--alm-bg-hover);
+  }
+
+  .sheet-place[data-guess] > button {
+    border: 2px solid var(--alm-accent-primary);
+  }
+
+  .sheet-place[data-guess] figcaption {
+    color: var(--alm-accent-primary-ink);
+  }
+
+  .sheet-place[data-over] > button {
+    outline: 3px solid var(--alm-accent-primary);
+    outline-offset: -3px;
+  }
+
+  .sheet-place figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-2);
+    align-items: baseline;
+    padding-top: var(--alm-space-2);
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    line-height: 1.35;
+  }
+
+  .sheet-place small[data-asks] {
+    color: var(--alm-accent-attention);
+  }
+
+  .sheet-place .draft-text {
+    min-width: 0;
+  }
+
+  .sheet-place small {
+    font-size: inherit;
+  }
+
+  .sheet-place .sheet-plays {
+    position: absolute;
+    color: var(--alm-stage-ink);
+    fill: currentColor;
+  }
+
+  .sheet-pictures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-4) var(--alm-space-1);
+  }
+
+  .sheet-pictures .sheet-place {
+    width: calc(var(--row, 150px) * var(--shape));
+  }
+
+  /* Parts */
+
+  .sheet-part {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    padding: var(--alm-space-6) 0 var(--alm-space-7);
+    border-top: 1px solid var(--alm-border-hairline);
+  }
+
+  .sheet-part > header {
+    display: grid;
+    gap: var(--alm-space-2);
+    align-content: start;
+  }
+
+  .sheet-part > header h2 {
+    display: flex;
+    gap: var(--alm-space-1);
+    align-items: center;
+    min-height: 24px;
+    color: var(--alm-text-primary);
+    font: 600 var(--alm-text-lead) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.015em;
+  }
+
+  .sheet-part[data-empty] {
+    padding: var(--alm-space-3) 0;
+  }
+
+  .sheet-part[data-empty] > :last-child {
+    align-self: center;
+  }
+
+  .sheet-part[data-empty] h3 {
+    display: none;
+  }
+
+  .sheet-part[data-empty] .sheet-words {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: var(--alm-space-1) var(--alm-space-5);
+  }
+
+  .sheet-part[data-empty] .sheet-words > div {
+    grid-column: auto;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .sheet-part > header .icon-button {
+    width: 28px;
+    height: 24px;
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--alm-space-5);
+  }
+
+  .sheet-missing {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-4);
+    color: var(--alm-text-muted);
+  }
+
+  .sheet-missing button {
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-missing button:hover {
+    color: var(--alm-text-primary);
+  }
+
+  .sheet-blank {
+    justify-self: start;
+    color: var(--alm-text-muted);
+    text-align: start;
+  }
+
+  .sheet-blank:hover {
+    color: var(--alm-text-primary);
+  }
+
+  .sheet-outfits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-6) var(--alm-space-8);
+    --row: 300px;
+  }
+
+  .sheet-outfits article {
+    display: grid;
+    align-content: start;
+    max-width: 100%;
+  }
+
+  .sheet-outfits article > :not(.sheet-pictures) {
+    /* The pictures set the width. */
+    width: 0;
+    min-width: max(100%, 200px);
+  }
+
+  .sheet-outfits header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-outfits h3 {
+    flex: 1;
+    min-width: 0;
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-body);
+    font-weight: 600;
+  }
+
+  .sheet-outfits .draft-text {
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-outfits h3 .draft-text {
+    color: inherit;
+  }
+
+  .sheet-things {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-5) var(--alm-space-8);
+  }
+
+  .sheet-things a {
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+  }
+
+  .sheet-things img {
+    height: 96px;
+  }
+
+  .sheet-things span {
+    max-width: 24ch;
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-things b {
+    display: block;
+    color: var(--alm-text-primary);
+    font-weight: 600;
+  }
+
+  .sheet-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-4) 2px;
+  }
+
+  .sheet-things li,
+  .sheet-colors li {
+    position: relative;
+  }
+
+  .sheet-colors li {
+    display: grid;
+    width: 112px;
+    padding-right: var(--alm-space-2);
+  }
+
+  .sheet-colors i {
+    height: 56px;
+    margin-right: calc(-1 * var(--alm-space-2));
+    margin-bottom: var(--alm-space-2);
+  }
+
+  .sheet-colors .data {
+    color: var(--alm-text-secondary);
+  }
+
+  /* Words */
+
+  .sheet-words {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--alm-space-6) var(--alm-space-7);
+    max-width: 1080px;
+  }
+
+  .sheet-words [data-wide] {
+    grid-column: 1 / -1;
+    max-width: 68ch;
+    font-size: var(--alm-text-lead);
+    line-height: 1.6;
+  }
+
+  .sheet-words h3 {
+    margin-bottom: var(--alm-space-1);
+    line-height: 1.5;
+  }
+
+  .sheet-phrases[data-any] {
+    font: 560 var(--alm-text-title) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .sheet-phrases[data-any] > .sheet-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-1) var(--alm-space-5);
+  }
+
+  .sheet-phrases[data-any] li:last-child {
+    align-self: center;
+    font: 440 var(--alm-text-body) / 1.5 var(--alm-font-sans);
+    letter-spacing: 0;
+  }
+
+  /* The quotes are how it looks here, and no part of the words. */
+  .sheet-phrases li:not(:last-child) .draft-text {
+    display: flex;
+  }
+
+  .sheet-phrases li:not(:last-child) .draft-text::before {
+    content: "“";
+  }
+
+  .sheet-phrases li:not(:last-child) .draft-text::after {
+    content: "”";
+  }
+
+  .sheet-list li {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: baseline;
+  }
+
+  .sheet-list span + .draft-text {
+    color: var(--alm-text-secondary);
+  }
+
+  /* Taking something away shows when he is there. */
+  .sheet :is(.sheet-list, .sheet-colors, .sheet-things, .sheet-pile) li > .icon-button {
+    width: 24px;
+    height: 24px;
+    opacity: 0;
+  }
+
+  .sheet :is(.sheet-list, .sheet-colors, .sheet-things, .sheet-pile) li:is(:hover, :focus-within) > .icon-button,
+  .sheet li > .icon-button[aria-expanded="true"] {
+    opacity: 1;
+  }
+
+  .sheet .sheet-colors li > .icon-button,
+  .sheet .sheet-things li > .icon-button {
+    position: absolute;
+    top: var(--alm-space-1);
+    right: 0;
+  }
+
+  .sheet .sheet-things li > .icon-button {
+    right: calc(-1 * var(--alm-space-6));
+  }
+
+  .sheet-proposal {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+    align-items: center;
+    margin-top: var(--alm-space-2);
+    padding-left: var(--alm-space-4);
+    border-left: 2px solid var(--alm-accent-primary);
+    font-size: var(--alm-text-body);
+    line-height: 1.5;
+  }
+
+  .sheet-proposal p {
+    flex: 1 0 100%;
+    font-size: var(--alm-text-lead);
+  }
+
+  .sheet-proposal small {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .sheet-voices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--alm-space-7);
+    max-width: 1080px;
+  }
+
+  .sheet-voices h3 {
+    margin-bottom: var(--alm-space-2);
+  }
+
+  .sheet-voices section > div:not(.popover) {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+  }
+
+  .sheet-line,
+  .sheet-recipes .data {
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-voices section > :is(.draft-text, p) {
+    display: block;
+    max-width: 52ch;
+    margin-top: var(--alm-space-2);
+  }
+
+  .voice-play[data-making] {
+    opacity: 0.5;
+  }
+
+  .voice-list > [role="listbox"] {
+    max-height: min(50vh, 440px);
+    overflow: auto;
+  }
+
+  .sheet-recordings {
+    grid-column: 1 / -1;
+  }
+
+  .sheet-recordings ul {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-items: start;
+  }
+
+  .sheet-recordings li {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  /* The same size however few are found, so it stays beside the name. */
+  .voice-search + [role="listbox"] {
+    height: 300px;
+  }
+
+  .voice-search {
+    width: 300px;
+    max-width: 100%;
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-3);
+    outline: none;
+  }
+
+  .sheet-recipes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-7);
+  }
+
+  .sheet-recipes article {
+    display: grid;
+    gap: var(--alm-space-2);
+    flex: 0 1 440px;
+    align-content: start;
+  }
+
+  .sheet-recipes figure {
+    aspect-ratio: 16 / 9;
+    background: var(--alm-stage);
+  }
+
+  .sheet-recipes figure img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .sheet-recipes h3 {
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-body);
+    font-weight: 600;
+  }
+
+  .sheet-recipes header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-recipes ol {
+    display: flex;
+    gap: 2px;
+  }
+
+  .sheet-recipes li img {
+    display: block;
+    height: 72px;
+  }
+
+  .sheet > .prompt-words {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    margin: 0;
+    padding: var(--alm-space-6) 0 var(--alm-space-7);
+    border-top: 1px solid var(--alm-border-hairline);
+  }
+
+  .sheet > .prompt-words h2 {
+    color: var(--alm-text-primary);
+    font: 600 var(--alm-text-lead) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* The pictures still to place */
+
+  /* What waits for him stays in reach while he scrolls. */
+  .sheet-tray {
+    position: sticky;
+    bottom: calc(-1 * (var(--alm-space-10) + var(--alm-space-9)) + var(--alm-space-4));
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-3);
+    align-items: end;
+    pointer-events: none;
+  }
+
+  .sheet-tray > * {
+    pointer-events: auto;
+  }
+
+  /* The page goes on under it, so its last line can be read above it. */
+  .sheet:has(> .sheet-tray:not(:empty)) {
+    padding-bottom: calc(var(--alm-space-10) + var(--alm-space-9));
+  }
+
+  .sheet-making,
+  .sheet-pile {
+    padding: var(--alm-space-3) var(--alm-space-4);
+    border-radius: var(--alm-radius-lg);
+    background: var(--alm-bg-raised);
+    box-shadow: var(--alm-shadow-float, none);
+  }
+
+  .sheet-making {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-4);
+    align-items: center;
+  }
+
+  .sheet-looks {
+    padding-bottom: var(--alm-space-3);
+  }
+
+  .sheet-top {
+    min-width: 0;
+    padding-bottom: var(--alm-space-6);
+  }
+
+  /* The faces stand right under the turnaround, whatever there is to read beside them. */
+  .sheet-top > .sheet-part {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .sheet-top > .sheet-part > header {
+    padding-bottom: var(--alm-space-2);
+  }
+
+  /* Somebody new */
+
+  .new-face {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    gap: var(--alm-space-4);
+  }
+
+  .new-face ul {
+    display: flex;
+    gap: var(--alm-space-3);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .new-face li {
+    flex: 0 0 auto;
+    width: clamp(220px, calc((100% - 2 * var(--alm-space-3)) / 3), 340px);
+  }
+
+  .new-face li > button,
+  .new-face-empty {
+    display: block;
+    width: 100%;
+    background: var(--alm-stage);
+  }
+
+  .new-face-empty {
+    aspect-ratio: 2 / 3;
+  }
+
+  .new-face img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .new-face p {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    justify-content: space-between;
+    padding-top: var(--alm-space-2);
+    color: var(--alm-text-secondary);
+  }
+
+  .new-face footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-3) var(--alm-space-5);
+    align-items: center;
+  }
+
+  .new-face footer p {
+    padding: 0;
+  }
+
+  .newer-front {
+    padding-top: var(--alm-space-4);
+  }
+
+  .newer-front > p {
+    justify-content: start;
+    font-size: var(--alm-text-lead);
+  }
+
+  /* Both are in view at once, also on a phone. */
+  .new-face.newer-front ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 240px));
+  }
+
+  .new-face.newer-front li {
+    width: auto;
+  }
+
+  .newer-front li > p {
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-3);
+  }
+
+  .newer-front img {
+    height: auto;
+    background: var(--alm-stage);
+  }
+
+  .sheet-pile {
+    display: flex;
+    gap: var(--alm-space-5);
+    align-items: center;
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .sheet-pile p {
+    flex: none;
+  }
+
+  .sheet-pile ul {
+    display: flex;
+    gap: var(--alm-space-2);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sheet-pile .button {
+    flex: none;
+  }
+
+  .sheet-pile li {
+    position: relative;
+    flex: none;
+  }
+
+  .sheet-pile li[data-arriving] {
+    display: grid;
+    min-width: 72px;
+    height: 72px;
+    opacity: 0.6;
+  }
+
+  .sheet-pile li[data-arriving] i {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--alm-accent-primary);
+    transform-origin: 0 0;
+  }
+
+  .sheet .sheet-pile li > .icon-button {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: var(--alm-bg-raised);
+  }
+
+  .sheet-pile li > button:first-child {
+    display: grid;
+    gap: 4px;
+    justify-items: center;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .sheet-pile li button[aria-pressed="true"] {
+    color: var(--alm-text-primary);
+  }
+
+  .sheet-pile li button[aria-pressed="true"] img {
+    outline: 3px solid var(--alm-accent-primary);
+    outline-offset: -3px;
+  }
+
+  .sheet-pile li img {
+    display: block;
+    height: 72px;
+  }
+
+  .sheet-choice {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-items: start;
+    padding: var(--alm-space-2);
+  }
+
+  .sheet-off {
+    display: grid;
+    gap: var(--alm-space-2);
+  }
+
+  /* As large as there is room for, so he can point at an eyebrow. */
+  .sheet-off-picture,
+  .sheet-choice .sheet-choice-only {
+    position: relative;
+    /* Never another shape than the picture's, or his marks would lie on something else. */
+    width: min(86vw, 720px, calc(min(62dvh, 620px) * var(--ratio)));
+    height: auto;
+    aspect-ratio: var(--ratio);
+    background: var(--alm-stage);
+  }
+
+  .sheet-off-picture img,
+  .sheet-choice .sheet-choice-only {
+    display: block;
+    object-fit: contain;
+  }
+
+  .sheet-off-picture img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .sheet-off-words {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    /* The picture sets the width. */
+    width: 0;
+    min-width: 100%;
+  }
+
+  .sheet-off-words .inline-text {
+    flex: 1;
+  }
+
+  .sheet-choice-does {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  .sheet-choice-does > span {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    color: var(--alm-text-secondary);
+  }
+
+  .sheet-choice ul {
+    display: flex;
+    gap: var(--alm-space-1);
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .sheet-choice li {
+    flex: none;
+  }
+
+  .sheet-choice li button {
+    display: block;
+    border-bottom: 2px solid transparent;
+  }
+
+  .sheet-choice li button[aria-pressed="true"] {
+    border-color: var(--alm-accent-primary);
+  }
+
+  .sheet-choice li img {
+    display: block;
+    height: 72px;
+  }
+
+  .sheet-choice .sheet-another {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 72px;
+    border: 1px solid var(--alm-border-hairline);
+    color: var(--alm-text-secondary);
+  }
+
+  .color-finder {
+    padding: var(--alm-space-2);
+  }
+
+  .color-finder button {
+    position: relative;
+    display: block;
+    height: min(60vh, 520px);
+    max-width: 100%;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .color-finder img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .color-finder i {
+    position: absolute;
+    width: 36px;
+    height: 36px;
+    margin: -18px 0 0 -18px;
+    border: 3px solid var(--alm-stage-ink);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--alm-stage);
+    pointer-events: none;
+  }
+
+  .color-finder p {
+    padding-top: var(--alm-space-2);
+  }
+
+  @media (max-width: 900px) {
+    .sheet {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sheet > .sheet-top {
+      order: -1;
+    }
+
+    .sheet-top > .turnaround {
+      --height: 56vh;
+      padding-bottom: var(--alm-space-6);
+    }
+
+    .sheet > .dossier-back {
+      order: -2;
+    }
+
+    .sheet-who {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--alm-space-5) var(--alm-space-7);
+    }
+
+    .sheet-who > .likeness {
+      align-content: start;
+    }
+
+    .sheet-who > :is(.sheet-name, .sheet-lead) {
+      grid-column: 1 / -1;
+    }
+
+    .sheet > .prompt-words {
+      order: 0;
+    }
+
+    .sheet > .sheet-tray {
+      order: 4;
+    }
+
+    .sheet-part,
+    .sheet > .prompt-words {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--alm-space-3);
+    }
+
+    .sheet-part[data-empty] {
+      gap: var(--alm-space-1);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .sheet-who,
+    .sheet-words,
+    .sheet-voices {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .new-face li {
+      width: 74vw;
+    }
+
+    .turnaround[data-start] > div:first-child {
+      width: 96px;
+    }
+
+    .sheet-pictures {
+      --row: 114px;
+    }
+
+    .sheet-outfits {
+      --row: 230px;
+    }
+
+    .sheet-outfits .sheet-pictures {
+      --row: inherit;
+    }
+
+    .sheet-colors li {
+      width: 68px;
+      padding: 0;
+      font-size: var(--alm-text-small);
+    }
+
+    .sheet-colors i {
+      margin-right: 0;
+    }
+
+    /* It has a place of its own near the top, and only what he holds follows him. */
+    .sheet > .sheet-tray {
+      position: static;
+      flex-wrap: wrap;
+      gap: var(--alm-space-3);
+      order: -1;
+      margin-bottom: var(--alm-space-5);
+    }
+
+    .sheet-tray:empty {
+      display: none;
+    }
+
+    .sheet[data-new] > .sheet-tray {
+      order: 4;
+    }
+
+    .sheet-tray > * {
+      width: 100%;
+    }
+
+    .sheet-tray .sheet-pile {
+      flex-wrap: wrap;
+      gap: var(--alm-space-3);
+    }
+
+    .sheet > .dossier-back {
+      order: -4;
+    }
+
+    .sheet > .sheet-top {
+      order: -3;
+    }
+
+    .sheet > .sheet-who {
+      order: -2;
+    }
+
+    .sheet > .sheet-tray:has([data-held]) {
+      position: sticky;
+      top: var(--alm-space-2);
+      bottom: 0;
+    }
+
+    .sheet-tray:has([data-held]) .sheet-making {
+      display: none;
+    }
+
+    .sheet-tray .sheet-pile[data-held] {
+      flex-wrap: nowrap;
+    }
+
+    .sheet-pile[data-held] li:not(:has([aria-pressed="true"])),
+    .sheet-pile[data-held] li span,
+    .sheet-pile[data-held] li > .icon-button {
+      display: none;
+    }
+
+    .sheet-pile[data-held] li img {
+      height: 48px;
+    }
+
+    .sheet-pile:not([data-held]) ul {
+      flex: 1 0 100%;
+      order: 1;
+    }
+
+    .sheet-pile p {
+      flex: 1;
+    }
+  }
+
+  @media (hover: none) {
+    .sheet :is(.sheet-list, .sheet-colors, .sheet-things, .sheet-pile) li > .icon-button {
+      opacity: 1;
+    }
+  }
+}

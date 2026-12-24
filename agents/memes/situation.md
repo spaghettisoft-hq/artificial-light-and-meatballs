@@ -1,0 +1,1 @@
+**Your angle: another life.** Put this exact feeling in a completely different and very ordinary situation. The words set up that situation and stop. The picture is how it went. "The second the plumber says 'huh'" and then the face.

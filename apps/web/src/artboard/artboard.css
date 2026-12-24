@@ -1,0 +1,78 @@
+@layer ui {
+  .live-card {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .live-card[data-editable] [contenteditable] {
+    outline: none;
+    cursor: text;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .live-card[data-editable] [data-moves]:not(:focus) {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .live-card [data-held] {
+    cursor: grabbing !important;
+  }
+
+  /* A thin line, drawn inside so that the frame never cuts it off. It reads on light and on dark. */
+  .live-card [contenteditable]:is(:hover, :focus),
+  .live-card [data-held] {
+    box-shadow:
+      inset 0 0 0 1.5px var(--alm-art-blue),
+      inset 0 0 0 2.5px color-mix(in srgb, var(--alm-stage) 35%, transparent);
+  }
+
+  .live-card [data-blank]::before {
+    content: attr(data-hint);
+    opacity: 0.55;
+  }
+
+  /* In front of the caret, so typing starts where the words will be. */
+  .live-card [data-blank]:focus::before {
+    opacity: 0.3;
+  }
+
+  .file-buttons {
+    display: flex;
+    gap: var(--alm-space-2);
+  }
+
+  .file-words {
+    display: grid;
+    justify-items: center;
+  }
+
+  .file-words > span {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transition: opacity var(--fade);
+  }
+
+  .file-words > [data-shown] {
+    opacity: 1;
+  }
+
+  .file-buttons [data-phase="working"] {
+    cursor: progress;
+  }
+
+  .file-buttons [data-phase="working"] svg {
+    animation: file-breathe 900ms ease-in-out infinite alternate;
+  }
+
+  @keyframes file-breathe {
+    from {
+      opacity: 0.35;
+    }
+  }
+}

@@ -1,0 +1,98 @@
+/* The studio's own tokens. The base palette, type and spacing are in tokens.css. */
+
+@font-face {
+  font-family: "Bebas Neue";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+
+:root {
+  /* Six sizes. Data (timecode, cost, keys) is always 12px mono. */
+  --alm-text-small: 12px;
+  --alm-text-body: 14px;
+  --alm-text-lead: 17px;
+  --alm-text-title: 22px;
+  --alm-text-display: 32px;
+  --alm-text-idea: clamp(30px, 3.4vw, 52px);
+  --alm-font-title-card: "Bebas Neue", var(--alm-font-display);
+
+  /* Space comes from --alm-space-* in tokens.css. These are the only larger steps. */
+  --alm-space-9: 72px;
+  --alm-space-10: 112px;
+
+  --alm-rail: 60px;
+  --alm-topbar: 52px;
+  --alm-gutter: 40px;
+  --alm-control: 32px;
+
+  /* Media sits on neutral black in every theme, with no tint, glow or rounding. */
+  --alm-stage: #000;
+  --alm-stage-raised: #141414;
+  --alm-stage-ink: #f5f5f5;
+  --alm-stage-dim: rgba(255, 255, 255, 0.62);
+  /* Under words that have to lie on a picture. */
+  --alm-stage-veil: rgba(0, 0, 0, 0.76);
+  --alm-stage-line: rgba(255, 255, 255, 0.16);
+  /* A hairline that shows on black and on white, for the edge of a picture that is neither. */
+  --alm-edge: rgba(128, 128, 128, 0.34);
+  /* Lines that something being dragged stops at. No picture has this color by accident. */
+  --alm-guide: #ff3d8b;
+
+  /* The studio palette from Opening Shot. For art and title cards only. */
+  --alm-art-night: #050816;
+  --alm-art-blue: #4fb8ff;
+  --alm-art-ice: #dff3ff;
+  --alm-art-meatball: #c46631;
+  --alm-art-pasta: #f2c14e;
+  --alm-launch-light: rgba(79, 184, 255, 0.56);
+  --alm-launch-core: rgba(205, 236, 255, 0.86);
+}
+
+[data-theme="studio-dark"] {
+  --alm-paper: #14202c;
+  --alm-beam: rgba(140, 214, 255, 0.16);
+  --alm-beam-edge: rgba(190, 233, 255, 0.34);
+  --alm-dust: rgba(214, 240, 255, 0.75);
+}
+
+[data-theme="studio-parchment"] {
+  --alm-paper: #fbf8f1;
+  --alm-beam: rgba(255, 255, 255, 0.62);
+  --alm-beam-edge: rgba(255, 255, 255, 0.95);
+  --alm-dust: rgba(150, 118, 60, 0.45);
+}
+
+[data-theme="obsidian-silver"] {
+  --alm-paper: #1c1e23;
+  --alm-beam: rgba(255, 255, 255, 0.085);
+  --alm-beam-edge: rgba(255, 255, 255, 0.22);
+  --alm-dust: rgba(255, 255, 255, 0.6);
+}
+
+/* A product with no logo has its letters on a color of its own. Every one is equally dark, so white reads on all of them. */
+[data-tile] {
+  background: oklch(0.5 0.115 var(--hue));
+  color: var(--alm-stage-ink);
+}
+
+@media (max-width: 1000px) {
+  :root {
+    --alm-gutter: 28px;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --alm-gutter: 18px;
+    --alm-rail: 0px;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --alm-control: 44px;
+  }
+}

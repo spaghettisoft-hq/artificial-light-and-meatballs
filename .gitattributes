@@ -1,0 +1,16 @@
+# Text is LF everywhere, so a checkout on Windows matches what the tests and checksums expect.
+* text=auto eol=lf
+
+*.gif binary
+*.icns binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.pdf binary
+*.png binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+
+# Every branch adds rows at the top. Keep both sides.
+docs/decisions.md merge=union

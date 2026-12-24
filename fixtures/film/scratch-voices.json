@@ -1,0 +1,1197 @@
+{
+  "description": "A line is heard in its speaker's scratch voice, found by its exact words. New or changed words are silent. A real recording, a sign and a take with its own sound are left alone, and an approved scene keeps the voice it has.",
+  "entities": [
+    {
+      "id": "p1",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Voices",
+        "stage": "writing",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "c1",
+      "kind": "character",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "name": "Gail",
+        "description": "",
+        "notes": [],
+        "wardrobe": "",
+        "mannerisms": "",
+        "referenceAssetIds": [],
+        "voice": {
+          "engine": "scratch",
+          "voiceId": "bf_emma",
+          "speed": 1.1
+        },
+        "likeness": "fictional"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "s1",
+      "kind": "scene",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "s1",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "s2",
+      "kind": "scene",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "s2",
+        "status": "approved",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "s3",
+      "kind": "scene",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "order": "a2",
+        "title": "s3",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b1",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a0",
+        "line": "It is ten p.m.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b2",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a1",
+        "speaker": "GAIL (V.O.)",
+        "line": " Do you know where your friends are? ",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b3",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a2",
+        "speaker": "Gail",
+        "line": "These words are new.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b4",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a3",
+        "speaker": "On screen",
+        "line": "WE REGRET ASKING.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b5",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a4",
+        "speaker": "Gail",
+        "line": "A real one.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "voiceAssetId": "v5"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b6",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s1",
+        "order": "a5",
+        "speaker": "Gail",
+        "line": "Changed since.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "voiceAssetId": "v6"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b7",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s2",
+        "order": "a0",
+        "speaker": "Gail",
+        "line": "Approved in another voice.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "b8",
+      "kind": "beat",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s3",
+        "order": "a0",
+        "speaker": "Gail",
+        "line": "The take says this.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "h1",
+      "kind": "shot",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sceneId": "s3",
+        "order": "a0",
+        "beatIds": [
+          "b8"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 48,
+        "pickedTakeId": "t1"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "t1",
+      "kind": "take",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "shotId": "h1",
+        "number": 1,
+        "assetId": "m1",
+        "recipe": {
+          "provider": "demo",
+          "model": "x",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "m1",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "ff",
+        "name": "t.mp4",
+        "mime": "video/mp4",
+        "bytes": 10,
+        "media": "video",
+        "width": 1920,
+        "height": 1080,
+        "frames": 240,
+        "fps": 24,
+        "rights": "cleared",
+        "origin": "generated",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "proxy": "ee",
+          "peaks": "m1p"
+        }
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v1",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v1v1v1v1v1v1v1v1",
+        "name": "v1.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 1500,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v2",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v2v2v2v2v2v2v2v2",
+        "name": "v2.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 2100,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v4",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v4v4v4v4v4v4v4v4",
+        "name": "v4.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 900,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v5",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v5v5v5v5v5v5v5v5",
+        "name": "v5.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 1200,
+        "rights": "cleared",
+        "origin": "upload",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v6",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v6v6v6v6v6v6v6v6",
+        "name": "v6.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 800,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v7",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v7v7v7v7v7v7v7v7",
+        "name": "v7.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 1700,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "v8",
+      "kind": "asset",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "sha256": "v8v8v8v8v8v8v8v8",
+        "name": "v8.wav",
+        "mime": "audio/wav",
+        "bytes": 10,
+        "media": "audio",
+        "durationMs": 1000,
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j1",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "It is ten p.m.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "af_heart",
+            "speed": 1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v1"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:01:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j2",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "Do you know where your friends are?",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "bf_emma",
+            "speed": 1.1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v2"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:02:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j3",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "These words are new.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "am_puck",
+            "speed": 1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v8"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:03:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j4",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "WE REGRET ASKING.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "bf_emma",
+            "speed": 1.1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v4"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:04:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j5",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "A real one.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "bf_emma",
+            "speed": 1.1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v8"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:04:30Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j6",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "What it said before.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "bf_emma",
+            "speed": 1.1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v6"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:05:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j7",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "Approved in another voice.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "am_puck",
+            "speed": 1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v7"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:06:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    },
+    {
+      "id": "j8",
+      "kind": "job",
+      "projectId": "p1",
+      "rev": 1,
+      "data": {
+        "type": "voice",
+        "input": {
+          "text": "The take says this.",
+          "voice": {
+            "engine": "scratch",
+            "voiceId": "bf_emma",
+            "speed": 1.1
+          }
+        },
+        "status": "succeeded",
+        "result": {
+          "assetId": "v8"
+        },
+        "attempt": 1
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:07:00Z",
+      "updatedBy": {
+        "type": "owner",
+        "name": "Director"
+      }
+    }
+  ],
+  "film": {
+    "id": "p1",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 526,
+    "segments": [
+      {
+        "id": "words/b1",
+        "sceneId": "s1",
+        "at": 0,
+        "frames": 44,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "line": "It is ten p.m."
+          }
+        }
+      },
+      {
+        "id": "words/b2",
+        "sceneId": "s1",
+        "at": 44,
+        "frames": 59,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "GAIL (V.O.)",
+            "line": " Do you know where your friends are? "
+          }
+        }
+      },
+      {
+        "id": "words/b3",
+        "sceneId": "s1",
+        "at": 103,
+        "frames": 37,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Gail",
+            "line": "These words are new."
+          }
+        }
+      },
+      {
+        "id": "words/b4",
+        "sceneId": "s1",
+        "at": 140,
+        "frames": 48,
+        "picture": {
+          "type": "card",
+          "template": "title",
+          "text": {
+            "title": "WE REGRET ASKING."
+          }
+        }
+      },
+      {
+        "id": "words/b5",
+        "sceneId": "s1",
+        "at": 188,
+        "frames": 37,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Gail",
+            "line": "A real one."
+          }
+        }
+      },
+      {
+        "id": "words/b6",
+        "sceneId": "s1",
+        "at": 225,
+        "frames": 24,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Gail",
+            "line": "Changed since."
+          }
+        }
+      },
+      {
+        "id": "words/b7",
+        "sceneId": "s2",
+        "at": 249,
+        "frames": 37,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Gail",
+            "line": "Approved in another voice."
+          }
+        }
+      },
+      {
+        "id": "take/h1/t1",
+        "sceneId": "s3",
+        "at": 286,
+        "frames": 240,
+        "shotId": "h1",
+        "takeId": "t1",
+        "picture": {
+          "type": "video",
+          "assetId": "m1",
+          "in": 0,
+          "fit": "cover"
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "v1",
+        "at": 0,
+        "frames": 36,
+        "in": 0,
+        "id": "voice/b1",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "v2",
+        "at": 44,
+        "frames": 51,
+        "in": 0,
+        "id": "voice/b2",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "v5",
+        "at": 188,
+        "frames": 29,
+        "in": 0,
+        "id": "voice/b5",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "v7",
+        "at": 249,
+        "frames": 41,
+        "in": 0,
+        "id": "voice/b7",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/h1/t1@0",
+        "trackId": "picture",
+        "assetId": "m1",
+        "at": 286,
+        "frames": 240,
+        "in": 0,
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "voice",
+        "role": "voice",
+        "name": "Voices",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "id": "picture",
+        "role": "dialogue",
+        "name": "Takes",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 0,
+        "frames": 95
+      },
+      {
+        "at": 188,
+        "frames": 29
+      },
+      {
+        "at": 249,
+        "frames": 277
+      }
+    ],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 44,
+        "text": "It is ten p.m."
+      },
+      {
+        "at": 44,
+        "frames": 59,
+        "text": "Do you know where your friends are?",
+        "speaker": "GAIL (V.O.)"
+      },
+      {
+        "at": 103,
+        "frames": 37,
+        "text": "These words are new.",
+        "speaker": "Gail"
+      },
+      {
+        "at": 188,
+        "frames": 37,
+        "text": "A real one.",
+        "speaker": "Gail"
+      },
+      {
+        "at": 225,
+        "frames": 24,
+        "text": "Changed since.",
+        "speaker": "Gail"
+      },
+      {
+        "at": 249,
+        "frames": 37,
+        "text": "Approved in another voice.",
+        "speaker": "Gail"
+      },
+      {
+        "at": 286,
+        "frames": 240,
+        "text": "The take says this.",
+        "speaker": "Gail"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "s1",
+        "number": 1,
+        "title": "s1",
+        "status": "open",
+        "at": 0,
+        "frames": 249,
+        "tail": 0
+      },
+      {
+        "id": "s2",
+        "number": 2,
+        "title": "s2",
+        "status": "approved",
+        "at": 249,
+        "frames": 37,
+        "tail": 0
+      },
+      {
+        "id": "s3",
+        "number": 3,
+        "title": "s3",
+        "status": "open",
+        "at": 286,
+        "frames": 240,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "b1",
+        "sceneId": "s1",
+        "at": 0,
+        "frames": 44,
+        "gap": 0,
+        "line": "It is ten p.m."
+      },
+      {
+        "id": "b2",
+        "sceneId": "s1",
+        "at": 44,
+        "frames": 59,
+        "gap": 0,
+        "line": " Do you know where your friends are? ",
+        "speaker": "GAIL (V.O.)"
+      },
+      {
+        "id": "b3",
+        "sceneId": "s1",
+        "at": 103,
+        "frames": 37,
+        "gap": 0,
+        "line": "These words are new.",
+        "speaker": "Gail"
+      },
+      {
+        "id": "b4",
+        "sceneId": "s1",
+        "at": 140,
+        "frames": 48,
+        "gap": 0,
+        "line": "WE REGRET ASKING.",
+        "speaker": "On screen"
+      },
+      {
+        "id": "b5",
+        "sceneId": "s1",
+        "at": 188,
+        "frames": 37,
+        "gap": 0,
+        "line": "A real one.",
+        "speaker": "Gail"
+      },
+      {
+        "id": "b6",
+        "sceneId": "s1",
+        "at": 225,
+        "frames": 24,
+        "gap": 0,
+        "line": "Changed since.",
+        "speaker": "Gail"
+      },
+      {
+        "id": "b7",
+        "sceneId": "s2",
+        "at": 249,
+        "frames": 37,
+        "gap": 0,
+        "line": "Approved in another voice.",
+        "speaker": "Gail",
+        "overrun": 4
+      },
+      {
+        "id": "b8",
+        "sceneId": "s3",
+        "at": 286,
+        "frames": 240,
+        "gap": 0,
+        "line": "The take says this.",
+        "speaker": "Gail"
+      }
+    ],
+    "shots": [
+      {
+        "id": "h1",
+        "sceneId": "s3",
+        "takeId": "t1",
+        "at": 286,
+        "frames": 240
+      }
+    ],
+    "media": {
+      "v1": {
+        "sha256": "v1v1v1v1v1v1v1v1",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "v2": {
+        "sha256": "v2v2v2v2v2v2v2v2",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "v5": {
+        "sha256": "v5v5v5v5v5v5v5v5",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "v7": {
+        "sha256": "v7v7v7v7v7v7v7v7",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "m1": {
+        "sha256": "ff",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 240,
+        "fps": 24,
+        "width": 1920,
+        "height": 1080,
+        "proxy": "ee",
+        "peaks": "m1p"
+      }
+    }
+  }
+}

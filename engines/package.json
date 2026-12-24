@@ -1,0 +1,22 @@
+{
+  "name": "alm-engines",
+  "private": true,
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "Media, voices and cuts. Plain functions over files, with no knowledge of the API.",
+  "type": "module",
+  "dependencies": {
+    "@fugood/whisper.node": "1.1.3",
+    "@huggingface/transformers": "3.8.1",
+    "esbuild": "0.28.2",
+    "kokoro-js": "1.2.1",
+    "playwright-core": "1.66.1"
+  },
+  "overrides": {
+    "sharp": "0.35.6",
+    "tar": "8.0.2"
+  },
+  "allowScripts": {
+    "esbuild": true
+  }
+}

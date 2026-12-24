@@ -1,0 +1,33 @@
+@layer rooms {
+  .doing {
+    color: var(--alm-text-secondary);
+    animation: room-in 180ms linear;
+  }
+
+  /* A pen waiting on the page. The only sign of waiting anywhere in the writers' room. */
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 2px;
+    background: var(--alm-accent-primary);
+    vertical-align: -0.16em;
+    animation: caret 1.05s steps(2, jump-none) infinite;
+  }
+
+  @keyframes caret {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret {
+      animation: none;
+    }
+  }
+
+  .turn-failed {
+    color: var(--alm-accent-attention);
+  }
+}

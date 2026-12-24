@@ -1,0 +1,98 @@
+//! `alm-api grant` records a spending approval that the director gave somewhere else.
+//!
+//! It writes straight to the database, so it only works in a shell on the server. That and
+//! the director's own click are the only two ways an approval can exist.
+
+use alm_core::spending::credits;
+use time::format_description::well_known::{Iso8601, Rfc3339};
+use time::{Date, OffsetDateTime, Time};
+
+use crate::config::Config;
+use crate::{App, Fatal, connect, spending};
+
+const USAGE: &str = "usage: alm-api grant --credits <whole number> --provider <name> \
+     --note <what the director said and where> --expires <2026-12-31 or 2026-12-31T18:00:00Z>";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    cap_centicredits: u64,
+    provider: String,
+    note: String,
+    expires_at: OffsetDateTime,
+}
+
+impl Grant {
+    pub fn from_args(args: &[String]) -> Result<Self, Fatal> {
+        let (mut credits, mut provider, mut note, mut expires) = (None, None, None, None);
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let slot = match arg.as_str() {
+                "--credits" => &mut credits,
+                "--provider" => &mut provider,
+                "--note" => &mut note,
+                "--expires" => &mut expires,
+                _ => return Err(USAGE.into()),
+            };
+            let value = args.next().map(|value| value.trim().to_owned());
+            *slot = value.filter(|value| !value.is_empty());
+        }
+        let credits: u64 = credits.ok_or(USAGE)?.parse()?;
+        if credits == 0 {
+            return Err("a grant of no credits allows nothing".into());
+        }
+        Ok(Self {
+            cap_centicredits: credits.checked_mul(100).ok_or(USAGE)?,
+            provider: provider.ok_or(USAGE)?,
+            note: note.ok_or(USAGE)?,
+            expires_at: parse_expiry(&expires.ok_or(USAGE)?)?,
+        })
+    }
+
+    /// Returns what it did, in a sentence.
+    pub async fn run(self, config: Config) -> Result<String, Fatal> {
+        let pool = connect(&config).await?;
+        let app = App::new(config, pool)?;
+        let budget = (self.provider.as_str(), self.cap_centicredits);
+        let id = spending::record_grant(&app, budget, &self.note, self.expires_at).await?;
+        Ok(format!(
+            "recorded approval {id}: up to {} on {} until {}",
+            credits(self.cap_centicredits),
+            self.provider,
+            self.expires_at.format(&Rfc3339)?
+        ))
+    }
+}
+
+/// A date alone lasts to the end of that day, in UTC.
+fn parse_expiry(text: &str) -> Result<OffsetDateTime, time::error::Parse> {
+    match Date::parse(text, &Iso8601::DATE) {
+        Ok(date) => Ok(date.with_time(Time::MAX.truncate_to_second()).assume_utc()),
+        Err(_not_a_date) => OffsetDateTime::parse(text, &Rfc3339),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Grant, Fatal> {
+        let args: Vec<String> = line.split('|').map(str::to_owned).collect();
+        Grant::from_args(&args)
+    }
+
+    #[test]
+    fn a_grant_says_everything_or_is_refused() {
+        let whole = "--credits|200|--provider|higgsfield|--note|Said in chat|--expires|2026-12-31";
+        let grant = parse(whole).unwrap();
+        assert_eq!(grant.cap_centicredits, 20_000);
+        assert_eq!(
+            grant.expires_at.format(&Rfc3339).unwrap(),
+            "2026-12-31T23:59:59Z"
+        );
+        for part in ["200", "higgsfield", "Said in chat", "2026-12-31"] {
+            assert!(parse(&whole.replace(part, "")).is_err(), "without {part}");
+        }
+        assert!(parse(&whole.replace("200", "0")).is_err());
+        assert!(parse(&whole.replace("200", "-5")).is_err());
+    }
+}

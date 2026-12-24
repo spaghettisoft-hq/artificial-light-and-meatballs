@@ -1,0 +1,310 @@
+@layer rooms {
+  /* Nothing yet */
+
+  .meme-start {
+    display: grid;
+    gap: var(--alm-space-6);
+    align-content: center;
+    width: min(100% - 2 * var(--alm-gutter), 860px);
+    margin: 0 auto;
+    padding-bottom: 12vh;
+  }
+
+  .meme-start-text {
+    font: 560 var(--alm-text-idea) / 1.12 var(--alm-font-display);
+    letter-spacing: -0.022em;
+    word-spacing: 0.12em;
+  }
+
+  .meme-start-text > textarea:is(:focus, :hover) {
+    background: none !important;
+  }
+
+  .meme-start-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+  }
+
+  .meme-unsent {
+    display: contents;
+  }
+
+  /* Three to choose from */
+
+  .meme-deck {
+    position: absolute;
+    inset: 0;
+  }
+
+  .meme-ghost {
+    position: relative;
+    width: 100%;
+    background: var(--alm-stage);
+    animation: room-in 240ms linear;
+  }
+
+  .meme-ghost[data-empty] {
+    width: min(100%, var(--tall));
+    background: var(--alm-bg-raised);
+    aspect-ratio: 1;
+  }
+
+  .meme-ghost :is(img, video) {
+    display: block;
+    width: 100%;
+    max-height: var(--tall);
+    object-fit: contain;
+    opacity: 0.62;
+  }
+
+  .meme-writing {
+    position: absolute;
+    display: grid;
+    gap: 7px;
+    inset: 7% 9% auto;
+    justify-items: center;
+  }
+
+  .meme-ghost[data-place="1"] .meme-writing {
+    inset: auto 9% 8%;
+  }
+
+  .meme-ghost[data-place="2"] .meme-writing {
+    align-content: space-between;
+    inset: 7% 9%;
+  }
+
+  .meme-writing i {
+    width: 74%;
+    height: clamp(10px, 1.5vw, 20px);
+    background: var(--alm-stage-ink);
+    transform-origin: 0 50%;
+    animation: meme-write 1.5s ease-in-out infinite alternate;
+  }
+
+  .meme-writing i + i {
+    width: 46%;
+    animation-delay: 380ms;
+  }
+
+  .meme-ghost[data-place="1"] i {
+    animation-duration: 1.9s;
+  }
+
+  .meme-ghost[data-place="2"] i {
+    animation-duration: 1.7s;
+  }
+
+  @keyframes meme-write {
+    from {
+      opacity: 0.2;
+      transform: scaleX(0.3);
+    }
+
+    to {
+      opacity: 0.85;
+      transform: none;
+    }
+  }
+
+  .meme-line {
+    max-width: 52ch;
+    text-wrap: balance;
+    color: var(--alm-text-secondary);
+    text-align: center;
+  }
+
+  .meme-more {
+    display: grid;
+    grid-template-columns: auto minmax(0, 300px);
+    gap: var(--alm-space-4);
+    align-items: center;
+  }
+
+  .meme-more[data-alone] {
+    grid-template-columns: minmax(0, 52ch);
+    justify-items: center;
+  }
+
+  .meme-more .button {
+    min-width: 172px;
+  }
+
+  .meme-before {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-3);
+    align-items: center;
+    justify-content: center;
+    max-width: 1100px;
+  }
+
+  /* The one he picked */
+
+  .meme-theirs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .meme-theirs q {
+    font-weight: 600;
+  }
+
+  /* When */
+
+  .meme-time {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    align-items: start;
+    width: min(100%, 860px);
+  }
+
+  .meme-time:has(.meme-opening) {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .meme-opening {
+    height: 48px;
+    padding: 0 var(--alm-space-2);
+    overflow: hidden;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+    font-size: var(--alm-text-small);
+    line-height: 1.25;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 2px var(--alm-accent-primary);
+  }
+
+  .trim {
+    min-width: 0;
+  }
+
+  .trim-track {
+    position: relative;
+    height: 48px;
+    background: var(--alm-stage);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .trim-film {
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    opacity: 0.34;
+  }
+
+  .trim-film i {
+    flex: 1;
+    background-repeat: no-repeat;
+  }
+
+  /* The lit part is the same film again, without the dark over it. */
+  .trim-lit {
+    position: absolute;
+    inset: 0 calc((1 - var(--out)) * 100%) 0 calc(var(--in) * 100%);
+    background: color-mix(in srgb, var(--alm-stage-ink) 16%, transparent);
+    cursor: grab;
+    box-shadow: inset 0 0 0 2px var(--alm-accent-primary);
+  }
+
+  .trim-lit:active {
+    cursor: grabbing;
+  }
+
+  .trim-handle {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 12px;
+    background: var(--alm-accent-primary);
+    cursor: ew-resize;
+  }
+
+  .trim-handle[data-part="out"] {
+    inset: 0 0 0 auto;
+  }
+
+  /* Wider than it looks, for a thumb. */
+  .trim-handle::before {
+    position: absolute;
+    inset: -6px -10px;
+    content: "";
+  }
+
+  .trim-handle::after {
+    position: absolute;
+    inset: 16px 5px;
+    background: var(--alm-text-on-accent);
+    content: "";
+  }
+
+  .trim-handle:focus-visible {
+    outline: 2px solid var(--alm-text-primary);
+    outline-offset: 1px;
+  }
+
+  .trim-playhead {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    left: calc(var(--at) * 100%);
+    width: 2px;
+    background: var(--alm-text-primary);
+    pointer-events: none;
+  }
+
+  .trim-moments {
+    position: relative;
+    height: 14px;
+  }
+
+  .trim-moments button {
+    position: absolute;
+    top: 0;
+    left: calc(var(--at) * 100%);
+    width: 24px;
+    height: 100%;
+    cursor: pointer;
+    translate: -50%;
+  }
+
+  .trim-moments button::before {
+    display: block;
+    width: 6px;
+    height: 6px;
+    margin: 6px auto 0;
+    border-radius: 50%;
+    background: var(--alm-text-muted);
+    transition: scale var(--snap);
+    content: "";
+  }
+
+  .trim-moments button:is(:hover, :focus-visible)::before {
+    background: var(--alm-accent-primary);
+    scale: 1.5;
+  }
+
+  @media (max-width: 640px) {
+    .meme-more {
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
+      justify-items: center;
+      text-align: center;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .meme-writing i {
+      animation-name: file-breathe;
+    }
+  }
+}

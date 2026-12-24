@@ -1,0 +1,906 @@
+@layer rooms {
+  .board-room {
+    height: 100%;
+  }
+
+  .board {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100%;
+  }
+
+  .board[hidden] {
+    display: none;
+  }
+
+  .board-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-3);
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 calc(var(--alm-gutter) - var(--alm-space-2)) var(--alm-space-2) calc(var(--alm-gutter) - var(--alm-space-3));
+  }
+
+  .board-end {
+    display: flex;
+    order: 1;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  /* The one thing to do here once there are pictures. */
+  .cards-way {
+    order: 2;
+    margin-inline-end: var(--alm-space-2);
+  }
+
+  .people-way,
+  .all-good {
+    order: 2;
+  }
+
+  /* Wall */
+
+  .scene-wall {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: var(--alm-space-6);
+    padding: 12px var(--alm-gutter) 160px;
+  }
+
+  .scene-wall > li {
+    border-radius: var(--alm-radius-xs);
+    outline-offset: 8px;
+    scroll-margin: var(--alm-space-6);
+  }
+
+  .scene-wall > li:focus-within {
+    z-index: 5;
+  }
+
+  .scene-wall > li[data-lifted] {
+    z-index: 6;
+  }
+
+  .card {
+    position: relative;
+  }
+
+  .scene-wall > li[data-lifted]::after {
+    inset: -10px;
+    border-radius: var(--alm-radius-md);
+    background: var(--alm-paper);
+  }
+
+  .card-frame {
+    position: relative;
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+    cursor: zoom-in;
+  }
+
+  .card-keep {
+    position: absolute;
+    z-index: 2;
+    top: var(--alm-space-2);
+    left: var(--alm-space-2);
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  /* The wall is for looking. The marks are there once he works on the words. */
+  .card:not(:focus-within, :hover) .beat-click {
+    opacity: 0;
+  }
+
+  .card-frame > :is(img, video) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  /* Where a scene is, until it is drawn. Its words are still what counts. */
+  :is(.card-frame, .card-picture) > .frame-place {
+    object-fit: cover;
+    opacity: 0.38;
+    animation: frame-place 0.6s ease-out;
+  }
+
+  .frame-place + .frame-words {
+    color: var(--alm-stage-ink);
+    text-shadow: 0 0 0.6em var(--alm-stage);
+  }
+
+  @keyframes frame-place {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .frame-words {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 8% 10%;
+    overflow: hidden;
+    color: var(--alm-stage-dim);
+    font: 500 var(--alm-text-lead) / 1.35 var(--alm-font-display);
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .card[data-current] .card-frame {
+    box-shadow: 0 3px 0 var(--alm-accent-primary);
+  }
+
+  [data-playing] .card[data-current] .card-frame {
+    box-shadow: none;
+  }
+
+  /* On the wall, the scene that is playing holds the light. */
+  .scene-wall > li[data-spoken] .card-frame {
+    box-shadow: 0 3px 0 var(--alm-accent-primary);
+  }
+
+  .scene-wall > li {
+    transition: opacity 240ms linear;
+  }
+
+  [data-playing] .scene-wall > li:not([data-spoken], :hover, :focus-within) {
+    opacity: 0.45;
+  }
+
+  .card[data-selected] .card-frame,
+  [data-target] .card-frame {
+    outline: 3px solid var(--alm-accent-primary);
+    outline-offset: 3px;
+  }
+
+  .clap {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 6% 28%;
+    animation: clap-out 160ms 740ms linear forwards;
+  }
+
+  @keyframes clap-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  .card-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: var(--alm-space-2);
+    align-items: baseline;
+    padding-top: var(--alm-space-3);
+  }
+
+  .card-head:has(.ways-mark) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  }
+
+  .card-head h2 {
+    font-weight: 620;
+  }
+
+  .ways-mark {
+    position: relative;
+    display: flex;
+    gap: 3px;
+    align-items: baseline;
+    color: var(--alm-text-muted);
+  }
+
+  .ways-mark:hover {
+    color: var(--alm-text-secondary);
+  }
+
+  .ways-mark > .lucide {
+    align-self: center;
+    width: 13px;
+    height: 13px;
+  }
+
+  /* Room for a finger. */
+  .ways-mark::after {
+    position: absolute;
+    inset: -12px -8px;
+    content: "";
+  }
+
+  /* One line on the wall, so every row of cards is level. */
+  .board[data-view="wall"] .card-head .inline-text::after,
+  .board[data-view="wall"] .card-head textarea {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-number {
+    position: relative;
+    min-width: 22px;
+    height: 22px;
+    margin-left: -7px;
+    border-radius: var(--alm-radius-xs);
+    color: var(--alm-text-muted);
+  }
+
+  .card-number .lucide {
+    position: absolute;
+    inset: 3px;
+    width: 16px;
+    height: 16px;
+    opacity: 0;
+  }
+
+  .card-number:hover {
+    background: var(--alm-bg-hover);
+  }
+
+  .card-number[aria-checked="true"] {
+    background: var(--alm-accent-primary);
+    color: var(--alm-text-on-accent);
+  }
+
+  .card-number:is(:hover, [aria-checked="true"]) span {
+    opacity: 0;
+  }
+
+  .card-number:is(:hover, [aria-checked="true"]) .lucide {
+    opacity: 1;
+  }
+
+  .card .status-button {
+    padding: 0 4px;
+  }
+
+  /* The words. Three lines show, and the rest unrolls when he works in them. */
+
+  .card-words {
+    position: relative;
+    height: 66px;
+  }
+
+  .card-sheet {
+    position: absolute;
+    right: -10px;
+    left: -10px;
+    max-height: 66px;
+    padding: 0 10px;
+    overflow: clip;
+    border-radius: 0 0 var(--alm-radius-sm) var(--alm-radius-sm);
+    mask-image: linear-gradient(to bottom, black 44px, transparent 66px);
+  }
+
+  .card-sheet:focus-within {
+    max-height: none;
+    padding-bottom: var(--alm-space-3);
+    background: var(--alm-bg-canvas);
+    box-shadow: var(--alm-shadow-raised);
+    mask-image: none;
+  }
+
+  .card .beat {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: baseline;
+    padding: 0 0 1px;
+    scroll-margin: 40px;
+  }
+
+  .card .beat:has(> .field-action) {
+    flex-wrap: wrap;
+  }
+
+  .card .beat > .field-action {
+    flex-basis: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .card .beat > .field-line {
+    flex: 1;
+    font-size: var(--alm-text-body);
+  }
+
+  .card .beat::before,
+  .card .beat-more,
+  .card .speaker:has(.field[data-empty]) {
+    display: none;
+  }
+
+  .card .speaker {
+    flex: none;
+    max-width: 45%;
+    text-align: start;
+  }
+
+  .card-sheet > .field {
+    margin-top: 3px;
+    color: var(--alm-text-secondary);
+  }
+
+  .card-sheet > .field-sound::before {
+    margin-right: var(--alm-space-2);
+    color: var(--alm-text-muted);
+    content: "Sound";
+    font-size: var(--alm-text-small);
+    line-height: 21px;
+  }
+
+  .card-sheet > .field-sound {
+    display: flex;
+  }
+
+  .card-sheet:not(:focus-within) > .field[data-empty] {
+    display: none;
+  }
+
+  /* A scene with nothing said shows what happens. Its empty line comes last, so nothing shifts when he presses. */
+  .card-sheet {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card-sheet > .beat:has(> .field-line[data-empty]):not(.beat ~ .beat, :has(~ .beat)) {
+    order: 1;
+  }
+
+  .card-sheet:not(:focus-within) > .beat:has(> .field-line[data-empty]) {
+    display: none;
+  }
+
+  .card .names {
+    right: auto;
+    left: -8px;
+  }
+
+  .card-warning {
+    color: var(--alm-accent-attention);
+  }
+
+  .card-old {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--alm-space-2);
+  }
+
+  .frame-card {
+    position: absolute;
+    inset: 0;
+  }
+
+  .frame-news {
+    position: absolute;
+    inset: auto 0 0;
+    padding: var(--alm-space-2) var(--alm-space-3);
+    color: var(--alm-stage-ink);
+    font-size: var(--alm-text-small);
+    text-align: start;
+  }
+
+  .frame-news[data-news="drawing"] {
+    animation: frame-news 1.4s ease-in-out infinite alternate;
+  }
+
+  .frame-news[data-news="failed"] {
+    background: var(--alm-stage-veil);
+  }
+
+  @keyframes frame-news {
+    from {
+      opacity: 0.45;
+    }
+  }
+
+  .wall-add {
+    display: grid;
+    align-self: start;
+    aspect-ratio: 16 / 9;
+  }
+
+  .wall-add button {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    justify-content: center;
+    color: var(--alm-text-secondary);
+    box-shadow: inset 0 0 0 1px var(--alm-border-hairline);
+    transition: background-color var(--fade);
+  }
+
+  .wall-add button:hover {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  .wall-loading {
+    overflow: hidden;
+  }
+
+  /* The pictures fly between the two. The words cannot, so they come up under them. */
+  .card-head,
+  .card-words {
+    animation: wall-words 200ms linear;
+  }
+
+  .board[data-view="outline"] :is(.card-head, .card-words) {
+    animation-name: outline-words;
+  }
+
+  @keyframes wall-words {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes outline-words {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Outline: the same cards, lying down */
+
+  .board[data-view="outline"] .scene-wall {
+    grid-template-columns: minmax(0, 980px);
+    gap: var(--alm-space-5);
+    justify-content: center;
+  }
+
+  .board[data-view="outline"] .card {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: var(--alm-space-5);
+  }
+
+  .board[data-view="outline"] .card-frame {
+    grid-row: 1 / 3;
+    align-self: start;
+  }
+
+  .board[data-view="outline"] .card-head {
+    padding: 0;
+  }
+
+  .board[data-view="outline"] .card-words {
+    height: auto;
+  }
+
+  .board[data-view="outline"] .card-sheet {
+    position: static;
+    max-height: none;
+    margin: 0 -10px;
+    background: none;
+    box-shadow: none;
+    mask-image: none;
+  }
+
+  .board[data-view="outline"] .wall-add {
+    height: 52px;
+    aspect-ratio: auto;
+  }
+
+  /* What can happen to the chosen scenes */
+
+  .scene-choices {
+    position: absolute;
+    z-index: 11;
+    bottom: 20px;
+    left: 50%;
+    display: flex;
+    gap: var(--alm-space-1);
+    align-items: center;
+    padding: var(--alm-space-2) var(--alm-space-2) var(--alm-space-2) var(--alm-space-4);
+    border-radius: var(--alm-radius-lg);
+    background: var(--alm-paper);
+    box-shadow:
+      0 0 0 1px var(--alm-border-hairline),
+      var(--alm-shadow-float);
+    translate: -50%;
+    animation: rise var(--glide);
+  }
+
+  .app:has(.scene-choices) .status-line {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+
+  .scene-choices > [role="status"] {
+    margin-right: var(--alm-space-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* One scene beside the stage */
+
+  .scene-panel {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    animation: room-in 200ms linear;
+  }
+
+  .panel-bar {
+    display: flex;
+    align-items: center;
+    padding: var(--alm-space-1) var(--alm-space-4);
+    color: var(--alm-text-secondary);
+  }
+
+  .panel-bar > .icon-button:first-child {
+    margin-right: var(--alm-space-2);
+  }
+
+  .panel-end {
+    margin-left: auto;
+  }
+
+  .panel-scroll {
+    padding: var(--alm-space-3) var(--alm-space-6) var(--alm-space-9);
+  }
+
+  .panel-title {
+    font: 620 var(--alm-text-title) / 1.25 var(--alm-font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .panel-facts {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: baseline;
+    margin: var(--alm-space-1) 0 var(--alm-space-5) -6px;
+    color: var(--alm-text-secondary);
+  }
+
+  .panel-scroll > .field {
+    padding: 3px 0;
+    color: var(--alm-text-secondary);
+  }
+
+  .panel-scroll > .field-sound::before {
+    position: static;
+    display: block;
+    margin-bottom: -4px;
+  }
+
+  .scene-panel:not(:focus-within, :hover) .panel-scroll > .field[data-empty] {
+    opacity: 0;
+  }
+
+  .panel-scroll > .beat {
+    display: block;
+    padding: var(--alm-space-3) 0 0;
+  }
+
+  .panel-scroll .beat > .field-action {
+    margin: 0;
+  }
+
+  .panel-scroll .speaker {
+    text-align: left;
+  }
+
+  .panel-scroll .speaker:has(.field[data-empty]) {
+    display: none;
+  }
+
+  .panel-scroll .beat:is([data-current], [data-spoken])::before {
+    top: 16px;
+    bottom: 3px;
+    left: -12px;
+  }
+
+  .panel-scroll .beat-more {
+    top: auto;
+    right: -26px;
+    bottom: 0;
+  }
+
+  .panel-scroll .names {
+    right: auto;
+    left: -8px;
+  }
+
+  /* History */
+
+  .history {
+    display: grid;
+    gap: var(--alm-space-6);
+  }
+
+  .history-who {
+    color: var(--alm-text-secondary);
+  }
+
+  .history-who strong {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .history-words {
+    display: grid;
+    margin-top: var(--alm-space-1);
+  }
+
+  .history-words[data-status] {
+    display: flex;
+    gap: var(--alm-space-2);
+  }
+
+  .history .button {
+    margin: var(--alm-space-1) 0 0 calc(-1 * var(--alm-space-3));
+  }
+
+  .history-pictures {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--alm-space-2);
+    margin-top: var(--alm-space-2);
+  }
+
+  .history-pictures img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--alm-stage);
+    object-fit: contain;
+  }
+
+  .history-none {
+    color: var(--alm-text-secondary);
+  }
+
+  /* Shots */
+
+  .shot-list {
+    display: grid;
+    gap: var(--alm-space-5);
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: var(--alm-space-3) var(--alm-gutter) 160px;
+  }
+
+  .scene-shots > header {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: baseline;
+    margin-bottom: var(--alm-space-1);
+  }
+
+  .scene-shots > header .data {
+    color: var(--alm-text-secondary);
+  }
+
+  .scene-shots h2 {
+    font: 620 var(--alm-text-lead) / 1.4 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  .scene-shots > header > div {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .scene-shots > header .button {
+    min-height: 28px;
+    padding: 0 var(--alm-space-2);
+    font-weight: 440;
+  }
+
+  .shots-none {
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+    color: var(--alm-text-secondary);
+  }
+
+  .shot {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.6fr) 56px 28px;
+    column-gap: 0;
+    align-items: baseline;
+    padding: var(--alm-space-2) 0;
+  }
+
+  .scene-shots li[data-lifted] {
+    background: var(--alm-paper);
+  }
+
+  .shot > * {
+    padding-right: var(--alm-space-4);
+  }
+
+  .shot-name {
+    color: var(--alm-text-secondary);
+  }
+
+  .shot-covers {
+    display: grid;
+    text-align: start;
+  }
+
+  .shot-covers > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .shot-covers small {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    font-weight: 620;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  .shot-people {
+    text-align: start;
+  }
+
+  .shot-none {
+    color: var(--alm-text-muted);
+  }
+
+  .shot-length {
+    width: 56px;
+    padding-right: 0;
+    outline: none;
+    text-align: right;
+  }
+
+  .shot-delete.icon-button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    opacity: 0;
+  }
+
+  .shot:is(:hover, :focus-within) .shot-delete {
+    opacity: 1;
+  }
+
+  .shot-prompt {
+    grid-column: 2 / 5;
+    color: var(--alm-text-secondary);
+  }
+
+  /* An empty prompt waits until the row has his attention. */
+  @media (hover: hover) {
+    .shot:not(:hover, :focus-within) .shot-prompt textarea::placeholder {
+      opacity: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .card-number::before {
+      position: absolute;
+      inset: -12px;
+      content: "";
+    }
+  }
+
+  @media (max-width: 960px) {
+    .board-head > .run-line {
+      flex: 1 0 100%;
+      order: 1;
+      justify-content: start;
+      padding-inline-start: var(--alm-space-3);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .board-head {
+      gap: 0;
+      padding: 0 var(--alm-space-1) var(--alm-space-1);
+    }
+
+    .cards-way {
+      flex: 1 0 calc(100% - 2 * var(--alm-space-3));
+      margin: var(--alm-space-1) var(--alm-space-3);
+    }
+
+    /* Under the one that is lit, for his thumb. */
+    .people-way,
+    .all-good {
+      flex: 1 0 calc(100% - 2 * var(--alm-space-3));
+      order: 3;
+      margin: 0 var(--alm-space-3) var(--alm-space-1);
+    }
+
+    .board-head .segmented {
+      gap: 0;
+    }
+
+    .board-head .segmented > label {
+      padding: 0 7px;
+    }
+
+    .board-head .running-time {
+      padding: 0 var(--alm-space-1);
+    }
+
+    .board-head .play-button {
+      width: 34px;
+    }
+
+    /* There is no room for the way on up here, and the rooms are under his thumb. */
+    .board-end > .button {
+      display: none;
+    }
+
+    .board-head .running-goal {
+      display: none;
+    }
+
+    .board[data-view="outline"] .card {
+      grid-template-columns: 96px minmax(0, 1fr);
+      column-gap: var(--alm-space-3);
+    }
+
+    .scene-choices {
+      right: var(--alm-space-2);
+      bottom: var(--alm-space-2);
+      left: var(--alm-space-2);
+      flex-wrap: wrap;
+      padding: var(--alm-space-1) var(--alm-space-2) var(--alm-space-2) var(--alm-space-3);
+      translate: none;
+    }
+
+    /* The count and the tools on one row, the three statuses under them. */
+    .scene-choices > [role="status"] {
+      flex: 1;
+      order: -2;
+    }
+
+    .scene-choices > .icon-button {
+      order: -1;
+    }
+
+    .scene-choices::before {
+      flex-basis: 100%;
+      content: "";
+    }
+
+    .scene-choices > .button {
+      flex: 1;
+      order: 1;
+    }
+
+    .scene-shots > header {
+      grid-template-columns: 36px minmax(0, 1fr) auto;
+    }
+
+    .shot {
+      grid-template-columns: 36px minmax(0, 1fr) 56px;
+    }
+
+    .shot > .shot-camera,
+    .shot > .shot-people,
+    .shot > .shot-prompt {
+      grid-column: 2 / -1;
+    }
+
+    .shot > .shot-length {
+      grid-area: 1 / 3;
+    }
+
+    .shot > .shot-delete {
+      display: none;
+    }
+  }
+}

@@ -1,0 +1,466 @@
+.alm-card[data-template="design"] {
+  --m: 7cqmin;
+  background: var(--card-color, #14161a);
+}
+.alm-card[data-template="design"][data-image] {
+  background-image: none;
+}
+.alm-design,
+.alm-design-picture,
+.alm-design-photo,
+.alm-design-tint,
+.alm-design-veil,
+.alm-design-shape {
+  position: absolute;
+  inset: 0;
+}
+.alm-design {
+  text-align: start;
+}
+.alm-design-picture {
+  overflow: hidden;
+  isolation: isolate;
+}
+/* Position and zoom share one origin, so a zoomed picture still never shows its edge. */
+.alm-design-photo {
+  background: var(--card-image) no-repeat calc(var(--cx) * 1%) calc(var(--cy) * 1%) / cover;
+  transform: scale(var(--zoom));
+  transform-origin: calc(var(--cx) * 1%) calc(var(--cy) * 1%);
+}
+.alm-card:not([data-image]) .alm-design-picture {
+  display: none;
+}
+.alm-card[data-image] .alm-design-shape {
+  display: none;
+}
+
+/* The words */
+.alm-design-words {
+  position: absolute;
+  display: grid;
+  /* A long word makes its letters smaller, never its box wider. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.6cqmin;
+}
+.alm-design :is(.alm-design-title, .alm-design-line, .alm-design-fine) {
+  color: var(--turned, var(--ink, var(--default-ink, var(--card-ink, #f4f2ee))));
+  font-size: calc(var(--size, 4) * 1cqmin);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  /* The same shapes at every scale, so a thumbnail breaks its lines where the poster does. */
+  text-rendering: geometricPrecision;
+  /* Tight lines let letters hang out of their box. This holds them, so fit.ts can tell what is really too big. */
+  padding-block: 0.2em;
+  margin-block: -0.2em;
+}
+.alm-design [data-long] {
+  overflow-wrap: anywhere;
+}
+.alm-design-title {
+  font-family: var(--card-face, "Hubot Sans"), "Hubot Sans", system-ui, sans-serif;
+  font-synthesis: none;
+  font-weight: 780;
+  line-height: 0.96;
+  letter-spacing: -0.032em;
+  word-spacing: 0.06em;
+}
+.alm-design[data-faced] .alm-design-title {
+  letter-spacing: -0.008em;
+  word-spacing: 0;
+}
+.alm-design-line {
+  max-height: 24cqh;
+  font-weight: 480;
+  line-height: 1.28;
+  letter-spacing: -0.008em;
+}
+.alm-design-fine {
+  position: absolute;
+  max-width: 44cqmin;
+  max-height: 14cqh;
+  font-weight: 540;
+  line-height: 1.32;
+}
+.alm-design-logo {
+  position: absolute;
+  width: auto;
+  height: auto;
+  max-width: 28cqmin;
+  max-height: 11cqmin;
+}
+
+/* Full: the picture everywhere, the words low on it. */
+.alm-design[data-design="full"] {
+  .alm-design-words {
+    inset: auto var(--m) var(--m);
+  }
+  .alm-design-title {
+    max-height: 48cqh;
+  }
+  .alm-design-line {
+    max-width: 58cqmin;
+  }
+  /* On the last line with the words, where the picture already makes room for them. */
+  .alm-design-logo {
+    right: var(--m);
+    bottom: var(--m);
+    max-width: 22cqmin;
+  }
+  .alm-design-fine {
+    top: var(--m);
+    right: var(--m);
+    text-align: end;
+  }
+  .alm-design-shape {
+    inset: -14cqmin -12cqmin auto auto;
+    width: 47cqmin;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--blue);
+  }
+}
+@container (min-aspect-ratio: 5 / 4) {
+  .alm-design[data-design="full"] {
+    .alm-design-words {
+      right: 26cqw;
+    }
+    .alm-design-shape {
+      inset: 50% -12cqmin auto auto;
+      width: 100cqmin;
+      translate: 0 -50%;
+    }
+  }
+  .alm-card:not([data-image]) .alm-design[data-design="full"] .alm-design-words {
+    right: calc(92cqmin + var(--m));
+  }
+  /* Clear of the circle, which has the whole right side here. */
+  .alm-card:not([data-image]) .alm-design[data-design="full"] .alm-design-fine {
+    right: auto;
+    left: var(--m);
+    text-align: start;
+  }
+}
+
+/* Half: the picture beside a block of color. */
+.alm-design[data-design="half"] {
+  .alm-design-picture,
+  .alm-design-shape {
+    inset: 0 0 46%;
+  }
+  .alm-design-shape {
+    background: var(--blue);
+  }
+  .alm-design-words {
+    inset: calc(54% + 5.4cqmin) var(--m) 14cqmin;
+    align-content: start;
+  }
+  .alm-design-title {
+    max-height: 21cqh;
+  }
+  .alm-design-line {
+    max-width: 70cqmin;
+    max-height: 12cqh;
+  }
+  .alm-design-logo {
+    right: var(--m);
+    bottom: 5.4cqmin;
+    max-width: 24cqmin;
+    max-height: 9cqmin;
+  }
+  .alm-design-fine {
+    bottom: 6cqmin;
+    left: var(--m);
+  }
+}
+.alm-card:not([data-image]) .alm-design[data-design="half"] .alm-design-logo {
+  inset: 27% auto auto 50%;
+  max-width: 48cqmin;
+  max-height: 30cqmin;
+  translate: -50% -50%;
+}
+@container (max-aspect-ratio: 3 / 4) {
+  .alm-design[data-design="half"] .alm-design-title {
+    max-height: 27cqh;
+  }
+}
+@container (min-aspect-ratio: 5 / 4) {
+  .alm-design[data-design="half"] {
+    .alm-design-picture,
+    .alm-design-shape {
+      inset: 0 0 0 45%;
+    }
+    .alm-design-words {
+      inset: 22cqmin calc(55% + 5cqmin) var(--m) var(--m);
+      align-content: end;
+    }
+    &:has(.alm-design-fine) .alm-design-words {
+      bottom: 16cqmin;
+    }
+    .alm-design-title {
+      max-height: 48cqh;
+    }
+    .alm-design-line {
+      max-height: 22cqh;
+    }
+    .alm-design-logo {
+      inset: var(--m) auto auto var(--m);
+      max-width: 34cqmin;
+      max-height: 13cqmin;
+    }
+  }
+  .alm-card:not([data-image]) .alm-design[data-design="half"] .alm-design-logo {
+    inset: 50% auto auto 72.5%;
+    max-width: 60cqmin;
+    max-height: 50cqmin;
+  }
+}
+
+/* Big: the words are the picture. */
+.alm-design[data-design="big"] {
+  .alm-design-picture,
+  .alm-design-shape {
+    inset: auto -9cqmin -12cqmin auto;
+    width: 60cqmin;
+    aspect-ratio: 1;
+    border-radius: 50%;
+  }
+  .alm-design-shape {
+    border: 7cqmin solid var(--blue);
+  }
+  .alm-design-words {
+    inset: 5.6cqmin var(--m) auto;
+    gap: 3.4cqmin;
+  }
+  .alm-design-title {
+    max-height: 56cqh;
+    font-weight: 860;
+    line-height: 0.88;
+    letter-spacing: -0.045em;
+    --default-ink: var(--blue);
+  }
+  .alm-design-line {
+    max-width: 42cqmin;
+    max-height: 18cqh;
+  }
+  .alm-design-logo {
+    bottom: var(--m);
+    left: var(--m);
+  }
+  .alm-design-fine {
+    bottom: var(--m);
+    left: var(--m);
+    max-width: 38cqmin;
+  }
+  &:has(.alm-design-logo) .alm-design-fine {
+    bottom: 21cqmin;
+  }
+  &[data-faced] .alm-design-title {
+    letter-spacing: -0.012em;
+  }
+}
+@container (max-aspect-ratio: 3 / 4) {
+  .alm-design[data-design="big"] {
+    .alm-design-picture,
+    .alm-design-shape {
+      inset: auto -16cqmin -14cqmin auto;
+      width: 92cqmin;
+    }
+    .alm-design-title {
+      max-height: 44cqh;
+    }
+    .alm-design-line {
+      max-width: 70cqmin;
+    }
+  }
+}
+@container (min-aspect-ratio: 5 / 4) {
+  .alm-design[data-design="big"] {
+    .alm-design-picture,
+    .alm-design-shape {
+      inset: 50% -14cqmin auto auto;
+      width: 96cqmin;
+      translate: 0 -50%;
+    }
+    .alm-design-words {
+      right: calc(82cqmin + 3cqmin);
+    }
+    .alm-design-title {
+      max-height: 62cqh;
+    }
+  }
+}
+
+/* Framed: a picture on a wall, with a label. */
+.alm-design[data-design="framed"] {
+  .alm-design-picture,
+  .alm-design-shape {
+    inset: var(--m) var(--m) 28cqmin;
+  }
+  .alm-design-shape {
+    overflow: hidden;
+    background: var(--blue);
+  }
+  .alm-design-words {
+    inset: auto 38cqmin auto var(--m);
+    top: calc(100cqh - 23.6cqmin);
+    gap: 1.5cqmin;
+  }
+  .alm-design-title {
+    max-height: 11cqmin;
+    font-weight: 640;
+    line-height: 1.02;
+    letter-spacing: -0.022em;
+  }
+  .alm-design-line {
+    max-height: 9cqmin;
+  }
+  .alm-design-logo {
+    right: var(--m);
+    bottom: var(--m);
+    max-width: 24cqmin;
+    max-height: 12cqmin;
+  }
+  .alm-design-fine {
+    top: calc(100cqh - 23cqmin);
+    right: var(--m);
+    max-width: 28cqmin;
+    text-align: end;
+  }
+}
+@container (max-aspect-ratio: 3 / 4) {
+  .alm-design[data-design="framed"] {
+    .alm-design-picture,
+    .alm-design-shape {
+      bottom: 27cqh;
+    }
+    .alm-design-words {
+      inset: calc(73cqh + 5cqmin) var(--m) auto;
+      gap: 2.4cqmin;
+    }
+    .alm-design-title {
+      max-height: 13cqh;
+    }
+    .alm-design-line {
+      max-width: 62cqmin;
+    }
+    .alm-design-fine {
+      inset: auto auto var(--m) var(--m);
+      max-width: 50cqmin;
+      text-align: start;
+    }
+  }
+}
+@container (min-aspect-ratio: 5 / 4) {
+  .alm-design[data-design="framed"] {
+    .alm-design-picture,
+    .alm-design-shape {
+      inset: var(--m) 38cqw var(--m) var(--m);
+    }
+    .alm-design-words {
+      inset: auto var(--m) var(--m) calc(62cqw + 5cqmin);
+      gap: 2.4cqmin;
+    }
+    &:has(.alm-design-fine) .alm-design-words {
+      bottom: 18cqmin;
+    }
+    .alm-design-title {
+      max-height: 40cqh;
+    }
+    .alm-design-line {
+      max-height: 20cqh;
+    }
+    .alm-design-logo {
+      inset: var(--m) auto auto calc(62cqw + 5cqmin);
+      max-width: 34cqmin;
+      max-height: 14cqmin;
+    }
+    .alm-design-fine {
+      inset: auto var(--m) var(--m) calc(62cqw + 5cqmin);
+      text-align: start;
+    }
+  }
+}
+/* No picture and no mark: the first letter hangs there instead. */
+.alm-design[data-design="framed"] .alm-design-shape::after {
+  position: absolute;
+  right: -4cqmin;
+  bottom: -0.2em;
+  color: var(--card-color, #14161a);
+  font: 860 min(108cqmin, 84cqh) / 1 var(--card-face, "Hubot Sans"), "Hubot Sans", sans-serif;
+  letter-spacing: -0.05em;
+  content: attr(data-initial);
+}
+
+/* Duo: the picture in two colors, the words across it. */
+.alm-design[data-design="duo"] {
+  .alm-design-photo {
+    filter: grayscale(1) contrast(1.12);
+  }
+  .alm-design-tint {
+    background: var(--blue);
+    mix-blend-mode: multiply;
+  }
+  .alm-design-picture::after {
+    position: absolute;
+    inset: 0;
+    background: var(--card-color, #14161a);
+    mix-blend-mode: screen;
+    content: "";
+  }
+  .alm-design-veil {
+    z-index: 1;
+  }
+  .alm-design-words {
+    inset: var(--m);
+    align-content: center;
+    justify-items: center;
+    gap: 3cqmin;
+    text-align: center;
+  }
+  .alm-design-title {
+    max-height: 62cqh;
+    width: 100%;
+    font-family: var(--card-face, "Bebas Neue"), "Bebas Neue", sans-serif;
+    line-height: 0.84;
+    letter-spacing: -0.005em;
+    text-transform: uppercase;
+  }
+  .alm-design-line {
+    max-width: 64cqmin;
+  }
+  .alm-design-logo {
+    bottom: var(--m);
+    left: 50%;
+    translate: -50% 0;
+  }
+  .alm-design-fine {
+    top: var(--m);
+    left: 50%;
+    max-width: 70cqmin;
+    width: max-content;
+    text-align: center;
+    translate: -50% 0;
+  }
+  .alm-design-shape {
+    inset: 3.4cqmin;
+    border: 1.3cqmin solid var(--blue);
+  }
+}
+
+/* Moved by hand. Every piece keeps its own place, and 0 and 100 are the margins in any shape. */
+.alm-design[data-free] .alm-design-words {
+  display: contents;
+}
+.alm-card .alm-design [data-placed] {
+  position: absolute;
+  inset: calc(var(--m) + (100cqh - 2 * var(--m)) * var(--y) / 100) auto auto
+    calc(var(--m) + (100cqw - 2 * var(--m) - min(var(--w) * 1cqmin, 100cqw - 2 * var(--m))) * var(--x) / 100);
+  width: min(var(--w) * 1cqmin, 100cqw - 2 * var(--m));
+  max-width: none;
+  max-height: calc(100cqh - 2 * var(--m));
+  /* Its own height, but not the room that holds hanging letters. */
+  translate: 0 calc(var(--y) * -1%);
+}
+.alm-card .alm-design [data-placed][data-slot] {
+  translate: 0 calc(var(--y) * (0.004em - 1%));
+}

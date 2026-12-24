@@ -1,0 +1,197 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import * as z from "zod/mini";
+import { probe } from "../../../../engines/media/probe.ts";
+import { type PaidStep, type Recipe, recipe } from "../../../web/src/protocol/index.ts";
+import { Refused } from "../http.ts";
+import { defineJob, type JobContext } from "../job.ts";
+import { detail, log } from "../log.ts";
+import { type Made, NotSent, type Provider, type Standing } from "../providers/provider.ts";
+import { orderOf, providerOf } from "./order.ts";
+
+const POLL_MS = 3_000;
+/** The provider's id is worth waiting for, but not past the lease and the worker's own stop. */
+const TELL_PATIENCE_MS = 100_000;
+const LONGEST_MS = 3_600_000;
+/** How long the provider may be out of reach before another worker takes a turn. */
+const SILENCE_MS = 600_000;
+
+type Paid = Pick<JobContext, "http" | "jobId" | "lease">;
+
+const input = z.union([
+  z.object({ quoteId: z.string(), shotId: z.string(), takeId: z.string(), recipe }),
+  /** `line` is what the script said when it was priced. The provider speaks the recipe's prompt. */
+  z.object({ quoteId: z.string(), beatId: z.string(), line: z.string(), speaker: z.optional(z.string()), recipe }),
+]);
+type Input = z.infer<typeof input>;
+/** What a file was made for. Nothing here is about money. */
+type Subject = { shotId: string; takeId: string; recipe: Recipe } | { setId: string; recipe: Recipe } | { title: string; recipe: Recipe } | { beatId: string; line: string; recipe: Recipe };
+
+/** One paid step. ALM answers a repeat with what already happened, so a lost answer is no harm. */
+async function tell({ http, jobId, lease }: Paid, step: PaidStep): Promise<void> {
+  await http.send(`/api/worker/jobs/${jobId}/paid`, { method: "POST", json: { lease, step }, patienceMs: TELL_PATIENCE_MS });
+}
+
+/**
+ * Makes one take, or one voice for a line. The order of these steps is what keeps a crash from paying
+ * twice. ALM hears before the provider is called and right after, and a job that may be out is only ever
+ * followed up.
+ */
+export const generate = defineJob({
+  type: "generate",
+  // As many as ALM lets a provider work on. It hands out the next one only once the last has the provider's id.
+  slots: 3,
+  input,
+  result: z.object({}),
+  endsItself: { failed: (job, error) => tell(job, { type: "unsent", error }) },
+  async run(ctx, input) {
+    // Another worker already sent this one, so nothing that goes wrong here means it was never sent.
+    const isOut = ctx.paid?.state === "submitted";
+    if (isOut) ctx.handOver();
+    const provider = providerOf(ctx, input.recipe);
+    const id = isOut ? ctx.paid?.providerJobId : await send(ctx, provider, input.recipe);
+    if (id) await follow(ctx, provider, id, input);
+    return {};
+  },
+});
+
+/** Returns the provider's id, or nothing when ALM has already heard how it ended. */
+async function send(ctx: JobContext, provider: Provider, wanted: Recipe): Promise<string | undefined> {
+  ctx.progress(undefined, "Getting the pictures ready");
+  const order = await orderOf(ctx, wanted);
+  await provider.ready?.(ctx.signal);
+  ctx.signal.throwIfAborted();
+  ctx.handOver();
+  try {
+    await tell(ctx, { type: "submitting" });
+  } catch (error) {
+    // The first try may have arrived without its answer. Nothing was sent, so it is safe to say so.
+    if (!(error instanceof Refused) || error.code !== "already_submitted") throw error;
+    await tell(ctx, { type: "unsent", error: "ALM lost its connection before this one was sent. Try it again." });
+    return undefined;
+  }
+  ctx.progress(undefined, "Sending it");
+  let id: string;
+  try {
+    // From here to the id nothing may stop this, not even a worker that has to close.
+    id = await provider.submit(order);
+  } catch (error) {
+    log("a provider did not take a job", { job: ctx.jobId, error: detail(error) });
+    const isCertain = error instanceof NotSent;
+    await tell(ctx, isCertain
+      ? { type: "unsent", error: error.message }
+      : { type: "unclear", error: "The provider's answer got lost, so it may or may not be making this one." });
+    return undefined;
+  }
+  try {
+    await tell(ctx, { type: "accepted", providerJobId: id });
+  } catch (error) {
+    if (!(error instanceof Refused) || error.code !== "provider_job") throw error;
+    await tell(ctx, { type: "unclear", error: "The provider gave this one the same number as another take." });
+    return undefined;
+  }
+  return id;
+}
+
+async function follow(ctx: JobContext, provider: Provider, id: string, input: Input): Promise<void> {
+  const end = await waitFor(ctx, provider, id);
+  if (!end) {
+    await tell(ctx, { type: "unclear", error: "The provider worked on this for an hour and never finished." });
+    return;
+  }
+  const { chargedCenticredits: charged } = end;
+  if (charged === undefined) {
+    const assetId = end.state === "succeeded" ? await keepUnsettled(ctx, provider, id, input) : undefined;
+    const how = end.state === "succeeded" ? "It is finished and kept in the library" : end.why.replace(/\.$/, "");
+    await tell(ctx, { type: "unclear", error: `${how}, but the provider's records don't show for certain what it cost.`, ...(assetId && { result: { assetId } }) });
+    return;
+  }
+  if (end.state !== "succeeded") {
+    await tell(ctx, { type: "settled", outcome: end.state, chargedCenticredits: charged, error: end.why });
+    return;
+  }
+  ctx.progress(undefined, "Bringing it home");
+  const made = await provider.fetch(id, ctx.folder, ctx.signal);
+  try {
+    const assetId = await store(ctx, provider, made, input);
+    await tell(ctx, { type: "settled", outcome: "succeeded", chargedCenticredits: charged, result: { assetId } });
+  } catch (error) {
+    if (!(error instanceof Refused) || error.status !== 422) throw error;
+    const why = `The provider finished this one, but ALM couldn't keep it. ${error.message}`;
+    await tell(ctx, { type: "settled", outcome: "failed", chargedCenticredits: charged, error: why });
+  }
+}
+
+/** Keeps what is finished while its cost waits for him. It is his either way. A take can be watched meanwhile. */
+async function keepUnsettled(ctx: JobContext, provider: Provider, id: string, input: Input): Promise<string> {
+  const assetId = await store(ctx, provider, await provider.fetch(id, ctx.folder, ctx.signal), input);
+  if (!("takeId" in input)) return assetId;
+  const take = { kind: "take", id: input.takeId, projectId: ctx.projectId } as const;
+  await ctx.writes.edit("keep", take, "Kept a take whose cost is unclear", (now) => (now.assetId ? undefined : { assetId }));
+  return assetId;
+}
+
+type End = Exclude<Standing, { state: "running" }>;
+
+async function waitFor(ctx: JobContext, provider: Provider, id: string): Promise<End | undefined> {
+  const started = performance.now();
+  let heard = started;
+  for (; ; await sleep(POLL_MS, undefined, { signal: ctx.signal })) {
+    try {
+      const now = await provider.poll(id, ctx.signal);
+      heard = performance.now();
+      if (now.state !== "running") return now;
+      ctx.progress(now.fraction, now.message);
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      if (performance.now() - heard > SILENCE_MS) throw error;
+      log("could not ask about a job", { job: ctx.jobId, error: detail(error) });
+    }
+    if (performance.now() - started > LONGEST_MS && !(await provider.cancel(id))) return undefined;
+  }
+}
+
+/** What the file is called in the library. */
+async function nameOf({ library, projectId, signal }: JobContext, input: Subject): Promise<string> {
+  if ("beatId" in input) return input.line.slice(0, 40).trim().replace(/\.$/, "") || "A voice";
+  if ("title" in input) return input.title;
+  if ("setId" in input) return `${(await library.find("set", input.setId, projectId, signal))?.data.name || "A place"}, empty`;
+  const [shot, take] = await Promise.all([library.find("shot", input.shotId, projectId, signal), library.find("take", input.takeId, projectId, signal)]);
+  // The shot may be gone by now. Then its own words are how he finds the take in the library.
+  const title = shot ? shot.data.title : input.recipe.prompt.split(/[.\n]/)[0]?.trim().slice(0, 60);
+  return `${title || "Shot"}, take ${take?.data.number ?? 1}`;
+}
+
+/**
+ * Keeps what was made, with what is known about where it came from. ALM puts it in its place. `alsoFrom` is
+ * for files that its recipe doesn't list, and stays with the file, so that every later check follows them.
+ */
+export async function store(ctx: JobContext, provider: Pick<Provider, "name">, made: Made, input: Subject, alsoFrom: readonly string[] = []): Promise<string> {
+  const { library, files, projectId, signal } = ctx;
+  const [project, title, sources, facts] = await Promise.all([
+    projectId ? library.find("project", projectId, null, signal) : undefined,
+    nameOf(ctx, input),
+    Promise.all([...input.recipe.referenceAssetIds, ...alsoFrom].map((id) => library.find("asset", id, null, signal))),
+    // The film is timed by its voices, so one has its length before it lands. It is paid for by now, so a
+    // sound nobody can measure is kept all the same.
+    "beatId" in input ? probe(made.path, { signal }).catch(() => undefined) : undefined,
+  ]);
+  // Only the director can say that a provider's terms allow a commercial. Until then nobody knows.
+  const isConfirmed = ctx.confirmedProviders.has(provider.name);
+  const own = isConfirmed ? made.rights : "unknown";
+  const rightsNote = isConfirmed ? made.rightsNote : `${made.rightsNote} Nobody has confirmed that its terms allow a commercial.`;
+  // A clip made from a borrowed picture is no freer than the picture.
+  const rights = STRICTEST.find((one) => one === own || sources.some((source) => source?.data.rights === one)) ?? "unknown";
+  const name = `${title}.${made.path.split(".").at(-1)}`;
+  const assetId = await files.upload(
+    made.path,
+    { name, mime: made.mime, workspace: project?.data.workspace ?? "studio", projectId, rights, origin: "generated", ...(alsoFrom.length > 0 && { madeFrom: [...alsoFrom] }) },
+    ctx,
+  );
+  // One job can keep two files, such as an empty set and the scene in it.
+  await ctx.writes.edit(`credit/${assetId}`, { kind: "asset", id: assetId, projectId: null }, "Said how a file was made", (asset) =>
+    asset.rightsNote ? undefined : { rightsNote, ...(facts?.durationMs && { durationMs: facts.durationMs }) },
+  );
+  return assetId;
+}
+
+const STRICTEST = ["blocked", "unknown", "temp", "cleared"] as const;

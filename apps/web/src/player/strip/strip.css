@@ -1,0 +1,253 @@
+@layer ui {
+  .alm-strip-box {
+    padding: 0 var(--alm-space-3, 12px) var(--alm-space-3, 12px);
+    position: relative;
+    min-width: 0;
+  }
+
+  .alm-strip {
+    position: relative;
+    overflow: hidden;
+    outline-offset: 4px;
+    cursor: default;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .alm-strip canvas {
+    display: block;
+  }
+
+  .alm-strip-playhead {
+    position: absolute;
+    inset: 18px auto 0 0;
+    width: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .alm-strip-playhead::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -0.75px;
+    width: 1.5px;
+    background: var(--alm-text-primary, #fff);
+    box-shadow: 0 0 0 0.75px var(--alm-bg-canvas, #000);
+  }
+
+  .alm-strip-playhead::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    left: -4.5px;
+    width: 9px;
+    height: 7px;
+    background: var(--alm-text-primary, #fff);
+    clip-path: polygon(0 0, 100% 0, 100% 35%, 50% 100%, 0 35%);
+  }
+
+  /* Being handled gives it weight. */
+  .alm-strip-playhead::before,
+  .alm-strip-playhead::after {
+    transition: transform var(--snap, 140ms ease-out);
+  }
+
+  .alm-strip[data-drag="scrub"] .alm-strip-playhead::after {
+    transform: scale(1.45);
+  }
+
+  .alm-strip[data-drag="scrub"] .alm-strip-playhead::before {
+    transform: scaleX(1.6);
+  }
+
+  .alm-strip[data-drag="retime"] .alm-strip-playhead {
+    opacity: 0;
+  }
+
+  /* A mark lights as the playhead crosses it. */
+  .alm-strip-notch {
+    position: absolute;
+    inset: 22px auto 0 -1px;
+    width: 2px;
+    background: var(--alm-accent-primary, #2ec4ea);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Film being threaded, over the pictures of the shot it is for. The light part is what is done. */
+  .alm-strip-bands {
+    position: absolute;
+    top: 22px;
+    left: 0;
+    height: 56px;
+    pointer-events: none;
+  }
+
+  .alm-strip-bands > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    overflow: hidden;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 0.62);
+    animation: alm-band-in 240ms linear;
+  }
+
+  .alm-strip-bands > span::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--alm-art-blue, #4fb8ff);
+    opacity: 0.34;
+    transform: scaleX(var(--done, 0));
+    transform-origin: 0 0;
+    transition: transform 400ms ease-out;
+  }
+
+  /* Sprocket holes run past along both edges. */
+  .alm-strip-bands > span::after {
+    content: "";
+    position: absolute;
+    inset: 4px -12px 4px 0;
+    background:
+      repeating-linear-gradient(90deg, #eadbc8 0 5px, transparent 5px 12px) 0 0 / auto 4px repeat-x,
+      repeating-linear-gradient(90deg, #eadbc8 0 5px, transparent 5px 12px) 0 100% / auto 4px repeat-x;
+    opacity: 0.75;
+    animation: alm-band-feed 0.9s linear infinite;
+  }
+
+  .alm-strip-bands > span[data-idle]::after {
+    opacity: 0.4;
+    animation: none;
+  }
+
+  @keyframes alm-band-feed {
+    from {
+      transform: translateX(-12px);
+    }
+  }
+
+  @keyframes alm-band-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .alm-strip-bands > span::after {
+      animation: none;
+    }
+  }
+
+  .alm-strip-pins {
+    position: absolute;
+    inset: 0 var(--alm-space-3, 12px) auto;
+    height: 0;
+  }
+
+  .alm-strip-pin {
+    position: absolute;
+    /* On the top edge of the pictures, clear of the scene numbers. */
+    top: 13px;
+    left: -12px;
+    width: 24px;
+    height: 22px;
+  }
+
+  .alm-strip-pin::before {
+    content: "";
+    position: absolute;
+    inset: 7px 8px auto;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--alm-accent-attention, #ff8f2a);
+    box-shadow: 0 0 0 1.5px var(--alm-bg-canvas, #000);
+    transition: transform var(--snap, 140ms ease-out);
+  }
+
+  @media (pointer: coarse) {
+    .alm-strip-pin {
+      top: 4px;
+      left: -20px;
+      width: 40px;
+      height: 32px;
+    }
+
+    .alm-strip-pin::before {
+      inset: 11px 15px auto;
+      height: 10px;
+    }
+  }
+
+  .alm-strip-pin:hover::before {
+    transform: scale(1.35);
+  }
+
+  .alm-strip-pin[data-quiet]::before {
+    background: var(--alm-text-muted, #5d7a8c);
+  }
+
+  .alm-strip-pin[data-done]::before {
+    background: var(--alm-accent-done, #58c98b);
+  }
+
+  /* The frame under the pointer, above the strip. */
+  .alm-strip-hover {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 3;
+    width: max-content;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--fade, 120ms linear);
+  }
+
+  .alm-strip-hover[data-kind] {
+    opacity: 1;
+  }
+
+  .alm-strip-picture {
+    position: relative;
+    display: none;
+    height: 112px;
+    overflow: hidden;
+    background: var(--alm-stage, #000);
+    box-shadow: var(--alm-shadow-raised, 0 8px 24px rgb(0 0 0 / 0.32));
+  }
+
+  .alm-strip-hover[data-kind="scene"] .alm-strip-picture {
+    display: block;
+  }
+
+  .alm-strip-words {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--alm-space-3, 12px);
+    padding-top: 5px;
+    color: var(--alm-text-secondary, #8fb0c4);
+    font-size: var(--alm-text-small, 12px);
+  }
+
+  .alm-strip-hover[data-kind="scene"] .alm-strip-words {
+    padding: 5px 8px;
+    background: var(--alm-bg-raised, #17222f);
+  }
+
+  .alm-strip-hover:is([data-kind="gap"], [data-kind="length"], [data-kind="words"]) .alm-strip-words {
+    padding: 4px 9px;
+    border-radius: var(--alm-radius-xs, 4px);
+    background: var(--alm-bg-raised, #17222f);
+    transition: background-color var(--fade, 120ms linear);
+  }
+
+  .alm-strip-hover[data-active] .alm-strip-words {
+    color: var(--alm-text-primary, #fff);
+  }
+
+  .alm-strip-hover[data-snapped] .alm-strip-words {
+    background: var(--alm-accent-primary, #2ec4ea);
+    color: var(--alm-text-on-accent, #04141c);
+  }
+}

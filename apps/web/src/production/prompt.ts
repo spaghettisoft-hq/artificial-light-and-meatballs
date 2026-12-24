@@ -1,0 +1,185 @@
+import { characterWords, type PromptPart, promptText, setWords } from "../cast/prompt";
+import type { Box, DataOf, EntityOf } from "../protocol";
+import type { OnScreen } from "./screens";
+
+export type PromptSource = {
+  shot: EntityOf<"shot">;
+  beats: readonly EntityOf<"beat">[];
+  /** Beats whose speaker he took out of the picture. */
+  heardOnly: ReadonlySet<string>;
+  scene: EntityOf<"scene"> | undefined;
+  /** Whether the shot has every line of its scene, and so shows the scene as it is described. */
+  isWholeScene: boolean;
+  people: readonly EntityOf<"character">[];
+  /** Whose face plays on a screen in the picture. They are not among the people. */
+  onScreen?: readonly OnScreen[];
+  place: EntityOf<"set"> | undefined;
+  /** Where in it those sit or stand who are here. */
+  seats: string;
+  /** What is said about it, without whoever isn't here. */
+  about?: Pick<DataOf<"set">, "description" | "notes"> | undefined;
+  /** What everything in the film looks like: its product's look, or its own. */
+  look: { text: string; href?: string } | undefined;
+  /** What the film is for, when somebody uses it here. Its name alone may mean something else, such as a radio. */
+  product: { name: string; text: string; href: string; pictureId?: string } | undefined;
+  /** Whose picture goes along with a first frame, in their order. */
+  pictured?: readonly string[];
+  /** Why he turned earlier takes down. */
+  refused: readonly string[];
+};
+
+/** Words that came from one thing, such as a character. */
+export type PromptGroup = { id: string; label: string; href?: string; text: string };
+
+const UNSEEN = /^(on screen|narrator|narration|announcer|voice ?-?over|v\.?o\.?)$/i;
+
+/** Whether a line is said by somebody in the picture. A narrator isn't, and neither is a sign. */
+export function isSaidOnCamera({ data: { line, speaker } }: { data: Pick<DataOf<"beat">, "line" | "speaker"> }): boolean {
+  const name = speaker?.trim() ?? "";
+  return line.trim() !== "" && name !== "" && !UNSEEN.test(name);
+}
+
+/** Whether the beat's person is in the picture: they say its line, or only do something. */
+export function isInPicture(beat: { data: Pick<DataOf<"beat">, "action" | "line" | "speaker" | "characterId"> }): boolean {
+  const { action, line, speaker, characterId } = beat.data;
+  if (line.trim()) return isSaidOnCamera(beat);
+  const name = speaker?.trim() ?? "";
+  return action.trim() !== "" && (name !== "" || characterId !== undefined) && !UNSEEN.test(name);
+}
+
+/** The screen somebody speaks from. */
+const screenOf = ({ data }: EntityOf<"beat">, onScreen: readonly OnScreen[]): string | undefined =>
+  onScreen.find(({ person }) => person.id === data.characterId || person.data.name.trim().toLowerCase() === data.speaker?.trim().toLowerCase())?.where;
+
+/** What happens in the shot, from the board, for when he hasn't written it himself. */
+export function wordsFromBoard({ beats, heardOnly, scene, isWholeScene, onScreen = [] }: Pick<PromptSource, "beats" | "heardOnly" | "scene" | "isWholeScene" | "onScreen">): string {
+  const said = beats.flatMap((beat) => {
+    const { action, speaker, line } = beat.data;
+    const screen = screenOf(beat, onScreen);
+    const where = screen ? `, on ${screen},` : heardOnly.has(beat.id) ? ", off camera," : "";
+    return [sentence(action), isSaidOnCamera(beat) ? `${speaker?.trim()}${where} says: “${line.trim()}”` : ""];
+  });
+  // For a part of the scene, what happens in it says more than how the scene opens.
+  const happens = !isWholeScene && beats.some(({ data }) => data.action.trim()) ? "" : sentence(scene?.data.action ?? "");
+  return [happens, ...said].filter(Boolean).join(" ");
+}
+
+/** What somebody in the picture is asked to say. */
+export const linesToSay = ({ beats }: Pick<PromptSource, "beats">): { beatId: string; text: string }[] => beats.filter(isSaidOnCamera).map(({ id, data }) => ({ beatId: id, text: data.line.trim() }));
+
+/** His own words if there are any. */
+export const ownWords = (source: PromptSource): string => source.shot.data.prompt || wordsFromBoard(source);
+
+/** What everything looks like. It comes before all other words, because it is true for all of them. */
+export const lookWords = ({ look }: Pick<PromptSource, "look">): PromptGroup[] =>
+  look?.text.trim() ? [{ id: "look", label: "The look", text: sentence(look.text), ...(look.href && { href: look.href }) }] : [];
+
+/** What ALM adds to his words, and where each part came from. */
+export function addedWords({ beats, people, onScreen = [], place, seats, about, product, pictured = [], refused }: PromptSource): PromptGroup[] {
+  const directed = beats.flatMap(({ data }) => [data.move ? moveWords(data.move) : "", sentence(data.gesture ?? "")]);
+  const group = (id: string, label: string, text: string, href?: string): PromptGroup[] => (text ? [{ id, label, text, ...(href && { href }) }] : []);
+  return [
+    ...group("directed", "Directed", directed.filter(Boolean).join(" ")),
+    ...people.flatMap(({ id, data }) => group(id, data.name || "Someone", partsText(characterWords(data)), `/cast/${id}`)),
+    ...onScreen.flatMap(({ person: { id, data }, where }) => group(id, data.name || "Someone", `${data.name || "Someone"} is only a face on ${where} and is not in the room. The face there is this one: ${partsText(characterWords(data))}`, `/cast/${id}`)),
+    ...(product ? group("product", product.name, product.text ? `${product.name} is this and nothing else, whatever its name sounds like. ${sentence(product.text)}` : "", product.href) : []),
+    ...(place ? group(place.id, place.data.name || "The set", partsText(setWords({ ...place.data, ...about, seating: seats })), `/sets/${place.id}`) : []),
+    ...group("pictures", "The other pictures", pictureWords(pictured)),
+    ...group("refused", "Last time", refused.length > 0 ? `Avoid this: ${refused.map(sentence).join(" ")}` : ""),
+  ];
+}
+
+/** What the pictures of the people are there for. Without it a clip takes the clothes or the pose from them too. */
+function pictureWords(names: readonly string[]): string {
+  const [name] = names;
+  if (!name) return "";
+  const which = names.length === 1 ? `The other picture is ${name} from the front. Take the face and how it moves from it` : `The other pictures are ${names.slice(0, -1).join(", ")} and ${names.at(-1)}, in that order, each from the front. Take the face of each and how it moves from theirs`;
+  const apart = names.length > 1 ? " Nobody has the face, hair or clothes of the other." : "";
+  return `${which}, and nothing else: not the clothes, the background or the poses. The first frame decides the clothes, the place and the light.${apart}`;
+}
+
+export function composePrompt(source: PromptSource): string {
+  return [...lookWords(source).map(({ text }) => text), sentence(ownWords(source)), sentence(source.shot.data.camera), ...addedWords(source).map(({ text }) => text)].filter(Boolean).join("\n\n");
+}
+
+const STILL = "One still frame from a film, as the camera sees it. No words, captions or borders in the picture.";
+/**
+ * A kit says how each kind of shot is made, and every drawing hears all of it. With "split screens with a bold
+ * diagonal" in there, somebody alone in a shop was drawn twice, on both sides of one.
+ */
+const ONE = "This is one picture of one moment, seen by one camera, and nobody is in it twice. What the look says of special kinds of shots, such as split screens, other screens and end cards, is for shots that are made that way. It counts here only when the scene or the camera described below asks for one.";
+/** Asked for somebody who shakes their head, it draws a face nobody can make out. */
+const SHARP = "A movement is shown in one moment of it, and everybody's face and hands are sharp, without motion blur.";
+
+const thatCome = (first: number, count: number): string => (count === 1 ? `Picture ${first} that comes with this is` : `Pictures ${first} to ${first + count - 1} that come with this are`) + " from this studio's finished films.";
+
+/**
+ * What the pictures of the look are there for. In a blind test one whole still of somebody invented was best, and
+ * without the last sentence whoever is in it turns up in the picture.
+ */
+export const lookPictureWords = (first: number, count: number): string =>
+  `${thatCome(first, count)} Everybody in this frame comes from the same workshop, also somebody the words above describe like a real person. Take only from there how everybody in this film is made: the material, the way eyes, lids and noses are shaped, the size of the head and the mitten-like fingers. Whoever is in it is another person who isn't in this frame, so take nobody's face, color, hair, clothes, place or light from there, and none of its letters, logos or signs.`;
+
+/** What a place is drawn from before anybody is in it. Whoever sits there would turn up in every scene. */
+export function emptySetPrompt(look: string, place: Pick<EntityOf<"set">["data"], "name" | "description" | "notes">, seats: string, closeUps = 0): string {
+  const { name, description, notes } = place;
+  return [
+    sentence(look), STILL, "The place itself, before anybody is here. Nobody is in the picture, not even in the background or on a screen, and every seat is free.",
+    partsText(setWords({ name, description, notes })), seats && `These spots are there and all of them are free, seen from the front: ${sentence(seats)} There is no other seat.`, "Wide shot of the whole place from the front, at eye level, with everything in it to be seen.",
+    closeUps > 0 && `${thatCome(1, closeUps)} This place comes from the same workshop. Take only from there what things are made of and how. Nobody and nothing from there is in this picture, and neither is its place or its light.`,
+  ].filter(Boolean).join("\n\n");
+}
+
+/**
+ * What a drawing for the storyboard is told: what we see and who is in it, and nothing that is said or
+ * that moves. `photos` says who or what is on each picture that goes along, in their order. What he said
+ * about earlier ones comes last, where `withoutRefusals` looks for it.
+ */
+export function stillPrompt(source: PromptSource, photos: readonly string[]): string {
+  const { beats, heardOnly, look, onScreen = [] } = source;
+  const isSeen = (beat: EntityOf<"beat">) => isInPicture(beat) && !heardOnly.has(beat.id);
+  const names = [...new Set([...source.people.map(({ data }) => data.name.trim()), ...beats.filter(isSeen).map(({ data }) => data.speaker?.trim() ?? "")])].filter((name, index, all) => name && all.findIndex((one) => one.toLowerCase() === name.toLowerCase()) === index);
+  const who = [names.length > 0 ? `In the picture: ${names.join(", ")}.` : "", ...onScreen.map(({ person, where }) => `On ${where}, not in the room: ${person.data.name}.`)].filter(Boolean).join(" ");
+  const added = addedWords(source).filter(({ id }) => id !== "directed");
+  const textOf = (groups: readonly PromptGroup[]) => groups.map(({ text }) => text);
+  const pictures = photos.length > 0 ? `The pictures that come with this show, in order: ${photos.join(", ")}. Keep their looks${look ? ", and take nothing else from those pictures: not the place, the pose or the things around them" : ", and draw everything in the style of those pictures, the place as much as the people, so that every scene is from one film"}.` : "";
+  // A model asked for "a smug billionaire" draws one everybody knows.
+  const real = [...source.people, ...onScreen.map(({ person }) => person)].filter(({ data }) => data.likeness !== "fictional").map(({ data }) => data.name);
+  const invented = `${real.length > 0 ? `Apart from ${real.join(" and ")}, everybody` : "Everybody"} in the picture is invented and resembles no real person.`;
+  return [
+    ...textOf(lookWords(source)), [STILL, SHARP, look && ONE].filter(Boolean).join(" "), invented, whatWeSee(source), who, ...cameraWords(source),
+    ...textOf(added.filter(({ id }) => id !== "refused")), pictures, ...textOf(added.filter(({ id }) => id === "refused")),
+  ].filter(Boolean).join("\n\n");
+}
+
+/** The same prompt without what he said about earlier takes, which grows with each one he turns down. */
+export const withoutRefusals = (prompt: string): string => prompt.replace(/\n\nAvoid this: [^\n]*$/, "");
+
+/** How we see it. */
+export const cameraWords = ({ shot }: Pick<PromptSource, "shot">): string[] => [sentence(shot.data.camera)].filter(Boolean);
+
+/** What happens in a scene that is one picture: his own words for it, or else what the script says. */
+export function whatWeSee({ shot, beats, scene, heardOnly, onScreen = [] }: PromptSource): string {
+  // "He looks up" says nothing about who, once a scene is one picture.
+  const deeds = beats.map((beat) => (beat.data.action.trim() && screenOf(beat, onScreen) ? `${beat.data.speaker?.trim() || "The face"}, on ${screenOf(beat, onScreen)}: ${beat.data.action.trim()}` : beat.data.action.trim() && isInPicture(beat) && !heardOnly.has(beat.id) && beat.data.speaker?.trim() ? `${beat.data.speaker.trim()}: ${beat.data.action.trim()}` : beat.data.action));
+  return sentence(shot.data.prompt) || [scene?.data.title ?? "", scene?.data.action ?? "", ...deeds].map(sentence).filter(Boolean).join(" ");
+}
+
+const partsText = (parts: readonly PromptPart[]): string => promptText(parts);
+
+/** "Slow push in, drifting left." */
+export function moveWords({ from, to }: { from: Box; to: Box }): string {
+  const zoom = from.w / to.w;
+  const size = zoom > 1.04 ? "Slow push in" : zoom < 0.96 ? "Slow pull out" : "";
+  const dx = to.x + to.w / 2 - (from.x + from.w / 2);
+  const dy = to.y + to.h / 2 - (from.y + from.h / 2);
+  const [side, up] = [Math.abs(dx) > 0.03 && (dx > 0 ? "right" : "left"), Math.abs(dy) > 0.03 && (dy > 0 ? "down" : "up")];
+  const way = [side, up].filter(Boolean).join(" and ");
+  if (!size && !way) return "The camera holds still.";
+  return `${size || "Slow pan"}${way ? `${size ? ", drifting" : ""} ${way}` : ""}.`;
+}
+
+function sentence(text: string): string {
+  const clean = text.trim();
+  return !clean || /[.!?…]["”’)]?$/.test(clean) ? clean : `${clean}.`;
+}

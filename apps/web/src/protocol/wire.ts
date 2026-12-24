@@ -1,0 +1,259 @@
+import * as z from "zod/mini";
+import type { Wish } from "../cards/note";
+import type { DataOf, Kind } from "./entity";
+import { author, recipe } from "./kinds";
+import type { Settings } from "./settings";
+
+const text = z.string();
+const entities = z.array(z.unknown());
+
+export const op = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("create"),
+    kind: text,
+    id: text,
+    projectId: z.nullable(text),
+    data: z.record(text, z.unknown()),
+  }),
+  z.object({
+    op: z.literal("patch"),
+    id: text,
+    baseRev: z.number(),
+    patch: z.record(text, z.unknown()),
+  }),
+  z.object({ op: z.literal("delete"), id: text, baseRev: z.number() }),
+]);
+
+export type Op = z.infer<typeof op>;
+
+/** `POST /api/changes` */
+export const changeRequest = z.object({ id: text, label: text, ops: z.array(op) });
+export type ChangeRequest = z.infer<typeof changeRequest>;
+
+export const changeResponse = z.object({ seq: z.number(), entities });
+
+export const conflict = z.object({
+  id: text,
+  field: text,
+  base: z.optional(z.unknown()),
+  theirs: z.optional(z.unknown()),
+  yours: z.optional(z.unknown()),
+});
+export type FieldConflict = z.infer<typeof conflict>;
+
+/** 409 */
+export const conflictResponse = z.object({
+  conflicts: z._default(z.array(conflict), []),
+  entities: z._default(entities, []),
+});
+
+/** 422 and other refusals. `message` is a plain sentence that can be shown as is. */
+export const errorResponse = z.object({ error: z.object({ code: text, message: text }) });
+
+/** `GET /api/sync` */
+export const syncResponse = z.object({ seq: z.number(), entities });
+
+/** A `change` event from `GET /api/events` */
+export const changeEvent = z.object({
+  seq: z.number(),
+  changeId: text,
+  label: text,
+  author,
+  entities,
+});
+export type ChangeEvent = z.infer<typeof changeEvent>;
+
+/** `GET /api/entities/{id}/history` */
+export const history = z.array(
+  z.object({
+    seq: z.number(),
+    changeId: text,
+    label: text,
+    author,
+    at: text,
+    before: z.nullable(z.record(text, z.unknown())),
+    after: z.nullable(z.record(text, z.unknown())),
+  }),
+);
+export type HistoryEntry = z.infer<typeof history>[number];
+
+export const health = z.object({ ok: z.boolean(), revision: text });
+
+/** `POST /api/uploads` answers with a place to resume, or the asset if the bytes are stored. */
+export const uploadStart = z.union([
+  z.object({ assetId: text }),
+  z.object({ uploadId: text, offset: z.number() }),
+]);
+/** How much of a memo has arrived, which is also what a part in the wrong place is answered with. */
+export const memoOffset = z.object({ offset: z.number() });
+
+export const uploadPart = z.object({ offset: z.optional(z.number()), assetId: z.optional(text) });
+
+export type UploadRequest = {
+  sha256: string;
+  bytes: number;
+  name: string;
+  mime: string;
+  projectId?: string;
+  /** Strips the sound for good. For personal clips. */
+  silentOnly?: boolean;
+  rights?: DataOf<"asset">["rights"];
+  origin?: DataOf<"asset">["origin"];
+  workspace: DataOf<"asset">["workspace"];
+  /**
+   * Stores a poster, proxy or other copy of this asset. The answer is its `sha256`. A copy of a
+   * silent-only clip needs `silentOnly: true`, which says it was made without the sound.
+   */
+  derivedFrom?: string;
+  /** What is in it, by id. Every rights check follows these too. */
+  madeFrom?: string[];
+};
+
+/** The settings a job started with. ALM fills them in, and a step of a run hands them on. */
+export type JobSettings = Omit<Settings, "talkKey">;
+
+/** What each job type takes. `POST /api/jobs` sends `{ id, type, projectId, input }`. */
+export type JobInputs = {
+  derive: { assetId: string };
+  /** Without a beat it says up to 2,000 characters in a project, or 300 with a null `projectId`. */
+  voice: { beatId?: string; text: string; voice: NonNullable<DataOf<"character">["voice"]> };
+  /** `ideaMark` says which idea the round is written from. See `writers/idea-mark.ts`. */
+  pitch: { round: number; writers: DataOf<"pitch">["writer"][]; run?: string; ideaMark?: string };
+  /**
+   * A pitch, or all the drafts of a round, becomes a script. The director's own script, in the idea or on the page,
+   * becomes scenes. `run` marks the jobs of one run from an idea to its drawings.
+   */
+  write: ({ pitchId: string; keptLineIds: string[] } | { from: "drafts"; round: number } | { from: "idea" | "script" }) & { run?: string };
+  crew: { prompt: string; context: Record<string, unknown> };
+  notes: { noteIds: string[] };
+  panel: { cutId: string; seats: string[] };
+  quote: { items: QuoteRequest["items"] };
+  /** Draws a place of a film with nobody in it. `over` is the picture he wants another one for. */
+  place: { setId: string; over?: string; run?: string };
+  /**
+   * Free. `plan` says how many takes each shot of a film wants. With an approval it waits for its takes, tries a
+   * plain failure once more, has every take looked at, and puts the first cut together.
+   */
+  produce: { ask: "plan"; /** Which script it is for. */ mark: string } | { approvalId: string; quoteId: string };
+  /**
+   * Draws somebody from the front, 1 to 3 times, and three without a `count`. Each joins `mockups` on the character
+   * as it is drawn. The job's `projectId` is the film it is for, also for somebody of the studio. Without one,
+   * `productId` says whose look they get. `over` is the picture he wants another version of, `note` what he said
+   * and drew about it, and `change` the same in a sentence.
+   */
+  mockup: { characterId: string; count?: number; versions?: { description: string; wardrobe: string }[]; over?: string; note?: Wish; change?: string; productId?: string; run?: string; settings?: JobSettings };
+  /**
+   * Makes the whole sheet of somebody whose front he approved, or of another of their looks. It leaves alone every
+   * place that has a picture. `only` is one place, and that again.
+   */
+  develop: {
+    characterId: string;
+    lookId?: string;
+    only?: Pick<NonNullable<DataOf<"character">["sheet"]>[number], "place" | "feeling" | "outfitId"> & { over?: string; note?: Wish; /** 1 to 3 to choose from. */ count?: number; /** What should be different, in a sentence. */ change?: string };
+    run?: string;
+    settings?: JobSettings;
+  };
+  /** Drafts what a workspace or a campaign doesn't say yet. `projectId` is null, and only one runs at a time for each. */
+  kit: { productId: string; campaignId?: string };
+  /** Draws a person, a place and a card in the look of a workspace or a campaign, for him to judge it by. */
+  proof: { productId: string; campaignId?: string };
+  /** Free, on a subscription. The server makes the waiting take, and refuses a provider that charges. */
+  draw: { shotId: string; takeId: string; recipe: DataOf<"take">["recipe"]; run?: string };
+  /** Made by the server from a quote. `POST /api/jobs` refuses it. */
+  generate: { quoteId: string; recipe: DataOf<"take">["recipe"] } & (
+    | { shotId: string; takeId: string }
+    /** What the line said, and who said it, when it was priced. */
+    | { beatId: string; line: string; speaker?: string }
+  );
+  /** Without a `cutId` it renders the project's live film. */
+  render: { cutId?: string; preset: string };
+  /** `rev` says which version of the cut was asked for, so the file can be found again while nothing changed. */
+  export: { cutId: string; rev?: number; presets: string[]; audience: "private" | "public" };
+  /** Looks for a kit's icon at a web address. Only the director starts it, and `projectId` is the kit's own, so null in the studio. */
+  icon: { brandId: string; url: string };
+  /** Writes down one phrase of a memo, in samples. Only the director starts it, with a null `projectId`. */
+  transcribe: { memoId: string; from: number; to: number };
+};
+export type JobType = keyof JobInputs;
+
+/** What `job.result` holds once these jobs succeed. */
+export type JobResults = {
+  /** `skipped` says why a line has no new voice. A sample always has an `assetId`. */
+  voice: { assetId?: string; skipped?: string };
+  /** In the order of the scenes. A scene that is only words on screen has no shot. `pitchId` is the script the scenes were made from, and `wroteBy` the vendor of its editor. */
+  write: { sceneIds: string[]; shotIds: string[]; replaced: number; pitchId?: string; wroteBy?: string };
+  /** In the order they were drawn. */
+  mockup: { assetIds: string[] };
+  develop: { assetIds: string[] };
+  /** With the kit's own field names. */
+  kit: { draft: Partial<DataOf<"brand">> };
+  proof: { assetIds: string[] };
+  /** One price for each item, in the same order. */
+  quote: { centicredits: number[]; balanceCenticredits?: number };
+  produce: { takes: { shotId: string; takes: number; why: string }[] } | { cutId?: string };
+  /** `skipped` says why a paid voice isn't on its line. Its sound is stored all the same. */
+  generate: { assetId: string; skipped?: string };
+  icon: { assetId: string };
+  /** Empty when nobody spoke. */
+  transcribe: { text: string };
+};
+
+/** `POST /api/quotes` */
+export const quoteRequest = z.object({
+  id: text,
+  projectId: text,
+  /** A take of a shot, or a voice for a line. */
+  items: z.array(z.union([z.object({ shotId: text, recipe }), z.object({ beatId: text, recipe })])),
+});
+export type QuoteRequest = z.infer<typeof quoteRequest>;
+
+/** The result of a `quote` job: one price for each item, in the same order. */
+export const quoteResult = z.object({ centicredits: z.array(z.number()), balanceCenticredits: z.optional(z.number()) });
+
+/** `POST /api/approvals` */
+export type ApprovalRequest = {
+  id: string;
+  quoteId: string;
+  capCenticredits: number;
+  reason: string;
+  basis?: string;
+  expiresAt?: string;
+};
+
+/** `POST /api/approvals/{id}/jobs` */
+export type MoreJobs = { quoteId: string };
+
+/** `POST /api/approvals/{id}/decide` */
+export type ApprovalDecision = { decision: "approved" | "declined"; capCenticredits?: number; /** What the director said, when he decided it by voice. */ words?: string };
+
+/** `POST /api/jobs/{id}/settle` */
+export type SettleRequest = { chargedCenticredits: number };
+
+/** `POST /api/worker/jobs/{id}/paid` sends `{ lease, step }`. */
+export type PaidStep =
+  | { type: "submitting" }
+  | { type: "accepted"; providerJobId: string }
+  | { type: "unsent"; error: string }
+  | {
+      type: "settled";
+      outcome: "succeeded" | "failed" | "refunded";
+      chargedCenticredits: number;
+      result?: { assetId: string };
+      error?: string;
+    }
+  /** With a `result`, the file is kept and counts once the director settles the cost. */
+  | { type: "unclear"; error: string; result?: { assetId: string } };
+
+/** `POST /api/exports/check` */
+export type ExportCheck = { cutId: string; audience: "private" | "public" };
+export const exportProblems = z.object({
+  problems: z.array(z.object({ code: text, message: text, kind: text, id: z.nullable(text) })),
+});
+export type ExportProblem = z.infer<typeof exportProblems>["problems"][number];
+
+/** `GET /api/search?q=&project=&workspace=` */
+export const searchResults = z.object({
+  results: z.array(z.object({ id: text, kind: text, projectId: z.nullable(text), title: text, text })),
+});
+
+export type NewEntity<K extends Kind> = { id?: string; projectId: string | null; data: DataOf<K> };

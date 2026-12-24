@@ -1,0 +1,669 @@
+@layer rooms {
+  .room:has(> .cut) {
+    overflow: hidden;
+  }
+
+  .cut {
+    display: grid;
+    /* Nothing in it may push the panel wider than its place. */
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    height: 100%;
+  }
+
+  .cut > .empty-state {
+    grid-row: 1 / -1;
+    margin: auto;
+  }
+
+  .cut .empty-state-art {
+    width: min(200px, 50vw);
+  }
+
+  .cut-head {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--alm-space-1) var(--alm-space-4) var(--alm-space-3);
+    container: cut-head / inline-size;
+  }
+
+  .cut-head .segmented {
+    flex: none;
+    gap: 0;
+    margin-right: calc(-1 * var(--alm-space-2));
+  }
+
+  .cut-head .segmented > label {
+    padding: 0 var(--alm-space-2);
+  }
+
+  .cut-name {
+    display: inline-flex;
+    min-width: 0;
+    gap: var(--alm-space-1);
+    align-items: center;
+    min-height: var(--alm-control);
+    font: 600 var(--alm-text-lead) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  /* A long name ends early. Its tip and the menu have all of it. */
+  .cut-name > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cut-name .lucide,
+  .export-choice .lucide {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--alm-text-secondary);
+  }
+
+  .cut-name small {
+    margin-left: var(--alm-space-1);
+    color: var(--alm-accent-done);
+    font: 560 var(--alm-text-small) / 1 var(--alm-font-sans);
+    letter-spacing: 0;
+  }
+
+  .cut-name small .lucide {
+    display: none;
+    color: inherit;
+  }
+
+  /* Beside the three views there is no room for the word, and which cut it is matters more. */
+  @container cut-head (max-width: 400px) {
+    .cut-name small {
+      display: grid;
+    }
+
+    .cut-name small .lucide {
+      display: block;
+    }
+
+    .cut-name small > * {
+      grid-area: 1 / 1;
+    }
+
+    .cut-name small > span {
+      width: 1px;
+      overflow: hidden;
+      opacity: 0;
+    }
+  }
+
+  .cut-body {
+    padding: 0 var(--alm-space-4) var(--alm-space-4);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  /* Two people changed the same thing */
+
+  /* The shot on screen */
+
+  .cut-shot {
+    display: grid;
+    gap: var(--alm-space-4);
+  }
+
+  .shot-head {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .shot-head h2 {
+    overflow: hidden;
+    font-weight: 560;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .shot-head .data {
+    flex: none;
+    color: var(--alm-text-secondary);
+  }
+
+  .shot-takes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--alm-space-2);
+  }
+
+  .shot-takes button {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--alm-stage);
+  }
+
+  .shot-takes img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .shot-takes .key-hint {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 4px 6px;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+    opacity: 1;
+  }
+
+  :is(.shot-takes, .card-styles) button[aria-pressed="true"] {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 2px;
+  }
+
+  .shot-tools {
+    display: flex;
+    align-items: center;
+    margin: 0 calc(-1 * var(--alm-space-2));
+  }
+
+  .shot-tools .button {
+    padding: 0 var(--alm-space-2);
+  }
+
+  .shot-tools .icon-button {
+    margin-left: auto;
+  }
+
+  .shot-tools .lucide {
+    width: 16px;
+    height: 16px;
+  }
+
+  .shot-hint {
+    color: var(--alm-text-muted);
+    text-wrap: pretty;
+  }
+
+  /* Cards */
+
+  .card-styles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--alm-space-2);
+  }
+
+  .card-styles button {
+    display: block;
+    width: 100%;
+  }
+
+  .card-sample {
+    position: relative;
+    display: block;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--alm-stage);
+    pointer-events: none;
+  }
+
+  .card-banned {
+    color: var(--alm-accent-attention);
+  }
+
+  .card-claims {
+    display: grid;
+  }
+
+  .card-claims button {
+    min-height: var(--alm-control);
+    color: var(--alm-text-secondary);
+    text-align: start;
+  }
+
+  .card-claims button::before {
+    margin-right: var(--alm-space-1);
+    content: "+";
+  }
+
+  /* A later picture of the film, while the film itself is still black */
+
+  .cut-opening {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* On the picture. The words are the only part that takes a press, and they show once he types. */
+
+  .card-editor {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .card-editor:focus-within {
+    opacity: 1;
+  }
+
+  .card-editor [data-slot] {
+    outline: none;
+    caret-color: var(--alm-accent-primary);
+    cursor: text;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .card-editor [data-blank]::after {
+    content: attr(data-blank);
+    opacity: 0.3;
+  }
+
+  /* Listening */
+
+  .listening {
+    display: grid;
+    gap: var(--alm-space-5);
+  }
+
+  .scores {
+    display: grid;
+    gap: var(--alm-space-1);
+    justify-items: start;
+    margin: 0 calc(-1 * var(--alm-space-2));
+    border-radius: var(--alm-radius-sm);
+  }
+
+  .scores[data-over] {
+    box-shadow: inset 0 0 0 2px var(--alm-accent-primary);
+  }
+
+  .scores ul {
+    width: 100%;
+  }
+
+  .scores li {
+    display: flex;
+    align-items: center;
+    border-radius: var(--alm-radius-sm);
+    transition: background-color var(--fade);
+  }
+
+  .scores li[data-current] {
+    background: var(--alm-bg-hover);
+  }
+
+  .scores li > button:first-child {
+    display: flex;
+    flex: 1;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-width: 0;
+    min-height: max(38px, var(--alm-control));
+    padding: 0 var(--alm-space-2);
+    color: var(--alm-text-secondary);
+    text-align: start;
+  }
+
+  .scores li[data-current] > button:first-child {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .scores li > button > span:not(.key-hint) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scores small {
+    flex: none;
+    margin-left: auto;
+    color: var(--alm-accent-attention);
+    font-size: var(--alm-text-small);
+    font-weight: 560;
+  }
+
+  .scores li > .icon-button {
+    color: var(--alm-text-muted);
+  }
+
+  @media (hover: hover) {
+    .scores li > .icon-button {
+      opacity: 0;
+    }
+
+    .scores li:is(:hover, :focus-within) > .icon-button {
+      opacity: 1;
+    }
+
+    .scores li > button:first-child:hover {
+      color: var(--alm-text-primary);
+    }
+  }
+
+  .scores-trying {
+    padding: var(--alm-space-1) var(--alm-space-2);
+    color: var(--alm-text-secondary);
+  }
+
+  .scores-trying button {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .faders {
+    display: grid;
+    justify-items: start;
+  }
+
+  .fader {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 40px;
+    gap: var(--alm-space-2);
+    align-items: center;
+    width: 100%;
+    min-height: max(34px, var(--alm-control));
+  }
+
+  .fader > :first-child {
+    text-align: start;
+  }
+
+  .fader .data {
+    color: var(--alm-text-secondary);
+    text-align: end;
+  }
+
+  .solo {
+    min-height: var(--alm-control);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .solo:active {
+    color: var(--alm-accent-primary-ink);
+  }
+
+  .faders > .button,
+  .stops > .button {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .faders > .button[aria-pressed="true"] {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  .stops {
+    display: grid;
+    justify-items: start;
+  }
+
+  .stops ul {
+    width: 100%;
+  }
+
+  .stops li {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  .stops li > button:first-child {
+    min-height: var(--alm-control);
+  }
+
+  .stops li > span {
+    flex: 1;
+    color: var(--alm-text-secondary);
+  }
+
+  .loudness {
+    display: flex;
+    white-space: nowrap;
+    gap: var(--alm-space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sound-check {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-items: start;
+    color: var(--alm-text-secondary);
+  }
+
+  .sound-check[data-done] {
+    display: flex;
+    align-items: center;
+    color: var(--alm-accent-done);
+  }
+
+  .cut progress {
+    width: 100%;
+    height: 3px;
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--alm-text-primary) 18%, transparent);
+    overflow: hidden;
+  }
+
+  .cut progress::-webkit-progress-bar {
+    background: none;
+  }
+
+  .cut progress::-webkit-progress-value {
+    background: var(--alm-accent-primary);
+    transition: width 200ms linear;
+  }
+
+  .cut progress::-moz-progress-bar {
+    background: var(--alm-accent-primary);
+  }
+
+  /* Export */
+
+  .export {
+    display: grid;
+    gap: var(--alm-space-2);
+    padding: var(--alm-space-3) var(--alm-space-4) var(--alm-space-4);
+  }
+
+  .export > .button {
+    min-height: max(40px, var(--alm-control));
+  }
+
+  .export-choice {
+    min-height: var(--alm-control);
+    color: var(--alm-text-secondary);
+    text-align: start;
+    text-wrap: pretty;
+  }
+
+  .export-choice .lucide {
+    display: inline-block;
+    margin-left: 4px;
+    vertical-align: -2px;
+  }
+
+  .export-menu {
+    width: 296px;
+    padding: var(--alm-space-2);
+  }
+
+  .export-menu > ul {
+    margin-top: var(--alm-space-2);
+  }
+
+  .export-menu > ul button {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    width: 100%;
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-2);
+    border-radius: 6px;
+    text-align: start;
+  }
+
+  .export-menu > ul button:is(:hover, :focus-visible) {
+    background: var(--alm-bg-hover);
+  }
+
+  .export-menu > ul .lucide {
+    width: 16px;
+    height: 16px;
+    color: var(--alm-accent-primary);
+  }
+
+  .export-menu > ul [aria-checked="false"] .lucide {
+    visibility: hidden;
+  }
+
+  .export-menu > ul small {
+    margin-left: auto;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .export-burn {
+    margin-top: var(--alm-space-2);
+    padding-top: var(--alm-space-2);
+    border-top: 1px solid var(--alm-border-hairline);
+  }
+
+  .problems-end {
+    display: flex;
+    gap: var(--alm-space-2);
+  }
+
+  .export-failed {
+    color: var(--alm-accent-danger);
+  }
+
+  .export-progress {
+    display: grid;
+    gap: var(--alm-space-2);
+    padding: var(--alm-space-2) 0;
+  }
+
+  .export-progress p {
+    display: flex;
+    justify-content: space-between;
+    color: var(--alm-text-secondary);
+  }
+
+  .tray {
+    max-height: 34dvh;
+    margin: 0 calc(-1 * var(--alm-space-2));
+    overflow: hidden auto;
+    animation: rise var(--glide);
+  }
+
+  .tray li {
+    display: flex;
+    align-items: center;
+    border-radius: var(--alm-radius-sm);
+  }
+
+  .tray li > a:first-child {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-height: 44px;
+    padding: 4px var(--alm-space-2);
+  }
+
+  .tray .data {
+    color: var(--alm-text-secondary);
+  }
+
+  .tray-picture {
+    display: grid;
+    place-items: center;
+    height: 32px;
+    overflow: hidden;
+    color: var(--alm-text-secondary);
+  }
+
+  .tray-picture img {
+    width: 100%;
+    height: 100%;
+    background: var(--alm-stage);
+    object-fit: contain;
+  }
+
+  @media (hover: hover) {
+    .tray li:hover {
+      background: var(--alm-bg-hover);
+    }
+  }
+
+  @media (max-width: 1000px) {
+    /* What it makes and the button share a line, so the room above keeps its height. */
+    .export:has(> .export-choice) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+
+    .export > :not(.export-choice, .button) {
+      grid-column: 1 / -1;
+    }
+
+    .export > .button {
+      min-width: 128px;
+    }
+
+    /* The music on one side and the levels on the other. */
+    .listening {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--alm-space-5) var(--alm-space-7);
+      align-items: start;
+    }
+
+    .project-body:has(> .room > .cut) > .stage {
+      height: calc(100vw * 9 / 16 + var(--alm-control) + 12px);
+      max-height: 56dvh;
+      aspect-ratio: auto;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .cut {
+      padding-top: var(--alm-space-2);
+    }
+  }
+}
+
+/* The shot in his hand. It lies over the strip, so it is not in the room's layer order. */
+.cut-lifted {
+  position: absolute;
+  z-index: 5;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 2px var(--alm-stage-ink),
+    var(--alm-shadow-float);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.cut-lifted[data-held] {
+  transition: transform 60ms linear;
+}

@@ -1,0 +1,445 @@
+.alm-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  background: var(--card-color, #000);
+  color: var(--card-ink, #f4f2ee);
+  font-family: var(--alm-font-sans, system-ui, sans-serif);
+  text-align: center;
+  --blue: var(--alm-art-blue, #4fb8ff);
+  --enter: 1;
+}
+.alm-card[data-overlay] {
+  background: none;
+}
+.alm-card :where(p, h1, h2) {
+  margin: 0;
+  text-wrap: balance;
+}
+.alm-card[data-image]:not([data-template="app"]) {
+  background-image: var(--card-image);
+  background-size: cover;
+  background-position: center;
+}
+
+/* Words with no picture. A page of screenplay, not a placeholder. */
+.alm-card-line {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 0 11cqw;
+}
+.alm-card-speaker {
+  margin-bottom: 3cqmin;
+  color: #a8a49b;
+  font: 500 2.8cqmin / 1.2 var(--alm-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.22em;
+  margin-right: -0.22em;
+  text-transform: uppercase;
+}
+.alm-card-words {
+  max-width: 24em;
+  font-family: var(--alm-font-display, system-ui, sans-serif);
+  font-weight: 420;
+  line-height: 1.22;
+  letter-spacing: -0.012em;
+}
+.alm-size-xl { font-size: 10.5cqmin; }
+.alm-size-l { font-size: 7.6cqmin; }
+.alm-size-m { font-size: 5.6cqmin; }
+.alm-size-s { font-size: 4.3cqmin; }
+.alm-card-action {
+  max-width: 30em;
+  color: #c9c5bc;
+  font-weight: 380;
+  font-style: italic;
+  line-height: 1.4;
+}
+.alm-card-action.alm-size-m { font-size: 4.4cqmin; }
+.alm-card-direction {
+  position: absolute;
+  inset: auto 14cqw 9cqh;
+  color: #8a867d;
+  font-size: 2.7cqmin;
+  font-style: italic;
+  line-height: 1.45;
+}
+
+/* Titles */
+.alm-card-title,
+.alm-card-end {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2.4cqmin;
+  padding: 0 9cqw;
+}
+.alm-card-name {
+  font-family: var(--card-face, var(--alm-font-title-card, Impact)), sans-serif;
+  font-weight: 400;
+  line-height: 0.92;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.alm-card-name.alm-size-xl { font-size: 24cqmin; }
+.alm-card-name.alm-size-l { font-size: 16cqmin; }
+.alm-card-name.alm-size-m { font-size: 11cqmin; }
+.alm-card-name.alm-size-s { font-size: 8cqmin; }
+.alm-card-kicker {
+  color: color-mix(in srgb, currentcolor 68%, transparent);
+  font: 500 2.4cqmin / 1.2 var(--alm-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.22em;
+  margin-right: -0.22em;
+  text-transform: uppercase;
+}
+.alm-card-subtitle {
+  color: color-mix(in srgb, currentcolor 82%, transparent);
+  font-size: 4cqmin;
+  line-height: 1.35;
+}
+
+.alm-card-mark {
+  gap: 5cqmin;
+}
+.alm-card-logo {
+  max-width: 52cqw;
+  max-height: 44cqh;
+  object-fit: contain;
+}
+.alm-card-tagline {
+  font: 480 5.6cqmin / 1.25 var(--alm-font-display, system-ui, sans-serif);
+}
+
+/* Artificial Light and Meatballs presents */
+.alm-card[data-template="presents"] {
+  background: radial-gradient(120% 120% at 0% 50%, #0b1a38 0%, #050a1a 48%, #02040b 100%);
+}
+.alm-card-presents {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5cqmin;
+}
+.alm-beam {
+  position: absolute;
+  inset: -20% 0;
+  opacity: calc(0.25 + 0.75 * var(--enter));
+  background: conic-gradient(
+    from 90deg at -6% 50%,
+    rgb(125 200 255 / 0.34) 0deg,
+    rgb(125 200 255 / 0.2) 9deg,
+    rgb(125 200 255 / 0.26) 10deg,
+    rgb(125 200 255 / 0.09) 19deg,
+    transparent 26deg 334deg,
+    rgb(125 200 255 / 0.1) 341deg,
+    rgb(125 200 255 / 0.24) 350deg,
+    rgb(125 200 255 / 0.18) 351deg,
+    rgb(125 200 255 / 0.34) 360deg
+  );
+  mask-image: linear-gradient(90deg, #000 0%, rgb(0 0 0 / 0.75) 45%, transparent 100%);
+}
+.alm-lockup {
+  position: relative;
+  display: grid;
+  width: max-content;
+  font-family: var(--alm-font-title-card, Impact, sans-serif);
+  line-height: 0.9;
+  text-transform: uppercase;
+  opacity: var(--enter);
+}
+.alm-lockup-light { font-size: 17cqmin; }
+.alm-lockup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.alm-lockup-and {
+  padding-bottom: 0.12em;
+  border-bottom: 0.07em solid var(--blue);
+  font-size: 10cqmin;
+  line-height: 0.95;
+}
+.alm-lockup-meatballs {
+  color: var(--blue);
+  font-size: 21.4cqmin;
+}
+.alm-lockup-presents {
+  margin-top: 3.4cqmin;
+  color: #ddf4ff;
+  font: 500 2.7cqmin / 1 var(--alm-font-sans, system-ui, sans-serif);
+  letter-spacing: 0.5em;
+  margin-right: -0.5em;
+}
+.alm-presents-name {
+  position: relative;
+  padding: 0 8cqw;
+  color: #ddf4ff;
+}
+.alm-presents-name.alm-size-xl { font-size: 13cqmin; }
+.alm-presents-name.alm-size-l { font-size: 10cqmin; }
+
+/* A phone */
+.alm-card[data-template="app"] {
+  background: radial-gradient(90% 90% at 50% 40%, #1b1c20 0%, #08080a 100%);
+}
+.alm-card-app {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7cqw;
+}
+.alm-phone {
+  --unit: min(1cqh, 2.05cqw);
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  height: calc(88 * var(--unit));
+  aspect-ratio: 9 / 19.2;
+  overflow: hidden;
+  border: calc(1.1 * var(--unit)) solid #26272c;
+  border-radius: calc(7 * var(--unit));
+  background: #0d0e12;
+  box-shadow:
+    0 0 0 calc(0.18 * var(--unit)) #4a4c55,
+    0 calc(4 * var(--unit)) calc(10 * var(--unit)) rgb(0 0 0 / 0.6);
+  text-align: left;
+}
+.alm-phone-screen {
+  position: absolute;
+  inset: 0;
+  background: var(--card-image, linear-gradient(160deg, #23262f, #101218)) center / cover;
+}
+.alm-phone-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(2.6 * var(--unit)) calc(4 * var(--unit)) 0;
+  font-size: calc(2.1 * var(--unit));
+  font-weight: 650;
+}
+.alm-phone-battery {
+  width: calc(3.6 * var(--unit));
+  height: calc(1.7 * var(--unit));
+  border-radius: calc(0.5 * var(--unit));
+  background: currentColor;
+}
+.alm-phone-body {
+  position: absolute;
+  inset: auto calc(2.4 * var(--unit)) calc(4 * var(--unit));
+  display: grid;
+  gap: calc(1.2 * var(--unit));
+  padding: calc(2.8 * var(--unit));
+  border-radius: calc(3.4 * var(--unit));
+  background: rgb(30 32 38 / 0.92);
+  transform: translateY(calc((1 - var(--enter)) * 6 * var(--unit)));
+  opacity: var(--enter);
+}
+.alm-phone-app {
+  color: #a9adb8;
+  font-size: calc(1.8 * var(--unit));
+  font-weight: 550;
+}
+.alm-phone-title {
+  font: 650 calc(3 * var(--unit)) / 1.15 var(--alm-font-display, system-ui, sans-serif);
+}
+.alm-phone-text {
+  color: #d5d7dd;
+  font-size: calc(2.2 * var(--unit));
+  line-height: 1.4;
+}
+.alm-phone-button {
+  margin-top: calc(0.8 * var(--unit));
+  padding: calc(1.7 * var(--unit));
+  border-radius: calc(2 * var(--unit));
+  background: #f4f2ee;
+  color: #101114;
+  font-size: calc(2.2 * var(--unit));
+  font-weight: 650;
+  text-align: center;
+}
+.alm-card-aside {
+  max-width: 34cqw;
+  font: 420 5.4cqmin / 1.2 var(--alm-font-display, system-ui, sans-serif);
+  text-align: left;
+}
+@container (max-aspect-ratio: 1) {
+  .alm-card-app { flex-direction: column; gap: 4cqh; }
+  .alm-phone { --unit: min(0.82cqh, 1.7cqw); }
+  .alm-card-aside { max-width: 80cqw; text-align: center; }
+}
+
+/* A name over a picture */
+.alm-card-lower {
+  height: 100%;
+}
+.alm-lower {
+  position: absolute;
+  left: 6cqw;
+  bottom: 9cqh;
+  padding: 0.4cqmin 0 0.4cqmin 2.4cqmin;
+  border-left: 0.6cqmin solid var(--blue);
+  text-align: left;
+  text-shadow: 0 0 2cqmin rgb(0 0 0 / 0.7);
+  opacity: var(--enter);
+  transform: translateX(calc((1 - var(--enter)) * -3cqw));
+}
+.alm-lower-name {
+  font: 620 5cqmin / 1.15 var(--alm-font-display, system-ui, sans-serif);
+}
+.alm-lower-role {
+  color: #dcd9d2;
+  font-size: 3cqmin;
+  line-height: 1.4;
+}
+
+/* The end */
+.alm-card-end {
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8cqw;
+}
+.alm-end-words {
+  display: grid;
+  gap: 2.4cqmin;
+  justify-items: start;
+  text-align: left;
+}
+.alm-end-words:only-child {
+  justify-items: center;
+  text-align: center;
+}
+.alm-end-tagline {
+  color: color-mix(in srgb, currentcolor 82%, transparent);
+  font-size: 4.4cqmin;
+  line-height: 1.3;
+}
+.alm-end-link {
+  margin-top: 1cqmin;
+  color: var(--blue);
+  font-size: 3.6cqmin;
+  font-weight: 560;
+}
+.alm-qr {
+  width: 34cqmin;
+  background: #fff;
+  line-height: 0;
+}
+.alm-qr svg {
+  width: 100%;
+  height: auto;
+}
+@container (max-aspect-ratio: 1) {
+  .alm-card-end { grid-auto-flow: row; gap: 7cqh; }
+  .alm-end-words { justify-items: center; text-align: center; }
+}
+
+/*
+ * Words in a brand's own type. `look.ts` says which face is for what: headlines, small print, and what
+ * one reads. Everything that isn't set stays as it is above.
+ */
+.alm-card[data-faced] .alm-card-name {
+  max-width: 100%;
+  max-height: 64cqh;
+  font-size: calc(var(--size, 12) * 1cqmin);
+  line-height: 1.14;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-synthesis: none;
+}
+.alm-card[data-faced] .alm-card-logo ~ .alm-card-name {
+  max-height: 42cqh;
+}
+.alm-card :is(.alm-card-speaker, .alm-card-kicker) {
+  font-family: var(--card-small, var(--alm-font-mono, ui-monospace)), monospace;
+}
+.alm-card :is(.alm-end-link, .alm-lower-role) {
+  font-family: var(--card-small, var(--alm-font-sans, system-ui)), sans-serif;
+}
+.alm-card :is(.alm-card-action, .alm-card-direction, .alm-card-subtitle, .alm-end-tagline) {
+  font-family: var(--card-read, var(--alm-font-sans, system-ui)), sans-serif;
+}
+.alm-card :is(.alm-card-words, .alm-card-tagline) {
+  font-family: var(--card-read, var(--alm-font-display, system-ui)), sans-serif;
+}
+.alm-lower-name {
+  font-family: var(--card-face, var(--alm-font-display, system-ui)), sans-serif;
+}
+/* Its ink on its ground, and quieter shades of the same. */
+.alm-card[data-kit] :is(.alm-card-speaker, .alm-card-direction, .alm-lower-role) {
+  color: color-mix(in srgb, var(--card-ink) 78%, var(--card-color));
+}
+.alm-card[data-kit] .alm-card-action {
+  color: color-mix(in srgb, var(--card-ink) 90%, var(--card-color));
+}
+/* Over a picture its own ground goes along, so the words read on whatever is behind them. */
+.alm-card[data-kit][data-overlay] .alm-lower {
+  padding: 1.5cqmin 2.6cqmin 1.7cqmin 2.4cqmin;
+  border-left-width: 0.9cqmin;
+  background: var(--card-color);
+  color: var(--card-ink);
+  text-shadow: none;
+}
+.alm-card[data-faced][data-overlay] .alm-lower-name {
+  font-weight: 400;
+  text-transform: uppercase;
+}
+/* A mark with nothing around it, as large as the shape of the screen lets it be. */
+.alm-card-mark-only {
+  --wide: 52cqw;
+  --high: 40cqh;
+  position: relative;
+  width: min(var(--wide), calc(var(--high) * var(--ratio)));
+  max-width: none;
+  max-height: none;
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+}
+.alm-card-mark-only img {
+  position: absolute;
+  max-width: none;
+}
+.alm-end-words .alm-card-logo:only-child {
+  --wide: 62cqw;
+  --high: 60cqh;
+}
+.alm-end-words .alm-card-logo ~ .alm-end-link {
+  margin-top: 4cqmin;
+  letter-spacing: 0.02em;
+}
+@container (max-aspect-ratio: 5/4) {
+  .alm-card-mark-only {
+    --wide: 74cqw;
+    --high: 36cqh;
+  }
+  .alm-end-words .alm-card-logo:only-child {
+    --wide: 84cqw;
+    --high: 60cqh;
+  }
+}
+/* On a phone the short side is the width, and small print has to be larger to be read. */
+@container (max-aspect-ratio: 3/4) {
+  .alm-card-mark-only,
+  .alm-end-words .alm-card-logo:only-child {
+    --wide: 86cqw;
+  }
+  .alm-card[data-kit] :is(.alm-card-kicker, .alm-card-speaker) {
+    font-size: 4cqmin;
+    letter-spacing: 0.16em;
+  }
+  .alm-card[data-kit] .alm-card-subtitle {
+    font-size: 6.4cqmin;
+  }
+  .alm-card[data-kit] :is(.alm-end-link, .alm-end-tagline) {
+    font-size: 5.6cqmin;
+  }
+  .alm-card[data-kit] :is(.alm-card-direction, .alm-lower-role) {
+    font-size: 4.2cqmin;
+  }
+}

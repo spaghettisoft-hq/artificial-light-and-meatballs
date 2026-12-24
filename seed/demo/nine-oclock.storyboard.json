@@ -1,0 +1,64 @@
+{
+  "schema": "storyboard/v1",
+  "id": "nine-oclock",
+  "title": "Nine O’Clock Noodles",
+  "cut": "Short  /  Cut 01",
+  "duration": 18.25,
+  "fps": 24,
+  "scenes": [
+    {
+      "id": "s01",
+      "title": "The nine o’clock question",
+      "start": 0,
+      "end": 5,
+      "action": "A newsreader looks straight into the lens and says it as if it were a storm warning.",
+      "dialogue": "Newsreader: It is nine o’clock. Has your neighbor eaten?",
+      "sound": "A news jingle. Hold the silence after the question."
+    },
+    {
+      "id": "s02",
+      "title": "Two people who have not",
+      "start": 5,
+      "end": 7.5,
+      "action": "One neighbor eats cereal over the sink. The other stares into a fridge.",
+      "dialogue": "",
+      "sound": "A fridge hums. No dialogue."
+    },
+    {
+      "id": "s03",
+      "title": "A correction",
+      "start": 7.5,
+      "end": 9,
+      "action": "Cut hard to the department’s official card.",
+      "dialogue": "On screen: WE ALREADY KNEW.",
+      "sound": "Two low notes."
+    },
+    {
+      "id": "s04",
+      "title": "The water goes on",
+      "start": 9,
+      "end": 11.6,
+      "action": "A pot under the tree by the canal. The steam finds the lens.",
+      "dialogue": "Narrator: Put the water on when you have time.",
+      "sound": "The music comes back in."
+    },
+    {
+      "id": "s05",
+      "title": "The answer",
+      "start": 11.6,
+      "end": 14.25,
+      "action": "Hours later, somebody reads it in bed and smiles before they press play.",
+      "dialogue": "Narrator: They sit down when they have time.",
+      "sound": "Keep the voice up front."
+    },
+    {
+      "id": "s06",
+      "title": "Ready",
+      "start": 14.25,
+      "end": 18.25,
+      "action": "Give the logo and the one line room to breathe.",
+      "dialogue": "On screen: Put the water on for somebody you miss.\nNarrator: Al Dente.",
+      "sound": "Close on a fork against a glass."
+    }
+  ]
+}

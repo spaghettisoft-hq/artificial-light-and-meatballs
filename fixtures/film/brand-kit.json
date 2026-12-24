@@ -1,0 +1,537 @@
+{
+  "description": "A film in a brand's own type and colors. Its last scene keeps his own line, and then the brand's film for the end plays with the sound the script names.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "idea": "He forgets the pasta. Wait for it.",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false,
+        "brandId": "01900000-0000-7000-8000-000900000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000900000001",
+      "kind": "brand",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "name": "Al Dente",
+        "version": 1,
+        "logoAssetIds": [
+          "01900000-0000-7000-8000-000600000004"
+        ],
+        "colors": [
+          {
+            "name": "Red",
+            "hex": "#B73F16"
+          },
+          {
+            "name": "Paper",
+            "hex": "#FFF2DF"
+          },
+          {
+            "name": "Ink",
+            "hex": "#241F1D"
+          }
+        ],
+        "fonts": [
+          "Anton",
+          "IBM Plex Mono",
+          "Young Serif"
+        ],
+        "voice": "",
+        "claims": [],
+        "bannedWords": [],
+        "endCards": [
+          {
+            "assetId": "01900000-0000-7000-8000-000600000003"
+          }
+        ],
+        "sonicAssetIds": [
+          "01900000-0000-7000-8000-000600000005"
+        ]
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "Anton.ttf",
+        "mime": "font/ttf",
+        "bytes": 1000,
+        "media": "document",
+        "rights": "cleared",
+        "origin": "import",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "name": "IBM Plex Mono Medium.ttf",
+        "mime": "font/ttf",
+        "bytes": 1000,
+        "media": "document",
+        "rights": "cleared",
+        "origin": "import",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000003",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "name": "End card.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "import",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1920,
+        "height": 1080,
+        "frames": 72,
+        "fps": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000004",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "name": "logo.svg",
+        "mime": "image/svg+xml",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "import",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000005",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "name": "Kitchen bell (\"ding\").mp3",
+        "mime": "audio/mpeg",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "import",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 1500
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Kitchen",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "It is not ready.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "NONNA"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "End",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a2",
+        "line": "Wait for it.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "On screen"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a3",
+        "line": "Dinner, but later.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "On screen"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000004",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a4",
+        "line": "Al Dente",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "On screen"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000005",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a5",
+        "line": "",
+        "action": "SOUND: Kitchen bell (ding).",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-23T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 157,
+    "segments": [
+      {
+        "id": "words/01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 37,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "NONNA",
+            "line": "It is not ready."
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 37,
+        "frames": 48,
+        "picture": {
+          "type": "card",
+          "template": "title",
+          "text": {
+            "title": "Wait for it."
+          }
+        }
+      },
+      {
+        "id": "kit/01900000-0000-7000-8000-000200000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 85,
+        "frames": 72,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000003",
+          "in": 0,
+          "fit": "cover"
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "sounds/kit/01900000-0000-7000-8000-000200000002",
+        "trackId": "sounds",
+        "assetId": "01900000-0000-7000-8000-000600000005",
+        "at": 85,
+        "frames": 36,
+        "in": 0,
+        "speech": false
+      }
+    ],
+    "tracks": [
+      {
+        "id": "sounds",
+        "role": "effects",
+        "name": "Sounds",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 37,
+        "text": "It is not ready.",
+        "speaker": "NONNA"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Kitchen",
+        "status": "open",
+        "at": 0,
+        "frames": 37,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "End",
+        "status": "open",
+        "at": 37,
+        "frames": 120,
+        "tail": 72,
+        "bookend": {
+          "assetId": "01900000-0000-7000-8000-000600000003"
+        }
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 37,
+        "gap": 0,
+        "line": "It is not ready.",
+        "speaker": "NONNA"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 37,
+        "frames": 48,
+        "gap": 0,
+        "line": "Wait for it.",
+        "speaker": "On screen"
+      }
+    ],
+    "shots": [],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "mime": "font/ttf",
+        "media": "document"
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "mime": "font/ttf",
+        "media": "document"
+      },
+      "01900000-0000-7000-8000-000600000003": {
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 72,
+        "fps": 24,
+        "width": 1920,
+        "height": 1080
+      },
+      "01900000-0000-7000-8000-000600000005": {
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "mime": "audio/mpeg",
+        "media": "audio"
+      }
+    },
+    "look": {
+      "head": {
+        "family": "Anton",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "small": {
+        "family": "IBM Plex Mono",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "read": {
+        "family": "IBM Plex Mono",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "ground": "#FFF2DF",
+      "ink": "#241F1D",
+      "accent": "#B73F16"
+    }
+  }
+}

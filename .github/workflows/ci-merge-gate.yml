@@ -1,0 +1,374 @@
+# The one required check. `scope` decides what a change needs, those jobs run, and `ci-merge-gate`
+# at the end says yes or no. Pull requests from forks run all of it without any secret.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-merge-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+  NODE_VERSION: 24.18.1
+
+defaults:
+  run:
+    shell: bash
+
+# Caches are read everywhere and written only by a push to main, so a pull request can't leave
+# anything behind for the next one.
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.classify.outputs.core }}
+      server: ${{ steps.classify.outputs.server }}
+      web: ${{ steps.classify.outputs.web }}
+      worker: ${{ steps.classify.outputs.worker }}
+      desktop: ${{ steps.classify.outputs.desktop }}
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and both of its parents.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - id: classify
+        run: node scripts/ci-classify.mjs
+
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Choose the commits
+        env:
+          # All zeros for the first push to a branch, and empty when it isn't a push.
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request's own commits, without the merge that GitHub made to test it. For a push, what it
+          # added, so that one bad commit doesn't fail every push after it. Otherwise all of history, and
+          # also when a forced push took away the commit that was there before.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            commits='HEAD^1..HEAD^2'
+          elif [[ "$GITHUB_EVENT_NAME" = push && "$BEFORE" =~ [1-9a-f] ]] && git merge-base --is-ancestor "$BEFORE" HEAD; then
+            commits="$BEFORE..HEAD"
+          else
+            commits=HEAD
+          fi
+          echo "COMMITS=$commits" >> "$GITHUB_ENV"
+      - name: Look for private things
+        env:
+          # Missing in a fork, and until a maintainer sets it. The structural rules run either way.
+          PUBLIC_HYGIENE_DENYLIST: ${{ secrets.PUBLIC_HYGIENE_DENYLIST }}
+        run: |
+          node scripts/check-public-hygiene.mjs --tree
+          # Contributors may show an ordinary address. Only the push hook insists on one that GitHub hides.
+          node scripts/check-public-hygiene.mjs --range "$COMMITS"
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: Look for secrets
+        run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --log-opts="$COMMITS"'
+
+  portable:
+    needs: scope
+    if: needs.scope.outputs.core == 'true' || needs.scope.outputs.web == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CORE: ${{ needs.scope.outputs.core }}
+      WEB: ${{ needs.scope.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Test the checks themselves
+        run: node --test scripts/ci-classify.test.mjs scripts/check-public-hygiene.test.mjs
+
+      - if: env.CORE == 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - id: cargo
+        if: env.CORE == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: portable-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Lint the core
+        if: env.CORE == 'true'
+        run: cargo clippy -p alm-core -p alm-protocol --all-targets --locked -- -D warnings
+      - name: Test the core
+        if: env.CORE == 'true'
+        run: cargo test -p alm-core -p alm-protocol --locked
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.CORE == 'true' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+      - name: Install the web app
+        if: env.WEB == 'true'
+        # Its browser tests share types with the worker, so the type check needs the worker's packages too.
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          npm --prefix apps/worker ci --no-audit --no-fund
+      - name: Check the web app's types
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web run typecheck
+      - name: Test the web app
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web test -- --maxWorkers=2
+      - name: Build the web app
+        if: env.WEB == 'true'
+        run: npm --prefix apps/web run build
+
+  server:
+    needs: scope
+    if: needs.scope.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ALM_POSTGRES_BIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - name: Install Postgres 18
+        # From the Postgres project's own repository. Its setup script and key come with postgresql-common.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes --no-install-recommends postgresql-18
+          "$ALM_POSTGRES_BIN/postgres" --version
+      - id: cargo
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: server-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build every test once
+        run: cargo test --workspace --locked --no-run
+      - run: cargo test --workspace --lib --bins --locked
+      - name: Test the server against a real Postgres
+        run: node scripts/throwaway-postgres.mjs cargo test --workspace --locked --test it
+      - run: cargo deny --log-level error check
+      - name: Test the scripts that run the whole stack
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          node --test scripts/dev-stack.test.mjs scripts/set-icon.test.mjs
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+  worker:
+    needs: scope
+    if: needs.scope.outputs.worker == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      # The worker's tests start the real API with a real Postgres.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - name: Install FFmpeg and Postgres 18
+        run: |
+          # The plain `ffmpeg` formula has no zscale, drawtext or libwebp. This one isn't linked into the PATH.
+          if ! brew list --versions ffmpeg-full; then brew install ffmpeg-full; fi
+          if ! brew list --versions postgresql@18; then brew install postgresql@18; fi
+          {
+            echo "ALM_FFMPEG_DIR=$(brew --prefix ffmpeg-full)/bin"
+            echo "ALM_POSTGRES_BIN=$(brew --prefix postgresql@18)/bin"
+            echo "ALM_MODEL_DIR=$RUNNER_TEMP/alm-models"
+          } >> "$GITHUB_ENV"
+      - name: Install packages and a browser
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          npm --prefix engines ci --no-audit --no-fund
+          npm --prefix apps/worker ci --no-audit --no-fund
+          node engines/node_modules/playwright-core/cli.js install --only-shell chromium
+      - id: models
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ALM_MODEL_DIR }}
+          key: voice-models-${{ hashFiles('engines/voice/model.ts') }}
+      - name: Get the voice models that aren't here, and check all of them
+        run: node engines/voice/install.ts
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ALM_MODEL_DIR }}
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      - id: cargo
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: worker-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: npm --prefix apps/worker run typecheck
+      - name: Build the API once, before several tests ask for it
+        run: cargo build --locked --package alm-api
+      - run: npm --prefix apps/worker run test:ci
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+  desktop:
+    needs: scope
+    if: needs.scope.outputs.desktop == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - id: cargo
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: npm --prefix apps/web ci --no-audit --no-fund
+      - run: node apps/desktop/scripts/offline-page.mjs
+      - run: node --test apps/desktop/scripts/check-update.test.mjs
+      - working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+      - working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked --features drive -- -D warnings
+      - working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+      - working-directory: apps/desktop/src-tauri
+        run: cargo deny --log-level error check
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+  ci-merge-gate:
+    name: ci-merge-gate
+    needs: [scope, hygiene, portable, server, worker, desktop]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decide
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # A job may only be skipped when `scope` said that nothing needs it. An answer that is
+          # missing or odd counts as a no.
+          jq --exit-status '
+            .scope.outputs as $scope
+            | (.scope.result == "success")
+            and (.hygiene.result == "success")
+            and ([$scope.core, $scope.server, $scope.web, $scope.worker, $scope.desktop] | all(. == "true" or . == "false"))
+            and ([
+              { result: .portable.result, needed: ($scope.core == "true" or $scope.web == "true") },
+              { result: .server.result, needed: ($scope.server == "true") },
+              { result: .worker.result, needed: ($scope.worker == "true") },
+              { result: .desktop.result, needed: ($scope.desktop == "true") }
+            ] | all(.result == "success" or (.result == "skipped" and (.needed | not))))
+          ' <<< "$NEEDS" > /dev/null || { echo "::error::Something that this change needs did not pass."; exit 1; }

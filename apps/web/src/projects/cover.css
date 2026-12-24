@@ -1,0 +1,209 @@
+@layer rooms {
+  .cover {
+    display: grid;
+    gap: var(--alm-space-2);
+    min-width: 0;
+  }
+
+  .cover-link {
+    display: block;
+    outline-offset: 4px;
+  }
+
+  /* Media: square, on neutral black, nothing over it. */
+
+  .cover-picture {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--alm-stage);
+  }
+
+  .cover-light {
+    position: absolute;
+    inset: 0;
+    opacity: 0.4;
+  }
+
+  .cover-light canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* The picture in its own shape. */
+  .cover-frame {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    max-width: 100%;
+    margin: auto;
+    overflow: hidden;
+  }
+
+  .cover-picture img:not(.alm-design-logo) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .cover-picture video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .cover-refused {
+    display: grid;
+    height: 100%;
+    padding: var(--alm-space-4);
+    color: var(--alm-stage-dim);
+    place-items: center;
+    text-align: center;
+  }
+
+  .cover-play {
+    align-self: center;
+  }
+
+  .cover-picture img[data-role] {
+    opacity: 0;
+  }
+
+  .cover-picture img[data-role="last"] {
+    opacity: 1;
+  }
+
+  .cover-picture img[data-role="on"] {
+    z-index: 1;
+    opacity: 1;
+  }
+
+  .cover-picture img[data-drift] {
+    animation: drift-in 11s linear both;
+  }
+
+  .cover-picture img[data-drift="across"] {
+    animation-name: drift-across;
+  }
+
+  .cover-picture img[data-dissolve] {
+    transition: opacity 900ms linear;
+  }
+
+  @starting-style {
+    .cover-picture img[data-dissolve] {
+      opacity: 0;
+    }
+  }
+
+  @keyframes drift-in {
+    to {
+      transform: scale(1.09);
+    }
+  }
+
+  @keyframes drift-across {
+    from {
+      transform: scale(1.08) translateX(1.6%);
+    }
+
+    to {
+      transform: scale(1.08) translateX(-1.6%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cover-picture img[data-drift] {
+      animation: none;
+    }
+  }
+
+  /* The whole film, to scale. */
+
+  .cover-strip {
+    display: flex;
+    gap: 2px;
+    height: 3px;
+  }
+
+  .cover-strip i {
+    flex-basis: 0;
+    min-width: 2px;
+    background: var(--alm-text-primary);
+    opacity: 0.2;
+    transition: opacity 260ms linear;
+  }
+
+  .cover-strip i[data-current] {
+    opacity: 0.9;
+    transition-duration: 0ms;
+  }
+
+  .cover-caption {
+    display: flex;
+    gap: 0 var(--alm-space-4);
+    align-items: baseline;
+    min-width: 0;
+    padding-top: var(--alm-space-1);
+  }
+
+  .cover-caption h3 {
+    flex: 1;
+    min-width: 0;
+    font: 600 var(--alm-text-lead) / 1.35 var(--alm-font-display);
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  .cover-caption p {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: baseline;
+    color: var(--alm-text-secondary);
+    white-space: nowrap;
+  }
+
+  /* The studio is at work on it by itself. */
+  .cover-caption p > [data-live] {
+    color: var(--alm-text-primary);
+  }
+
+  .cover-ready {
+    display: inline-flex;
+    gap: var(--alm-space-1);
+    /* On the line of the title and the length beside it. */
+    align-items: baseline;
+    padding: calc((var(--alm-control) - 1lh) / 2) 0;
+    /* It is as tall as a thumb, and the line no taller than its words. */
+    margin: calc((1lh - var(--alm-control)) / 2) 0;
+    color: var(--alm-accent-primary-ink);
+    font-weight: 600;
+  }
+
+  .cover-ready svg {
+    align-self: center;
+    width: 1em;
+    height: 1em;
+  }
+
+  /* Where films of several products are side by side, each one says which it is for. */
+
+  .cover-caption:has(.cover-product) {
+    flex-wrap: wrap;
+  }
+
+  .cover-product {
+    display: flex;
+    flex: 1 0 100%;
+    gap: 6px;
+    align-items: center;
+    order: 3;
+    margin-top: 6px;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+}

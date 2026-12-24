@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="studio-dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, interactive-widget=resizes-content" />
+    <title>Artificial Light and Meatballs</title>
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/src/art/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="ALM" />
+    <script>
+      // The Mac app names itself. It has no title bar, so the page leaves room for the window's buttons.
+      if (navigator.userAgent.includes(" ALMShell/")) document.documentElement.dataset.shell = "mac";
+      try {
+        const theme = localStorage.getItem("alm.theme");
+        if (theme) document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

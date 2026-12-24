@@ -1,0 +1,217 @@
+@layer rooms {
+  .settings > * {
+    width: 100%;
+    max-width: 980px;
+    margin-inline: auto;
+  }
+
+  .settings h1 {
+    font: 620 var(--alm-text-display) / 1.15 var(--alm-font-display);
+    letter-spacing: -0.03em;
+  }
+
+  .settings-line {
+    margin-top: var(--alm-space-2);
+    color: var(--alm-text-secondary);
+  }
+
+  .credits {
+    display: grid;
+    gap: 44px;
+    margin-top: 52px;
+  }
+
+  /* The role on the left of an invisible line, the names on the right of it, as credits are set. */
+  .credit {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    column-gap: 36px;
+  }
+
+  .credit h2 {
+    padding-top: 7px;
+    color: var(--alm-text-secondary);
+    text-align: right;
+  }
+
+  .credit-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-3) 36px;
+    align-items: start;
+  }
+
+  .credit-note {
+    grid-column: 2;
+    max-width: 62ch;
+    margin-top: var(--alm-space-3);
+    color: var(--alm-text-secondary);
+  }
+
+  .credit-name {
+    position: relative;
+    display: grid;
+    justify-items: start;
+    min-height: var(--alm-control);
+    text-align: left;
+  }
+
+  .credit-word {
+    color: var(--alm-text-muted);
+    font: 560 28px / 1.2 var(--alm-font-display);
+    letter-spacing: -0.022em;
+    transition: color var(--fade);
+  }
+
+  /* Lit is one sign that a name is in. The line under it is the other, for whoever can't tell the two shades apart. */
+  .credit-name .credit-word {
+    background: linear-gradient(currentColor, currentColor) 0 100% / 0 2px no-repeat;
+    padding-bottom: 3px;
+    transition:
+      color var(--fade),
+      background-size var(--glide);
+  }
+
+  .credit-name .credit-word[data-lit] {
+    background-size: 100% 2px;
+  }
+
+  .credit-name:not([data-off]):hover .credit-word {
+    color: var(--alm-text-secondary);
+  }
+
+  .credit-name .credit-word[data-lit],
+  .credit-word[data-lit] {
+    color: var(--alm-text-primary);
+  }
+
+  .credit-name input,
+  .credit-frame input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+  }
+
+  .credit-name:has(:focus-visible),
+  .credit-frame:has(:focus-visible) {
+    outline: 2px solid var(--alm-focus-ring);
+    outline-offset: 4px;
+    border-radius: var(--alm-radius-xs);
+  }
+
+  .credit-standing {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 5px;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .credit-standing::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--tone, var(--alm-text-muted));
+    content: "";
+  }
+
+  .credit-standing[data-tone="done"] {
+    --tone: var(--alm-accent-done);
+  }
+
+  .credit-standing[data-tone="attention"] {
+    --tone: var(--alm-accent-attention);
+  }
+
+  .credit-standing[data-tone="danger"] {
+    --tone: var(--alm-accent-danger);
+  }
+
+  .credit-frames {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  .credit-frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 68px;
+    aspect-ratio: 16 / 9;
+    border: 1px solid var(--alm-border-strong);
+    color: var(--alm-text-muted);
+    font: 500 12px / 1 var(--alm-font-mono);
+    transition:
+      background-color var(--fade),
+      color var(--fade);
+  }
+
+  .credit-frame[data-lit] {
+    border-color: transparent;
+    background: var(--alm-text-primary);
+    color: var(--alm-bg-canvas);
+  }
+
+  .credit-drawn {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: var(--alm-space-4) 36px;
+    align-items: center;
+  }
+
+  .credit-week {
+    display: grid;
+    flex: 1 1 260px;
+    gap: var(--alm-space-2);
+    max-width: 340px;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .credit-week strong {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  /* What is left, and the mark where drawings start to wait. */
+  .week-film {
+    height: 6px;
+    border-radius: 3px;
+    background:
+      linear-gradient(var(--alm-accent-attention), var(--alm-accent-attention)) var(--floor) 0 / 2px 100% no-repeat,
+      linear-gradient(90deg, var(--alm-text-primary) var(--left), var(--alm-border-strong) var(--left));
+  }
+
+  @media (max-width: 700px) {
+    .credits {
+      gap: var(--alm-space-8);
+      margin-top: var(--alm-space-8);
+    }
+
+    .credit {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .credit h2 {
+      padding: 0 0 var(--alm-space-1);
+      text-align: left;
+    }
+
+    .credit-note {
+      grid-column: 1;
+    }
+
+    .credit-names {
+      column-gap: 20px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .credit-name .credit-word {
+      transition: none;
+    }
+  }
+}

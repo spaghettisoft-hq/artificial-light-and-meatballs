@@ -1,0 +1,78 @@
+@layer rooms {
+  .approve-twice input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--alm-accent-primary);
+  }
+
+  .approve-amount[data-asking] strong {
+    color: var(--alm-text-secondary);
+    animation: asking 1.4s ease-in-out infinite alternate;
+  }
+
+  .approve-amount {
+    display: grid;
+    margin-bottom: var(--alm-space-3);
+  }
+
+  .approve-amount strong.data {
+    color: var(--alm-text-primary);
+    font-weight: 500;
+    font-size: var(--alm-text-display);
+    letter-spacing: -0.03em;
+    line-height: 1.25;
+  }
+
+  .approve-amount[data-asking] strong.data {
+    font-family: var(--alm-font-display);
+    letter-spacing: -0.02em;
+    font-size: var(--alm-text-title);
+    line-height: 40px;
+  }
+
+  .approve-reason,
+  .approve-refused {
+    margin-bottom: var(--alm-space-3);
+    color: var(--alm-text-primary);
+  }
+
+  .approve-faces {
+    margin-bottom: var(--alm-space-2);
+  }
+
+  .approve-faces .button {
+    margin-inline-start: calc(-1 * var(--alm-space-3));
+  }
+
+  .approve-twice {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    min-height: var(--alm-control);
+    margin-bottom: var(--alm-space-2);
+    color: var(--alm-text-primary);
+  }
+
+  .approve-watch {
+    margin-top: var(--alm-space-3);
+  }
+
+  .approve-watch button {
+    min-height: var(--alm-control);
+    color: var(--alm-text-primary);
+    font-weight: 560;
+    text-decoration: underline;
+    text-decoration-color: var(--alm-border-strong);
+    text-underline-offset: 3px;
+  }
+
+  .dialog-decline {
+    margin-right: auto;
+  }
+
+  @keyframes asking {
+    from {
+      opacity: 0.45;
+    }
+  }
+}

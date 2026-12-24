@@ -1,0 +1,16 @@
+{
+  "name": "alm-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "ALM for Mac.",
+  "type": "module",
+  "scripts": {
+    "offline": "node scripts/offline-page.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

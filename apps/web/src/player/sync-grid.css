@@ -1,0 +1,80 @@
+@layer ui {
+  .alm-grid {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    gap: var(--alm-space-2, 8px) 2px;
+    background: var(--alm-bg-canvas, #000);
+  }
+
+  /* Two rows with their names have to fit the height of one picture. */
+  .alm-grid:is([data-count="3"], [data-count="4"]) {
+    grid-template-columns: repeat(2, calc((50cqw / var(--ratio, 1.7778) - var(--alm-control, 32px) - 4px) * var(--ratio, 1.7778)));
+    justify-content: center;
+  }
+
+  .alm-grid figure {
+    min-width: 0;
+  }
+
+  .alm-grid-picture {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    background: var(--alm-stage, #000);
+  }
+
+  .alm-grid figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--alm-control, 32px);
+  }
+
+  .alm-grid-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--alm-space-2, 8px);
+    min-height: var(--alm-control, 32px);
+    padding: 0 var(--alm-space-2, 8px);
+    color: var(--alm-text-secondary, #8fb0c4);
+  }
+
+  .alm-grid [data-picked] .alm-grid-pick {
+    color: var(--alm-text-primary, #fff);
+    font-weight: 600;
+  }
+
+  /* On a phone there is only room for the pictures, so the names lie on them. */
+  @container (max-width: 560px) {
+    .alm-grid.alm-grid {
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+    }
+
+    .alm-grid figure {
+      position: relative;
+    }
+
+    .alm-grid figcaption {
+      position: absolute;
+      inset: 0;
+      align-items: end;
+    }
+
+    .alm-grid-pick {
+      width: 100%;
+      height: 100%;
+      align-items: end;
+      padding: 0 6px 2px;
+      color: #fff;
+      text-shadow: 0 0 4px #000;
+    }
+  }
+
+  .alm-grid-pick svg {
+    color: var(--alm-accent-done, #3fbf8f);
+  }
+}

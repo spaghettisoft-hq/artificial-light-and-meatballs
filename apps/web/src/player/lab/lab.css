@@ -1,0 +1,35 @@
+#lab {
+  height: 100%;
+}
+
+.lab {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  height: 100%;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.lab :is(.alm-stage, .alm-strip-box, .alm-compare) {
+  background: var(--alm-stage);
+}
+
+.lab nav {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lab-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 12px;
+  overflow: auto;
+}
+
+.lab-card {
+  position: relative;
+}
+
+.lab-card[data-tall="true"] {
+  width: 240px;
+}

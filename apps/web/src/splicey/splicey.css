@@ -1,0 +1,425 @@
+@layer rooms {
+  /* He waits in the corner of every page. */
+  .splicey-mark {
+    position: fixed;
+    z-index: 31;
+    inset: auto calc(14px + env(safe-area-inset-right)) auto auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    color: inherit;
+    /* On top of the whole film, which is what the director points at. */
+    bottom: max(14px + env(safe-area-inset-bottom), var(--ground, 0px) + 10px, var(--corner, 0px) + 10px);
+    display: grid;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--alm-bg-raised) 86%, transparent);
+    box-shadow: var(--alm-shadow-raised);
+    transition: scale var(--fade);
+  }
+
+  /* A room that fills the window, such as the cards, has nothing beside it. Neither has a film or a talk on a phone's full screen. */
+  body:has(.rail[inert]) .splicey-mark,
+  body:has(:is(.alm-stage, .rehearsal)[data-full]) .splicey-mark {
+    display: none;
+  }
+
+  .splicey-mark:hover {
+    scale: 1.08;
+  }
+
+  .splicey-mark .splicey-self {
+    filter: none;
+  }
+
+  /* He sleeps with his eyes open. Something that moves for ever in the corner keeps the whole page drawing, and he blinks once when the director comes near. */
+  .splicey-mark .splicey-lids {
+    animation: none;
+  }
+
+  .splicey-mark:hover .splicey-lids {
+    animation: splicey-winks 260ms;
+  }
+
+  @keyframes splicey-winks {
+    50% {
+      transform: scaleY(0.08);
+    }
+  }
+
+  /* Over everything, also a sheet. Only he and the pen can be touched. */
+  .splicey {
+    position: fixed;
+    z-index: 70;
+    inset: 0;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    color: var(--alm-text-primary);
+    font: 400 var(--alm-text-body) / 1.45 var(--alm-font-sans);
+    text-align: left;
+    cursor: auto;
+    pointer-events: none;
+  }
+
+  .splicey-ink {
+    position: absolute;
+    inset: 0;
+  }
+
+  .splicey[data-pen] .splicey-ink {
+    pointer-events: auto;
+  }
+
+  /* Asked, and not answered yet. */
+  .splicey-ink[data-sent] {
+    opacity: 0.45;
+    transition: opacity var(--fade);
+  }
+
+  /* As thick on every window. */
+  .splicey .ink-edge {
+    stroke-width: calc(6px * var(--px));
+  }
+
+  .splicey .ink-line {
+    stroke-width: calc(3.6px * var(--px));
+  }
+
+  .splicey .ink circle {
+    r: calc(11px * var(--px));
+    stroke-width: calc(2px * var(--px));
+  }
+
+  .splicey .ink text {
+    font-size: calc(13px * var(--px));
+  }
+
+  /* What he talks about. */
+  .splicey-lit i {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 10px;
+    outline: 3px solid var(--alm-art-pasta);
+    outline-offset: 3px;
+    box-shadow: 0 0 26px 4px color-mix(in srgb, var(--alm-art-pasta) 45%, transparent);
+    animation: splicey-lights 900ms ease-in-out 3 alternate;
+  }
+
+  @keyframes splicey-lights {
+    from {
+      opacity: 0.25;
+    }
+  }
+
+  .splicey-stand {
+    --drop: 14px;
+    position: absolute;
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: max(14px + env(safe-area-inset-bottom), var(--ground, 0px) + 10px, var(--corner, 0px) + 10px);
+    display: flex;
+    flex-direction: row-reverse;
+    gap: var(--alm-space-3);
+    align-items: flex-end;
+    animation: splicey-in 150ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  }
+
+  /* While he holds the key, the pen goes over anything, and over him. */
+  .splicey:not([data-held]) :is(.splicey-self, .splicey-bubble) {
+    pointer-events: auto;
+  }
+
+  .splicey[data-corner$="left"] .splicey-stand {
+    right: auto;
+    left: calc(var(--alm-rail) + 14px + env(safe-area-inset-left));
+    flex-direction: row;
+  }
+
+  .splicey[data-corner^="top"] .splicey-stand {
+    --drop: -14px;
+    top: calc(var(--alm-topbar) + 10px + env(safe-area-inset-top));
+    bottom: auto;
+    align-items: flex-start;
+  }
+
+  /* He is there with the first frame, and only then he moves. */
+  @keyframes splicey-in {
+    from {
+      transform: translateY(var(--drop)) scale(0.86);
+    }
+  }
+
+  .splicey-self {
+    flex: none;
+    /* His projector points to the page, wherever he stands. */
+    --face: -1;
+    scale: var(--face) 1;
+    transform-origin: 50% 90%;
+    filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--alm-stage) 40%, transparent));
+  }
+
+  .splicey[data-corner$="left"] .splicey-self {
+    --face: 1;
+  }
+
+  .splicey-self svg {
+    display: block;
+    overflow: visible;
+  }
+
+  .splicey-pupil {
+    transform: translate(calc(var(--face) * var(--look-x, 0) * var(--far)), calc(var(--look-y, 0) * var(--far)));
+    transition: transform 70ms linear;
+  }
+
+  .splicey-lids {
+    animation: splicey-blinks 5.2s infinite;
+  }
+
+  .splicey-self[data-mood="listening"],
+  .splicey-self[data-mood="looking"] {
+    transform: scale(calc(1 + 0.07 * var(--level, 0)));
+    transition: transform 90ms linear;
+  }
+
+  .splicey-self[data-mood="thinking"] .splicey-pupil {
+    animation: splicey-ponders 2.6s ease-in-out infinite;
+  }
+
+  .splicey-self[data-mood="working"] {
+    animation: splicey-works 0.5s ease-in-out infinite alternate;
+  }
+
+  .splicey-self[data-mood="working"] .splicey-reel {
+    animation: alm-spin 1.6s linear infinite;
+  }
+
+  .splicey-self[data-mood="working"] .splicey-pupil {
+    animation: splicey-rolls 1.6s linear infinite;
+  }
+
+  .splicey-self[data-mood="done"] {
+    animation: splicey-hops 420ms ease-out;
+  }
+
+  .splicey-self[data-mood="lost"] {
+    transform: rotate(-5deg);
+    transition: transform var(--fade);
+  }
+
+  @keyframes splicey-blinks {
+    0%,
+    94%,
+    100% {
+      transform: none;
+    }
+
+    97% {
+      transform: scaleY(0.08);
+    }
+  }
+
+  @keyframes splicey-ponders {
+    0%,
+    100% {
+      transform: translate(calc(-0.7 * var(--far)), calc(-0.8 * var(--far)));
+    }
+
+    50% {
+      transform: translate(calc(0.7 * var(--far)), calc(-0.8 * var(--far)));
+    }
+  }
+
+  @keyframes splicey-rolls {
+    from {
+      transform: rotate(0deg) translateX(var(--far)) rotate(0deg);
+    }
+
+    to {
+      transform: rotate(360deg) translateX(var(--far)) rotate(-360deg);
+    }
+  }
+
+  @keyframes splicey-works {
+    to {
+      transform: translateY(-2px) rotate(1.5deg);
+    }
+  }
+
+  @keyframes splicey-hops {
+    40% {
+      transform: translateY(-12px) scale(1.03, 0.98);
+    }
+  }
+
+  .splicey-bubble {
+    position: relative;
+    display: grid;
+    gap: var(--alm-space-3);
+    box-sizing: border-box;
+    width: 348px;
+    max-height: min(60vh, 460px);
+    padding: var(--alm-space-3) var(--alm-space-3) var(--alm-space-3) var(--alm-space-4);
+    overflow: auto;
+    border: 1px solid var(--alm-border-strong);
+    border-radius: 18px;
+    background: var(--alm-bg-raised);
+    box-shadow: var(--alm-shadow-float);
+    overflow-wrap: break-word;
+  }
+
+  .splicey-bubble p {
+    margin: 0;
+  }
+
+  .splicey-says:empty {
+    display: none;
+  }
+
+  .splicey-says > p {
+    font-size: 15px;
+    white-space: pre-line;
+  }
+
+  .splicey-says > .splicey-doing {
+    color: var(--alm-text-secondary);
+  }
+
+  .splicey-asked {
+    color: var(--alm-text-secondary);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .splicey-heard {
+    display: grid;
+    gap: var(--alm-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .splicey-heard b {
+    display: inline-grid;
+    min-width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--alm-guide);
+    color: var(--alm-stage-ink);
+    font: 700 12px / 1 var(--alm-font-display);
+  }
+
+  .splicey-ask {
+    --talk-size: 36px;
+    display: flex;
+    gap: var(--alm-space-1);
+    align-items: center;
+  }
+
+  .splicey-ask .inline-text {
+    flex: 1;
+    min-width: 0;
+    max-height: 120px;
+    margin-inline: var(--alm-space-2);
+  }
+
+  .splicey-offers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .splicey-offers[data-pictures] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .splicey-offers button {
+    display: grid;
+    gap: var(--alm-space-1);
+    width: 100%;
+    min-height: var(--alm-control);
+    padding: 6px 12px;
+    align-content: center;
+    border-radius: var(--alm-radius-sm);
+    background: var(--alm-bg-hover);
+    color: inherit;
+    font: inherit;
+    font-weight: 540;
+    text-align: center;
+    transition: background-color var(--fade);
+  }
+
+  .splicey-offers[data-pictures] button {
+    padding: 4px 4px 6px;
+  }
+
+  .splicey-offers button:hover {
+    background: var(--alm-accent-primary-soft);
+  }
+
+  .splicey-offers img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+
+  @media (max-width: 640px) {
+    .splicey-mark {
+      bottom: max(70px + env(safe-area-inset-bottom), var(--ground, 0px) + 10px, var(--corner, 0px) + 10px);
+    }
+
+    .splicey .splicey-stand,
+    .splicey[data-corner$="left"] .splicey-stand {
+      right: 10px;
+      left: 10px;
+      flex-direction: column;
+      gap: var(--alm-space-1);
+      align-items: flex-end;
+    }
+
+    .splicey[data-corner^="bottom"] .splicey-stand {
+      bottom: max(70px + env(safe-area-inset-bottom), var(--ground, 0px) + 10px, var(--corner, 0px) + 10px);
+    }
+
+    .splicey-stand .splicey-self svg {
+      width: 78px;
+    }
+
+    .splicey-bubble {
+      width: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .splicey-stand,
+    .splicey-lit i,
+    .splicey-lids,
+    .splicey-mark:hover .splicey-lids,
+    .splicey .splicey-self,
+    .splicey .splicey-self :is(.splicey-pupil, .splicey-reel) {
+      animation: none;
+    }
+  }
+}

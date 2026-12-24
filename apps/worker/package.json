@@ -1,0 +1,21 @@
+{
+  "name": "alm-worker",
+  "private": true,
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "Claims jobs from the ALM API and does the heavy lifting.",
+  "type": "module",
+  "scripts": {
+    "start": "node --import ./src/resolve.ts src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p ../../engines/cut/page/tsconfig.json",
+    "test": "node --import ./src/resolve.ts --test --test-timeout=900000 \"test/*.test.ts\" \"../../engines/test/*.test.ts\"",
+    "test:ci": "node --import ./src/resolve.ts --test --test-concurrency=2 --test-timeout=900000 \"test/*.test.ts\" \"../../engines/test/*.test.ts\""
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

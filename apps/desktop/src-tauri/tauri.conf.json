@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Artificial Light and Meatballs",
+  "mainBinaryName": "alm",
+  "version": "0.0.0",
+  "identifier": "com.spaghettisoft.alm",
+  "build": {
+    "beforeBuildCommand": "npm run offline",
+    "frontendDist": "offline"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "Video",
+    "copyright": "Spaghettisoft, LLC",
+    "icon": ["../../../brand/icons/ALM.icns", "../../web/public/icons/icon-128.png"],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "entitlements": "entitlements.plist"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  }
+}

@@ -1,0 +1,379 @@
+{
+  "description": "Nothing but words. Each line is a card. Lengths come from 2.6 words per second, one second minimum. Entities arrive out of order, one beat is deleted, and a scene from another project is ignored.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "line": "Send the invitations.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 12,
+        "alternates": [],
+        "speaker": "Director"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Send the invitations",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "The assignment",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0V",
+        "line": "The International Department of Interpersonal Outreach and Togetherness Services.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 6,
+        "alternates": [],
+        "speaker": "Narrator"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "Few people know it exists.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "Narrator"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000009",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0G",
+        "line": "This line was deleted.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": true,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000003",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a2",
+        "title": "The tree",
+        "status": "open",
+        "action": "A tree in the park. Nobody speaks.",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000008",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000002",
+      "rev": 1,
+      "data": {
+        "order": "a0V",
+        "title": "Another film",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000008",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000002",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000008",
+        "order": "a0",
+        "line": "Not in this film.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 225,
+    "segments": [
+      {
+        "id": "words/01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 53,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Narrator",
+            "line": "Few people know it exists."
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 53,
+        "frames": 84,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Narrator",
+            "line": "The International Department of Interpersonal Outreach and Togetherness Services."
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 137,
+        "frames": 40,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Director",
+            "line": "Send the invitations."
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000200000003",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 177,
+        "frames": 48,
+        "picture": {
+          "type": "card",
+          "template": "scene",
+          "text": {
+            "title": "The tree",
+            "action": "A tree in the park. Nobody speaks."
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [],
+    "tracks": [],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 47,
+        "text": "Few people know it exists.",
+        "speaker": "Narrator"
+      },
+      {
+        "at": 53,
+        "frames": 60,
+        "text": "The International Department of Interpersonal Outreach and",
+        "speaker": "Narrator"
+      },
+      {
+        "at": 113,
+        "frames": 24,
+        "text": "Togetherness Services.",
+        "speaker": "Narrator"
+      },
+      {
+        "at": 149,
+        "frames": 28,
+        "text": "Send the invitations.",
+        "speaker": "Director"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "The assignment",
+        "status": "open",
+        "at": 0,
+        "frames": 137,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Send the invitations",
+        "status": "open",
+        "at": 137,
+        "frames": 40,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000003",
+        "number": 3,
+        "title": "The tree",
+        "status": "open",
+        "at": 177,
+        "frames": 48,
+        "tail": 48
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 47,
+        "gap": 0,
+        "line": "Few people know it exists.",
+        "speaker": "Narrator"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 53,
+        "frames": 84,
+        "gap": 6,
+        "line": "The International Department of Interpersonal Outreach and Togetherness Services.",
+        "speaker": "Narrator"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 149,
+        "frames": 28,
+        "gap": 12,
+        "line": "Send the invitations.",
+        "speaker": "Director"
+      }
+    ],
+    "shots": [],
+    "media": {}
+  }
+}

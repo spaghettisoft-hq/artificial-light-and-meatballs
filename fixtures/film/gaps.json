@@ -1,0 +1,516 @@
+{
+  "description": "Gaps hold the picture before them, never the one after. The first gap in a scene shows its own picture. A gap keeps the sound of the take it extends.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Punchline",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Next",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "Setup",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 24,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "Punchline",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 36,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a2",
+        "line": "Tag",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 12
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000004",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "line": "New scene",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 10,
+        "alternates": [],
+        "frameAssetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000001",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000001"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000001",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "number": 1,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "25abcc7ffc650e03db2a2b3290c08ce8a009e00243eeb41ca2a49f7161450827",
+        "name": "next.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1280,
+        "height": 720
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "0f1219068d76bb9fe8a2935b1f7032d334eb0cae477be565d6fe56906482e852",
+        "name": "setup.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "515b10ada429c887800f0d0cbfc9ac7c7893a5b3c4143542ef26e9cf13ce6840"
+        },
+        "frames": 50,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "durationMs": 2083
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 154,
+    "segments": [
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001/wait",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover",
+          "hold": true
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 24,
+        "frames": 50,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001/hold",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 74,
+        "frames": 10,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 49,
+          "fit": "cover",
+          "hold": true
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 84,
+        "frames": 24,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "line": "Punchline"
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 108,
+        "frames": 12,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "line": "Tag"
+          }
+        }
+      },
+      {
+        "id": "frame/01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 120,
+        "frames": 34,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 34
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "at": 24,
+        "frames": 50,
+        "in": 0,
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "picture",
+        "role": "dialogue",
+        "name": "Takes",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 24,
+        "frames": 50
+      }
+    ],
+    "captions": [
+      {
+        "at": 24,
+        "frames": 24,
+        "text": "Setup"
+      },
+      {
+        "at": 84,
+        "frames": 24,
+        "text": "Punchline"
+      },
+      {
+        "at": 108,
+        "frames": 12,
+        "text": "Tag"
+      },
+      {
+        "at": 130,
+        "frames": 24,
+        "text": "New scene"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Punchline",
+        "status": "open",
+        "at": 0,
+        "frames": 120,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Next",
+        "status": "open",
+        "at": 120,
+        "frames": 34,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 24,
+        "frames": 24,
+        "gap": 24,
+        "line": "Setup"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 84,
+        "frames": 24,
+        "gap": 36,
+        "line": "Punchline"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 108,
+        "frames": 12,
+        "gap": 0,
+        "line": "Tag"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 130,
+        "frames": 24,
+        "gap": 10,
+        "line": "New scene"
+      }
+    ],
+    "shots": [
+      {
+        "id": "01900000-0000-7000-8000-000400000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 24,
+        "frames": 24,
+        "takeId": "01900000-0000-7000-8000-000500000001"
+      }
+    ],
+    "media": {
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "0f1219068d76bb9fe8a2935b1f7032d334eb0cae477be565d6fe56906482e852",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 50,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "peaks": "515b10ada429c887800f0d0cbfc9ac7c7893a5b3c4143542ef26e9cf13ce6840"
+      },
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "25abcc7ffc650e03db2a2b3290c08ce8a009e00243eeb41ca2a49f7161450827",
+        "mime": "image/png",
+        "media": "image",
+        "width": 1280,
+        "height": 720
+      }
+    }
+  }
+}

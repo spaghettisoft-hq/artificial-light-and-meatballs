@@ -1,0 +1,507 @@
+{
+  "approval": {
+    "basis": "",
+    "capCenticredits": 1,
+    "expiresAt": "2026-12-22T10:00:00Z",
+    "provider": "p",
+    "reason": "",
+    "reservedCenticredits": 0,
+    "shotIds": [],
+    "spentCenticredits": 0,
+    "status": "approved"
+  },
+  "asset": {
+    "bytes": 1,
+    "derived": {
+      "poster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "media": "image",
+    "mime": "image/png",
+    "name": "",
+    "origin": "upload",
+    "rights": "cleared",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "silentOnly": false,
+    "tags": [],
+    "workspace": "studio"
+  },
+  "beat": {
+    "action": "",
+    "advance": {
+      "frames": 3,
+      "type": "frames"
+    },
+    "alternates": [
+      {
+        "author": {
+          "name": "scout",
+          "type": "agent"
+        },
+        "id": "a",
+        "text": ""
+      }
+    ],
+    "gapFrames": 0,
+    "line": "",
+    "move": {
+      "from": {
+        "h": 1.0,
+        "w": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "to": {
+        "h": 1.0,
+        "w": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      }
+    },
+    "order": "a0",
+    "sceneId": "0197a000-0000-7000-8000-000000000001"
+  },
+  "brand": {
+    "bannedWords": [],
+    "claims": [],
+    "colors": [
+      {
+        "hex": "#f00",
+        "name": "Red"
+      }
+    ],
+    "endCards": [
+      {
+        "assetId": "0197a000-0000-7000-8000-000000000001"
+      },
+      {
+        "text": "Bye"
+      }
+    ],
+    "fonts": [],
+    "logoAssetIds": [],
+    "lookAssetIds": [
+      "0197a000-0000-7000-8000-000000000001"
+    ],
+    "name": "",
+    "productAssetIds": [
+      "0197a000-0000-7000-8000-000000000001"
+    ],
+    "sonicAssetIds": [],
+    "version": 1,
+    "voice": "",
+    "tone": {
+      "rating": "R",
+      "swearing": "bleeped",
+      "never": [
+        "Smoking"
+      ]
+    },
+    "intro": {
+      "assetId": "0197a000-0000-7000-8000-000000000001"
+    },
+    "outro": {
+      "text": "Bye"
+    }
+  },
+  "character": {
+    "colors": [
+      {
+        "hex": "#fff",
+        "name": "Skin"
+      }
+    ],
+    "description": "",
+    "likeness": "fictional",
+    "mannerisms": "",
+    "name": "",
+    "notes": [
+      {
+        "at": "2026-12-22T10:00:00Z",
+        "author": {
+          "name": "scout",
+          "type": "agent"
+        },
+        "id": "n",
+        "text": ""
+      }
+    ],
+    "outfits": [
+      {
+        "id": "o",
+        "name": "",
+        "words": ""
+      }
+    ],
+    "productionVoice": {
+      "direction": "",
+      "model": "m",
+      "params": {},
+      "provider": "p",
+      "voiceId": "v"
+    },
+    "proposals": [
+      {
+        "author": {
+          "name": "scout",
+          "type": "agent"
+        },
+        "field": "mood",
+        "id": "q",
+        "text": ""
+      }
+    ],
+    "recipes": [
+      {
+        "id": "r",
+        "model": "m",
+        "params": {},
+        "provider": "p",
+        "referenceAssetIds": [],
+        "words": ""
+      }
+    ],
+    "referenceAssetIds": [],
+    "sayAs": [
+      {
+        "as": "PER-see",
+        "word": "Percy"
+      }
+    ],
+    "sheet": [
+      {
+        "candidateIds": [],
+        "id": "p",
+        "place": "front"
+      }
+    ],
+    "voice": {
+      "engine": "scratch",
+      "speed": 1.0,
+      "voiceId": "v"
+    },
+    "wardrobe": "",
+    "stage": "mockup",
+    "role": "main",
+    "mockups": [
+      {
+        "assetId": "0197a000-0000-7000-8000-000000000001",
+        "description": "",
+        "wardrobe": "",
+        "note": {
+          "any": 1
+        }
+      }
+    ],
+    "looks": [
+      {
+        "id": "l",
+        "name": "",
+        "sheet": [
+          {
+            "id": "q",
+            "place": "front",
+            "candidateIds": []
+          }
+        ],
+        "colors": [
+          {
+            "name": "Skin",
+            "hex": "#fff"
+          }
+        ],
+        "outfits": [
+          {
+            "id": "o2",
+            "name": "",
+            "words": ""
+          }
+        ],
+        "recipes": [
+          {
+            "id": "r2",
+            "provider": "p",
+            "model": "m",
+            "words": "",
+            "params": {},
+            "referenceAssetIds": []
+          }
+        ]
+      }
+    ]
+  },
+  "cut": {
+    "basis": {},
+    "captions": [
+      {
+        "at": 0,
+        "frames": 1,
+        "id": "c",
+        "text": ""
+      }
+    ],
+    "format": {
+      "fps": 24,
+      "height": 1,
+      "width": 1
+    },
+    "look": {
+      "accent": "#B73F16",
+      "ground": "#FFF2DF",
+      "head": {
+        "assetId": "0197a000-0000-7000-8000-000000000001",
+        "family": "Anton"
+      },
+      "ink": "#241F1D"
+    },
+    "mix": {
+      "duckDb": -12.0,
+      "scores": [
+        {
+          "assetId": "0197a000-0000-7000-8000-000000000002",
+          "id": "s",
+          "name": "",
+          "rights": "cleared"
+        }
+      ],
+      "stops": [
+        {
+          "at": 0,
+          "frames": 1
+        }
+      ],
+      "targetLufs": -16.0,
+      "tracks": [
+        {
+          "clips": [
+            {
+              "assetId": "0197a000-0000-7000-8000-000000000002",
+              "at": 0,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "frames": 24,
+              "gainDb": 0.0,
+              "in": 0
+            },
+            {
+              "assetId": "0197a000-0000-7000-8000-000000000002",
+              "at": 24,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "frames": 24,
+              "gainDb": 0.0,
+              "in": 0
+            }
+          ],
+          "gainDb": 0.0,
+          "id": "t",
+          "muted": false,
+          "name": "",
+          "role": "music",
+          "solo": false
+        }
+      ]
+    },
+    "name": "",
+    "number": 1,
+    "sections": [
+      {
+        "assetId": "0197a000-0000-7000-8000-000000000001",
+        "fit": "cover",
+        "focus": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "frames": 24,
+        "id": "a",
+        "in": 0,
+        "muted": false,
+        "type": "clip"
+      },
+      {
+        "assetId": "0197a000-0000-7000-8000-000000000001",
+        "frames": 24,
+        "id": "b",
+        "move": {
+          "from": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "to": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "type": "still"
+      },
+      {
+        "frames": 24,
+        "id": "c",
+        "template": "end",
+        "text": {},
+        "type": "card"
+      }
+    ],
+    "signs": [
+      {
+        "at": 0,
+        "frames": 1,
+        "id": "s",
+        "template": "clock",
+        "text": {}
+      }
+    ],
+    "soundCheck": {
+      "at": "2026-12-22T10:00:00Z"
+    },
+    "status": "draft"
+  },
+  "job": {
+    "attempt": 1,
+    "input": {},
+    "paid": {
+      "model": "m",
+      "provider": "p",
+      "quoteCenticredits": 1,
+      "reservedCenticredits": 0,
+      "state": "quoted"
+    },
+    "progress": {
+      "fraction": 0.5
+    },
+    "status": "running",
+    "type": "quote"
+  },
+  "note": {
+    "body": "",
+    "source": "owner",
+    "state": "draft",
+    "target": {
+      "region": {
+        "h": 1.0,
+        "w": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      }
+    }
+  },
+  "pitch": {
+    "lines": [
+      {
+        "id": "a",
+        "kept": true,
+        "text": ""
+      }
+    ],
+    "premise": "",
+    "round": 1,
+    "scenes": [
+      {
+        "camera": "",
+        "lines": [
+          "a"
+        ],
+        "title": ""
+      }
+    ],
+    "status": "ready",
+    "title": "",
+    "why": "",
+    "writer": {
+      "model": "m",
+      "vendor": "v"
+    }
+  },
+  "project": {
+    "archived": false,
+    "aspect": "16:9",
+    "fps": 24,
+    "stage": "idea",
+    "title": "",
+    "type": "commercial",
+    "workspace": "studio",
+    "casting": [
+      {
+        "role": "host",
+        "characterId": "0197a000-0000-7000-8000-000000000001"
+      }
+    ]
+  },
+  "reference": {
+    "borrow": "",
+    "title": ""
+  },
+  "scene": {
+    "action": "",
+    "bookend": {
+      "assetId": "0197a000-0000-7000-8000-000000000001"
+    },
+    "order": "a0",
+    "sound": "",
+    "source": {
+      "cutId": "0197a000-0000-7000-8000-000000000001",
+      "end": 1,
+      "start": 0
+    },
+    "status": "open",
+    "title": ""
+  },
+  "set": {
+    "category": "location",
+    "description": "",
+    "emptyAssetId": "0197a000-0000-7000-8000-000000000001",
+    "name": "",
+    "notes": "",
+    "referenceAssetIds": []
+  },
+  "shot": {
+    "beatIds": [
+      "0197a000-0000-7000-8000-000000000001"
+    ],
+    "camera": "",
+    "characterIds": [],
+    "frames": 24,
+    "order": "a0",
+    "params": {},
+    "prompt": "",
+    "sceneId": "0197a000-0000-7000-8000-000000000001",
+    "title": ""
+  },
+  "take": {
+    "number": 1,
+    "recipe": {
+      "lines": [
+        {
+          "beatId": "0197a000-0000-7000-8000-000000000001",
+          "text": "Ten."
+        }
+      ],
+      "model": "m",
+      "params": {
+        "any": {
+          "thing": 1
+        }
+      },
+      "prompt": "",
+      "provider": "codex",
+      "referenceAssetIds": [
+        "0197a000-0000-7000-8000-000000000001"
+      ]
+    },
+    "shotId": "0197a000-0000-7000-8000-000000000001",
+    "status": "ready"
+  },
+  "campaign": {
+    "name": "",
+    "productId": "0197a000-0000-7000-8000-000000000001",
+    "tone": {
+      "rating": "PG-13"
+    },
+    "outro": {
+      "text": "Bye"
+    }
+  }
+}

@@ -1,0 +1,184 @@
+@layer rooms {
+  /* Nothing but the film. It is dark in every theme. */
+  .screening {
+    position: fixed;
+    z-index: 60;
+    inset: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding-bottom: var(--keyboard, 0px);
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+    cursor: none;
+    animation: lights-down 700ms ease both;
+    --alm-text-primary: var(--alm-stage-ink);
+    --alm-text-secondary: var(--alm-stage-dim);
+    --alm-text-muted: var(--alm-stage-dim);
+    --alm-bg-canvas: var(--alm-stage);
+    --alm-bg-hover: var(--alm-stage-raised);
+  }
+
+  .screening[data-asking] {
+    cursor: auto;
+  }
+
+  @keyframes lights-down {
+    from {
+      background: transparent;
+    }
+  }
+
+  .screening-room {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    container-type: size;
+  }
+
+  .screening-picture {
+    position: relative;
+    width: min(100cqw, 100cqh * var(--ratio));
+    aspect-ratio: var(--ratio);
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  .screening-ask {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: center;
+    padding: var(--alm-space-4) max(var(--alm-space-4), env(safe-area-inset-right)) max(var(--alm-space-3), env(safe-area-inset-bottom))
+      max(var(--alm-space-4), env(safe-area-inset-left));
+    animation: rise var(--glide);
+  }
+
+  .screening-faces {
+    display: flex;
+    justify-content: center;
+    width: min(620px, 100%);
+  }
+
+  .screening-faces button {
+    display: grid;
+    flex: 1;
+    gap: var(--alm-space-1);
+    justify-items: center;
+    max-width: 124px;
+    padding: var(--alm-space-2) var(--alm-space-1);
+    border-radius: var(--alm-radius-md);
+    font-weight: 560;
+    transition: transform var(--snap);
+  }
+
+  .screening-faces .alm-art {
+    width: min(84px, 100%);
+  }
+
+  .screening-faces button:active {
+    transform: scale(0.92);
+  }
+
+  @media (hover: hover) {
+    .screening-faces button:hover {
+      background: var(--alm-stage-raised);
+    }
+  }
+
+  .screening-words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
+    gap: var(--alm-space-3);
+    align-items: center;
+    width: min(620px, 100%);
+    font-size: var(--alm-text-lead);
+  }
+
+  .screening-words .inline-text {
+    padding: 9px var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    background: var(--alm-stage-raised);
+  }
+
+  .screening-end {
+    display: flex;
+    gap: var(--alm-space-4);
+  }
+
+  .screening-left {
+    position: absolute;
+    bottom: calc(var(--alm-space-5) + env(safe-area-inset-bottom));
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    justify-self: center;
+    padding: var(--alm-space-2) var(--alm-space-5) var(--alm-space-2) var(--alm-space-3);
+    border-radius: var(--alm-radius-lg);
+    background: var(--alm-stage-raised);
+    font-size: var(--alm-text-lead);
+    pointer-events: none;
+    animation:
+      rise var(--glide),
+      lights-up 300ms ease 1100ms forwards;
+  }
+
+  /* The faces are where it would be. */
+  .screening[data-asking] .screening-left {
+    top: calc(var(--alm-space-5) + env(safe-area-inset-top));
+    bottom: auto;
+    align-self: start;
+  }
+
+  @keyframes lights-up {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .screening-words {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 110px);
+    }
+
+    .screening-words .button {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* A phone on its side has no room below the picture. */
+  @media (max-height: 500px) {
+    .screening[data-asking] {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr) min(360px, 46vw);
+    }
+
+    .screening-ask {
+      align-content: center;
+      gap: var(--alm-space-1);
+      padding-block: 0;
+    }
+
+    .screening-faces button {
+      padding-block: 0;
+      font-size: var(--alm-text-small);
+      white-space: nowrap;
+    }
+
+    .screening-faces .alm-art {
+      width: 44px;
+    }
+
+    .screening-words {
+      grid-template-columns: minmax(0, 1fr) 96px auto;
+      gap: var(--alm-space-2);
+      font-size: var(--alm-text-body);
+    }
+
+    /* The keyboard leaves a strip. His words take it. */
+    :root[data-keyboard] .screening[data-asking] {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    }
+
+    :root[data-keyboard] :is(.screening-room, .screening-faces, .screening-end) {
+      display: none;
+    }
+  }
+}

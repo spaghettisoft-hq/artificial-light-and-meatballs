@@ -1,0 +1,100 @@
+@layer rooms {
+  .talk {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .crew-empty {
+    align-self: end;
+    padding: var(--alm-space-5);
+    color: var(--alm-text-secondary);
+    line-height: 1.6;
+  }
+
+  .talk-log {
+    display: grid;
+    gap: var(--alm-space-6);
+    align-content: start;
+    padding: var(--alm-space-4) var(--alm-space-5) var(--alm-space-6);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  .turn {
+    display: grid;
+    gap: var(--alm-space-1);
+    justify-items: start;
+  }
+
+  .turn-asked {
+    color: var(--alm-text-secondary);
+  }
+
+  .turn-reply {
+    line-height: 1.5;
+    animation: room-in 180ms linear;
+  }
+
+  .turn-changed {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-top: var(--alm-space-1);
+  }
+
+  .turn-changed ul {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    color: var(--alm-text-secondary);
+  }
+
+  .turn-changed a {
+    display: inline-flex;
+    gap: var(--alm-space-2);
+    align-items: baseline;
+    color: var(--alm-accent-primary-ink);
+  }
+
+  .turn-changed a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .turn-changed a .data {
+    flex: none;
+    color: var(--alm-text-muted);
+  }
+
+  .turn-changed .button {
+    flex: none;
+    margin-right: calc(-1 * var(--alm-space-3));
+  }
+
+  .turn-changed[data-undone] ul {
+    text-decoration: line-through;
+    opacity: 0.6;
+  }
+
+  .turn-undone {
+    flex: none;
+    color: var(--alm-text-muted);
+  }
+
+  .crew-ask .inline-text {
+    grid-template-columns: 1fr;
+  }
+
+  .crew-ask {
+    padding: var(--alm-space-4) var(--alm-space-5) calc(var(--alm-space-5) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--alm-border-hairline);
+    font-size: var(--alm-text-lead);
+    line-height: 1.45;
+  }
+}

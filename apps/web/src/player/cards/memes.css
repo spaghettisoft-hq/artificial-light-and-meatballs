@@ -1,0 +1,159 @@
+/* Words that make a picture funny. They size themselves in fit.ts, so CSS only says how much room there is. */
+
+.alm-card[data-template="ground"][data-image] {
+  background-image: none;
+}
+.alm-ground {
+  position: absolute;
+  inset: 0;
+  background: var(--card-image) no-repeat;
+}
+
+.alm-meme {
+  position: absolute;
+  inset: 0;
+}
+.alm-meme-words {
+  /* A long word makes the letters smaller, and never its box larger. */
+  min-width: 0;
+  font-size: calc(var(--size, 6) * 1cqmin);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+}
+.alm-meme-words[data-long] {
+  overflow-wrap: anywhere;
+}
+
+/* These percentages work like background-position: at 100 the far edge meets the frame, and never crosses it. */
+.alm-meme-words[data-moves] {
+  position: absolute;
+  top: calc(var(--y) * 1%);
+  left: calc(var(--x) * 1%);
+  width: max-content;
+  translate: calc(var(--x) * -1%) calc(var(--y) * -1%);
+}
+
+/* White with a black edge reads on snow and on soot. The edge is drawn first, so it never eats into a letter. */
+.alm-meme-over .alm-meme-words {
+  max-width: 100cqw;
+  max-height: 41cqh;
+  padding: 3cqmin 4cqmin;
+  color: #fff;
+  font-family: "Bebas Neue", Impact, sans-serif;
+  line-height: 0.95;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.13em #000;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+}
+
+.alm-meme-line .alm-meme-words {
+  max-width: 88cqw;
+  max-height: 46cqh;
+  padding: 0.35em 0.7em 0.4em;
+  background: rgb(0 0 0 / 0.78);
+  color: #fff;
+  font-weight: 520;
+  line-height: 1.28;
+}
+
+.alm-meme-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  align-items: end;
+  /* A hair over the picture, so no line of black shows between them. */
+  height: calc(var(--from) * 100cqh + 0.2cqh);
+  background: #fff;
+}
+.alm-meme-below {
+  position: absolute;
+  inset: calc(var(--to) * 100cqh - 0.2cqh) 0 0;
+  background: #fff;
+}
+.alm-meme-bar .alm-meme-words {
+  max-height: calc(var(--from) * 100cqh);
+  padding: 3.6cqmin 5cqmin;
+  color: #0c0c0d;
+  font-weight: 620;
+  line-height: 1.16;
+  letter-spacing: -0.012em;
+  text-align: start;
+  text-wrap: pretty;
+}
+
+.alm-meme-page {
+  display: grid;
+  place-items: center;
+}
+.alm-meme-page > .alm-meme-words {
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+.alm-meme-open {
+  background: #000;
+}
+.alm-meme-open .alm-meme-words {
+  padding: 8cqmin 11cqmin;
+  color: #f6f4ef;
+  font-family: "Hubot Sans", system-ui, sans-serif;
+  font-weight: 560;
+  line-height: 1.16;
+  letter-spacing: -0.018em;
+}
+.alm-meme-poster {
+  background: #f04e23;
+  justify-items: start;
+}
+.alm-meme-poster .alm-meme-words {
+  padding: 7cqmin 7cqmin 5cqmin;
+  color: #fff6e6;
+  font-family: "Bebas Neue", Impact, sans-serif;
+  line-height: 0.88;
+  text-align: start;
+  text-transform: uppercase;
+  text-wrap: wrap;
+}
+.alm-meme-note {
+  background: #f3efe6;
+}
+.alm-meme-note .alm-meme-words {
+  padding: 12cqmin 17cqmin;
+  color: #1b1a17;
+  font-weight: 480;
+  line-height: 1.38;
+  text-align: start;
+  text-wrap: pretty;
+}
+.alm-meme-sign {
+  background: #f7c51e;
+  color: #111;
+}
+.alm-meme-board {
+  position: absolute;
+  inset: 5cqmin;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: center;
+  border: 1.4cqmin solid #111;
+  border-radius: 3cqmin;
+  overflow: hidden;
+}
+.alm-meme-board [data-slot="head"] {
+  max-height: 26cqh;
+  padding: 2.4cqmin 5cqmin 1.6cqmin;
+  background: #111;
+  color: #f7c51e;
+  font-family: "Bebas Neue", Impact, sans-serif;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.alm-meme-board [data-slot="words"] {
+  max-height: 100%;
+  padding: 3cqmin 6cqmin;
+  font-family: "Hubot Sans", system-ui, sans-serif;
+  font-weight: 720;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+}

@@ -1,0 +1,79 @@
+[tools]
+node = "24.18.1"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.2"
+"aqua:gitleaks/gitleaks" = "8.30.1"
+
+[tasks.check-fast]
+description = "Formatting, lints and unit tests for Rust and the web app, and nothing private in the files. Run it before every commit"
+depends = ["hygiene", "rust-fast", "web-fast", "worker-fast"]
+
+[tasks.check]
+description = "Everything: check-fast, the server against a real Postgres, dependencies and the web build"
+depends = ["check-fast"]
+run = [
+	"node scripts/throwaway-postgres.mjs cargo test --locked --package alm-api --test it",
+	"node --test scripts/*.test.mjs",
+	"npm --prefix apps/worker test",
+	"cargo deny --log-level error check",
+	"npm --prefix apps/web run build",
+]
+
+[tasks.check-desktop]
+description = "The Mac app: formatting, lints, tests and dependencies. Run it when you change apps/desktop"
+depends = ["web-packages"]
+dir = "apps/desktop/src-tauri"
+run = [
+	"node ../scripts/offline-page.mjs",
+	"node --test ../scripts/check-update.test.mjs",
+	"cargo fmt --check",
+	"cargo clippy --all-targets --locked -- -D warnings",
+	"cargo clippy --all-targets --locked --features drive -- -D warnings",
+	"cargo test --locked --quiet",
+	"cargo deny --log-level error check",
+]
+
+[tasks.dev]
+description = "Run ALM here with a throwaway database and both demo storyboards. Prints the address"
+depends = ["web-packages"]
+run = "node scripts/dev-stack.mjs"
+
+[tasks.hygiene]
+description = "Looks for private names, addresses and metadata in every file Git would add"
+run = "node scripts/check-public-hygiene.mjs --working-tree"
+
+[tasks.rust-fast]
+hide = true
+run = [
+	"cargo fmt --all --check",
+	"cargo clippy --workspace --all-targets --locked -- -D warnings",
+	"cargo test --workspace --lib --bins --locked --quiet",
+]
+
+[tasks.web-fast]
+hide = true
+depends = ["web-packages", "worker-packages"]
+run = ["npm --prefix apps/web run typecheck", "npm --prefix apps/web test -- --passWithNoTests"]
+
+[tasks.web-packages]
+description = "Install the web app's packages when the lockfile is newer than they are"
+run = """
+if [ ! -d apps/web/node_modules ] || [ apps/web/package-lock.json -nt apps/web/node_modules ]; then
+  npm --prefix apps/web ci --no-audit --no-fund && touch apps/web/node_modules
+fi
+"""
+
+[tasks.worker-fast]
+hide = true
+depends = ["web-packages", "worker-packages"]
+run = "npm --prefix apps/worker run typecheck"
+
+[tasks.worker-packages]
+description = "Install the worker's and engines' packages when a lockfile is newer than they are"
+run = """
+for part in engines apps/worker; do
+  if [ ! -d $part/node_modules ] || [ $part/package-lock.json -nt $part/node_modules ]; then
+    npm --prefix $part ci --no-audit --no-fund && touch $part/node_modules
+  fi
+done
+node engines/node_modules/playwright-core/cli.js install --only-shell chromium
+"""

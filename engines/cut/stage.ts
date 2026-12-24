@@ -1,0 +1,208 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
+import { openBrowser } from "../browser.ts";
+import type { Drawing, StageApi, Words } from "./page/api.ts";
+
+declare const window: { stage: StageApi };
+
+const ORIGIN = "http://stage.alm";
+const TYPES: Readonly<Record<string, string>> = { js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml" };
+export type Size = { width: number; height: number };
+/** Long side of a printed page. */
+const PRINT_INCHES = 13.333;
+/** A file that never moves. A PDF keeps its letters as letters. */
+export type StillFile = "png" | "jpg" | "pdf";
+type Picture = { path: string; mime: string };
+/** One of a brand's typefaces, under the name its cards ask for. */
+export type FaceFile = { family: string; file: Picture };
+type Asset = { body: Buffer; type: string };
+type Bundle = { files: Map<string, Asset>; hash: string };
+
+let bundle: Promise<Bundle> | undefined;
+
+/** Bundles the page once for each process. It takes a few dozen milliseconds. */
+function pageBundle(): Promise<Bundle> {
+  bundle ??= bundlePage();
+  return bundle;
+}
+
+async function bundlePage(): Promise<Bundle> {
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL("./page/stage.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    outdir: "/",
+    entryNames: "stage",
+    assetNames: "[name]-[hash]",
+    loader: { ".woff2": "file", ".woff": "file", ".svg": "file", ".png": "file", ".webp": "file" },
+    logLevel: "silent",
+  });
+  const files = new Map<string, Asset>();
+  const hash = createHash("sha256").update(chromium.executablePath());
+  for (const { path, contents } of result.outputFiles) {
+    files.set(path, { body: Buffer.from(contents), type: TYPES[path.split(".").at(-1) ?? ""] ?? "application/octet-stream" });
+    hash.update(path).update(contents);
+  }
+  const html = '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/stage.css"><script type="module" src="/stage.js"></script>';
+  files.set("/", { body: Buffer.from(html), type: "text/html" });
+  return { files, hash: hash.digest("hex") };
+}
+
+/** Changes whenever a card, a font or the browser does, so old sections are drawn again. */
+export async function stageVersion(): Promise<string> {
+  return (await pageBundle()).hash;
+}
+
+/** A headless browser that draws exact frames. It starts when first needed. */
+export class Stage implements AsyncDisposable {
+  private browser: Promise<Browser> | undefined;
+  private readonly idle: Easel[] = [];
+
+  /** Lends out a page of the right size. */
+  async use<T>(size: Size, work: (easel: Easel) => Promise<T>): Promise<T> {
+    const at = this.idle.findIndex((one) => one.size.width === size.width && one.size.height === size.height);
+    const easel = at >= 0 ? this.idle.splice(at, 1)[0] : undefined;
+    const mine = easel ?? (await Easel.open(await this.launch(), size));
+    try {
+      const result = await work(mine);
+      this.idle.push(mine);
+      return result;
+    } catch (error) {
+      await mine.close();
+      throw error;
+    }
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await (await this.browser?.catch(() => undefined))?.close();
+  }
+
+  private launch(): Promise<Browser> {
+    this.browser ??= openBrowser();
+    return this.browser;
+  }
+}
+
+/** One page showing one picture at a time. */
+export class Easel {
+  /** Files on disk the page may load, by the name it asks for. */
+  private readonly images = new Map<string, Asset>();
+  readonly size: Size;
+  private readonly page: Page;
+  private readonly devtools: CDPSession;
+
+  private constructor(size: Size, page: Page, devtools: CDPSession) {
+    this.size = size;
+    this.page = page;
+    this.devtools = devtools;
+  }
+
+  static async open(browser: Browser, size: Size): Promise<Easel> {
+    const { files } = await pageBundle();
+    const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
+    const easel = new Easel(size, page, await page.context().newCDPSession(page));
+    await page.route("**/*", async (route) => {
+      const { origin, pathname } = new URL(route.request().url());
+      const file = origin === ORIGIN ? (files.get(pathname) ?? easel.images.get(pathname)) : undefined;
+      // Nothing on this page may reach the network.
+      await (file ? route.fulfill({ body: file.body, contentType: file.type }) : route.abort());
+    });
+    await page.goto(`${ORIGIN}/`);
+    await page.evaluate(() => window.stage.start());
+    await easel.devtools.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+    return easel;
+  }
+
+  /** Puts up a section. `image` is the file behind its picture, `logo` the mark on its card and `font` the file of its typeface. */
+  async show(drawing: Drawing, image?: Picture, logo?: Picture, font?: Picture, faces: readonly FaceFile[] = []): Promise<void> {
+    this.images.clear();
+    const url = image && (await this.serve(image));
+    const logoUrl = logo && (await this.serve(logo));
+    const fontUrl = font && (await this.serve(font));
+    const fonts = await Promise.all(faces.map(async ({ family, file }) => ({ family, url: await this.serve(file) })));
+    await this.page.evaluate((one) => window.stage.show(one), { ...drawing, ...(url && { url }), ...(logoUrl && { logoUrl }), ...(fontUrl && { fontUrl }), ...(fonts.length > 0 && { fonts }) });
+  }
+
+  private async serve({ path, mime }: Picture): Promise<string> {
+    const url = `/image/${createHash("sha256").update(path).digest("hex")}`;
+    this.images.set(url, { body: await readFile(path), type: mime });
+    return url;
+  }
+
+  /**
+   * The PNG of each frame, up to the last one that looks different from the one before. Whoever
+   * reads them holds that one to the end.
+   */
+  async *frames(count: number): AsyncGenerator<Buffer> {
+    const looks = await this.page.evaluate((frames) => window.stage.looks(frames), count);
+    const last = looks.findLastIndex((look, frame) => look !== looks[frame - 1]);
+    let picture: Buffer | undefined;
+    for (let frame = 0; frame <= last; frame++) {
+      if (!picture || looks[frame] !== looks[frame - 1]) {
+        await this.page.evaluate((at) => window.stage.draw(at), frame);
+        picture = await this.capture();
+      }
+      yield picture;
+    }
+  }
+
+  /** What is up, on one of its frames, as a file. `bare` leaves its words out. */
+  async snap(frame: number, type: "png" | "jpeg", bare: boolean): Promise<Buffer> {
+    await this.page.evaluate((at) => window.stage.draw(at), frame);
+    await this.page.evaluate((on) => window.stage.bare(on), bare);
+    return this.capture(type);
+  }
+
+  /** The words of what is up, on one of its frames. */
+  async words(frame: number): Promise<Words[]> {
+    return this.page.evaluate((at) => (window.stage.draw(at), window.stage.words()), frame);
+  }
+
+  /** The lines on a design that nobody can read where they are. */
+  async unread(): Promise<string[]> {
+    return this.page.evaluate(() => window.stage.unread());
+  }
+
+  /** Prints one page for each drawing. Its words stay words. */
+  async print(pages: readonly { drawing: Drawing; frame: number; image?: Picture | undefined; logo?: Picture | undefined }[], faces: readonly FaceFile[] = []): Promise<Buffer> {
+    this.images.clear();
+    const fonts = await Promise.all(faces.map(async ({ family, file }) => ({ family, url: await this.serve(file) })));
+    const drawings = await Promise.all(
+      pages.map(async ({ drawing, frame, image, logo }) => {
+        const url = image && (await this.serve(image));
+        const logoUrl = logo && (await this.serve(logo));
+        return { ...drawing, frame, fonts, ...(url && { url }), ...(logoUrl && { logoUrl }) };
+      }),
+    );
+    const { width, height } = this.size;
+    // As large as a slide in PowerPoint, whatever the drawing's own size.
+    const inches = (side: number): string => `${((side * PRINT_INCHES) / Math.max(width, height)).toFixed(4)}in`;
+    const paper = { width: inches(width), height: inches(height) };
+    await this.page.evaluate(([all, size]) => window.stage.pages(all, size), [drawings, paper] as const);
+    const file = await this.page.pdf({ ...paper, printBackground: true });
+    await this.page.evaluate((size) => window.stage.pages([], size), paper);
+    return file;
+  }
+
+  /** One frame as a finished file. The page of a PDF has the picture's own shape. */
+  async still(frame: number, file: StillFile): Promise<Buffer> {
+    if (file !== "pdf") return this.snap(frame, file === "jpg" ? "jpeg" : "png", false);
+    await this.page.evaluate((at) => window.stage.draw(at), frame);
+    const { width, height } = this.size;
+    return this.page.pdf({ width: `${width}px`, height: `${height}px`, printBackground: true, pageRanges: "1" });
+  }
+
+  async close(): Promise<void> {
+    await this.page.close().catch(() => undefined);
+  }
+
+  private async capture(format: "png" | "jpeg" = "png"): Promise<Buffer> {
+    const quality = format === "jpeg" ? { quality: 92 } : { optimizeForSpeed: true };
+    const { data } = await this.devtools.send("Page.captureScreenshot", { format, ...quality });
+    return Buffer.from(data, "base64");
+  }
+}

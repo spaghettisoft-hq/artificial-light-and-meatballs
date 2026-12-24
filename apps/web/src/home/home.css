@@ -1,0 +1,127 @@
+@layer rooms {
+  .home {
+    isolation: isolate;
+    padding-top: clamp(56px, 11vh, 128px);
+  }
+
+  .home > * {
+    width: 100%;
+    max-width: 1480px;
+    margin-inline: auto;
+  }
+
+  /* Work */
+
+  .home-work {
+    display: grid;
+    gap: var(--alm-space-8);
+    margin-top: clamp(24px, 5vh, 56px);
+  }
+
+  .making {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: var(--alm-space-7) var(--alm-space-6);
+  }
+
+  .making > [data-lead] {
+    grid-column: 1 / -1;
+  }
+
+  .making > [data-lead] h3 {
+    font-size: var(--alm-text-title);
+  }
+
+  .needs h2 {
+    margin-bottom: var(--alm-space-3);
+    font: 600 var(--alm-text-lead) / 1.35 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  .needs ul {
+    display: grid;
+    gap: var(--alm-space-1);
+    margin-inline: calc(-1 * var(--alm-space-2));
+  }
+
+  .need {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: var(--alm-space-3);
+    align-items: center;
+    padding: var(--alm-space-2);
+    border-radius: var(--alm-radius-sm);
+    transition: background-color var(--fade);
+  }
+
+  .need:hover {
+    background: var(--alm-bg-hover);
+  }
+
+  .need-picture {
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--alm-stage);
+  }
+
+  .need-picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .need-text strong {
+    display: -webkit-box;
+    overflow: hidden;
+    font-weight: 540;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .need-text > span {
+    display: block;
+    overflow: hidden;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .spent {
+    display: block;
+    width: fit-content;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .needs > .button {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .needs .spent {
+    margin-top: var(--alm-space-4);
+  }
+
+  .spent:hover {
+    color: var(--alm-text-primary);
+  }
+
+  @media (min-width: 1080px) {
+    .home-work[data-needs] {
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+      gap: var(--alm-space-8);
+    }
+
+    .home-work[data-needs] .needs {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .home-work[data-needs] .making {
+      grid-column: 1;
+      grid-row: 1;
+    }
+  }
+}

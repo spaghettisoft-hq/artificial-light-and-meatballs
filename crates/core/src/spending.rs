@@ -1,0 +1,749 @@
+//! The one state machine for money. Nothing else moves a paid job or an approval.
+//!
+//! An [`Account`] is one approval and every paid job under it. Its totals are always added up from
+//! its jobs, so they can't drift. Three promises hold whatever crashes:
+//!
+//! 1. Credits are set aside before a worker can take a job, never past the cap. At each provider one
+//!    job is on its way there at a time, and a few may be in the works.
+//! 2. A job is sent to its provider once. The answer to [`Step::Submitting`] is the only
+//!    permission to send, and it is given once.
+//! 3. When nobody can say whether the provider charged, the job stays `unknown` with its credits
+//!    set aside until the director settles it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_with::skip_serializing_none;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::data::Recipe;
+use crate::data::spending::{Approval, ApprovalStatus, Paid, PaidState};
+use crate::job::{Job, JobStatus, JobType, MAX_ATTEMPTS};
+use crate::{Fields, Refusal};
+
+/// The most any price, cap or charge may be: one million credits. Anything above it is a mistake.
+const MOST: u64 = 100_000_000;
+
+/// How many jobs a provider may work on at once. Each of them can cost more than its price before ALM
+/// notices, so this is also the most that can go wrong past a cap.
+const MOST_OUT: usize = 3;
+
+pub fn check_amount(centicredits: u64) -> Result<(), Refusal> {
+    if centicredits <= MOST {
+        return Ok(());
+    }
+    let message = format!("An amount can't be more than {}.", credits(MOST));
+    Err(Refusal::invalid(message))
+}
+
+/// The input of a `quote` job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteInput {
+    pub items: Vec<QuoteItem>,
+}
+
+/// What somebody pays for: a take of a shot, or a voice for a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {
+    Shot(Uuid),
+    Beat(Uuid),
+}
+
+impl Subject {
+    pub const fn id(self) -> Uuid {
+        match self {
+            Self::Shot(id) | Self::Beat(id) => id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "WrittenItem", into = "WrittenItem")]
+pub struct QuoteItem {
+    pub subject: Subject,
+    pub recipe: Recipe,
+}
+
+#[skip_serializing_none]
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WrittenItem {
+    shot_id: Option<Uuid>,
+    beat_id: Option<Uuid>,
+    recipe: Recipe,
+}
+
+impl TryFrom<WrittenItem> for QuoteItem {
+    type Error = Refusal;
+
+    fn try_from(item: WrittenItem) -> Result<Self, Refusal> {
+        let subject = match (item.shot_id, item.beat_id) {
+            (Some(shot), None) => Subject::Shot(shot),
+            (None, Some(beat)) => Subject::Beat(beat),
+            _ => return Err(Refusal::invalid("an item needs a `shotId` or a `beatId`")),
+        };
+        Ok(Self {
+            subject,
+            recipe: item.recipe,
+        })
+    }
+}
+
+impl From<QuoteItem> for WrittenItem {
+    fn from(item: QuoteItem) -> Self {
+        let (shot_id, beat_id) = match item.subject {
+            Subject::Shot(shot) => (Some(shot), None),
+            Subject::Beat(beat) => (None, Some(beat)),
+        };
+        Self {
+            shot_id,
+            beat_id,
+            recipe: item.recipe,
+        }
+    }
+}
+
+/// The result of a `quote` job: one price for each item, in the same order.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteResult {
+    pub centicredits: Vec<u64>,
+    /// What the director has left at the provider, when it says so.
+    pub balance_centicredits: Option<u64>,
+}
+
+impl QuoteResult {
+    /// The sum, if every price and the sum itself make sense.
+    pub fn total(&self) -> Result<u64, Refusal> {
+        self.centicredits.iter().try_fold(0_u64, |sum, price| {
+            check_amount(*price)?;
+            let sum = sum.saturating_add(*price);
+            check_amount(sum).map(|()| sum)
+        })
+    }
+}
+
+/// The input of a `generate` job. ALM writes it from a quote.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum GenerateInput {
+    Take {
+        quote_id: Uuid,
+        shot_id: Uuid,
+        take_id: Uuid,
+        recipe: Recipe,
+        /// Who the quote was about.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        people: BTreeSet<Uuid>,
+    },
+    Voice {
+        quote_id: Uuid,
+        beat_id: Uuid,
+        /// What the line said and who said it when it was priced.
+        line: String,
+        speaker: Option<String>,
+        recipe: Recipe,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        people: BTreeSet<Uuid>,
+    },
+}
+
+impl GenerateInput {
+    pub const fn recipe(&self) -> &Recipe {
+        match self {
+            Self::Take { recipe, .. } | Self::Voice { recipe, .. } => recipe,
+        }
+    }
+
+    pub const fn people(&self) -> &BTreeSet<Uuid> {
+        match self {
+            Self::Take { people, .. } | Self::Voice { people, .. } => people,
+        }
+    }
+
+    pub const fn subject(&self) -> Subject {
+        match self {
+            Self::Take { shot_id, .. } => Subject::Shot(*shot_id),
+            Self::Voice { beat_id, .. } => Subject::Beat(*beat_id),
+        }
+    }
+}
+
+/// What a worker says about a paid job it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Step {
+    /// "I am about to call the provider." The worker calls it only after ALM says yes.
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "serde lets unknown fields through on a tagged unit variant"
+    )]
+    Submitting {},
+    /// The provider took the job and gave it this id.
+    Accepted { provider_job_id: String },
+    /// The provider certainly never took the job, so nothing was charged.
+    Unsent { error: String },
+    /// The provider finished, and its own records say what it charged after any refund.
+    Settled {
+        outcome: Settlement,
+        charged_centicredits: u64,
+        result: Option<Fields>,
+        error: Option<String>,
+    },
+    /// The call may or may not have reached the provider, or nobody can say what it charged. A file
+    /// that arrived anyway counts once the director settles the cost.
+    Unclear {
+        error: String,
+        result: Option<Fields>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Settlement {
+    Succeeded,
+    Failed,
+    Refunded,
+}
+
+impl Settlement {
+    const fn states(self) -> (PaidState, JobStatus) {
+        match self {
+            Self::Succeeded => (PaidState::Succeeded, JobStatus::Succeeded),
+            Self::Failed => (PaidState::Failed, JobStatus::Failed),
+            Self::Refunded => (PaidState::Refunded, JobStatus::Failed),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Decision {
+    Approved,
+    Declined,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Account {
+    pub approval: Approval,
+    /// By id. `UUIDv7` ids sort by age, so the oldest job goes first.
+    pub jobs: BTreeMap<Uuid, Job>,
+}
+
+impl Account {
+    /// Adds one priced take or voice. A new recipe may join an approval that has room, a new shot
+    /// or line may not.
+    pub fn add(
+        &mut self,
+        id: Uuid,
+        approval_id: Uuid,
+        input: &GenerateInput,
+        quote: u64,
+    ) -> Result<(), Refusal> {
+        let state = match self.approval.status {
+            ApprovalStatus::Requested => PaidState::Quoted,
+            ApprovalStatus::Approved => PaidState::Approved,
+            ApprovalStatus::Declined | ApprovalStatus::Expired | ApprovalStatus::Spent => {
+                return Err(Refusal::new(
+                    "approval_over",
+                    "That approval is over, so this needs a new one.",
+                ));
+            }
+        };
+        let recipe = input.recipe();
+        if recipe.provider != self.approval.provider {
+            let message = format!("That approval is only for {}.", self.approval.provider);
+            return Err(Refusal::new("needs_approval", message));
+        }
+        let (what, is_covered) = match input.subject() {
+            Subject::Shot(shot) => ("shot", self.approval.shot_ids.contains(&shot)),
+            Subject::Beat(beat) => ("line", self.approval.beat_ids.contains(&beat)),
+        };
+        if !self.approval.standing && !is_covered {
+            let message =
+                format!("That approval doesn't cover this {what}, so it needs a new one.");
+            return Err(Refusal::new("needs_approval", message));
+        }
+        let waiting = self.sum(|paid| {
+            if matches!(paid.state, PaidState::Quoted | PaidState::Approved) {
+                paid.quote_centicredits
+            } else {
+                0
+            }
+        });
+        check_amount(quote)?;
+        if waiting
+            .checked_add(quote)
+            .is_none_or(|all| all > self.approval.left())
+        {
+            return Err(Refusal::new(
+                "over_cap",
+                "That costs more than the approval has left.",
+            ));
+        }
+        let Ok(Value::Object(fields)) = serde_json::to_value(input) else {
+            return Err(Refusal::invalid("ALM can't store that recipe."));
+        };
+        let mut job = Job::queued(JobType::Generate, fields);
+        job.paid = Some(Paid {
+            provider: recipe.provider.clone(),
+            model: recipe.model.clone(),
+            approval_id: Some(approval_id),
+            quote_centicredits: quote,
+            reserved_centicredits: 0,
+            charged_centicredits: None,
+            provider_job_id: None,
+            state,
+            stopped_provider: false,
+        });
+        self.jobs.insert(id, job);
+        Ok(())
+    }
+
+    /// The director's click. Declining an approval he gave earlier stops everything not yet sent.
+    pub fn decide(&mut self, decision: Decision, cap: Option<u64>) -> Result<(), Refusal> {
+        use ApprovalStatus::{Approved, Declined, Expired, Requested, Spent};
+        cap.map_or(Ok(()), check_amount)?;
+        match (self.approval.status, decision) {
+            (Requested, Decision::Approved) => {
+                self.approval.status = Approved;
+                self.approval.cap_centicredits = cap.unwrap_or(self.approval.cap_centicredits);
+                let quoted = self
+                    .paid_mut()
+                    .filter(|paid| paid.state == PaidState::Quoted);
+                quoted.for_each(|paid| paid.state = PaidState::Approved);
+                Ok(())
+            }
+            (Requested | Approved, Decision::Declined) => {
+                self.approval.status = Declined;
+                self.cancel_unsent("The director said no to this one.");
+                Ok(())
+            }
+            // The answer to the first click got lost.
+            (Approved, Decision::Approved)
+                if cap.is_none_or(|cap| cap == self.approval.cap_centicredits) =>
+            {
+                Ok(())
+            }
+            (Declined, Decision::Declined) => Ok(()),
+            (Approved | Declined | Expired | Spent, _) => Err(Refusal::new(
+                "already_decided",
+                "That request was already settled. Ask for a new one.",
+            )),
+        }
+    }
+
+    /// Ends an approval whose time is up. A job the provider has goes on and settles as usual.
+    pub fn expire(&mut self, now: OffsetDateTime) {
+        let open = matches!(
+            self.approval.status,
+            ApprovalStatus::Requested | ApprovalStatus::Approved
+        );
+        if open && self.approval.expires_at <= now {
+            self.approval.status = ApprovalStatus::Expired;
+            self.cancel_unsent("The approval ran out before this take could start.");
+        }
+    }
+
+    fn end_if_spent(&mut self) {
+        if self.approval.status == ApprovalStatus::Approved
+            && self.approval.spent_centicredits >= self.approval.cap_centicredits
+        {
+            self.approval.status = ApprovalStatus::Spent;
+            self.cancel_unsent("The approval's credits are used up.");
+        }
+    }
+
+    /// Ends every waiting job that can never fit, even if every unclear job gives its credits back.
+    fn end_too_dear(&mut self) {
+        let cap = self.approval.cap_centicredits;
+        let most = cap.saturating_sub(self.approval.spent_centicredits);
+        for job in self.jobs.values_mut() {
+            let is_too_dear =
+                |paid: &Paid| paid.state == PaidState::Approved && paid.quote_centicredits > most;
+            if job.paid.as_ref().is_some_and(is_too_dear) {
+                let why = "It costs more than the approval has left.";
+                close(job, why, JobStatus::Failed);
+            }
+        }
+    }
+
+    /// The oldest job the director allowed that hasn't had its turn, fits under the cap now, and isn't for
+    /// something with an unclear job.
+    fn next(&self, unsettled: &BTreeSet<Uuid>) -> Option<Uuid> {
+        let left = self.approval.left();
+        let fits =
+            |paid: &Paid| paid.state == PaidState::Approved && paid.quote_centicredits <= left;
+        let mut jobs = self.jobs.iter();
+        jobs.find(|(_, job)| {
+            let is_held = target(job).is_some_and(|target| unsettled.contains(&target));
+            !is_held && job.paid.as_ref().is_some_and(fits)
+        })
+        .map(|(id, _)| *id)
+    }
+
+    /// Sets credits aside for a job.
+    fn reserve(&mut self, id: Uuid) {
+        if let Some(paid) = self.jobs.get_mut(&id).and_then(|job| job.paid.as_mut()) {
+            paid.state = PaidState::Reserved;
+            paid.reserved_centicredits = paid.quote_centicredits;
+        }
+        self.add_up();
+    }
+
+    /// The shots and lines that have a job in this state.
+    fn targets_in(&self, wanted: PaidState) -> impl Iterator<Item = Uuid> {
+        let jobs = self.jobs.values().filter(move |job| {
+            let state = job.paid.as_ref().map(|paid| paid.state);
+            state == Some(wanted)
+        });
+        jobs.filter_map(target)
+    }
+
+    /// Ends a job that didn't go out, and says why.
+    pub fn refuse(&mut self, id: Uuid, why: &str) {
+        if let Some(job) = self.jobs.get_mut(&id)
+            && job
+                .paid
+                .as_ref()
+                .is_some_and(|paid| matches!(paid.state, PaidState::Quoted | PaidState::Approved))
+        {
+            close(job, why, JobStatus::Cancelled);
+        }
+        self.add_up();
+    }
+
+    /// Takes a job back from its worker before it is sent, to wait for its turn again.
+    pub fn hold_back(&mut self, id: Uuid) {
+        if let Some(job) = self.jobs.get_mut(&id)
+            && job.status == JobStatus::Running
+            && let Some(paid) = &mut job.paid
+            && paid.state == PaidState::Reserved
+        {
+            paid.state = PaidState::Approved;
+            paid.reserved_centicredits = 0;
+            job.status = JobStatus::Queued;
+        }
+        self.add_up();
+    }
+
+    /// Moves a paid job one step. When this refuses [`Step::Submitting`], the job may have changed
+    /// too, so store the account either way.
+    pub fn report(&mut self, id: Uuid, step: Step, provider_open: bool) -> Result<(), Refusal> {
+        let job = self.jobs.get_mut(&id).ok_or_else(moved_on)?;
+        if job.status != JobStatus::Running {
+            // The answer to the last report got lost, so the worker sent it again.
+            return if has_happened(job, &step) {
+                Ok(())
+            } else {
+                Err(moved_on())
+            };
+        }
+        let paid = job.paid.as_mut().ok_or_else(moved_on)?;
+        let done = match (paid.state, step) {
+            (PaidState::Reserved, Step::Submitting {}) if !provider_open => {
+                paid.state = PaidState::Approved;
+                paid.reserved_centicredits = 0;
+                job.status = JobStatus::Queued;
+                Err(stopped(&paid.provider))
+            }
+            (PaidState::Reserved, Step::Submitting {}) => {
+                paid.state = PaidState::Submitted;
+                Ok(())
+            }
+            (PaidState::Submitted, Step::Submitting {}) => Err(Refusal::new(
+                "already_submitted",
+                "The provider may already have this job, so ALM won't send it again.",
+            )),
+            (PaidState::Submitted, Step::Accepted { provider_job_id }) => {
+                match &paid.provider_job_id {
+                    _ if provider_job_id.trim().is_empty() => Err(Refusal::invalid(
+                        "That isn't a provider's job id. Report `unclear` if you didn't get one.",
+                    )),
+                    Some(known) if *known != provider_job_id => Err(Refusal::new(
+                        "provider_job",
+                        "This job already has another id at the provider.",
+                    )),
+                    _ => {
+                        paid.provider_job_id = Some(provider_job_id);
+                        Ok(())
+                    }
+                }
+            }
+            (PaidState::Reserved, Step::Unsent { error }) => {
+                close(job, &error, JobStatus::Failed);
+                Ok(())
+            }
+            (PaidState::Submitted, Step::Unsent { error }) if paid.provider_job_id.is_none() => {
+                close(job, &error, JobStatus::Failed);
+                Ok(())
+            }
+            (
+                PaidState::Submitted,
+                Step::Settled {
+                    outcome,
+                    charged_centicredits,
+                    result,
+                    error,
+                },
+            ) => check_amount(charged_centicredits).map(|()| {
+                paid.stopped_provider = charged_centicredits > paid.reserved_centicredits;
+                paid.reserved_centicredits = 0;
+                paid.charged_centicredits = Some(charged_centicredits);
+                (paid.state, job.status) = outcome.states();
+                job.progress = None;
+                job.result = result;
+                job.error = (outcome != Settlement::Succeeded).then(|| {
+                    error.unwrap_or_else(|| "The provider didn't say what went wrong.".to_owned())
+                });
+            }),
+            (PaidState::Submitted, Step::Unclear { error, result }) => {
+                lose_track(job, &error);
+                job.result = result;
+                Ok(())
+            }
+            _ => Err(Refusal::new(
+                "paid_step",
+                "A paid job can't take that step from where it is.",
+            )),
+        };
+        self.add_up();
+        done
+    }
+
+    /// The worker went quiet. Only a job the provider certainly doesn't have may start again, and
+    /// one with a provider id may only be followed up.
+    pub fn lose_worker(&mut self, id: Uuid) -> Result<(), Refusal> {
+        let job = self.jobs.get_mut(&id).ok_or_else(moved_on)?;
+        let Some(paid) = &job.paid else {
+            return Err(moved_on());
+        };
+        if job.status != JobStatus::Running {
+            return Err(moved_on());
+        }
+        let may_go_on = job.attempt < MAX_ATTEMPTS;
+        let is_out = paid.state == PaidState::Submitted;
+        if is_out && (paid.provider_job_id.is_none() || !may_go_on) {
+            let why = "The worker stopped while the provider may have had this job.";
+            lose_track(job, why);
+        } else if may_go_on {
+            job.status = JobStatus::Queued;
+            job.progress = None;
+        } else {
+            let why = "The worker stopped partway, three times in a row.";
+            close(job, why, JobStatus::Failed);
+        }
+        self.add_up();
+        Ok(())
+    }
+
+    /// The director looked at the provider's own records and says what an unclear job cost.
+    pub fn settle_unknown(&mut self, id: Uuid, charged: u64) -> Result<(), Refusal> {
+        check_amount(charged)?;
+        let not_unknown = || {
+            Refusal::new(
+                "not_unknown",
+                "That job's cost isn't in doubt, so there is nothing to settle.",
+            )
+        };
+        let job = self.jobs.get_mut(&id).ok_or_else(not_unknown)?;
+        let paid = job.paid.as_mut().ok_or_else(not_unknown)?;
+        let is_over = matches!(paid.state, PaidState::Failed | PaidState::Succeeded);
+        if is_over && paid.charged_centicredits == Some(charged) {
+            return Ok(());
+        }
+        if paid.state != PaidState::Unknown {
+            return Err(not_unknown());
+        }
+        paid.stopped_provider = charged > paid.reserved_centicredits;
+        paid.reserved_centicredits = 0;
+        paid.charged_centicredits = Some(charged);
+        let has_arrived = job.result.is_some();
+        (paid.state, job.status) = if has_arrived {
+            Settlement::Succeeded.states()
+        } else {
+            Settlement::Failed.states()
+        };
+        let why = if charged == 0 {
+            "The provider never charged for this one."
+        } else {
+            "The provider charged for this one, but the take never arrived."
+        };
+        job.error = (!has_arrived).then(|| why.to_owned());
+        self.add_up();
+        Ok(())
+    }
+
+    /// The director has seen the overcharge and lets the provider go on.
+    pub fn resume(&mut self) {
+        for paid in self.paid_mut() {
+            paid.stopped_provider = false;
+        }
+    }
+
+    /// Whether an overcharge under this approval still stops its provider.
+    pub fn stops_provider(&self) -> bool {
+        self.paid().any(|paid| paid.stopped_provider)
+    }
+
+    fn cancel_unsent(&mut self, why: &str) {
+        for job in self.jobs.values_mut() {
+            let state = job.paid.as_ref().map(|paid| paid.state);
+            if matches!(
+                state,
+                Some(PaidState::Quoted | PaidState::Approved | PaidState::Reserved)
+            ) {
+                close(job, why, JobStatus::Cancelled);
+            }
+        }
+        self.add_up();
+    }
+
+    fn add_up(&mut self) {
+        self.approval.reserved_centicredits = self.sum(|paid| paid.reserved_centicredits);
+        self.approval.spent_centicredits =
+            self.sum(|paid| paid.charged_centicredits.unwrap_or_default());
+    }
+
+    fn paid(&self) -> impl Iterator<Item = &Paid> {
+        self.jobs.values().filter_map(|job| job.paid.as_ref())
+    }
+
+    fn paid_mut(&mut self) -> impl Iterator<Item = &mut Paid> {
+        self.jobs.values_mut().filter_map(|job| job.paid.as_mut())
+    }
+
+    fn sum(&self, amount: impl Fn(&Paid) -> u64) -> u64 {
+        self.paid().map(amount).fold(0, u64::saturating_add)
+    }
+}
+
+/// Lets one provider's next job go, the oldest first, whichever approval pays for it.
+///
+/// Pass every account that has a job waiting for this provider, out with it or stopping it. The next
+/// one goes only when the provider has said which job is the one before, because its records don't
+/// always say which job a charge was for. For the same reason only a few are in the works at once.
+/// A shot has one of its takes out at a time, so when that one turns out unclear, nothing more was bought.
+///
+/// Nothing is bought again for a shot or a line whose last job may have been charged. `unsettled`
+/// has those of every other account.
+pub fn release<'a>(
+    accounts: impl IntoIterator<Item = &'a mut Account>,
+    mut unsettled: BTreeSet<Uuid>,
+) {
+    let mut accounts: Vec<&mut Account> = accounts.into_iter().collect();
+    for account in &mut accounts {
+        account.end_if_spent();
+    }
+    let is_out = |paid: &&Paid| paid.state == PaidState::Submitted;
+    let is_leaving = |paid: &Paid| {
+        paid.state == PaidState::Reserved || is_out(&paid) && paid.provider_job_id.is_none()
+    };
+    let is_held =
+        |account: &&mut Account| account.stops_provider() || account.paid().any(is_leaving);
+    let out: usize = accounts
+        .iter()
+        .map(|account| account.paid().filter(is_out).count())
+        .sum();
+    if accounts.iter().any(is_held) || out >= MOST_OUT {
+        return;
+    }
+    for account in &mut accounts {
+        account.end_too_dear();
+        unsettled.extend(account.targets_in(PaidState::Unknown));
+        unsettled.extend(account.targets_in(PaidState::Submitted));
+    }
+    let next = accounts.into_iter();
+    let next = next.filter_map(|account| Some((account.next(&unsettled)?, account)));
+    if let Some((id, account)) = next.min_by_key(|(id, _)| *id) {
+        account.reserve(id);
+    }
+}
+
+/// The shot or line a paid job is for.
+pub fn target(job: &Job) -> Option<Uuid> {
+    let id = job.input.get("shotId").or_else(|| job.input.get("beatId"));
+    id?.as_str()?.parse().ok()
+}
+
+/// The sentence for anything a stopped provider holds up.
+pub fn stopped(provider: &str) -> Refusal {
+    Refusal::new(
+        "provider_stopped",
+        format!(
+            "{provider} charged more than it quoted, so ALM sends it nothing until the director looks."
+        ),
+    )
+}
+
+/// "42 credits", "0.5 credits", "1 credit"
+pub fn credits(centicredits: u64) -> String {
+    let (whole, part) = (centicredits / 100, centicredits % 100);
+    let amount = format!("{whole}.{part:02}");
+    let amount = amount.trim_end_matches('0').trim_end_matches('.');
+    let unit = if centicredits == 100 {
+        "credit"
+    } else {
+        "credits"
+    };
+    format!("{amount} {unit}")
+}
+
+fn moved_on() -> Refusal {
+    Refusal::new("job_state", "That job has already moved on.")
+}
+
+/// Ends a job the provider never took.
+fn close(job: &mut Job, why: &str, status: JobStatus) {
+    job.status = status;
+    job.progress = None;
+    job.error = Some(why.to_owned());
+    if let Some(paid) = &mut job.paid {
+        paid.state = PaidState::Failed;
+        paid.reserved_centicredits = 0;
+        paid.charged_centicredits = Some(0);
+    }
+}
+
+fn lose_track(job: &mut Job, why: &str) {
+    job.status = JobStatus::Failed;
+    job.progress = None;
+    job.error = Some(why.to_owned());
+    if let Some(paid) = &mut job.paid {
+        paid.state = PaidState::Unknown;
+    }
+}
+
+/// Whether a finished job already shows what this step would have done.
+fn has_happened(job: &Job, step: &Step) -> bool {
+    let Some(paid) = &job.paid else { return false };
+    match step {
+        Step::Settled {
+            outcome,
+            charged_centicredits,
+            ..
+        } => {
+            paid.state == outcome.states().0
+                && paid.charged_centicredits == Some(*charged_centicredits)
+        }
+        Step::Unsent { .. } => {
+            job.status == JobStatus::Failed
+                && paid.state == PaidState::Failed
+                && paid.charged_centicredits == Some(0)
+        }
+        Step::Unclear { .. } => paid.state == PaidState::Unknown,
+        Step::Submitting {} | Step::Accepted { .. } => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

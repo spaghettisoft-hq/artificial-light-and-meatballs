@@ -1,0 +1,53 @@
+@layer rooms {
+  /* The page scrolls its own words, so the room holds still. */
+  .room:has(> .film-idea) {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  /* No bar over the words, because the film has its own. */
+  .idea.film-idea {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .film-idea .idea-line > .editable {
+    min-width: 0;
+  }
+
+  .idea-changed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-6);
+    align-items: center;
+    justify-content: space-between;
+    color: var(--alm-text-secondary);
+  }
+
+  .idea-changed strong {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .idea-changed > span {
+    display: flex;
+    gap: var(--alm-space-3);
+    margin-left: auto;
+  }
+
+  .film-idea > .idea-changed {
+    padding: var(--alm-space-3) var(--alm-space-6) 0 var(--alm-gutter);
+  }
+
+  @media (max-width: 860px) {
+    .film-idea > .idea-changed {
+      padding-inline: var(--alm-gutter);
+    }
+  }
+
+  /* The bar with the rooms is under the page here, and not over it. */
+  @media (max-width: 640px) {
+    .film-idea > .idea-foot {
+      padding-bottom: var(--alm-space-3);
+    }
+  }
+}

@@ -1,0 +1,1 @@
+**Your angle: the wrong importance.** Treat something tiny as history, or something terrible as a small admin matter. An announcement, a review with two stars, a plaque, minutes of a meeting, a safety card. Keep it completely serious. The bigger the gap between the tone and the picture, the better. The second line, if there is one, turns the first upside down.

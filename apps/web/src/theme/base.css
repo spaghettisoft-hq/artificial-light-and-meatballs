@@ -1,0 +1,112 @@
+@layer base, ui, shell, rooms, touch;
+@import "./tokens.css";
+@import "./fonts.css";
+@import "./alm.css";
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  html {
+    background: var(--alm-bg-canvas);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--alm-atmosphere), var(--alm-bg-canvas);
+    color: var(--alm-text-primary);
+    font: 440 var(--alm-text-body) / 1.5 var(--alm-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  ol,
+  figure {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+  }
+
+  ul,
+  ol {
+    list-style: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input,
+  textarea {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  button {
+    cursor: default;
+    touch-action: manipulation;
+  }
+
+  ::placeholder {
+    color: var(--alm-text-muted);
+    opacity: 1;
+  }
+
+  ::selection {
+    background: var(--alm-accent-primary-soft);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--alm-focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--alm-radius-xs);
+  }
+
+  /* Hubot sets tight. Its spaces need a little back. */
+  h1,
+  h2,
+  h3 {
+    word-spacing: 0.08em;
+  }
+
+  .data {
+    font: 500 12px / 1.4 var(--alm-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,439 @@
+@layer rooms {
+  /* Somebody new, large enough to judge: three fronts side by side, and who they are beside them. */
+  .person-card,
+  .casting .cards-stage::before,
+  .casting .cards-stage::after {
+    --ratio: calc(var(--one, 0.75) * 3);
+  }
+
+  .person-versions {
+    position: relative;
+    display: flex;
+    grid-area: picture;
+    gap: 6px;
+    justify-content: center;
+    width: var(--wide);
+    margin: var(--card-pad) 0 0 var(--card-pad);
+    background: var(--alm-stage);
+  }
+
+  .person-versions > :is(div, span) {
+    position: relative;
+    width: calc((var(--wide) - 12px) / 3);
+    aspect-ratio: var(--one);
+    container-type: inline-size;
+  }
+
+  .person-versions img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .person-versions > div:not([data-up]) > img {
+    opacity: 0.62;
+    transition: opacity var(--fade);
+  }
+
+  .person-versions > div:not([data-up]):hover > img {
+    opacity: 0.85;
+  }
+
+  .person-versions > div[data-up] {
+    outline: 3px solid var(--alm-accent-primary);
+    outline-offset: -3px;
+    z-index: 1;
+  }
+
+  .person-versions > div[data-up] > img {
+    z-index: -1;
+  }
+
+  .person-versions > div[data-hidden] > :is(img, .ink) {
+    opacity: 0.12;
+  }
+
+  .person-versions > div:has(+ [data-hidden]) > img {
+    opacity: 1;
+  }
+
+  .person-versions > div > button {
+    position: absolute;
+    inset: 0;
+  }
+
+  .person-versions > div > b {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--alm-stage) 70%, transparent);
+    color: var(--alm-stage-ink);
+    font: 650 14px / 1 var(--alm-font-sans);
+    pointer-events: none;
+  }
+
+  .person-versions > div[data-up] > b {
+    background: var(--alm-accent-primary);
+    color: var(--alm-bg-canvas);
+  }
+
+  .person-coming {
+    display: grid;
+    place-items: center;
+    color: var(--alm-stage-dim);
+    font-size: 14px;
+    animation: card-thinks 1.4s ease-in-out infinite alternate;
+  }
+
+  .person-coming[data-none] {
+    animation: none;
+  }
+
+  .person-words {
+    gap: var(--alm-space-5);
+  }
+
+  .person-who {
+    font-size: 19px;
+    line-height: 1.4;
+  }
+
+  .person-words h3 {
+    margin-block-end: 2px;
+    color: var(--alm-text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .person-words > section {
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .person-words > section > span:last-child {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    margin-block-start: var(--alm-space-2);
+    color: var(--alm-text-secondary);
+    font-size: 15px;
+  }
+
+  .person-words .voice-play {
+    flex: none;
+  }
+
+  .person-words > section > span:last-child > small {
+    flex: none;
+    padding: 0 8px;
+    border-radius: 99px;
+    background: var(--alm-bg-hover);
+    font-size: 11.5px;
+  }
+
+  .person-words > section > ol {
+    display: grid;
+    gap: 2px;
+    font-size: 15px;
+  }
+
+  .person-words > section > ol b {
+    display: inline-block;
+    min-width: 22px;
+    color: var(--alm-text-muted);
+    font-weight: 500;
+  }
+
+  .person-words .card-revisions img {
+    width: 54px;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+  }
+
+  .casting-small {
+    width: 40px;
+    height: 52px;
+  }
+
+  .casting-small > img,
+  .person-words .card-revisions img {
+    object-position: 50% 0;
+  }
+
+  .casting-found {
+    max-width: 30em;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  .casting-others {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .casting-others > button {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    min-height: 30px;
+    padding: 0 var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .casting-others > button:hover {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  .cards-row > .casting-taken {
+    display: grid;
+    gap: 2px;
+    color: var(--alm-text-secondary);
+    font-size: 13px;
+  }
+
+  :is(.casting-taken, .new-people) span > button {
+    margin-inline-start: 6px;
+    color: var(--alm-accent-primary-ink);
+    font-weight: 600;
+  }
+
+  .cast-picker {
+    width: 420px;
+    padding: var(--alm-space-3);
+  }
+
+  .cast-picker > input {
+    width: 100%;
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-3);
+    margin-block-end: var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    background: var(--alm-bg-hover);
+    font-size: 16px;
+  }
+
+  .cast-picker > ul {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--alm-space-2);
+    max-height: 340px;
+    overflow-y: auto;
+  }
+
+  .cast-picker > ul button {
+    display: grid;
+    gap: 4px;
+    justify-items: center;
+    width: 100%;
+    padding: var(--alm-space-1);
+    border-radius: var(--alm-radius-sm);
+    font-size: 13px;
+  }
+
+  .cast-picker > ul button:is(:hover, :focus-visible) {
+    background: var(--alm-bg-hover);
+  }
+
+  .cast-picker > ul :is(img, b) {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--alm-radius-xs);
+    background: var(--alm-stage);
+    color: var(--alm-stage-dim);
+    font-size: 26px;
+    object-fit: cover;
+    object-position: 50% 12%;
+  }
+
+  /* On the wall */
+
+  /* Whatever comes into view, such as a card he walks to, stops under it and not behind it. */
+  .room-scroll:has(> .new-people) {
+    scroll-padding-top: 140px;
+  }
+
+  /* It stays in sight while he scrolls. On a phone it would cover half of the wall, so there it goes along. */
+  .new-people {
+    position: sticky;
+    z-index: 6;
+    top: 1px;
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+    padding: var(--alm-space-3) var(--alm-space-4);
+    margin: 0 var(--alm-space-5) var(--alm-space-3);
+    border-radius: var(--alm-radius-md);
+    background: var(--alm-paper);
+    box-shadow: 0 0 0 1px var(--alm-border-hairline);
+  }
+
+  .new-people > div {
+    flex: 1;
+    min-width: 0;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .new-people small {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-4);
+    color: var(--alm-text-secondary);
+    font-size: 13px;
+  }
+
+  .new-faces {
+    display: flex;
+    gap: 4px;
+  }
+
+  .new-faces > button {
+    display: grid;
+    width: 78px;
+    height: 104px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--alm-stage);
+    color: var(--alm-stage-dim);
+  }
+
+  .new-faces b {
+    place-self: center;
+  }
+
+  /* They are drawn from head to feet, and here he goes by the face. */
+  .new-faces img {
+    justify-self: center;
+    width: 180%;
+    max-width: none;
+    height: 180%;
+    object-fit: cover;
+    object-position: 50% 0;
+  }
+
+  .waits-for {
+    position: absolute;
+    z-index: 2;
+    top: var(--alm-space-2);
+    left: var(--alm-space-2);
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    max-width: calc(100% - 2 * var(--alm-space-2));
+    min-height: 32px;
+    padding: 0 var(--alm-space-3);
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--alm-stage) 82%, transparent);
+    color: var(--alm-stage-ink);
+    font-size: 13px;
+    text-align: start;
+  }
+
+  .waits-for > b {
+    color: var(--alm-accent-primary);
+    font-weight: 650;
+  }
+
+  @media (max-width: 900px) {
+    /* One is large, and the others are small beside it. */
+    .person-card {
+      --tall: 40cqh;
+    }
+
+    .person-versions {
+      flex-flow: column wrap;
+      align-content: center;
+      width: auto;
+      height: var(--tall);
+      margin: 0 var(--card-pad);
+    }
+
+    .person-versions > div[data-up] {
+      order: -1;
+      width: calc(var(--tall) * var(--one));
+      height: 100%;
+    }
+
+    .person-versions > :is(div:not([data-up]), span) {
+      width: calc((var(--tall) - 6px) / 2 * var(--one));
+      height: calc((var(--tall) - 6px) / 2);
+    }
+
+    .person-who {
+      font-size: 16px;
+    }
+
+    /* The wall has said it, and here the picture needs the room. */
+    .casting .cards-row > p:has(.casting-found) {
+      display: none;
+    }
+
+    .new-faces > button {
+      width: 64px;
+      height: 85px;
+    }
+
+    .casting .cards-row > .casting-taken {
+      padding-block-end: var(--alm-space-2);
+    }
+
+    .casting .cards-row {
+      flex-wrap: wrap;
+      gap: 0 var(--alm-space-4);
+      justify-content: flex-start;
+    }
+
+    .casting .cards-acts {
+      flex-wrap: wrap;
+    }
+
+    .casting-others {
+      flex: 1 0 100%;
+      flex-direction: row;
+      justify-content: space-between;
+      order: 1;
+    }
+
+    .casting-others > button {
+      min-height: 44px;
+    }
+
+    .casting-others .key-hint {
+      display: none;
+    }
+
+    .cast-picker {
+      width: calc(100vw - 32px);
+    }
+
+    .room-scroll:has(> .new-people) {
+      scroll-padding-top: 0;
+    }
+
+    .new-people {
+      position: static;
+      flex-wrap: wrap;
+      margin-inline: var(--alm-space-4);
+    }
+
+    .new-people > .button {
+      width: 100%;
+    }
+  }
+}

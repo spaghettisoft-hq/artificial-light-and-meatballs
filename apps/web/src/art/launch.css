@@ -1,0 +1,118 @@
+/*
+ * One wedge of light opens at the lens. The dark has a hole of exactly that shape, with the same soft
+ * edges, so the app is only ever seen inside the light. --open is half the angle of the wedge.
+ *
+ * This repaints, unlike everything else in ALM. It runs once, for half a second.
+ */
+
+@property --open {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@layer shell {
+  .launch {
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    --size: min(300px, 62vw);
+    /* Where the lens is: the middle of the glass in LaunchProjector's drawing. */
+    --lens: calc(30vw + var(--size) * 0.18) calc(50vh + var(--size) * 0.094);
+    --soft: calc(var(--open) * 0.45);
+    animation: launch-open 420ms cubic-bezier(0.6, 0, 0.2, 1) 290ms both;
+  }
+
+  /* Closes the hole until the lamp is on, so the beam arrives as a beam and never as a slit. */
+  .launch-night {
+    position: absolute;
+    inset: 0;
+    background: var(--alm-art-night);
+    animation: launch-out 110ms linear 230ms forwards;
+  }
+
+  .launch-dark {
+    position: absolute;
+    inset: 0;
+    background: var(--alm-art-night);
+    mask-image: conic-gradient(
+      from calc(90deg - var(--open) - var(--soft)) at var(--lens),
+      black 0deg,
+      transparent calc(2 * var(--soft)),
+      transparent calc(2 * var(--open)),
+      black calc(2 * var(--open) + 2 * var(--soft)),
+      black 360deg
+    );
+    animation: launch-out 180ms ease-in 640ms forwards;
+  }
+
+  .launch-light {
+    position: absolute;
+    inset: 0;
+    background: conic-gradient(
+      from calc(90deg - var(--open)) at var(--lens),
+      transparent 0deg,
+      var(--alm-launch-light) calc(0.6 * var(--open)),
+      var(--alm-launch-core) var(--open),
+      var(--alm-launch-light) calc(1.4 * var(--open)),
+      transparent calc(2 * var(--open)),
+      transparent 360deg
+    );
+    mask-image: radial-gradient(circle 78vmax at var(--lens), black, color-mix(in srgb, black 55%, transparent) 45%, transparent);
+    animation:
+      launch-lamp 110ms linear 210ms backwards,
+      launch-out 260ms ease-in 540ms forwards;
+  }
+
+  .launch-projector {
+    position: absolute;
+    top: 50vh;
+    left: 30vw;
+    width: var(--size);
+    transform: translate(-50%, -50%);
+  }
+
+  /* The light here is the wedge above. The drawing's own beam would be a second one. */
+  .launch-projector .sweep {
+    display: none;
+  }
+
+  @keyframes launch-lamp {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes launch-open {
+    from {
+      --open: 13deg;
+    }
+
+    to {
+      --open: 58deg;
+    }
+  }
+
+  @keyframes launch-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .launch {
+      animation: none;
+    }
+
+    .launch-light,
+    .launch-night {
+      display: none;
+    }
+
+    .launch-dark {
+      animation: launch-out 120ms linear 60ms forwards;
+    }
+  }
+}

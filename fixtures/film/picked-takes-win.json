@@ -1,0 +1,1220 @@
+{
+  "description": "A shot with a picked take covers its lines before any shot without one, in every scene. In the first two scenes, one approved and one open, a later shot stands ahead in order with a ready take and still does not play. Two picked takes go by story order, and so do two shots with none. When the picked take has lost its file, the next best is shown.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Approved",
+        "status": "approved",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Open",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000003",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a2",
+        "title": "Two picks",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000004",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a3",
+        "title": "No picks",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000005",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a4",
+        "title": "Lost",
+        "status": "approved",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "First",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "Second",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "line": "Open",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000004",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a0",
+        "line": "Two",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000005",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "order": "a0",
+        "line": "None",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000006",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "order": "a0",
+        "line": "Lost",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000001",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000001",
+          "01900000-0000-7000-8000-000300000002"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 48,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000002",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000001"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000003",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000003"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000003"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000004",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000003"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000005",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000004"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000005"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000006",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000004"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000006"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000007",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000005"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000008",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000005"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000009",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000006"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000009"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000010",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000006"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000001",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "number": 1,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000002",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000002",
+        "number": 2,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000003",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000003",
+        "number": 3,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000004",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000004",
+        "number": 4,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000005",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000005",
+        "number": 5,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000006",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000006",
+        "number": 6,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000007",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000007",
+        "number": 7,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000008",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000008",
+        "number": 8,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000009",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000009",
+        "number": 9,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000009"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000010",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000010",
+        "number": 10,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "58b5d3e86635c433309531bdb4d99fdb9333f6a201adfd7ee0973163fd22f10b",
+        "name": "picked.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "500c43b898f09cd0e1d285cc8c7650ad53ba1aaf74f1a8b41b2527b18059c5d0"
+        },
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "durationMs": 4000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "d3a3573d8f56f3e71cb703cc6c207ebb815ba3d4520413fd496cc108e91f6a80",
+        "name": "later.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "2cdd2f19a1073aef2da52052a451f89b59924fa7dfbdd1b5ae6a72dbdec16112"
+        },
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "durationMs": 4000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 144,
+    "segments": [
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 48,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000003/01900000-0000-7000-8000-000500000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 48,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000003",
+        "takeId": "01900000-0000-7000-8000-000500000003",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000006/01900000-0000-7000-8000-000500000006",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 72,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000006",
+        "takeId": "01900000-0000-7000-8000-000500000006",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000008/01900000-0000-7000-8000-000500000008",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "at": 96,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000008",
+        "takeId": "01900000-0000-7000-8000-000500000008",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000010/01900000-0000-7000-8000-000500000010",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "at": 120,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000010",
+        "takeId": "01900000-0000-7000-8000-000500000010",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover"
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000001",
+        "at": 0,
+        "frames": 48,
+        "in": 0,
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000003/01900000-0000-7000-8000-000500000003@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000001",
+        "at": 48,
+        "frames": 24,
+        "in": 0,
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000006/01900000-0000-7000-8000-000500000006@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "at": 72,
+        "frames": 24,
+        "in": 0,
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000008/01900000-0000-7000-8000-000500000008@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "at": 96,
+        "frames": 24,
+        "in": 0,
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000010/01900000-0000-7000-8000-000500000010@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "at": 120,
+        "frames": 24,
+        "in": 0,
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "picture",
+        "role": "dialogue",
+        "name": "Takes",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 0,
+        "frames": 144
+      }
+    ],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 24,
+        "text": "First"
+      },
+      {
+        "at": 24,
+        "frames": 24,
+        "text": "Second"
+      },
+      {
+        "at": 48,
+        "frames": 24,
+        "text": "Open"
+      },
+      {
+        "at": 72,
+        "frames": 24,
+        "text": "Two"
+      },
+      {
+        "at": 96,
+        "frames": 24,
+        "text": "None"
+      },
+      {
+        "at": 120,
+        "frames": 24,
+        "text": "Lost"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Approved",
+        "status": "approved",
+        "at": 0,
+        "frames": 48,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Open",
+        "status": "open",
+        "at": 48,
+        "frames": 24,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000003",
+        "number": 3,
+        "title": "Two picks",
+        "status": "open",
+        "at": 72,
+        "frames": 24,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000004",
+        "number": 4,
+        "title": "No picks",
+        "status": "open",
+        "at": 96,
+        "frames": 24,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000005",
+        "number": 5,
+        "title": "Lost",
+        "status": "approved",
+        "at": 120,
+        "frames": 24,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 24,
+        "gap": 0,
+        "line": "First"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 24,
+        "frames": 24,
+        "gap": 0,
+        "line": "Second"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 48,
+        "frames": 24,
+        "gap": 0,
+        "line": "Open"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 72,
+        "frames": 24,
+        "gap": 0,
+        "line": "Two"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000005",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "at": 96,
+        "frames": 24,
+        "gap": 0,
+        "line": "None"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000006",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "at": 120,
+        "frames": 24,
+        "gap": 0,
+        "line": "Lost"
+      }
+    ],
+    "shots": [
+      {
+        "id": "01900000-0000-7000-8000-000400000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "takeId": "01900000-0000-7000-8000-000500000002",
+        "at": 0,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "at": 0,
+        "frames": 48
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "takeId": "01900000-0000-7000-8000-000500000004",
+        "at": 48,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "takeId": "01900000-0000-7000-8000-000500000003",
+        "at": 48,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000006",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "takeId": "01900000-0000-7000-8000-000500000006",
+        "at": 72,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000005",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "takeId": "01900000-0000-7000-8000-000500000005",
+        "at": 72,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000008",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "takeId": "01900000-0000-7000-8000-000500000008",
+        "at": 96,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000007",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "takeId": "01900000-0000-7000-8000-000500000007",
+        "at": 96,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000010",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "takeId": "01900000-0000-7000-8000-000500000010",
+        "at": 120,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000009",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "takeId": "01900000-0000-7000-8000-000500000009",
+        "at": 120,
+        "frames": 24
+      }
+    ],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "58b5d3e86635c433309531bdb4d99fdb9333f6a201adfd7ee0973163fd22f10b",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "peaks": "500c43b898f09cd0e1d285cc8c7650ad53ba1aaf74f1a8b41b2527b18059c5d0"
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "d3a3573d8f56f3e71cb703cc6c207ebb815ba3d4520413fd496cc108e91f6a80",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "peaks": "2cdd2f19a1073aef2da52052a451f89b59924fa7dfbdd1b5ae6a72dbdec16112"
+      }
+    }
+  }
+}

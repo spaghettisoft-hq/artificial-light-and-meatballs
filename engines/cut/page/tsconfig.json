@@ -1,0 +1,5 @@
+{
+  "extends": "../../../apps/web/tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "types": ["../../../apps/web/node_modules/vite/client"] },
+  "include": ["."]
+}

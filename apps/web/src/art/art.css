@@ -1,0 +1,14 @@
+/* Motion for the studio art. Transform and opacity only. */
+.alm-art { display: block; overflow: visible; }
+.alm-spin { animation: alm-spin 7s linear infinite; }
+.alm-spin-fast { animation: alm-spin 2.4s linear infinite; }
+.alm-still * { animation: none !important; }
+@keyframes alm-spin { to { transform: rotate(360deg); } }
+@keyframes alm-sway { 0%, 100% { transform: rotate(var(--from, -2deg)); } 50% { transform: rotate(var(--to, 2deg)); } }
+@keyframes alm-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(var(--by, 4px)); } }
+@keyframes alm-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.018, 0.975); } }
+@keyframes alm-flicker { 0%, 100% { opacity: 1; } 42% { opacity: 0.93; } 47% { opacity: 0.99; } 71% { opacity: 0.95; } }
+@media (prefers-reduced-motion: reduce) {
+  .alm-art * { animation: none !important; transition: none !important; }
+}
+@keyframes alm-in { from { opacity: 0; } }

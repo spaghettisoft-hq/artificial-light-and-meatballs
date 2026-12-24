@@ -1,0 +1,136 @@
+@layer rooms {
+  .picker {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .picker-body {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    width: min(440px, calc(100vw - 16px));
+    max-height: min(520px, calc(100dvh - 16px));
+  }
+
+  .picker-field {
+    display: flex;
+    grid-row: 1;
+    gap: var(--alm-space-3);
+    align-items: center;
+    padding: 0 var(--alm-space-4);
+    color: var(--alm-text-secondary);
+  }
+
+  .picker-field input {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    outline: none;
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-lead);
+  }
+
+  .picker-tabs {
+    display: flex;
+    grid-row: 2;
+    padding: 0 var(--alm-space-2) var(--alm-space-1);
+  }
+
+  .picker-tabs button {
+    min-height: 28px;
+    padding: 0 var(--alm-space-2);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+    font-weight: 540;
+  }
+
+  .picker-tabs button[aria-pressed="true"] {
+    color: var(--alm-text-primary);
+    background: var(--alm-bg-hover);
+  }
+
+  .picker-grid {
+    display: grid;
+    grid-row: 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--alm-space-2);
+    align-content: start;
+    min-height: 150px;
+    padding: var(--alm-space-1) var(--alm-space-3) var(--alm-space-3);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .picker-grid > p {
+    grid-column: 1 / -1;
+    padding: var(--alm-space-6);
+    color: var(--alm-text-secondary);
+    text-align: center;
+  }
+
+  .picker-grid button {
+    display: grid;
+    gap: 3px;
+    padding: 4px;
+    border-radius: var(--alm-radius-sm);
+  }
+
+  .picker-grid button:hover {
+    background: var(--alm-bg-hover);
+  }
+
+  .picker-grid button[aria-pressed="true"] {
+    background: var(--alm-accent-primary-soft);
+  }
+
+  .picker-picture {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--alm-stage);
+    color: var(--alm-stage-dim);
+  }
+
+  .picker-picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .picker-picture .wave {
+    width: 82%;
+    height: 60%;
+  }
+
+  .picker-name {
+    overflow: hidden;
+    font-size: var(--alm-text-small);
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .picker footer {
+    grid-row: 4;
+    border-top: 1px solid var(--alm-border-hairline);
+  }
+
+  .picker footer button {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 var(--alm-space-4);
+    color: var(--alm-text-secondary);
+  }
+
+  .picker footer button:hover {
+    color: var(--alm-text-primary);
+  }
+
+  .picker-body[data-over] {
+    box-shadow: inset 0 0 0 2px var(--alm-accent-primary);
+  }
+}

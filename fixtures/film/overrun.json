@@ -1,0 +1,254 @@
+{
+  "description": "A voice that is longer than its beat is never cut off. It runs on over the next beat and the beat says by how much. The film holds its last picture until the last word.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Too short",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "This goes on",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "voiceAssetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "So does this",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 6,
+        "alternates": [],
+        "voiceAssetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "2df3ee0b279c1e306351c6302f31e56e8d8e961b369d49e2c9c3c776eabdf1cf",
+        "name": "long.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "generated",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 2000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 78,
+    "segments": [
+      {
+        "id": "words/01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 30,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "line": "This goes on"
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 30,
+        "frames": 48,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "line": "So does this"
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "01900000-0000-7000-8000-000600000001",
+        "at": 0,
+        "frames": 48,
+        "in": 0,
+        "id": "voice/01900000-0000-7000-8000-000300000001",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "01900000-0000-7000-8000-000600000001",
+        "at": 30,
+        "frames": 48,
+        "in": 0,
+        "id": "voice/01900000-0000-7000-8000-000300000002",
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "voice",
+        "role": "voice",
+        "name": "Voices",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 0,
+        "frames": 78
+      }
+    ],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 24,
+        "text": "This goes on"
+      },
+      {
+        "at": 30,
+        "frames": 24,
+        "text": "So does this"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Too short",
+        "status": "open",
+        "at": 0,
+        "frames": 78,
+        "tail": 24
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 24,
+        "gap": 0,
+        "line": "This goes on",
+        "overrun": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 30,
+        "frames": 24,
+        "gap": 6,
+        "line": "So does this",
+        "overrun": 24
+      }
+    ],
+    "shots": [],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "2df3ee0b279c1e306351c6302f31e56e8d8e961b369d49e2c9c3c776eabdf1cf",
+        "mime": "audio/wav",
+        "media": "audio"
+      }
+    }
+  }
+}

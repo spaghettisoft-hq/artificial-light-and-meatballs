@@ -1,0 +1,497 @@
+{
+  "description": "A 9:16 film at 30 fps with a take, a still and a card, built from two of its three scenes, auditioning a take that is not picked.",
+  "options": {
+    "sceneIds": [
+      "01900000-0000-7000-8000-000200000002",
+      "01900000-0000-7000-8000-000200000003"
+    ],
+    "takes": {
+      "01900000-0000-7000-8000-000400000001": "01900000-0000-7000-8000-000500000002"
+    }
+  },
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 30,
+        "aspect": "9:16",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Left out",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Take",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000003",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a2",
+        "title": "Still",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "frameAssetId": "01900000-0000-7000-8000-000600000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "Not in this film",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "line": "Look at that",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 45
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "Percy"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a0",
+        "line": "Wow",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 30
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000001",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000002"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 45,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000001",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "number": 1,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked",
+        "assetId": "01900000-0000-7000-8000-000600000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000002",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "number": 2,
+        "recipe": {
+          "provider": "fixture",
+          "model": "none",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready",
+        "assetId": "01900000-0000-7000-8000-000600000003"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "cc159ce42f55347cd7db3a18e41f9f08910a437b8bae16f4519fa90f7173dab4",
+        "name": "tall-1.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "c09e066360b1226bc79d8894e54266107ff9c7428648457d928265fc731f4e3d"
+        },
+        "frames": 90,
+        "fps": 30,
+        "width": 720,
+        "height": 1280,
+        "durationMs": 3000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "43b21bdfb78a9cdf13ac25d69a1a8dd35d4ae5f174335a33d74d841f657178b9",
+        "name": "tall.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 720,
+        "height": 1280
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000003",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "5ededb0527c9fbd3294e4da3d32d38047c1592a6cb61bbebc5364d4b78bbb96a",
+        "name": "tall-2.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "93c2c705637479404835044071ec5640b5784d62b7f577ed6b521fc3e0de74a7"
+        },
+        "frames": 90,
+        "fps": 30,
+        "width": 720,
+        "height": 1280,
+        "durationMs": 3000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "frames": 75,
+    "segments": [
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 0,
+        "frames": 45,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000002",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000003",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "scene/01900000-0000-7000-8000-000200000003",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 45,
+        "frames": 30,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 30
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "id": "picture/take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000002@0",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "at": 0,
+        "frames": 45,
+        "in": 0,
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "picture",
+        "role": "dialogue",
+        "name": "Takes",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 0,
+        "frames": 45
+      }
+    ],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 45,
+        "text": "Look at that",
+        "speaker": "Percy"
+      },
+      {
+        "at": 45,
+        "frames": 30,
+        "text": "Wow"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Take",
+        "status": "open",
+        "at": 0,
+        "frames": 45,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000003",
+        "number": 3,
+        "title": "Still",
+        "status": "open",
+        "at": 45,
+        "frames": 30,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 0,
+        "frames": 45,
+        "gap": 0,
+        "line": "Look at that",
+        "speaker": "Percy"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 45,
+        "frames": 30,
+        "gap": 0,
+        "line": "Wow"
+      }
+    ],
+    "shots": [
+      {
+        "id": "01900000-0000-7000-8000-000400000001",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 0,
+        "frames": 45,
+        "takeId": "01900000-0000-7000-8000-000500000002"
+      }
+    ],
+    "media": {
+      "01900000-0000-7000-8000-000600000003": {
+        "sha256": "5ededb0527c9fbd3294e4da3d32d38047c1592a6cb61bbebc5364d4b78bbb96a",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 90,
+        "fps": 30,
+        "width": 720,
+        "height": 1280,
+        "peaks": "93c2c705637479404835044071ec5640b5784d62b7f577ed6b521fc3e0de74a7"
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "43b21bdfb78a9cdf13ac25d69a1a8dd35d4ae5f174335a33d74d841f657178b9",
+        "mime": "image/png",
+        "media": "image",
+        "width": 720,
+        "height": 1280
+      }
+    }
+  }
+}

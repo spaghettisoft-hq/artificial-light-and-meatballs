@@ -1,0 +1,18 @@
+{
+  "name": "alm-brand",
+  "private": true,
+  "license": "MIT",
+  "description": "Tools that draw the ALM mark and export its icons.",
+  "type": "module",
+  "scripts": {
+    "build": "node mark/build/build.mjs",
+    "sheet": "node mark/build/sheet.mjs",
+    "icons": "node ../scripts/export-icons.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/bebas-neue": "5.3.1",
+    "esbuild": "0.28.2",
+    "opentype.js": "2.0.2",
+    "playwright": "1.66.1"
+  }
+}

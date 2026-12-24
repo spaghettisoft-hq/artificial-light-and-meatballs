@@ -1,0 +1,1043 @@
+@layer rooms {
+  .room:has(> .desk, > .compare-room) {
+    overflow: hidden;
+  }
+
+  /* Any drawing of a version. It is a picture, so it is square, and a hairline keeps a dark one off a dark page. */
+
+  .tile-art,
+  .version-art,
+  .layouts > button,
+  .size > span,
+  .compare-pair button:first-child,
+  .compare-row > button {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    aspect-ratio: var(--ratio);
+    background: var(--alm-stage);
+    contain: strict;
+  }
+
+  .tile-art::after,
+  .version-art::after,
+  .layouts > button::after,
+  .size > span::after,
+  .desk-frame::after,
+  .compare-pair button:first-child::after,
+  .compare-row > button::after {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    box-shadow: inset 0 0 0 1px var(--alm-edge);
+    pointer-events: none;
+    content: "";
+  }
+
+  .cover-art {
+    position: relative;
+    height: 100%;
+    margin: 0 auto;
+    overflow: hidden;
+    aspect-ratio: var(--ratio);
+  }
+
+  .version-kept {
+    display: inline-flex;
+    gap: var(--alm-space-1);
+    align-items: center;
+    color: var(--alm-status-success, var(--alm-accent-primary));
+    font-size: var(--alm-text-small);
+    font-weight: 560;
+  }
+
+  .version-kept .lucide {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* The start: his words, what goes with them, and five ways to say it */
+
+  .start {
+    display: grid;
+    gap: var(--alm-space-4);
+    align-content: start;
+    min-height: 100%;
+    padding: clamp(20px, 4.4vh, 52px) var(--alm-gutter) var(--alm-gutter);
+  }
+
+  /* Tall ones would leave half the page empty, so the words stand beside them. */
+  @media (min-width: 1001px) {
+    .start[data-tall] {
+      grid-template-columns: minmax(250px, 1fr) min(66%, calc((100dvh - var(--alm-topbar) - 2 * clamp(20px, 4.4vh, 52px)) * var(--ratio) * 2));
+      grid-template-rows: auto auto auto auto 1fr;
+      column-gap: var(--alm-gutter);
+    }
+
+    .start[data-tall] .start-wall {
+      grid-area: 1 / 2 / -1 / 3;
+      align-content: start;
+      max-width: none;
+      margin-top: 0;
+    }
+
+    .start[data-tall] .start-from {
+      max-width: none;
+    }
+
+    .start[data-tall] .shapes {
+      flex-basis: 100%;
+      margin: var(--alm-space-2) 0 0 calc(-1 * var(--alm-space-2));
+    }
+
+    .start[data-tall] :is(.start-back, .start-words, .start-from, .made) {
+      grid-column: 1;
+    }
+  }
+
+  .start[data-over],
+  .desk[data-over] .desk-stage {
+    box-shadow: inset 0 0 0 2px var(--alm-accent-primary);
+  }
+
+  .start-back {
+    justify-self: start;
+    margin-left: calc(-1 * var(--alm-space-2));
+  }
+
+  .start-words {
+    max-width: 34ch;
+    font: 560 var(--alm-text-idea) / 1.12 var(--alm-font-display);
+    letter-spacing: -0.022em;
+    word-spacing: 0.12em;
+  }
+
+  .start-words[data-long] {
+    max-width: 52ch;
+    font-size: var(--alm-text-title);
+    line-height: 1.3;
+  }
+
+  .start-words .inline-text > textarea:is(:hover, :focus):not(:read-only) {
+    background: none;
+  }
+
+  .start-from,
+  .start-wall {
+    width: 100%;
+    max-width: max(560px, min(1480px, calc((100dvh - var(--alm-topbar) - 250px) * var(--ratio) * 2)));
+  }
+
+  .start-from {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-1) var(--alm-space-2);
+    align-items: center;
+  }
+
+  /* Its words line up with the words above. */
+  .start-from > .button:first-child {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .start-picture {
+    position: relative;
+    height: 44px;
+    margin-right: var(--alm-space-1);
+  }
+
+  .start-picture img {
+    display: block;
+    height: 100%;
+    max-width: 120px;
+    background: var(--alm-stage);
+    object-fit: cover;
+  }
+
+  .start-picture[data-coming] img {
+    animation: file-breathe 900ms ease-in-out infinite alternate;
+  }
+
+  .start-picture .icon-button {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+    opacity: 0;
+    translate: -50% -50%;
+  }
+
+  .start-picture:is(:hover, :focus-within) .icon-button {
+    opacity: 0.86;
+  }
+
+  .shapes {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .shapes button {
+    display: grid;
+    place-items: center;
+    width: var(--alm-control);
+    height: var(--alm-control);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+  }
+
+  .shapes i {
+    display: block;
+    max-width: 18px;
+    max-height: 18px;
+    height: 18px;
+    border: 1.6px solid currentcolor;
+    border-radius: 2px;
+    opacity: 0.6;
+  }
+
+  .shapes i[style*="1920 / 1080"] {
+    width: 18px;
+    height: auto;
+  }
+
+  .shapes [aria-checked="true"] {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  .shapes [aria-checked="true"] i {
+    background: currentcolor;
+    opacity: 1;
+  }
+
+  /* One large and four small make a rectangle in any shape, so all five are there at once. */
+  .start-wall {
+    --gap: clamp(10px, 1.6vw, 24px);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--gap);
+    margin-top: var(--alm-space-2);
+  }
+
+  .start-wall li:first-child {
+    grid-area: 1 / 1 / 3 / 3;
+  }
+
+  .start-wall li {
+    animation: option-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--order) * 34ms) backwards;
+  }
+
+  @keyframes option-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+    }
+  }
+
+  .start-wall button,
+  .version-art {
+    display: block;
+    width: 100%;
+    transition: transform var(--snap);
+  }
+
+  .start-wall button:active,
+  .version-art:active {
+    transform: scale(0.985);
+  }
+
+  @media (hover: hover) {
+    .start-wall button:hover .tile-art,
+    .version-art:hover {
+      outline: 2px solid var(--alm-accent-primary);
+      outline-offset: 3px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .start-wall li {
+      animation: room-in var(--fade) backwards;
+    }
+  }
+
+  /* Every version */
+
+  .versions {
+    padding: var(--alm-space-5) var(--alm-gutter) var(--alm-gutter);
+  }
+
+  .versions > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--alm-space-5);
+  }
+
+  .versions > header > span {
+    display: flex;
+    gap: var(--alm-space-2);
+  }
+
+  .versions h2 {
+    font: 600 var(--alm-text-title) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  .versions ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-6) var(--alm-space-5);
+  }
+
+  .versions li {
+    --tall: clamp(200px, 44vh, 520px);
+    width: min(100%, calc(var(--tall) * var(--ratio)));
+  }
+
+  .version-name {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+    margin-top: var(--alm-space-1);
+    font-weight: 540;
+  }
+
+  .version-name > .icon-button {
+    margin-left: auto;
+  }
+
+  /* One version, large */
+
+  .desk {
+    display: grid;
+    grid-template: "stage side" minmax(0, 1fr) "sizes side" auto / minmax(0, 1fr) clamp(292px, 23vw, 344px);
+    height: 100%;
+  }
+
+  .desk-stage {
+    display: grid;
+    grid-area: stage;
+    place-items: center;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--alm-stage);
+    container-type: size;
+  }
+
+  /* As large as it goes with some black around it, whichever side runs out first. */
+  .desk-frame {
+    --room: 40px;
+    position: relative;
+    width: min(100cqw - 2 * var(--room), (100cqh - 2 * var(--room)) * var(--ratio));
+    aspect-ratio: var(--ratio);
+  }
+
+  .canvas {
+    position: absolute;
+    inset: 0;
+    container-type: size;
+    touch-action: none;
+  }
+
+  .canvas .live-card,
+  .canvas .live-card .alm-design-picture {
+    pointer-events: auto;
+  }
+
+  .canvas[data-crops] .alm-design-picture {
+    cursor: grab;
+  }
+
+  .canvas[data-holding],
+  .canvas[data-holding] * {
+    cursor: grabbing !important;
+  }
+
+  .canvas .alm-design-logo {
+    cursor: grab;
+    pointer-events: auto;
+  }
+
+  /* Where a press types. The room around the letters belongs to the picture. */
+  .canvas .alm-design-words {
+    pointer-events: none;
+  }
+
+  .canvas .live-card [contenteditable]:is(:hover, :focus) {
+    box-shadow: none;
+  }
+
+  .canvas-outline {
+    position: absolute;
+    z-index: 4;
+    margin: -4px;
+    padding: 4px;
+    box-sizing: content-box;
+    border-radius: 1px;
+    box-shadow:
+      0 0 0 1.5px var(--alm-art-blue),
+      0 0 0 2.5px color-mix(in srgb, var(--alm-stage) 30%, transparent);
+    pointer-events: none;
+  }
+
+  .canvas-outline.is-near {
+    z-index: 3;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--alm-art-blue) 80%, transparent);
+  }
+
+  .canvas-outline [data-corner] {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    margin: -13px;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .canvas-outline [data-corner]::after {
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    background: var(--alm-stage-ink);
+    box-shadow:
+      0 0 0 1.5px var(--alm-art-blue),
+      0 1px 3px color-mix(in srgb, var(--alm-stage) 40%, transparent);
+    content: "";
+  }
+
+  [data-corner="nw"] {
+    top: 0;
+    left: 0;
+    cursor: nwse-resize;
+  }
+
+  [data-corner="ne"] {
+    top: 0;
+    right: 0;
+    cursor: nesw-resize;
+  }
+
+  [data-corner="sw"] {
+    bottom: 0;
+    left: 0;
+    cursor: nesw-resize;
+  }
+
+  [data-corner="se"] {
+    right: 0;
+    bottom: 0;
+    cursor: nwse-resize;
+  }
+
+  .canvas-guide {
+    position: absolute;
+    z-index: 4;
+    background: var(--alm-guide);
+    pointer-events: none;
+  }
+
+  .canvas-guide[data-axis="x"] {
+    inset: 0 auto;
+    width: 1px;
+  }
+
+  .canvas-guide[data-axis="y"] {
+    inset: auto 0;
+    height: 1px;
+  }
+
+  .note-layer {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    cursor: crosshair;
+  }
+
+  .note-spot {
+    z-index: 5;
+  }
+
+  /* Every shape of it */
+
+  .sizes {
+    display: flex;
+    grid-area: sizes;
+    gap: var(--alm-space-4);
+    align-items: end;
+    justify-content: safe center;
+    padding: 0 var(--alm-space-4) var(--alm-space-4);
+    overflow: auto hidden;
+    background: var(--alm-stage);
+    color: var(--alm-stage-dim);
+    scrollbar-width: none;
+  }
+
+  .size {
+    display: grid;
+    gap: var(--alm-space-1);
+    justify-items: center;
+    padding-top: 6px;
+    font-size: var(--alm-text-small);
+  }
+
+  .size b {
+    font-weight: 540;
+  }
+
+  .size > span {
+    height: 68px;
+  }
+
+  .size[aria-current] {
+    color: var(--alm-stage-ink);
+  }
+
+  .size[aria-current] > span {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 2px;
+  }
+
+  .sizes > .button {
+    align-self: center;
+    background: var(--alm-stage-raised);
+    color: var(--alm-stage-ink);
+  }
+
+  /* What he can change */
+
+  .desk-side {
+    display: grid;
+    grid-area: side;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+
+  .desk-side > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--alm-space-1) var(--alm-space-2) var(--alm-space-1) var(--alm-space-1);
+  }
+
+  .desk-side > header > span {
+    display: flex;
+  }
+
+  .desk-back {
+    color: var(--alm-text-primary);
+    font: 600 var(--alm-text-lead) / 1.3 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  .desk-back .lucide {
+    color: var(--alm-text-secondary);
+  }
+
+  .desk-tools {
+    padding: var(--alm-space-2) var(--alm-space-4);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  .desk-side > footer {
+    display: flex;
+    gap: var(--alm-space-2);
+    padding: var(--alm-space-3) var(--alm-space-4) var(--alm-space-4);
+  }
+
+  .desk-side > footer > .button {
+    flex: 1;
+  }
+
+  .tools {
+    display: grid;
+    gap: var(--alm-space-5);
+    animation: room-in var(--fade);
+  }
+
+  .tool-group > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--alm-control);
+    margin-right: calc(-1 * var(--alm-space-3));
+  }
+
+  .tool-group h3 {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    font-weight: 560;
+  }
+
+  .layouts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  .layouts > [aria-pressed="true"],
+  .compare-row > [aria-pressed="true"],
+  .marks > [aria-pressed="true"] {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 2px;
+  }
+
+  .layouts + .button {
+    margin: var(--alm-space-2) 0 0 calc(-1 * var(--alm-space-3));
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) 10px;
+    align-items: center;
+  }
+
+  .swatch {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--ground);
+    box-shadow: inset 0 0 0 1px var(--alm-edge);
+    transition: transform var(--snap);
+  }
+
+  .swatch:active {
+    transform: scale(0.9);
+  }
+
+  .swatch[aria-pressed="true"] {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 2px;
+  }
+
+  /* The ground, with the ink and the accent on it. */
+  .swatch-scheme::after {
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    background: linear-gradient(90deg, var(--ink) 50%, var(--mark) 50%);
+    content: "";
+  }
+
+  .swatch-auto {
+    background: linear-gradient(135deg, var(--ground) 50%, var(--ink) 50%);
+  }
+
+  .tool-adds {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .claims {
+    margin: 0 calc(-1 * var(--alm-space-2));
+  }
+
+  .claims button {
+    width: 100%;
+    padding: var(--alm-space-2);
+    border-radius: var(--alm-radius-sm);
+    text-align: start;
+  }
+
+  @media (hover: hover) {
+    .claims button:hover {
+      background: var(--alm-bg-hover);
+    }
+  }
+
+  .marks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--alm-space-3);
+  }
+
+  .marks button {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 3 / 2;
+    padding: var(--alm-space-2);
+    background: var(--ground);
+  }
+
+  .marks img {
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+  }
+
+  .picture-notes {
+    margin: 0 calc(-1 * var(--alm-space-4)) var(--alm-space-4);
+  }
+
+  .picture-notes .composer {
+    margin: 0 var(--alm-space-4) var(--alm-space-3);
+  }
+
+  /* He is looking at the version it names. */
+  .picture-notes .note-place a {
+    display: none;
+  }
+
+  .picture-notes .draft-text {
+    display: block;
+  }
+
+  /* Export */
+
+  .picture-export {
+    width: 300px;
+    padding: var(--alm-space-3);
+  }
+
+  /* It opens upward and is empty once it closes, so a fade would show a strip in the wrong place. */
+  .picture-export:not(:popover-open),
+  .film-frame:not(:popover-open) {
+    transition: none;
+  }
+
+  .picture-export:popover-open {
+    display: grid;
+    gap: var(--alm-space-3);
+  }
+
+  .picture-export .segmented {
+    display: flex;
+  }
+
+  .picture-export .segmented > label {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .export-rights,
+  .export-trouble {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-items: start;
+    color: var(--alm-text-secondary);
+    line-height: 1.45;
+  }
+
+  .export-rights ul {
+    display: grid;
+    gap: var(--alm-space-1);
+  }
+
+  .export-rights a {
+    text-decoration: underline;
+    text-decoration-color: var(--alm-border-strong);
+    text-underline-offset: 3px;
+  }
+
+  /* A new picture: what is in it, then the one on its way, then the ones to choose from */
+
+  .new-picture {
+    width: 340px;
+    padding: var(--alm-space-4);
+  }
+
+  .new-picture:popover-open {
+    display: grid;
+    gap: var(--alm-space-4);
+  }
+
+  .new-picture > div > .inline-text {
+    min-height: 3lh;
+    font-size: var(--alm-text-lead);
+    line-height: 1.4;
+  }
+
+  .made:empty {
+    display: none;
+  }
+
+  .made {
+    display: grid;
+    gap: var(--alm-space-3);
+  }
+
+  .made-running {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  .made-running > span:last-child {
+    display: grid;
+  }
+
+  .made-ready {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+  }
+
+  .made-ready img {
+    display: block;
+    height: 72px;
+    background: var(--alm-stage);
+    animation: room-in 400ms linear;
+  }
+
+  /* A frame from a film */
+
+  .film-frame {
+    width: min(640px, calc(100vw - 16px));
+    padding: var(--alm-space-3);
+  }
+
+  .film-frame:popover-open {
+    display: grid;
+    gap: var(--alm-space-3);
+  }
+
+  .film-frame-films {
+    display: flex;
+    gap: var(--alm-space-1);
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+
+  .film-frame-films button {
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-3);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+    font-weight: 540;
+    white-space: nowrap;
+  }
+
+  .film-frame-films [aria-pressed="true"] {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+
+  .film-frame-screen {
+    position: relative;
+    justify-self: center;
+    width: min(100%, 56dvh * var(--ratio));
+    aspect-ratio: var(--ratio);
+    background: var(--alm-stage);
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .film-frame-screen > div {
+    position: absolute;
+    inset: 0;
+  }
+
+  .film-frame-spot {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  .film-frame-spot .slider {
+    flex: 1;
+  }
+
+  /* Two at once */
+
+  .compare-room {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100%;
+    padding: var(--alm-space-1) var(--alm-space-4) var(--alm-space-4);
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  .compare-room .start-back {
+    margin-left: 0;
+    color: var(--alm-stage-dim);
+  }
+
+  .compare-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--alm-space-5);
+    min-height: 0;
+  }
+
+  .compare-pair figure {
+    display: grid;
+    align-content: center;
+    gap: var(--alm-space-2);
+    justify-items: center;
+    min-height: 0;
+    margin: 0;
+    container-type: size;
+  }
+
+  .compare-pair figure > button {
+    align-self: center;
+    width: min(100cqw, (100cqh - 56px) * var(--ratio));
+  }
+
+  /* Shoulder to shoulder in the middle, so the eye goes straight across. */
+  .compare-pair figure:first-child {
+    justify-items: end;
+  }
+
+  .compare-pair figure:last-child {
+    justify-items: start;
+  }
+
+  .compare-pair figure[data-side] > button {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 3px;
+  }
+
+  .compare-pair figcaption {
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+    justify-content: space-between;
+    width: min(100cqw, (100cqh - 56px) * var(--ratio));
+    min-height: 48px;
+  }
+
+  .compare-pair figcaption .button {
+    background: var(--alm-stage-raised);
+  }
+
+  .compare-row {
+    display: flex;
+    gap: var(--alm-space-3);
+    justify-content: safe center;
+    padding: 6px 4px 4px;
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+
+  .compare-row > button {
+    flex: none;
+    height: 64px;
+  }
+
+  @media (max-width: 1000px) {
+    .desk {
+      /* The tools have one height, whatever is in them, so the picture never jumps. */
+      grid-template: "stage" minmax(0, 1fr) "sizes" auto "side" clamp(290px, 40dvh, 400px) / minmax(0, 1fr);
+    }
+
+    .desk-frame {
+      --room: 20px;
+    }
+
+    .layouts {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .start-wall {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .start-wall li:first-child {
+      grid-area: auto / span 2;
+    }
+
+    .shapes {
+      margin-left: 0;
+    }
+
+    .desk-frame {
+      --room: 14px;
+    }
+
+    .size > span {
+      height: 48px;
+    }
+
+    .versions li {
+      --tall: 240px;
+    }
+
+    .versions h2 {
+      display: none;
+    }
+
+    .versions > header {
+      justify-content: end;
+      margin-bottom: var(--alm-space-3);
+    }
+
+    .versions > header .button-plain {
+      order: -1;
+    }
+
+    /* The last row can be scrolled out from under Splicey. */
+    .desk-tools {
+      padding-bottom: 60px;
+    }
+
+    /* One above the other gives each more of the screen. */
+    .compare-pair {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: var(--alm-space-2);
+    }
+
+    .compare-pair figure:is(:first-child, :last-child) {
+      justify-items: center;
+    }
+  }
+
+  /* The keyboard takes half of a phone. What he is not writing on gives way. */
+  @media (max-width: 1000px) {
+    :root[data-keyboard] .desk:has(.canvas :focus) {
+      grid-template: "stage" minmax(0, 1fr) / minmax(0, 1fr);
+
+      > :is(.sizes, .desk-side) {
+        display: none;
+      }
+    }
+
+    :root[data-keyboard] .desk:has(.desk-side :focus) {
+      grid-template: "side" minmax(0, 1fr) / minmax(0, 1fr);
+
+      > :not(.desk-side),
+      > .desk-side > footer {
+        display: none;
+      }
+    }
+  }
+
+  @media (pointer: coarse) {
+    /* They look the same, and a press lands from further away. */
+    .swatch::before {
+      position: absolute;
+      inset: -7px -5px;
+      content: "";
+    }
+
+    .size {
+      min-width: 44px;
+    }
+
+    .claims button {
+      min-height: 44px;
+    }
+
+    .canvas-outline [data-corner] {
+      width: 40px;
+      height: 40px;
+      margin: -20px;
+    }
+
+    .canvas-outline [data-corner]::after {
+      inset: 15px;
+    }
+  }
+}

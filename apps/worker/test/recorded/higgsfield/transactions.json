@@ -1,0 +1,293 @@
+{
+ "cursor": null,
+ "items": [
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:43:43.112Z",
+   "credits": -18.75,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:42:23.797Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:34:17.209Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:34:08.705Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:28:19.259Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:18:41.781Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:14:57.290Z",
+   "credits": -60,
+   "display_name": "Higgsfield Intone"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:14:54.290Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:14:45.943Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:13:23.391Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "refund",
+   "created_at": "2026-01-15T10:11:42.455Z",
+   "credits": 60,
+   "display_name": "Seedance 2.5"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:10:12.035Z",
+   "credits": -60,
+   "display_name": "Seedance 2.5"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:09:57.535Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "refund",
+   "created_at": "2026-01-15T10:07:40.292Z",
+   "credits": 60,
+   "display_name": "Seedance 2.5"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:06:09.872Z",
+   "credits": -60,
+   "display_name": "Seedance 2.5"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:06:08.792Z",
+   "credits": -1.5,
+   "display_name": "Sound Effects"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:06:03.792Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:05:55.193Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T10:02:17.920Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:58:48.883Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:53:14.717Z",
+   "credits": -60,
+   "display_name": "Higgsfield Intone"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:53:13.824Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:53:04.964Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:53:02.884Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:53:01.175Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:50:30.216Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:50:21.283Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:46:09.465Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:38:54.056Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:37:42.579Z",
+   "credits": -1.5,
+   "display_name": "Sound Effects"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:37:37.579Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:37:28.827Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:34:59.363Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:33:48.783Z",
+   "credits": -60,
+   "display_name": "Higgsfield Intone"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:33:37.237Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:23:47.969Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:23:39.081Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:23:37.568Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:23:36.085Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:21:54.499Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:21:45.557Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:17:40.911Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:16:19.950Z",
+   "credits": -12.5,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:14:34.854Z",
+   "credits": -1.5,
+   "display_name": "Sound Effects"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:14:32.854Z",
+   "credits": -60,
+   "display_name": "Higgsfield Intone"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:14:29.854Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:14:21.422Z",
+   "credits": -25,
+   "display_name": "Kling 4.0"
+  },
+  {
+   "action": "spend",
+   "created_at": "2026-01-15T09:12:44.900Z",
+   "credits": -3,
+   "display_name": "GPT Image 2.6"
+  }
+ ]
+}

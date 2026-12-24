@@ -1,0 +1,67 @@
+@layer rooms {
+  .captions {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: start;
+  }
+
+  .captions ol {
+    width: calc(100% + 2 * var(--alm-space-2));
+    margin: 0 calc(-1 * var(--alm-space-2));
+  }
+
+  .captions li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--alm-space-3);
+    align-content: center;
+    align-items: baseline;
+    min-height: var(--alm-control);
+    padding: var(--alm-space-1) var(--alm-space-2);
+    border-radius: var(--alm-radius-sm);
+    transition: background-color var(--fade);
+  }
+
+  .captions li[data-current] {
+    background: var(--alm-bg-hover);
+  }
+
+  .captions li > button {
+    min-height: 24px;
+    color: var(--alm-text-secondary);
+  }
+
+  .captions > .button {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .captions-note {
+    max-width: 44ch;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .captions-none {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: start;
+    color: var(--alm-text-secondary);
+  }
+
+  .captions-none .button {
+    color: var(--alm-text-primary);
+  }
+
+  /* The player's own caption steps aside for the one that can be typed on. */
+  .alm-stage-frame:has(> .caption-on-picture) > .alm-caption:not(.caption-on-picture) {
+    display: none;
+  }
+
+  .caption-on-picture > [role="textbox"] {
+    outline: none;
+    cursor: text;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}

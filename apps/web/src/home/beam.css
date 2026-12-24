@@ -1,0 +1,48 @@
+@layer rooms {
+  /* The beam starts at the projector in the rail. */
+
+  .beam {
+    position: fixed;
+    z-index: -1;
+    top: 0;
+    left: 0;
+    width: min(100vw, 1500px);
+    max-width: none;
+    height: 640px;
+    margin: 0;
+    pointer-events: none;
+    --lens: 44px calc(32px + var(--alm-lights, 0px));
+  }
+
+  .beam i {
+    position: absolute;
+    inset: 0;
+    background: conic-gradient(
+      from 90deg at var(--lens),
+      transparent 0deg,
+      var(--alm-beam) 5deg,
+      var(--alm-beam-edge) 12deg,
+      var(--alm-beam) 20deg,
+      transparent 31deg
+    );
+    mask-image: radial-gradient(ellipse 1250px 620px at var(--lens), black 0%, color-mix(in srgb, black 50%, transparent) 50%, transparent 100%);
+    opacity: 0.55;
+    transition: opacity 420ms linear;
+  }
+
+  .beam i + i {
+    opacity: 0;
+    transform: rotate(-1.4deg);
+    transform-origin: var(--lens);
+  }
+
+  .beam[data-lit] i {
+    opacity: 0.9;
+  }
+
+  @media (max-width: 640px) {
+    .beam {
+      --lens: -30px -10px;
+    }
+  }
+}

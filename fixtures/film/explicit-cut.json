@@ -1,0 +1,745 @@
+{
+  "description": "A saved cut with every kind of section and a mix. One clip is muted, one runs past its file, one asset is missing, one sound runs past the end, one score is missing.",
+  "cutId": "01900000-0000-7000-8000-000700000001",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Opening",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Middle",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000700000001",
+      "kind": "cut",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "name": "Cut 1",
+        "number": 1,
+        "status": "draft",
+        "sections": [
+          {
+            "id": "01900000-0000-7000-8000-000800000001",
+            "type": "card",
+            "frames": 24,
+            "template": "presents",
+            "text": {
+              "studio": "Artificial Light and Meatballs"
+            },
+            "sceneId": "01900000-0000-7000-8000-000200000001"
+          },
+          {
+            "id": "01900000-0000-7000-8000-000800000002",
+            "type": "clip",
+            "frames": 48,
+            "assetId": "01900000-0000-7000-8000-000600000001",
+            "fit": "cover",
+            "muted": true,
+            "in": 12,
+            "sceneId": "01900000-0000-7000-8000-000200000001"
+          },
+          {
+            "id": "01900000-0000-7000-8000-000800000003",
+            "type": "still",
+            "frames": 36,
+            "assetId": "01900000-0000-7000-8000-000600000002",
+            "move": {
+              "from": {
+                "x": 0,
+                "y": 0,
+                "w": 1,
+                "h": 1
+              },
+              "to": {
+                "x": 0.1,
+                "y": 0.1,
+                "w": 0.8,
+                "h": 0.8
+              }
+            },
+            "sceneId": "01900000-0000-7000-8000-000200000002"
+          },
+          {
+            "id": "01900000-0000-7000-8000-000800000004",
+            "type": "clip",
+            "frames": 30,
+            "assetId": "01900000-0000-7000-8000-000600000001",
+            "fit": "contain",
+            "muted": false,
+            "in": 80,
+            "sceneId": "01900000-0000-7000-8000-000200000002"
+          },
+          {
+            "id": "01900000-0000-7000-8000-000800000005",
+            "type": "clip",
+            "frames": 20,
+            "assetId": "01900000-0000-7000-8000-000600000009",
+            "fit": "cover",
+            "muted": false,
+            "in": 0
+          },
+          {
+            "id": "01900000-0000-7000-8000-000800000006",
+            "type": "card",
+            "frames": 42,
+            "template": "end",
+            "text": {
+              "title": "Whistle-Stop",
+              "tagline": "Just the two of you.",
+              "qr": "https://example.com"
+            },
+            "background": "#0b0b0d"
+          }
+        ],
+        "mix": {
+          "tracks": [
+            {
+              "id": "dlg",
+              "role": "dialogue",
+              "name": "Dlg",
+              "clips": [
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000003",
+                  "at": 10,
+                  "in": 0,
+                  "frames": 30,
+                  "gainDb": 0,
+                  "fadeIn": 0,
+                  "fadeOut": 0
+                },
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000003",
+                  "at": 48,
+                  "in": 40,
+                  "frames": 20,
+                  "gainDb": 0,
+                  "fadeIn": 0,
+                  "fadeOut": 0
+                },
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000003",
+                  "at": 120,
+                  "in": 0,
+                  "frames": 30,
+                  "gainDb": 0,
+                  "fadeIn": 0,
+                  "fadeOut": 0
+                }
+              ],
+              "gainDb": 1,
+              "muted": false,
+              "solo": false
+            },
+            {
+              "id": "fx",
+              "role": "effects",
+              "name": "Fx",
+              "clips": [
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000004",
+                  "at": 60,
+                  "in": 0,
+                  "frames": 24,
+                  "gainDb": -3,
+                  "fadeIn": 2,
+                  "fadeOut": 6
+                },
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000009",
+                  "at": 0,
+                  "in": 0,
+                  "frames": 10,
+                  "gainDb": 0,
+                  "fadeIn": 0,
+                  "fadeOut": 0
+                },
+                {
+                  "assetId": "01900000-0000-7000-8000-000600000004",
+                  "at": 170,
+                  "in": 0,
+                  "frames": 60,
+                  "gainDb": 0,
+                  "fadeIn": 0,
+                  "fadeOut": 0
+                }
+              ],
+              "gainDb": 0,
+              "muted": true,
+              "solo": false
+            }
+          ],
+          "scores": [
+            {
+              "id": "s1",
+              "name": "Brass",
+              "assetId": "01900000-0000-7000-8000-000600000005",
+              "rights": "cleared"
+            },
+            {
+              "id": "s2",
+              "name": "Strings",
+              "assetId": "01900000-0000-7000-8000-000600000006",
+              "rights": "temp"
+            },
+            {
+              "id": "s3",
+              "name": "Gone",
+              "assetId": "01900000-0000-7000-8000-000600000009",
+              "rights": "unknown"
+            }
+          ],
+          "activeScoreId": "s2",
+          "duckDb": -9,
+          "targetLufs": -14
+        },
+        "format": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 24
+        },
+        "basis": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "ffabf9ce7c33c405fcce451e1d352a45126f1a5920280ae7480746e38d9030b9",
+        "name": "clip.mp4",
+        "mime": "video/mp4",
+        "bytes": 1000,
+        "media": "video",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {
+          "peaks": "f422bb8155ee603f19d3e621f0e29bebda80f89127629a3f32df7886ddcdd206"
+        },
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "durationMs": 4000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "3d2036d02e7eb142ac410a3fd0ce3185baa9f600403748b5dac73623fc4d9310",
+        "name": "still.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1280,
+        "height": 720
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000003",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "41c73e44da303d379b2fcc06ab7a875873adb1975c44ff0efb65bb0e8c39e4cc",
+        "name": "dialogue.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 8000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000004",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "86373c2b0ce9d6584d8d62d5bb981a2fe6893c50a2ad1681e82bc3671775b7a0",
+        "name": "fx.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 4000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000005",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "e12aed79c96e0e751f73d8138148d7cd7558502883aa0d409846d341da6a9bf5",
+        "name": "brass.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 9000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000006",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "feaadf58a30d36b7240f8d9b588981de71f4a9caf2d9186f7e53ae58a5577057",
+        "name": "strings.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 9000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000700000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 200,
+    "segments": [
+      {
+        "id": "01900000-0000-7000-8000-000800000001",
+        "at": 0,
+        "frames": 24,
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "picture": {
+          "type": "card",
+          "template": "presents",
+          "text": {
+            "studio": "Artificial Light and Meatballs"
+          }
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000002",
+        "at": 24,
+        "frames": 48,
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 12,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000003",
+        "at": 72,
+        "frames": 36,
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.1,
+              "y": 0.1,
+              "w": 0.8,
+              "h": 0.8
+            },
+            "ease": "smooth",
+            "offset": 0,
+            "frames": 36
+          }
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000004",
+        "at": 108,
+        "frames": 16,
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 80,
+          "fit": "contain"
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000004/hold",
+        "at": 124,
+        "frames": 14,
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 95,
+          "fit": "contain",
+          "hold": true
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000005",
+        "at": 138,
+        "frames": 20,
+        "picture": {
+          "type": "card",
+          "template": "missing",
+          "text": {}
+        }
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000006",
+        "at": 158,
+        "frames": 42,
+        "picture": {
+          "type": "card",
+          "template": "end",
+          "text": {
+            "title": "Whistle-Stop",
+            "tagline": "Just the two of you.",
+            "qr": "https://example.com"
+          },
+          "background": "#0b0b0d"
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "id": "picture/01900000-0000-7000-8000-000800000004",
+        "trackId": "picture",
+        "assetId": "01900000-0000-7000-8000-000600000001",
+        "at": 108,
+        "frames": 16,
+        "in": 80,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "speech": true
+      },
+      {
+        "id": "dlg/0",
+        "trackId": "dlg",
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "at": 10,
+        "frames": 30,
+        "in": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "speech": true
+      },
+      {
+        "id": "dlg/1",
+        "trackId": "dlg",
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "at": 48,
+        "frames": 20,
+        "in": 40,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "speech": true
+      },
+      {
+        "id": "dlg/2",
+        "trackId": "dlg",
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "at": 120,
+        "frames": 30,
+        "in": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "speech": true
+      },
+      {
+        "id": "fx/0",
+        "trackId": "fx",
+        "assetId": "01900000-0000-7000-8000-000600000004",
+        "at": 60,
+        "frames": 24,
+        "in": 0,
+        "gainDb": -3,
+        "fadeIn": 2,
+        "fadeOut": 6,
+        "speech": false
+      },
+      {
+        "id": "fx/2",
+        "trackId": "fx",
+        "assetId": "01900000-0000-7000-8000-000600000004",
+        "at": 170,
+        "frames": 30,
+        "in": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "speech": false
+      }
+    ],
+    "tracks": [
+      {
+        "id": "picture",
+        "role": "dialogue",
+        "name": "Picture",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "id": "dlg",
+        "role": "dialogue",
+        "name": "Dlg",
+        "gainDb": 1,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "id": "fx",
+        "role": "effects",
+        "name": "Fx",
+        "gainDb": 0,
+        "muted": true,
+        "solo": false
+      }
+    ],
+    "scores": [
+      {
+        "id": "s1",
+        "name": "Brass",
+        "assetId": "01900000-0000-7000-8000-000600000005",
+        "rights": "cleared"
+      },
+      {
+        "id": "s2",
+        "name": "Strings",
+        "assetId": "01900000-0000-7000-8000-000600000006",
+        "rights": "temp"
+      }
+    ],
+    "activeScoreId": "s2",
+    "duckDb": -9,
+    "ducks": [
+      {
+        "at": 10,
+        "frames": 58
+      },
+      {
+        "at": 108,
+        "frames": 42
+      }
+    ],
+    "captions": [],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Opening",
+        "status": "open",
+        "at": 0,
+        "frames": 72,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Middle",
+        "status": "open",
+        "at": 72,
+        "frames": 66,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000005",
+        "number": 3,
+        "title": "",
+        "status": "open",
+        "at": 138,
+        "frames": 20,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000800000006",
+        "number": 4,
+        "title": "",
+        "status": "open",
+        "at": 158,
+        "frames": 42,
+        "tail": 0
+      }
+    ],
+    "beats": [],
+    "shots": [],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "ffabf9ce7c33c405fcce451e1d352a45126f1a5920280ae7480746e38d9030b9",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 96,
+        "fps": 24,
+        "width": 1280,
+        "height": 720,
+        "peaks": "f422bb8155ee603f19d3e621f0e29bebda80f89127629a3f32df7886ddcdd206"
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "3d2036d02e7eb142ac410a3fd0ce3185baa9f600403748b5dac73623fc4d9310",
+        "mime": "image/png",
+        "media": "image",
+        "width": 1280,
+        "height": 720
+      },
+      "01900000-0000-7000-8000-000600000003": {
+        "sha256": "41c73e44da303d379b2fcc06ab7a875873adb1975c44ff0efb65bb0e8c39e4cc",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "01900000-0000-7000-8000-000600000004": {
+        "sha256": "86373c2b0ce9d6584d8d62d5bb981a2fe6893c50a2ad1681e82bc3671775b7a0",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "01900000-0000-7000-8000-000600000005": {
+        "sha256": "e12aed79c96e0e751f73d8138148d7cd7558502883aa0d409846d341da6a9bf5",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "01900000-0000-7000-8000-000600000006": {
+        "sha256": "feaadf58a30d36b7240f8d9b588981de71f4a9caf2d9186f7e53ae58a5577057",
+        "mime": "audio/wav",
+        "media": "audio"
+      }
+    }
+  }
+}

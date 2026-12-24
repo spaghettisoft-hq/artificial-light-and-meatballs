@@ -1,0 +1,358 @@
+@layer rooms {
+  .rehearsal {
+    --side-pad: clamp(16px, 2.4vw, 44px);
+
+    position: relative;
+    display: grid;
+    grid-template: "words side" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) clamp(200px, 23vw, 400px);
+    height: 100%;
+    overflow: hidden;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  .rehearsal[data-full] {
+    position: fixed;
+    z-index: 60;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* A teleprompter's glass turns everything around, the clock too. */
+  .rehearsal[data-mirror] > :not(footer) {
+    transform: scaleX(-1);
+  }
+
+  .rehearsal[data-mirror] {
+    grid-template: "side words" minmax(0, 1fr) "foot foot" auto / clamp(200px, 23vw, 400px) minmax(0, 1fr);
+  }
+
+  .rehearsal[data-full][data-quiet],
+  .audience-screen[data-quiet] {
+    cursor: none;
+  }
+
+  /* The words */
+
+  .prompter {
+    position: relative;
+    grid-area: words;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  /* The words fade at both ends. This lies over them, because a mask would draw them all again on every frame. */
+  .prompter::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(var(--alm-stage), transparent 14%, transparent 82%, var(--alm-stage));
+    content: "";
+    pointer-events: none;
+  }
+
+  .prompter-words {
+    padding: 0 var(--side-pad) 0 calc(var(--side-pad) + 10px);
+    font: 540 var(--words) / 1.28 var(--alm-font-display);
+    letter-spacing: -0.012em;
+    will-change: transform;
+  }
+
+  .prompter section {
+    max-width: 21em;
+    padding-bottom: 0.85em;
+    color: var(--alm-stage-ink);
+    opacity: 0.4;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+  }
+
+  .prompter section[data-click="now"] {
+    opacity: 1;
+  }
+
+  .prompter section[data-click="said"] {
+    opacity: 0.2;
+  }
+
+  .prompter section > div + div {
+    margin-top: 0.4em;
+  }
+
+  .prompter h2,
+  .prompter-speaker,
+  .prompter-action {
+    color: var(--alm-stage-dim);
+    font-size: max(0.36em, 15px);
+    letter-spacing: 0;
+    line-height: 1.4;
+  }
+
+  .prompter h2 {
+    padding-bottom: 0.7em;
+  }
+
+  .prompter-action {
+    font-style: italic;
+  }
+
+  /* A sign is for the room to read, not for him to say. */
+  .prompter [data-on-screen] > p {
+    color: var(--alm-stage-dim);
+    font-size: max(0.45em, 16px);
+  }
+
+  /* Beside them */
+
+  .rehearsal > aside {
+    display: flex;
+    grid-area: side;
+    flex-direction: column;
+    gap: var(--alm-space-4);
+    min-height: 0;
+    padding: var(--side-pad) var(--side-pad) var(--alm-space-3) 0;
+  }
+
+  .rehearsal[data-mirror] > aside {
+    padding: var(--side-pad) var(--side-pad) var(--alm-space-3) 0;
+  }
+
+  .talk-pictures {
+    display: grid;
+    gap: var(--alm-space-4);
+  }
+
+  .talk-now,
+  .talk-next {
+    position: relative;
+    aspect-ratio: var(--ratio, 16 / 9);
+    overflow: hidden;
+    background: var(--alm-stage-raised);
+  }
+
+  /* A black slide on a black page still has an edge. */
+  .rehearsal :is(.talk-now, .talk-next)::after {
+    position: absolute;
+    z-index: 6;
+    inset: 0;
+    box-shadow: inset 0 0 0 1px var(--alm-stage-line);
+    content: "";
+    pointer-events: none;
+  }
+
+  .talk-now > div,
+  .talk-next > div {
+    position: absolute;
+    inset: 0;
+  }
+
+  .talk-next {
+    width: 72%;
+    opacity: 0.72;
+  }
+
+  .talk-now figcaption,
+  .talk-next figcaption {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--alm-stage-dim);
+    font-size: var(--alm-text-body);
+  }
+
+  .talk-now[data-black] > div {
+    visibility: hidden;
+  }
+
+  .talk-clock {
+    margin-top: auto;
+  }
+
+  .talk-time {
+    font: 420 clamp(40px, 4.6vw, 84px) / 1 var(--alm-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+  }
+
+  .talk-time[data-still] {
+    color: var(--alm-stage-dim);
+  }
+
+  .talk-clock p {
+    display: flex;
+    gap: var(--alm-space-3);
+    justify-content: space-between;
+    padding-top: var(--alm-space-2);
+    color: var(--alm-stage-dim);
+    font-size: clamp(15px, 1.5vw, 24px);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .talk-clock[data-behind] p > :first-child {
+    color: var(--alm-stage-ink);
+  }
+
+  /* Under them. On the day it steps back until the pointer moves. */
+
+  .rehearsal > footer {
+    display: flex;
+    grid-area: foot;
+    gap: var(--alm-space-2);
+    align-items: center;
+    padding: var(--alm-space-2) var(--side-pad) var(--alm-space-3);
+    transition: opacity var(--fade);
+  }
+
+  .rehearsal[data-full][data-quiet] > footer {
+    opacity: 0;
+  }
+
+  .rehearsal .icon-button,
+  .rehearsal .button-quiet {
+    color: var(--alm-stage-dim);
+  }
+
+  .rehearsal :is(.icon-button, .button-quiet):hover,
+  .rehearsal .icon-button[aria-pressed="true"] {
+    background: var(--alm-stage-line);
+    color: var(--alm-stage-ink);
+  }
+
+  .talk-tools,
+  .talk-wide:not(button) {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    min-width: 0;
+    margin-left: auto;
+  }
+
+  .talk-export {
+    overflow: hidden;
+    color: var(--alm-stage-dim);
+    font-size: var(--alm-text-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  a.talk-export {
+    color: var(--alm-stage-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .talk-said {
+    position: absolute;
+    z-index: 2;
+    right: var(--side-pad);
+    bottom: 40%;
+    left: var(--side-pad);
+    color: var(--alm-stage-ink);
+    font: 540 var(--alm-text-title) / 1.4 var(--alm-font-display);
+    text-align: center;
+    animation: talk-said 1.8s linear both;
+    pointer-events: none;
+  }
+
+  @keyframes talk-said {
+    from,
+    70% {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* The window on the big screen */
+
+  .audience,
+  .audience-screen {
+    height: 100%;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  .audience-screen {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+
+  .audience-screen .talk-now {
+    width: min(100%, 100dvh * var(--ratio, 16 / 9));
+    background: var(--alm-stage);
+  }
+
+  .audience-screen .talk-now figcaption {
+    display: none;
+  }
+
+  .audience-screen > p {
+    position: absolute;
+    bottom: 6vh;
+    color: var(--alm-stage-dim);
+    font-size: var(--alm-text-lead);
+    text-shadow: 0 0 12px var(--alm-stage);
+  }
+
+  .audience-screen[data-quiet] > p {
+    opacity: 0;
+    transition: opacity var(--fade);
+  }
+
+  @media (max-width: 760px) {
+    .rehearsal,
+    .rehearsal[data-mirror] {
+      grid-template: "side" auto "words" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
+    }
+
+    .rehearsal > aside,
+    .rehearsal[data-mirror] > aside {
+      flex-direction: row;
+      align-items: end;
+      padding: var(--alm-space-3) var(--side-pad) 0;
+    }
+
+    .talk-pictures {
+      flex: none;
+      width: 38%;
+    }
+
+    .talk-next {
+      display: none;
+    }
+
+    .talk-clock {
+      flex: 1;
+      margin: 0;
+    }
+
+    .prompter-words {
+      font-size: min(var(--words), 11vw);
+    }
+
+    /* Thumbs do what the clicker does. */
+    .rehearsal .talk-next-button {
+      flex: 1;
+      background: var(--alm-stage-line);
+      color: var(--alm-stage-ink);
+    }
+
+    .rehearsal > footer {
+      padding: var(--alm-space-2) var(--alm-space-3);
+    }
+
+    .talk-tools {
+      margin-left: 0;
+    }
+
+    /* There is no second screen to send to, and the words need the room. */
+    .rehearsal :is(.talk-export, .talk-wide) {
+      display: none;
+    }
+  }
+}

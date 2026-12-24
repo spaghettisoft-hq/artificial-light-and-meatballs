@@ -1,0 +1,587 @@
+{
+  "description": "Beat frames, a scene frame shared by two beats as one slow move, a beat with its own move, voices that set the length, and a scene minimum.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a0",
+        "title": "Boardroom",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "frameAssetId": "01900000-0000-7000-8000-000600000001",
+        "minFrames": 200
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "Porch",
+        "status": "open",
+        "action": "",
+        "sound": ""
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a0",
+        "line": "So, if you look at our projections",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 48
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "speaker": "Percy"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "He silences the phone.",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 36
+        },
+        "gapFrames": 10,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a2",
+        "line": "Everyone stares.",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 30
+        },
+        "gapFrames": 0,
+        "alternates": [],
+        "move": {
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0.25,
+            "y": 0.2,
+            "w": 0.5,
+            "h": 0.5
+          }
+        }
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000004",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a0",
+        "line": "Percy calls back.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 5,
+        "alternates": [],
+        "frameAssetId": "01900000-0000-7000-8000-000600000002",
+        "voiceAssetId": "01900000-0000-7000-8000-000600000003",
+        "speaker": "Narrator"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000005",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a1",
+        "line": "Flight attendants, prepare for takeoff.",
+        "action": "",
+        "advance": {
+          "type": "auto"
+        },
+        "gapFrames": 4,
+        "alternates": [],
+        "voiceAssetId": "01900000-0000-7000-8000-000600000004",
+        "speaker": "Captain"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "dd85b9b7ae41dea56d4790324415703b3c56113f697362b926ca522d0109ca6e",
+        "name": "board.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1280,
+        "height": 720
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "8e9643edfa03de6053653c42204de6f53adb2de187bde681c7e7a646ee31c84a",
+        "name": "porch.png",
+        "mime": "image/png",
+        "bytes": 1000,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "width": 1280,
+        "height": 720
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000003",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "ca25825fc748040f428ecc9b1513843df9690fc771c6777df2cb0941be569de4",
+        "name": "callback.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 1510
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000004",
+      "kind": "asset",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "sha256": "776ebac4b818f6f946d3395d9adb4cebc3b21fa8d7851450a2dde8995dd82bc9",
+        "name": "captain.wav",
+        "mime": "audio/wav",
+        "bytes": 1000,
+        "media": "audio",
+        "rights": "cleared",
+        "origin": "scratch",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {},
+        "durationMs": 2000
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-22T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 310,
+    "segments": [
+      {
+        "id": "scene/01900000-0000-7000-8000-000200000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 94,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 94
+          }
+        }
+      },
+      {
+        "id": "frame/01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 94,
+        "frames": 106,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.25,
+              "y": 0.2,
+              "w": 0.5,
+              "h": 0.5
+            },
+            "ease": "smooth",
+            "offset": 0,
+            "frames": 106
+          }
+        }
+      },
+      {
+        "id": "frame/01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 200,
+        "frames": 54,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 54
+          }
+        }
+      },
+      {
+        "id": "words/01900000-0000-7000-8000-000300000005",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 254,
+        "frames": 56,
+        "picture": {
+          "type": "card",
+          "template": "line",
+          "text": {
+            "speaker": "Captain",
+            "line": "Flight attendants, prepare for takeoff."
+          }
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "at": 205,
+        "frames": 37,
+        "in": 0,
+        "id": "voice/01900000-0000-7000-8000-000300000004",
+        "speech": true
+      },
+      {
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "trackId": "voice",
+        "assetId": "01900000-0000-7000-8000-000600000004",
+        "at": 254,
+        "frames": 48,
+        "in": 0,
+        "id": "voice/01900000-0000-7000-8000-000300000005",
+        "speech": true
+      }
+    ],
+    "tracks": [
+      {
+        "id": "voice",
+        "role": "voice",
+        "name": "Voices",
+        "gainDb": 0,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [
+      {
+        "at": 205,
+        "frames": 37
+      },
+      {
+        "at": 254,
+        "frames": 48
+      }
+    ],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 48,
+        "text": "So, if you look at our projections",
+        "speaker": "Percy"
+      },
+      {
+        "at": 58,
+        "frames": 36,
+        "text": "He silences the phone."
+      },
+      {
+        "at": 94,
+        "frames": 30,
+        "text": "Everyone stares."
+      },
+      {
+        "at": 205,
+        "frames": 45,
+        "text": "Percy calls back.",
+        "speaker": "Narrator"
+      },
+      {
+        "at": 254,
+        "frames": 56,
+        "text": "Flight attendants, prepare for takeoff.",
+        "speaker": "Captain"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "Boardroom",
+        "status": "open",
+        "at": 0,
+        "frames": 200,
+        "tail": 76
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Porch",
+        "status": "open",
+        "at": 200,
+        "frames": 110,
+        "tail": 0
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 48,
+        "gap": 0,
+        "line": "So, if you look at our projections",
+        "speaker": "Percy"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 58,
+        "frames": 36,
+        "gap": 10,
+        "line": "He silences the phone."
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 94,
+        "frames": 30,
+        "gap": 0,
+        "line": "Everyone stares."
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 205,
+        "frames": 45,
+        "gap": 5,
+        "line": "Percy calls back.",
+        "speaker": "Narrator"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000005",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 254,
+        "frames": 56,
+        "gap": 4,
+        "line": "Flight attendants, prepare for takeoff.",
+        "speaker": "Captain"
+      }
+    ],
+    "shots": [],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "dd85b9b7ae41dea56d4790324415703b3c56113f697362b926ca522d0109ca6e",
+        "mime": "image/png",
+        "media": "image",
+        "width": 1280,
+        "height": 720
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "8e9643edfa03de6053653c42204de6f53adb2de187bde681c7e7a646ee31c84a",
+        "mime": "image/png",
+        "media": "image",
+        "width": 1280,
+        "height": 720
+      },
+      "01900000-0000-7000-8000-000600000003": {
+        "sha256": "ca25825fc748040f428ecc9b1513843df9690fc771c6777df2cb0941be569de4",
+        "mime": "audio/wav",
+        "media": "audio"
+      },
+      "01900000-0000-7000-8000-000600000004": {
+        "sha256": "776ebac4b818f6f946d3395d9adb4cebc3b21fa8d7851450a2dde8995dd82bc9",
+        "mime": "audio/wav",
+        "media": "audio"
+      }
+    }
+  }
+}

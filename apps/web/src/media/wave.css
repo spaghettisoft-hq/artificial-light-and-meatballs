@@ -1,0 +1,22 @@
+@layer rooms {
+  .wave {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .wave-rest {
+    fill: currentColor;
+    opacity: 0.42;
+  }
+
+  .wave-heard {
+    fill: currentColor;
+  }
+
+  .wave[data-flat] {
+    background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+    opacity: 0.3;
+  }
+}

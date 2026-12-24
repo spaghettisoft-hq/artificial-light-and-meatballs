@@ -1,0 +1,238 @@
+/*
+ * What changes under a thumb, for every room. It is the last layer, so it wins without extra weight.
+ * A room keeps its own layout for a narrow page. This file has what touch itself needs: things a
+ * pointer would find by hovering, room for a thumb, and room for the keyboard.
+ */
+@layer touch {
+  /*
+   * iOS paints the bar above the page in the flat canvas color. The light starts under it, with no
+   * seam. From the Home Screen it also blurs the top of the page, title and all, unless something
+   * plain is stuck there. The top bar is, so the light starts under that. While he types, the room's
+   * own head is there instead.
+   */
+  @media (hover: none) {
+    body {
+      background: linear-gradient(var(--alm-bg-canvas) var(--alm-topbar), transparent 148px), var(--alm-atmosphere), var(--alm-bg-canvas);
+    }
+
+    .topbar,
+    :root[data-keyboard] :is(.write-head, .board-head) {
+      position: sticky;
+      top: 0;
+      background: var(--alm-bg-canvas);
+    }
+  }
+
+  /* Clear of the notch and the rounded corners. The background still runs to every edge. */
+  .app {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  @media (min-width: 641px) {
+    .rail {
+      top: env(safe-area-inset-top);
+      left: env(safe-area-inset-left);
+    }
+  }
+
+  /* The rail shares the width, however many pages there are. */
+  @media (max-width: 640px) {
+    .rail > :is(.rail-item, .rail-end) {
+      flex: 1;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .rail-item[aria-current]::before {
+      left: calc(50% - 9px);
+    }
+
+    /* The same for the rooms. */
+    .room-tabs a {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0 2px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .crew {
+      width: 100%;
+    }
+  }
+
+  /* A phone on its side: the picture, and the room beside it. They need the height more than the strip does. */
+  @media (max-width: 1000px) and (max-height: 500px) {
+    .strip {
+      display: none;
+    }
+
+    .project:is([data-layout="beside"], [data-layout="under"]) .project-body {
+      grid-template: "stage room" minmax(0, 1fr) / minmax(0, 1fr) 300px;
+    }
+
+    .project:is([data-layout="beside"], [data-layout="under"]) .project-body > .stage {
+      height: auto;
+      max-height: none;
+      aspect-ratio: auto;
+    }
+
+    .panel-bar {
+      padding: 0 var(--alm-space-1);
+      white-space: nowrap;
+    }
+
+    .scene-wall {
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    }
+  }
+
+  @media (hover: none) {
+    /* A pointer swaps the length for the menu. A thumb gets both. */
+    .length-or-more {
+      display: flex;
+      gap: var(--alm-space-1);
+      align-items: center;
+    }
+
+    .length-or-more > *,
+    .shot-delete.icon-button,
+    .scene-panel .panel-scroll > .field[data-empty] {
+      opacity: 1 !important;
+    }
+
+    /*
+     * The controls under the picture are for thumbs, so they stay. Over the whole screen they do step
+     * back, but never to nothing: when a tap brings something out of hiding, Safari keeps the tap for
+     * itself, and the film would play on.
+     */
+    .alm-stage[data-quiet]:not([data-full]) :is(.alm-stage-play, .alm-stage-more) {
+      opacity: 1;
+    }
+
+    .alm-stage[data-full][data-quiet] :is(.alm-stage-bar, .alm-stage-play, .alm-stage-more, .alm-stage-dock):not(:focus-within) {
+      opacity: 0.01;
+    }
+  }
+
+  @media (pointer: coarse) {
+    /* These stay small to look at and take a press from 44 points around. */
+    :is(.status-button, .button.unlock, .length-or-more .icon-button, .shelf .icon-button, .topbar-home, .tile-rights, .library-tabs a, .kit-films a) {
+      position: relative;
+      z-index: 1;
+    }
+
+    :is(.status-button, .button.unlock, .length-or-more .icon-button, .shelf .icon-button, .beat-more, .topbar-home, .tile-rights, .library-tabs a, .kit-films a)::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: 44px;
+      content: "";
+      translate: -50% -50%;
+    }
+
+    /* These are placed by their rooms already, so only the press grows. The add buttons are not, and are full size. */
+    :is(.references-row li, .kit li) .icon-button:not(.references-add, .kit-add)::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      content: "";
+      translate: -50% -50%;
+    }
+
+    .beat-more {
+      z-index: 1;
+      width: 44px;
+      height: 44px;
+    }
+
+    /* It comes with the caret. Until then a press here is meant for the words. */
+    .beat:not(:focus-within) > .beat-more {
+      pointer-events: none;
+    }
+  }
+
+  /*
+   * The keyboard. The app is as tall as what is left, and the bars that are not about writing leave.
+   */
+  :root[data-keyboard] .app {
+    height: calc(100% - var(--keyboard));
+  }
+
+  /* What is pinned to the window is not in the app, so each of these gives way by itself. */
+  :root[data-keyboard] .crew {
+    bottom: var(--keyboard);
+  }
+
+  /* A note over the full-screen picture: the picture, then his words under it. */
+  :root[data-keyboard] .alm-stage[data-full] {
+    height: calc(100% - var(--keyboard));
+
+    .alm-stage-area {
+      height: calc(100% - 128px);
+    }
+
+    .alm-stage-dock {
+      bottom: var(--alm-space-2);
+    }
+
+    .alm-stage-bar {
+      display: none;
+    }
+  }
+
+  :root[data-keyboard] :is(.status-line, .lost-words) {
+    bottom: calc(var(--keyboard) + var(--alm-space-3));
+  }
+
+  .replace {
+    max-height: min(620px, 74dvh, calc(100dvh - var(--alm-topbar) - var(--alm-space-4) - var(--keyboard, 0px)));
+  }
+
+  /* The line he is in keeps some air under it. */
+  :root[data-keyboard] textarea {
+    scroll-margin-block: 28px;
+  }
+
+  .overlay {
+    height: calc(100dvh - var(--keyboard, 0px));
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* The results end above the keyboard, with a strip left to press to get out. */
+  .palette-body {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: calc(100% - 64px);
+  }
+
+  .popover {
+    max-height: calc(100dvh - 16px - var(--keyboard, 0px));
+  }
+
+  @media (max-width: 640px), (max-height: 900px) {
+    :root[data-keyboard] :is(.strip, .room-tabs, .rail, .review-foot) {
+      display: none;
+    }
+
+    :root[data-keyboard] .topbar:not(:focus-within) {
+      display: none;
+    }
+
+    :root[data-keyboard] .project {
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    /* With the bar gone it would move up into the bar's row. */
+    :root[data-keyboard] .project-body {
+      grid-row: 2;
+    }
+
+    :root[data-keyboard] .topbar:has(.room-tabs) + .project-body {
+      padding-bottom: 0;
+    }
+  }
+}

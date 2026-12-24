@@ -1,0 +1,98 @@
+# Experience
+
+How ALM should feel, and the bar every screen is judged against. `docs/product-intent.md` says what it does. `DESIGN.md` owns the look.
+
+## The one idea
+
+**There is always a film.** From the first line the director types, Space plays the best version that exists right now. A line with no picture plays as a card with a scratch voice. A scene with a still plays the still with a slow move. A scene with a picked take plays the take. Nothing has to be rendered first.
+
+So the rough cut, the storyboard and the final cut are one thing at different stages. They share one timeline, one player and one playhead. The rooms are lenses on that film. Changing rooms never loses the frame the director is on.
+
+## Jobs to be done
+
+Friction is counted from the moment of intent. A step is any click, keypress or wait the director notices. Typing their own words does not count.
+
+| When the director... | They want to... | Budget | How |
+| --- | --- | --- | --- |
+| has an idea in the shower | get it down before it is gone | 1 step | The idea box on Home has focus on load. Return captures a line, and in anything longer it makes a new one, where ⌘Return sends. `C` opens it from anywhere. Paste a link, image or clip and it attaches. Or press the microphone, or hold ⌥, and talk. Tapped twice, ⌥ stays on until the next tap. A draft shows under the box after each pause. The words land where they would type them when they let go, or at the end of a thought. |
+| has a whole story in mind | write or tell it as it comes | 1 step to start | Past a few lines the box becomes a page of its own, with the caret and the words where they were. A page and a half with dialogue is at home there. A paste from a document comes in clean, and a long pause while they talk begins a new paragraph. One line says what the writers don't know about the product yet. "Start the writers" sends it, "Keep for later" keeps it, and Escape puts it aside on Home with its first lines. Later the film has the same page under Write. If they change the idea after the writers began, ALM asks once whether they should write again, and what they wrote stays. |
+| wants to see an idea | come back to a storyboard | 1 step | Capture opens the wall and starts everything, unless they turn that off. They read along with three writers at one table of light, and what they wrote goes to its place on the wall by itself. The drawings fill in four at a time and don’t wait for that. They can watch, change any line meanwhile, stop it, or walk away. |
+| wants other takes on it | see how others would play it | 1 step | "3 drafts" on the wall opens them side by side. `R` asks for another round. |
+| likes parts of two pitches | keep the good lines | 1 per line | Click a line to keep it. "Write it" builds a new script from the pick and the kept lines, and draws it. |
+| has the script already | see it as scenes, in their own words | 1 step | Type, dictate or paste it anywhere. "Break it into scenes" puts it on the wall. |
+| hears a line that is off | fix it where they see it | 1 step | Click any line anywhere and type. Typing is saving. |
+| cannot find the word | try many without losing any | 1 step | `Tab` on a line opens alternates. Arrow keys audition them in place. Rejects stay. |
+| wants to know if the joke lands | watch it now | 1 key | Space, from any room. |
+| needs a beat before the punchline | feel the timing | 1 drag | Drag the gap on the filmstrip, or press `,` and `.` to trim. It replays from two seconds before. |
+| wants to see the film before they pay for it | look at it, not read it | 1 step | "Draw all" on the storyboard. One free drawing for each scene lands on its card and in the film. |
+| sees one drawing that is off | say so and look at the next one | Return, type or talk, Return | The last line of its card on the storyboard. They type, press its microphone, or hold ⌥ with the caret in it. On to stay, the microphone goes along to the next card they put the caret in. A note they said goes by itself once its last words are here, and they are on the next card by then. The crew changes that scene alone and draws it again. The drawing before it is one press away, and one undo takes back the words and the drawing. |
+| wants to get the whole storyboard done | go through it one scene at a time | 1 step, then 1 key a scene | "Go through them" on the wall. One card fills the screen, with the picture, the words and the voices. They talk, type or draw on the picture, and the script changes while they do. Return presses the button that is lit: Ready, or "Make it again" once the picture has to change. The next card is there at once, whatever the crew still has to work out. A scene that was made again comes back at the end, with what they asked for and every revision. On a phone they draw with a finger, and push the card up for Ready, sideways for Later and down for Back. |
+| has a script with people who don't exist yet | see them before a scene is drawn with them | 1 step for all, or 1 key each | The wall says whom ALM found, with pictures, and "Go with all" takes them as they are. "Meet them" shows one at a time, with three versions, who they are, how they talk and which scenes wait. They pick, talk and draw as on a scene's card. Return is Go. "Just an extra" lets somebody through, and "That's somebody I have" takes one of their cast. Nothing blocks: the other scenes are drawn meanwhile, and one that waits says for whom. |
+| wants another angle | see it from there | 2 steps | Press the camera on the card and pick how close and from where. It is drawn when they close it. |
+| has called every scene Ready | get the finished film | 1 step | Production opens with one sentence, one number and what they have left: "18 shots, two takes for the four that matter most. 45 credits." One press buys exactly that. ALM shoots, tries a plain failure once more, picks the better takes, and puts the first cut together, also when they close it. Then it says "Your first cut is ready", and names only the shots that didn’t come out right. |
+| wants a real performance | know the price, then forget it | 2 steps | Select shots, see the total, approve once. Takes land in place as they finish. |
+| has four takes | pick the best | 1 key | Takes play in sync with the same audio. Keys 1 to 4 pick. |
+| sees something wrong | say so and move on | 1 key, type, Return | `N` pauses, pins the frame and focuses the note. Return saves it and resumes playback. |
+| has left their notes | get them fixed | 1 step | "Send notes". Each one visibly moves to working, then done, with before and after. |
+| wonders about the music | hear it another way right now | 1 key | Scores switch mid-scene with no gap. |
+| is happy | ship it | 1 step | Export says what it makes, checks rights, and hands over the file. |
+| wants a meme | make people laugh in two minutes | 3 steps | Drop a clip, pick one of three, copy. |
+| gives a talk | rehearse without fiddling | 1 step | Full screen, clicker works, words are big. |
+| looks for one film among hundreds | see it | 1 step | Projects is shelved by workspace, the latest work first. Type a few letters, or change a word in the sentence: "Memes for Whistle-Stop, last worked on first". With campaigns in the workspace, the sentence can name one too. |
+| comes back tomorrow | pick up where they were | 0 steps | The app opens on the same project, room, frame and scroll. |
+
+## Rules
+
+1. **Instant.** Every read comes from local data. Every edit shows in the next frame and syncs behind. No spinner for anything the app already has. Skeletons only on a first load.
+2. **Nothing is ever lost.** No Save button, no "are you sure". Everything undoes with Cmd+Z, including deletes and agent edits. The exceptions are spending and publishing, which ask once.
+3. **One thing leads.** Each room has one dominant object and one primary action. If a screen needs a legend, redesign it. Secondary tools appear on hover, focus or selection.
+4. **Work where the work is.** Edit in place. No modal for editing. A dialog is only for spending or publishing.
+5. **Show, don't report.** A finished take fades into its slot in the film. There is no toast that says "Take complete".
+6. **Say the next thing.** An empty state is one line and one action. A finished state offers the obvious next step, once.
+7. **Plain words.** Real errors say what happened and what to do. No codes, no jargon, no exclamation marks.
+8. **Keys for everything.** `?` shows them. Cmd+K finds anything and runs anything, and takes plain English for the crew.
+9. **Never clever with their words.** Agents never replace text they are typing. Agent edits are marked, and one key puts their version back.
+
+## Motion
+
+Motion explains where things came from and went. It is never decoration that costs time.
+
+- **Continuity.** A storyboard card grows into the stage when opened and shrinks back to its place. The film strip never remounts between rooms.
+- **Springs, not curves.** Use the three shared springs in `apps/web/src/motion`: `snap` for controls, `glide` for panels and cards, `settle` for large moves. Nothing the director waits on lasts longer than 250 ms.
+- **Weight.** A dragged card lifts, tilts slightly with velocity, and its neighbors make room before they let go.
+- **Interruptible.** Any animation can be caught and reversed halfway.
+- **Cheap.** Animate transform and opacity only. Hold 60 frames per second with 100 scenes, and 120 where the display allows.
+- **Reduced motion** swaps movement for a short fade and loses no information.
+
+## Delight, in the places that earn it
+
+The interface is calm. These moments carry the personality. Each must be fast, skippable and rare enough to stay funny.
+
+- **Launch.** The projector's reels turn, the beam sweeps on, and the app appears inside the light. Under one second, once per launch.
+- **The house lights.** Screening mode dims the whole interface like a theater. Move the mouse and they come up.
+- **The slate.** Approving a scene snaps a small clapper on its card.
+- **Waiting is watching.** A running generation shows the meatball projector threading film, with real progress and a line of dry studio gossip. It never blocks anything.
+- **The premiere.** Approving a final cut rolls the title card, "Artificial Light and Meatballs presents", with the film's name in the beam.
+- **Empty rooms** each get one piece of art and one dry line.
+
+## Layout
+
+- A slim rail on the left: Home, Projects, Library, Queue. It is icons until hovered. Projects is shelved by workspace, and a shelf's name opens the workspace: its projects, then its brand book. The book is the brand's own color, type and faces, and everything around it stays ALM's. A part nobody has filled in is one word in the sentence at its end, and never an empty heading. Its campaigns stand above its projects, and one line starts another. A campaign's page shows large what it says itself, and quietly what it takes.
+- A project has a quiet top bar: title, rooms, crew. No other permanent chrome.
+- **The stage** holds the picture on neutral black. **The strip** under it is the whole film, to scale, always there, always scrubbable.
+- Under or beside the strip is the room's own work: script, board, takes, mix or notes.
+- On a phone, the stage is on top, the strip under it, one column below, and thumb-sized controls at the bottom.
+
+## The crew
+
+The crew is ALM's own assistant. Cmd+K then a sentence, or the panel on the right. It knows the project, room, scene and frame on screen. It acts through the same tools as any agent, so its edits appear live, marked, and undo in one step. It can propose spending. It cannot approve it.
+
+## How a screen passes
+
+A reviewer who did not build it opens the real app at 390, 834, 1200 and 1728 pixels and answers:
+
+1. Is the one job obvious in two seconds with no explanation?
+2. Does it meet its step budget above?
+3. Did anything jump, flash, reflow or lag?
+4. Can one visible thing be removed? If so, remove it.
+5. Would the director show this to a friend?

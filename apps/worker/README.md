@@ -1,0 +1,91 @@
+# Worker
+
+Claims jobs from the ALM API and does the heavy work: small copies of media, scratch voices, renders, paid takes, and everything the writers, the crew and the screening panel do. It only calls out, and keeps nothing that can't be made again.
+
+```sh
+node apps/worker/src/main.ts                              # against ALM_API, http://127.0.0.1:4300 by default
+node scripts/dev-stack.mjs --worker apps/worker/src/main.ts   # with everything else, throwaway
+npm --prefix apps/worker test
+```
+
+There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it read `apps/web/src` as it is. So **code the worker imports, such as `apps/web/src/film` and `apps/web/src/protocol`, may only use TypeScript that Node can remove**: no `enum`, and no `private` in constructor parameters. `npm run typecheck` here catches it.
+
+| Setting | Meaning |
+| --- | --- |
+| `ALM_API` | The API. |
+| `ALM_WORKER_NAME` | How its changes are signed. The machine's name by default. |
+| `ALM_WORK_DIR` | Cache and files in progress, `~/.local/share/spaghettisoft/alm/work` by default. |
+| `ALM_CONCURRENCY` | Slots by job type, such as `derive=2,voice=1`. 0 turns a type off. |
+| `ALM_CACHE_GB` | Most disk the cache keeps, 30 by default. |
+| `ALM_DRAIN_SECONDS` | How long running jobs get after SIGTERM, 120 by default. |
+| `ALM_HIGGSFIELD` | The Higgsfield CLI, signed in as the director. `higgsfield` on the `PATH` by default. |
+| `ALM_CONFIRMED_PROVIDERS` | Providers whose terms the director said allow a commercial, with commas. None by default. `codex` stands for the free drawings. A paid clip that starts from one is no freer than the drawing. |
+| `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
+| `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. The `PATH` by default. |
+| `ALM_MODEL_DIR` | The voice model, `~/.local/share/spaghettisoft/alm/models` by default. |
+
+## Add a job type
+
+Write one file in `src/jobs` that exports `defineJob({ type, slots, input, result, run })`, and list it in `src/jobs/index.ts`. `run(ctx, input)` gets everything it may use from `ctx`: `library` to read entities, `writes` to change them, `files` to move media, `folder` for its own files, `signal` to stop, and `progress`.
+
+- Write results through `files` and `writes` first. The report comes after `run` returns.
+- A job can run twice, because a crash queues it again. Give each write its own name in `ctx.writes.edit(name, …)` and `change(name, …)`, and `ctx.writes.idFor(name)` for a new entity. The second run then repeats the first instead of adding to it.
+- A job that ends at an endpoint of its own, such as a paid one, sets `endsItself` and calls it through `ctx.http`. It calls `ctx.handOver()` right before the step that can't be taken back. Until then the worker reports a failure through `endsItself.failed`. After that it only keeps the lease.
+- Throw `JobError` with a plain sentence when a person can do something about it. Any other error shows a general message and logs the details.
+
+## Providers
+
+`src/providers` holds everybody who can be paid. `provider.ts` is the one interface: quote, submit, poll, fetch, cancel. `jobs/quote.ts` and `jobs/generate.ts` know nothing about any of them. `test/providers.test.ts` makes every adapter keep the same promises.
+
+- **`NotSent` means the provider certainly has nothing.** Any other error from `submit` may have cost credits, so the job turns `unknown` and waits for the director. Never catch one and try again.
+- **No exit code proves that.** Higgsfield's CLI can take a job, print its id and then fail. ALM follows an id wherever it finds exactly one. Only the sentences in `NOTHING_BOUGHT` count as a no.
+- A recipe's `params` holds the model's own settings by its own names, such as `duration` or `resolution`. `params.roles` says what each reference is for, by asset id: `{ "<assetId>": "start_image" }`. Only settings and values in `models/catalogue.json` go out, because the CLI uploads any file whose path it is given.
+- Pictures and clips go out as their small copy, never the original. That is enough for a frame, and it doesn't carry a photo's location.
+- **Charges.** Higgsfield's transactions don't name the job. `charge.ts` pairs every job of a model with every charge near it, and believes the result only when there is one way to do it. Anything else is `unknown`. So jobs go out one after another with six seconds between them, and each charge, which comes within a second or so, can only be for one of them. Up to three are then in the works together. Other work on the same account at the same moment costs certainty.
+- A finished take is kept even when its cost is unclear. Its take has the `assetId` and stays `waiting`.
+- **Rights.** A take is `unknown`, which keeps it out of public exports, until the director says that the provider's terms allow a commercial. Then set `ALM_CONFIRMED_PROVIDERS=higgsfield` when you start the worker. It counts for takes made after that.
+- **ElevenLabs** is written and not switched on. It needs a token for ElevenLabs alone. Until then Higgsfield sells voices, music and effects too. A quote item with a `beatId` is a voice for that line, from either of them.
+
+To see all of it for nothing, run the stack with a fake provider. A prompt with `[overcharge]`, `[lost]`, `[refund]`, `[refuse]`, `[fail]` or `[uncertain]` makes it misbehave, and `[dies sent]` kills the worker there.
+
+```sh
+ALM_FAKE_SECONDS=12 node scripts/dev-stack.mjs --worker apps/worker/test/fake-worker.ts
+```
+
+## How a render works
+
+`engines/cut` takes the player's own `Film`. Each segment becomes a file of its own, named by everything that decides how it looks. FFmpeg reads clips. Chromium draws stills and cards with the player's own layers, one numbered frame at a time. The sections are then joined without encoding again, so a new title changes only its own frames. Raise `ENGINE` in `render.ts` when the way sections are made changes.
+
+`engines/slides` makes a PowerPoint file or a PDF of a talk. `plan.ts` cuts the film at its clicks. `draw.ts` draws each slide with the same page as a render, once without its words, and measures where the words were. `pptx.ts` puts them back as text. `test/slides.test.ts` draws each slide again from nothing but the file and compares it with the frame.
+
+`export` makes several files from one version of a cut. A `picture` preset skips FFmpeg: `engines/cut/still.ts` draws the first section in Chromium and takes a PNG, a JPG or a PDF of it. An SVG logo goes in as the large copy that `derive` made of it. `production.ts` holds what both share, and lets only one of them draw at a time. A render that finishes after the cut changed is made again, because the API attaches it only to the version it shows.
+
+Sound is mixed here in plain arithmetic with the player's gain and duck functions, then brought to the target loudness.
+
+## Memes
+
+`src/memes` runs inside the `crew` job. Three writers look at the same frames, each with an angle and a layout of its own, so no two options come out alike. Their prompts are in `agents/memes`. A still leaves as a PNG drawn once by the browser, with no video in between.
+
+## Agents
+
+Writers, the crew, notes and the panel run on the subscriptions that are signed in on this Mac: `claude`, `codex` and `agy`. No metered API is used, and no API key is passed on.
+
+- **Prompts** are plain Markdown in `agents/`. They are read for every run, so an edit counts at once.
+- **Models** are one line each in `src/agents/models.ts`.
+- `askFor({ model, role, prompt, shape })` answers with checked data and `askWords` with plain text. Both stream, time out, stop with the job and try once more when an answer is unusable. A used-up subscription or a missing sign-in is never retried. It becomes a plain sentence.
+- An agent that needs tools gets a `Desk`: a local address that passes on ALM's own `/mcp`, for one project and one list of tools, and writes down every change.
+- Read a project with `Snapshot.read`. `mayShow` says whether a file may go to a model.
+
+What each tool can't switch off:
+
+| Tool | Still there |
+| --- | --- |
+| `claude` | Nothing beyond ALM's tools. It lists its tools first, and the run stops if there is any other. |
+| `codex` | Its patch tool, which the read-only sandbox refuses. With ALM's tools on, a JavaScript sandbox with no files, shell or network, because that is how it calls them. Questions and helper agents of its own. The director's global `~/.codex/AGENTS.md` is read too. |
+| `agy` | `manage_task`, its own to-do list. With ALM's tools on, `list_resources` and `read_resource`, which only reach ALM. |
+
+`codex` runs as `codex app-server`, because `codex exec` shows nothing until its answer is complete.
+
+## Older files
+
+When the worker starts it asks for a new `derive` for each file that an older one couldn't finish: videos without `derived.sound`, SVG drawings and `.caf` sounds. The job ids come from the assets, so each is asked for once, and three times at most if it fails. **Deploy the API first**: an older one refuses the new field.

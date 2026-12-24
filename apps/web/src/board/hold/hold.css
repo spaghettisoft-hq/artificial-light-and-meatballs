@@ -1,0 +1,384 @@
+@layer rooms {
+  .board-room {
+    position: relative;
+  }
+
+  .hold {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  /* Over the window, because the line begins at the lens in the rail. */
+  .hold-ink {
+    position: fixed;
+    z-index: 5;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    pointer-events: none;
+  }
+
+  .hold-in {
+    position: relative;
+    width: 100%;
+    max-width: 1180px;
+    height: 100%;
+    margin-inline: auto;
+  }
+
+  .hold-seats,
+  .hold-version {
+    position: absolute;
+    inset: var(--words, 300px) 40px 72px;
+    display: grid;
+    grid-template: minmax(0, 1fr) / repeat(var(--seats, 3), minmax(0, 1fr));
+    gap: 56px;
+  }
+
+  .hold-version {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hold-seat {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .hold-seat > * {
+    max-width: 540px;
+  }
+
+  .hold-seat h2 {
+    color: var(--alm-text-primary);
+    font: 560 28px / 1.2 var(--alm-font-display);
+    letter-spacing: -0.022em;
+  }
+
+  .hold-seat h2 button {
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+    background: linear-gradient(currentColor, currentColor) 0 100% / 0 2px no-repeat;
+    transition: background-size var(--glide);
+  }
+
+  .hold-seat h2 button:hover {
+    background-size: 100% 2px;
+  }
+
+  .hold-far {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    margin-top: 5px;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .hold-seat[data-state="failed"] .hold-far::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--alm-accent-attention);
+    content: "";
+  }
+
+  .hold-why {
+    max-width: 36ch;
+    margin-top: var(--alm-space-6);
+    color: var(--alm-text-secondary);
+  }
+
+  /* The newest words stay in sight, and the older ones give way at the top. */
+  .hold-says {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    justify-content: flex-end;
+    max-height: calc(100% - 82px);
+    margin-top: 26px;
+    overflow: hidden;
+    color: var(--alm-text-secondary);
+    line-height: 1.5;
+  }
+
+  .hold-says > p {
+    flex: none;
+  }
+
+  .hold :is(.hold-says, .hold-picked) small {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--alm-text-muted);
+    font-size: var(--alm-text-small);
+    letter-spacing: 0;
+    line-height: 1.4;
+  }
+
+  .hold [data-now] {
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-title);
+    letter-spacing: -0.008em;
+    line-height: 1.36;
+  }
+
+  .hold [data-now] small {
+    color: var(--alm-text-secondary);
+  }
+
+  .hold [data-now][data-quiet] {
+    color: var(--alm-text-secondary);
+  }
+
+  .hold-last {
+    white-space: nowrap;
+  }
+
+  .hold-picked {
+    grid-column: 3;
+    max-width: 540px;
+  }
+
+  /* The scene that was cut last: its number, its title and how the camera sees it. */
+  .hold-scene {
+    display: grid;
+    grid-column: 2 / -1;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+    align-content: start;
+    align-items: baseline;
+    animation: hold-writes 420ms var(--alm-ease-out, ease-out) both;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > .data {
+      color: var(--alm-text-secondary);
+    }
+
+    > strong {
+      color: var(--alm-text-primary);
+      font-weight: 500;
+      font-size: var(--alm-text-title);
+    }
+
+    > .hold-camera {
+      grid-column: 1 / -1;
+      color: var(--alm-text-secondary);
+      font-size: var(--alm-text-small);
+    }
+  }
+
+  @keyframes hold-writes {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hold-scene {
+      animation: none;
+    }
+  }
+
+  .hold-editor {
+    position: absolute;
+    color: var(--alm-text-primary);
+    white-space: nowrap;
+
+    time {
+      margin-left: var(--alm-space-2);
+      color: var(--alm-text-secondary);
+    }
+  }
+
+  .hold-foot {
+    position: absolute;
+    inset: auto 40px 18px;
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+    justify-content: space-between;
+    color: var(--alm-text-muted);
+  }
+
+  .hold-foot .turn-failed {
+    margin: 0;
+  }
+
+  /* The words go first, and the rows are on their own. */
+  .hold[data-landing] {
+    pointer-events: none;
+  }
+
+  .hold[data-landing] .hold-in {
+    opacity: 0;
+    transition: opacity 300ms linear;
+  }
+
+  .board[data-landing],
+  .project:has(.board[data-landing]) .strip {
+    opacity: 0;
+  }
+
+  .board[data-landing="shown"],
+  .project:has(.board[data-landing="shown"]) .strip {
+    opacity: 1;
+    transition: opacity 600ms linear;
+  }
+
+  /* Everything somebody wrote */
+
+  .whole-take {
+    width: min(720px, 100vw - 24px);
+    max-width: none;
+    height: min(86dvh, 940px);
+    max-height: none;
+    padding: 0;
+    margin: auto auto 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    color: var(--alm-text-primary);
+    background: var(--alm-paper);
+    border: 0;
+    border-radius: var(--alm-radius-lg) var(--alm-radius-lg) 0 0;
+    box-shadow: var(--alm-shadow-float);
+  }
+
+  .whole-take::backdrop {
+    background: var(--alm-bg-scrim);
+  }
+
+  .whole-take article {
+    padding: 0 clamp(18px, 5vw, 44px) 64px;
+  }
+
+  .whole-take header {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--alm-space-4) 0 var(--alm-space-2);
+    color: var(--alm-text-secondary);
+    background: var(--alm-paper);
+  }
+
+  .whole-take h2 {
+    margin-bottom: var(--alm-space-5);
+    font: 620 var(--alm-text-display) / 1.15 var(--alm-font-display);
+    letter-spacing: -0.03em;
+  }
+
+  .whole-take li {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: var(--alm-space-3);
+    padding: 5px 0;
+    font-size: var(--alm-text-lead);
+    line-height: 1.5;
+  }
+
+  .whole-take b {
+    padding-top: 4px;
+    overflow-wrap: anywhere;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    font-weight: 600;
+  }
+
+  .whole-take em {
+    display: block;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-body);
+    font-style: normal;
+  }
+
+  /* One below the other */
+
+  .hold[data-phone] :is(.hold-seats, .hold-version) {
+    inset: var(--words, 200px) 18px 56px;
+    grid-template: none / minmax(0, 1fr);
+    gap: 22px;
+    align-content: start;
+    overflow: hidden auto;
+  }
+
+  .hold[data-phone] .hold-seat {
+    display: block;
+  }
+
+  .hold[data-phone] .hold-seat h2 {
+    display: inline;
+    font-size: var(--alm-text-title);
+  }
+
+  .hold[data-phone] .hold-far {
+    display: inline-flex;
+    margin: 0 0 0 10px;
+  }
+
+  .hold[data-phone] .hold-why,
+  .hold[data-phone] .hold-says {
+    max-height: none;
+    margin-top: 7px;
+  }
+
+  .hold[data-phone] .hold-says > p:not(:last-child) {
+    display: none;
+  }
+
+  .hold[data-phone] [data-now] {
+    font-size: var(--alm-text-lead);
+    line-height: 1.4;
+  }
+
+  /* The column hangs under the table there, and its words stand below it. */
+  .hold[data-phone] .hold-version {
+    inset: auto 18px 56px;
+    gap: 6px;
+  }
+
+  .hold[data-phone] .hold-scene {
+    grid-column: 1;
+  }
+
+  .hold[data-phone] .hold-picked {
+    grid-column: 1;
+  }
+
+  /* The column ends right above it. */
+  .hold[data-phone] .hold-words {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .hold[data-phone] .hold-foot {
+    inset: auto 18px 8px;
+  }
+
+  .hold[data-phone] .hold-editor {
+    inset-inline: 18px;
+    text-align: center;
+    font-size: var(--alm-text-small);
+  }
+
+  .hold[data-phone] .whole-take li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

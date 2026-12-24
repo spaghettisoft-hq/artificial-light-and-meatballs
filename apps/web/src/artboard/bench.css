@@ -1,0 +1,216 @@
+@layer rooms {
+  .bench-room {
+    display: grid;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .bench-room[data-over]::after {
+    position: absolute;
+    z-index: 9;
+    inset: var(--alm-space-2);
+    border: 2px dashed var(--alm-accent-primary);
+    pointer-events: none;
+    content: "";
+  }
+
+  .bench-table {
+    display: grid;
+    gap: var(--alm-space-6);
+    align-content: safe center;
+    justify-items: center;
+    padding: var(--alm-space-5) var(--alm-gutter) var(--alm-space-7);
+  }
+
+  .bench-wall {
+    --tall: min(58dvh, 620px);
+
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--alm-space-5);
+    align-items: center;
+    width: 100%;
+    max-width: 1560px;
+  }
+
+  .bench-wall > li {
+    display: grid;
+    justify-items: center;
+  }
+
+  .bench-tile {
+    position: relative;
+    display: block;
+    width: min(100%, var(--tall) * var(--ratio, 1));
+    overflow: hidden;
+    background: var(--alm-stage);
+    cursor: pointer;
+    transition: scale var(--glide);
+    aspect-ratio: var(--ratio, 1);
+  }
+
+  .bench-tile:is(:hover, :focus-visible) {
+    scale: 1.025;
+  }
+
+  .bench-tile:active {
+    scale: 0.99;
+  }
+
+  .bench-tile:focus-visible,
+  .bench-small:focus-visible {
+    outline: 2px solid var(--alm-accent-primary);
+    outline-offset: 3px;
+  }
+
+  .bench-small {
+    position: relative;
+    display: block;
+    height: var(--small, 104px);
+    overflow: hidden;
+    background: var(--alm-stage);
+    cursor: pointer;
+    opacity: 0.66;
+    transition: opacity var(--fade);
+    aspect-ratio: var(--ratio);
+  }
+
+  .bench-small:is(:hover, :focus-visible, [aria-current]) {
+    opacity: 1;
+  }
+
+  .bench-side .bench-small[aria-current] {
+    outline: 2px solid var(--alm-text-primary);
+    outline-offset: 2px;
+  }
+
+  .bench {
+    display: grid;
+    grid-template: "round area" minmax(0, 1fr) "tools tools" auto / auto minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .bench-side {
+    --small: 92px;
+
+    display: grid;
+    grid-area: round;
+    gap: var(--alm-space-3);
+    align-content: start;
+    justify-items: start;
+    padding: var(--alm-space-3) 0 0 var(--alm-gutter);
+  }
+
+  .bench-side ul {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: start;
+  }
+
+  .bench-side .bench-small {
+    width: min(118px, var(--small) * var(--ratio));
+    height: auto;
+  }
+
+  .bench-area {
+    display: grid;
+    grid-area: area;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    margin: var(--alm-space-3) var(--alm-gutter) var(--alm-space-4);
+    container-type: size;
+  }
+
+  .bench-frame {
+    position: relative;
+    width: min(100cqw, 100cqh * var(--ratio));
+    overflow: hidden;
+    background: var(--alm-stage);
+    aspect-ratio: var(--ratio);
+  }
+
+  .bench-pull {
+    position: absolute;
+    inset: 0;
+  }
+
+  .bench-pull[data-crops] {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .bench-pull[data-crops]:active {
+    cursor: grabbing;
+  }
+
+  .bench-tools {
+    display: grid;
+    grid-area: tools;
+    gap: var(--alm-space-4);
+    justify-items: center;
+    padding: 0 var(--alm-gutter) var(--alm-space-5);
+  }
+
+  .bench-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-3) var(--alm-space-4);
+    align-items: center;
+    justify-content: center;
+  }
+
+  @media (max-width: 1000px) {
+    .bench {
+      grid-template: "round" auto "area" minmax(0, 1fr) "tools" auto / minmax(0, 1fr);
+    }
+
+    .bench-side {
+      --small: 52px;
+
+      grid-auto-flow: column;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      padding-right: var(--alm-gutter);
+    }
+
+    .bench-side ul {
+      justify-self: stretch;
+      grid-auto-flow: column;
+      justify-content: center;
+      align-items: center;
+      /* The arrow is on the left, and the three are in the middle of the page. */
+      margin-right: var(--alm-control);
+    }
+
+    .bench-side .bench-small {
+      width: auto;
+      height: var(--small);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .bench-table {
+      align-content: start;
+    }
+
+    .bench-wall {
+      --tall: 62dvh;
+
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .bench-area {
+      margin: var(--alm-space-3) 0;
+    }
+
+    .bench-actions .file-buttons {
+      flex: 1 0 100%;
+    }
+
+    .bench-actions .file-buttons .button {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+}

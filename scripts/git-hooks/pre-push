@@ -1,0 +1,25 @@
+#!/bin/sh
+# Looks for private things in everything a push would send. Turn it on once in each clone:
+#
+#   git config core.hooksPath scripts/git-hooks
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+# Git's list of what is pushed, a line each: local ref, local id, remote ref, remote id.
+pushed=$(cat)
+printf '%s\n' "$pushed" | node scripts/check-public-hygiene.mjs --pre-push
+
+# Only the history of what is pushed. Without this gitleaks reads every ref here, also the private ones
+# that some tools keep and never send. Deleting a branch gives an id of zeros, and sends nothing.
+# One space between the ids and none after them: gitleaks takes an extra one for a revision with no name, reads
+# nothing, and passes.
+tips=$(printf '%s\n' "$pushed" | awk '$2 ~ /[1-9a-f]/ { printf "%s%s", gap, $2; gap = " " }')
+if [ -z "$tips" ]; then exit 0; fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+	gitleaks git --redact --no-banner --log-opts="$tips"
+elif command -v mise >/dev/null 2>&1; then
+	mise exec -- gitleaks git --redact --no-banner --log-opts="$tips"
+else
+	echo "gitleaks isn't here, so only the hygiene check ran. CI runs both." >&2
+fi

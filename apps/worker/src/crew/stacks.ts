@@ -1,0 +1,80 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { SCRATCH_VOICES } from "../../../../engines/voice/voices.ts";
+import { MODELS } from "../agents/models.ts";
+import { OpenClaude } from "../agents/open-claude.ts";
+import { page, part, readRole } from "../agents/prompts.ts";
+import { detail, log } from "../log.ts";
+
+/** He may play the film or answer the door. After this it closes, and the next sentence waits for a new one. */
+const IDLE_MS = 180_000;
+/** From here on its memory makes it slower than a new one. */
+const MOST_ANSWERS = 80;
+
+type Stack = { claude: Promise<OpenClaude>; folder: string; idle?: NodeJS.Timeout };
+
+/** Who listens while he goes through the scenes of a film: one Claude for each film, open as long as he does. */
+export class Stacks {
+  private readonly workDir: string;
+  private readonly mostAnswers: number;
+  private readonly stacks = new Map<string, Stack>();
+
+  constructor(workDir: string, mostAnswers = MOST_ANSWERS) {
+    this.workDir = workDir;
+    this.mostAnswers = mostAnswers;
+  }
+
+  /** Resolves when it has answered once. From then on it is quick. */
+  async open(projectId: string, signal?: AbortSignal): Promise<void> {
+    await this.say(projectId, "opening", "They open the first scene and have said nothing yet.", signal);
+  }
+
+  /** `about` is what he said, by its id. When he goes on, the same one is asked again with more words. */
+  async say(projectId: string, about: string, prompt: string, signal?: AbortSignal): Promise<string> {
+    const stack = await this.stackFor(projectId);
+    clearTimeout(stack.idle);
+    try {
+      return await (await stack.claude).ask(about, prompt, signal);
+    } finally {
+      if (this.stacks.get(projectId) === stack) this.rest(projectId, stack);
+    }
+  }
+
+  async close(projectId: string): Promise<void> {
+    const stack = this.stacks.get(projectId);
+    if (!stack) return;
+    this.stacks.delete(projectId);
+    clearTimeout(stack.idle);
+    await stack.claude.then((claude) => claude.close()).catch((error: unknown) => log("could not close a listener", { error: detail(error) }));
+    await rm(stack.folder, { recursive: true, force: true, maxRetries: 3 });
+  }
+
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.stacks.keys()].map((projectId) => this.close(projectId)));
+  }
+
+  private async stackFor(projectId: string): Promise<Stack> {
+    const known = this.stacks.get(projectId);
+    const claude = await known?.claude.catch(() => undefined);
+    // With an answer on its way it goes on, or that sentence would be lost.
+    if (known && claude?.isOpen && (claude.answers < this.mostAnswers || !claude.isIdle)) return known;
+    // Two sentences can both find it gone. The first one brings the next.
+    if (this.stacks.get(projectId) !== known) return this.stackFor(projectId);
+    if (known) void this.close(projectId);
+    const folder = join(this.workDir, "stacks", crypto.randomUUID());
+    const stack: Stack = { folder, claude: this.start(folder) };
+    this.stacks.set(projectId, stack);
+    return stack;
+  }
+
+  private async start(folder: string): Promise<OpenClaude> {
+    await mkdir(folder, { recursive: true });
+    const voices = SCRATCH_VOICES.map(({ name, gender, accent, description }) => `- ${name}: ${gender}, ${accent}. ${description}`);
+    return new OpenClaude(MODELS.card, page(await readRole("card"), await readRole("kit"), part("The rough voices", voices)), folder);
+  }
+
+  private rest(projectId: string, stack: Stack): void {
+    clearTimeout(stack.idle);
+    stack.idle = setTimeout(() => void this.close(projectId), IDLE_MS);
+  }
+}

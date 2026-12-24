@@ -1,0 +1,56 @@
+import type { EntityOf } from "../protocol";
+import { credits } from "../protocol";
+import type { Reader } from "../store/reader";
+import type { Shot } from "../story/read";
+import { type Job, type Take, takesOf, watchable } from "./read";
+
+/** What is going on with a shot, in the order it matters to him. */
+export type Standing =
+  /** The provider may have charged. Only he can say. */
+  | { type: "unknown"; take: Take; job: Job }
+  | { type: "running"; take: Take; job: Job | undefined; fraction: number | undefined; message: string; isQueued: boolean }
+  /** The last try came to nothing. */
+  | { type: "failed"; take: Take; why: string }
+  | { type: "idle" };
+
+export function standingOf(store: Reader, shot: Shot): Standing {
+  const takes = takesOf(store, shot);
+  // Its file can be here already. Picking it or turning it down says nothing about what it cost.
+  for (const take of takes) {
+    const job = lostJob(store, take);
+    if (job) return { type: "unknown", take, job };
+  }
+  const waiting = takes.filter(({ data }) => data.status === "waiting").map((take) => ({ take, job: store.get("job", take.data.jobId) }));
+  const first = waiting.find(({ job }) => job?.data.status === "running") ?? waiting[0];
+  if (first) {
+    const { progress, status } = first.job?.data ?? {};
+    const message = status === "running" ? (progress?.message ?? "Starting") : "Next in line";
+    return { type: "running", ...first, fraction: progress?.fraction, message, isQueued: status !== "running" };
+  }
+  const last = takes.at(-1);
+  if (last?.data.status === "failed") return { type: "failed", take: last, why: last.data.reason ?? "This one didn't work out." };
+  return { type: "idle" };
+}
+
+/** The job behind a take, if nobody knows yet whether it was charged. */
+export function lostJob(store: Reader, take: Take): Job | undefined {
+  const job = store.get("job", take.data.jobId);
+  return job?.data.paid?.state === "unknown" ? job : undefined;
+}
+
+/** Whether a shot has no footage and nothing going on. One that failed waits for him to change it first. */
+export const needsTake = (store: Reader, shot: Shot): boolean => !hasFootage(store, shot) && standingOf(store, shot).type === "idle";
+
+export const hasFootage = (store: Reader, shot: Shot): boolean =>
+  watchable(takesOf(store, shot)).some(({ data }) => store.get("asset", data.assetId)?.data.media === "video");
+
+/** Jobs whose charge passed its price. ALM sends their provider nothing until he says so. */
+export const stoppers = (store: Reader): EntityOf<"job">[] => store.list("job").filter(({ data }) => data.paid?.stoppedProvider);
+
+/** "Higgsfield charged 37.5 credits for a take it priced at 18.75." */
+export function whyStopped({ data: { paid } }: Job): string {
+  if (!paid) return "";
+  return `${providerName(paid.provider)} charged ${credits(paid.chargedCenticredits ?? 0)} for a take it priced at ${credits(paid.quoteCenticredits)}. ALM sends it nothing more until you say so.`;
+}
+
+export const providerName = (provider: string): string => provider.charAt(0).toUpperCase() + provider.slice(1);
