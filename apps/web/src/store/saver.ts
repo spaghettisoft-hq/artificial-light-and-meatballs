@@ -39,7 +39,11 @@ export class Saver<E extends { id: string } = Pending> {
       this.orEqual.clear();
       this.reset = true;
     }
-    for (const entity of batch.entities ?? []) this.entities.set(entity.id, entity);
+    for (const entity of batch.entities ?? []) {
+      // The answer to a change that was sent twice says how things were the first time.
+      const queued = this.entities.get(entity.id);
+      if (!queued || queued.rev <= entity.rev) this.entities.set(entity.id, entity);
+    }
     for (const id of batch.orEqual ?? []) this.orEqual.add(id);
     for (const pending of batch.save ?? []) {
       this.save.set(pending.id, pending);

@@ -58,8 +58,10 @@ pub(crate) async fn events(
         cursor,
         ready: VecDeque::new(),
     };
-    // A client ahead of the server has seen changes that a restored backup lost.
-    if !(0..=MAX_GAP).contains(&(head - feed.cursor)) || feed.cursor < 0 {
+    // A client ahead of the server has seen changes that a restored backup lost. By now the server may have
+    // as many again, so one that says which epoch its copies are from is believed first.
+    let is_from_before = access::epoch_in(&headers).is_some_and(|epoch| epoch != feed.app.db.epoch);
+    if is_from_before || !(0..=MAX_GAP).contains(&(head - feed.cursor)) || feed.cursor < 0 {
         feed.cursor = head;
         let reset = Event::default().event("reset").id(head.to_string());
         feed.ready
@@ -91,6 +93,7 @@ impl Feed {
                 return Some((Ok(event), self));
             }
             if let Err(error) = self.fill().await {
+                self.app.db.note(&error);
                 tracing::error!("an event stream stopped: {error}");
                 return None;
             }

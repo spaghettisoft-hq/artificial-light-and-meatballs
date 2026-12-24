@@ -1,11 +1,13 @@
 use std::time::{Duration, Instant};
 
-use alm_api::config::{Bind, Config};
+use alm_api::clock::Clock;
+use alm_api::config::{Bind, Config, Fuse};
 use alm_api::db::Id;
 use alm_api::grant::Grant;
 use futures_util::future::join_all;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::harness::{Alm, Story, character_data, create, ok, patch, refusal};
@@ -19,12 +21,12 @@ fn recipe(prompt: &str) -> Value {
     })
 }
 
-fn item(shot: Uuid, prompt: &str) -> Value {
+pub(crate) fn item(shot: Uuid, prompt: &str) -> Value {
     json!({ "shotId": shot, "recipe": recipe(prompt) })
 }
 
 /// A finished quote for these takes, all at one price.
-async fn quote(alm: &Alm, project: Uuid, items: &[Value], price: u64) -> Uuid {
+pub(crate) async fn quote(alm: &Alm, project: Uuid, items: &[Value], price: u64) -> Uuid {
     let id = Uuid::now_v7();
     let request = json!({ "id": id, "projectId": project, "items": items });
     ok::<Value>(alm.post("/api/quotes", &request).await).await;
@@ -36,7 +38,7 @@ async fn quote(alm: &Alm, project: Uuid, items: &[Value], price: u64) -> Uuid {
     id
 }
 
-async fn ask(alm: &Alm, quote: Uuid, cap: u64) -> Uuid {
+pub(crate) async fn ask(alm: &Alm, quote: Uuid, cap: u64) -> Uuid {
     let id = Uuid::now_v7();
     let request = json!({
         "id": id, "quoteId": quote, "capCenticredits": cap, "reason": "The Window needs a face"
@@ -45,7 +47,7 @@ async fn ask(alm: &Alm, quote: Uuid, cap: u64) -> Uuid {
     id
 }
 
-async fn decide(alm: &Alm, approval: Uuid, cap: u64) -> Value {
+pub(crate) async fn decide(alm: &Alm, approval: Uuid, cap: u64) -> Value {
     let body = json!({ "decision": "approved", "capCenticredits": cap });
     ok(alm
         .post(&format!("/api/approvals/{approval}/decide"), &body)
@@ -82,7 +84,7 @@ async fn wait_until(alm: &Alm, id: Uuid, pointer: &str, value: &str) -> Value {
     }
 }
 
-async fn jobs(alm: &Alm, approval: Uuid) -> Vec<(Uuid, Value)> {
+pub(crate) async fn jobs(alm: &Alm, approval: Uuid) -> Vec<(Uuid, Value)> {
     let jobs: Vec<(Id, Value)> = sqlx::query_as(
         "select id, data from entities
          where kind = 'job' and data ->> '$.paid.approvalId' = $1 order by id",
@@ -416,6 +418,7 @@ async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen() {
         media_cap_bytes: 1,
         claim_wait: Duration::ZERO,
         sync_pause: None,
+        fuse: Fuse::default(),
         revision: "test".to_owned(),
     };
     let args = |credits: &str| {
@@ -1752,4 +1755,35 @@ async fn a_take_at_another_provider_is_not_sent_either() {
     let again = claim(&alm, "mini", &["generate"]).await.unwrap();
     assert_eq!(again["job"]["id"], second["job"]["id"]);
     ok::<Value>(report(&alm, &again, send).await).await;
+}
+
+/// Found by the simulation: ALM was off for longer than an approval lasts, with two takes at the provider's.
+#[sqlx::test]
+async fn takes_whose_approval_ran_out_while_alm_was_off_are_let_go_of() {
+    let clock = Clock::by_hand(OffsetDateTime::UNIX_EPOCH);
+    let alm = Alm::start_at(clock.clone(), |_| {}).await;
+    let story = alm.story().await;
+    let (one, two) = (alm.shot(story).await, alm.shot(story).await);
+    let mut approvals = Vec::new();
+    for shot in [one, two] {
+        let quote = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
+        let approval = ask(&alm, quote, 400).await;
+        decide(&alm, approval, 400).await;
+        approvals.push(approval);
+    }
+    let out = claim(&alm, "mini", &["generate"]).await.unwrap();
+    ok::<Value>(report(&alm, &out, json!({ "type": "submitting" })).await).await;
+    let named = json!({ "type": "accepted", "providerJobId": "p1" });
+    ok::<Value>(report(&alm, &out, named).await).await;
+    claim(&alm, "mini", &["generate"]).await.unwrap();
+
+    clock.set(OffsetDateTime::UNIX_EPOCH + time::Duration::days(8));
+    // The one that the provider has is followed up, and the other never went out.
+    let (first, second) = (
+        jobs(&alm, approvals[0]).await,
+        jobs(&alm, approvals[1]).await,
+    );
+    wait_until(&alm, first[0].0, "/status", "queued").await;
+    let second = wait_until(&alm, second[0].0, "/status", "cancelled").await;
+    assert_eq!(second["paid"]["chargedCenticredits"], 0);
 }

@@ -5,6 +5,7 @@ import { type DataOf, newId } from "../protocol";
 import { FakeStudio } from "../test/studio";
 import { Api, type Fetch } from "./api";
 import { Disk } from "./disk";
+import type { Outbox } from "./outbox";
 import { Store } from "./store";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -44,7 +45,7 @@ const online = () => {
   offline = false;
   window.dispatchEvent(new Event("online"));
 };
-const settled = (store: Store) => vi.waitFor(() => expect(store.waitingCount).toBe(0));
+const settled = (store: Store, held = 0) => vi.waitFor(() => expect(store.waitingCount).toBe(held));
 
 beforeEach(async () => {
   studio = new FakeStudio();
@@ -531,7 +532,9 @@ describe("his words when the device's copies are renewed", () => {
     window.dispatchEvent(new Event("offline"));
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(store.get("scene", SCENE)?.data.title).toBe("From the backup"));
-    expect(store.get("beat", "b2")).toBeUndefined();
+    // This device still had what the backup didn't, so the studio has it again.
+    await settled(store, 1);
+    expect(["b2", "b3"].map((id) => studio.entities.get(id)?.data)).toMatchObject([{ line: "Line b2" }, { line: "Line b3" }]);
     expect(store.lostEdits().flatMap(({ words }) => words)).toEqual(["Hello, and more"]);
     await store.saved();
     store.close();
@@ -561,7 +564,8 @@ describe("his words when the device's copies are renewed", () => {
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(store.get("scene", SCENE)?.data.title).toBe("From the backup"));
     expect(line(store)).toBe("Mine");
-    expect(store.replica.serverCopy(BEAT)).toMatchObject({ rev: 1, data: { line: "Hello" } });
+    // What somebody wrote after the backup is back, and he is still asked about his own.
+    await vi.waitFor(() => expect(store.replica.serverCopy(BEAT)).toMatchObject({ rev: 2, data: { line: "Somebody else's." } }));
     // One question and one press, and it is settled. The device used to refuse the studio's own answer.
     store.resolve(store.heldEdit(BEAT, "line")?.changeId ?? "", "yours");
     await settled(store);
@@ -572,6 +576,45 @@ describe("his words when the device's copies are renewed", () => {
     offline = true;
     expect(line(await tab())).toBe("Mine");
   });
+});
+
+it("brings nothing back beside what took its place, when the page dies and only the journal knew", async () => {
+  const store = await tab();
+  offline = true;
+  window.dispatchEvent(new Event("offline"));
+  store.edit("beat", BEAT, "line", "Mine");
+  await agent("Theirs");
+  online();
+  await vi.waitFor(() => expect(store.heldEdit(BEAT, "line")).not.toBeNull());
+  offline = true;
+  window.dispatchEvent(new Event("offline"));
+  await store.saved();
+  // From here on nothing gets to the disk.
+  vi.spyOn(Disk.prototype, "write").mockImplementation(() => new Promise(() => undefined));
+  store.resolve(store.heldEdit(BEAT, "line")?.changeId ?? "", "yours");
+  store.edit("beat", BEAT, "line", "Mine, and more", "Mine");
+  store.close();
+  vi.restoreAllMocks();
+  offline = false;
+  const next = await tab();
+  await settled(next);
+  expect([serverLine(), next.lostEdits()]).toEqual(["Mine, and more", []]);
+});
+
+it("asks him when an answer got lost, somebody wrote in the line and he typed on without seeing it", async () => {
+  const store = await tab();
+  store.projectOnScreen = PROJECT;
+  // The studio takes his first words, and he never hears it.
+  studio.isMute = true;
+  store.edit("beat", BEAT, "line", "Mine");
+  await vi.waitFor(() => expect(serverLine()).toBe("Mine"));
+  await agent("Somebody else's");
+  await vi.waitFor(() => expect(store.replica.serverCopy(BEAT)?.data).toMatchObject({ line: "Somebody else's" }));
+  expect(line(store)).toBe("Mine");
+  store.edit("beat", BEAT, "line", "Mine, and more", "Mine");
+  studio.isMute = false;
+  await vi.waitFor(() => expect(store.heldEdit(BEAT, "line")?.field).toMatchObject({ theirs: "Somebody else's", yours: "Mine, and more" }));
+  expect(serverLine()).toBe("Somebody else's");
 });
 
 it("does not say a change was taken back when he undid and redid it and the studio did neither", async () => {
@@ -1257,4 +1300,67 @@ describe("6. words the studio refuses", () => {
     expect(store.notice?.text).toContain("Move line");
     expect(store.get("beat", BEAT)?.data.order).toBe("a9");
   });
+});
+
+it("deletes no words that he hadn't seen, behind an edit whose answer never came", async () => {
+  const store = await tab();
+  studio.isMute = true;
+  store.edit("beat", BEAT, "line", "Hello there");
+  await vi.waitFor(() => expect(store.replica.serverCopy(BEAT)?.rev).toBe(2));
+  await agent("Hello there, says somebody else");
+  await vi.waitFor(() => expect(store.replica.serverCopy(BEAT)?.rev).toBe(3));
+  // His own words are still on his screen.
+  expect(line(store)).toBe("Hello there");
+  store.change("Cut a line", (tx) => tx.delete(BEAT));
+  studio.isMute = false;
+  await settled(store);
+  expect(studio.entities.get(BEAT)?.deleted).toBe(false);
+  expect(line(store)).toBe("Hello there, says somebody else");
+  expect(store.notice?.text).toContain("still here");
+});
+
+it("keeps the order of what he did when the page dies before the disk hears what is gone", async () => {
+  offline = true;
+  const store = await tab();
+  const seeded = studio.entities.get(BEAT);
+  const film = studio.entities.get(PROJECT);
+  if (!seeded || !film) throw new Error("There is no line.");
+  store.take([film, seeded], { projects: [PROJECT] });
+  store.change("Write", (tx) => tx.patch("beat", BEAT, { line: "Not this" }));
+  store.undo();
+  await store.saved();
+  const write = Disk.prototype.write;
+  vi.spyOn(Disk.prototype, "write").mockImplementation(() => new Promise(() => undefined));
+  // As when the two of them came to nothing.
+  const outbox = Reflect.get(store, "outbox") as Outbox;
+  for (const each of outbox.waiting.toReversed()) outbox.remove(each);
+  store.change("Write", (tx) => tx.patch("beat", BEAT, { line: "But this" }));
+  store.close();
+  vi.mocked(Disk.prototype.write).mockImplementation(write);
+  const next = await tab();
+  expect(line(next)).toBe("But this");
+  online();
+  await settled(next);
+  expect(serverLine()).toBe("But this");
+});
+
+it("asks him about what is there now, not about what was there when it began", async () => {
+  const store = await tab();
+  offline = true;
+  window.dispatchEvent(new Event("offline"));
+  store.edit("beat", BEAT, "line", "Mine");
+  await agent("Theirs");
+  online();
+  await vi.waitFor(() => expect(store.heldEdit(BEAT, "line")?.field).toMatchObject({ yours: "Mine", theirs: "Theirs" }));
+  await agent("Theirs, and more");
+  await vi.waitFor(() => expect(store.heldEdit(BEAT, "line")?.field).toMatchObject({ yours: "Mine", theirs: "Theirs, and more" }));
+  expect(store.lostEdits()).toMatchObject([{ words: ["Mine"], theirs: "Theirs, and more" }]);
+  // Also after a restart.
+  await store.saved();
+  store.close();
+  const next = await tab();
+  expect(next.lostEdits()).toMatchObject([{ theirs: "Theirs, and more" }]);
+  next.resolve(next.lostEdits()[0]?.changeId ?? "", "yours");
+  await settled(next);
+  expect(serverLine()).toBe("Mine");
 });

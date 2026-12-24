@@ -27,6 +27,7 @@ mod newer;
 mod policy;
 mod products;
 mod provider;
+mod recovery;
 mod runs;
 mod search;
 mod settings;

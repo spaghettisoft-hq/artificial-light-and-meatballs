@@ -50,8 +50,25 @@ export const conflictResponse = z.object({
 /** 422 and other refusals. `message` is a plain sentence that can be shown as is. */
 export const errorResponse = z.object({ error: z.object({ code: text, message: text }) });
 
-/** `GET /api/sync` */
-export const syncResponse = z.object({ seq: z.number(), entities });
+/** The studio came back from a backup, and nobody can approve spending until the director says he has seen it. */
+export const recovery = z.object({
+  epoch: z.number(),
+  at: text,
+  /** The file it came back from, and when that was made. */
+  backup: text,
+  backupAt: text,
+  /** Later changes that could still be read in the damaged file. */
+  salvaged: z.number(),
+  /** The folder with the damaged file. */
+  quarantine: text,
+});
+export type Recovery = z.infer<typeof recovery>;
+
+/** `GET /api/recovery` and `POST /api/recovery/acknowledge` */
+export const recovered = z.object({ epoch: z.number(), recovery: z.nullable(recovery) });
+
+/** `GET /api/sync`. With another `epoch` than its copies are from, a client may know more than the studio. */
+export const syncResponse = z.object({ seq: z.number(), epoch: z._default(z.number(), 0), recovery: z.optional(recovery), entities });
 
 /** A `change` event from `GET /api/events` */
 export const changeEvent = z.object({

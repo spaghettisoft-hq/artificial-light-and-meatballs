@@ -52,8 +52,25 @@ describe("a changed path", () => {
 });
 
 describe("the workflow", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/ci-merge-gate.yml", import.meta.url), "utf8");
+
+  it("has the gate wait for every job, and ask how each of them went", () => {
+    const jobs = [...workflow.slice(workflow.indexOf("\njobs:")).matchAll(/^  ([\w-]+):$/gm)].map(([, name]) => name);
+    const gate = jobs.pop();
+    assert.equal(gate, "ci-merge-gate");
+    const [, needs] = /^    needs: \[(.*)\]$/m.exec(workflow) ?? [];
+    assert.deepEqual(needs?.split(", ").sort(), jobs.sort());
+    const decision = workflow.slice(workflow.indexOf("jq --exit-status"));
+    for (const job of jobs) assert.ok(decision.includes(`.${job}.result`), job);
+  });
+
+  it("saves no cache of a pull request", () => {
+    const steps = workflow.split(/^      - /m).filter((step) => step.includes("actions/cache/save@"));
+    assert.ok(steps.length > 0);
+    for (const step of steps) assert.match(step, /^if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  });
+
   it("asks for one Mac at most, because GitHub cancels jobs that wait too long for the next", () => {
-    const workflow = readFileSync(new URL("../.github/workflows/ci-merge-gate.yml", import.meta.url), "utf8");
     assert.deepEqual(workflow.match(/^[^#\n]*\bmacos-.*$/gm)?.map((line) => line.trim()), ["runs-on: macos-latest"]);
   });
 });

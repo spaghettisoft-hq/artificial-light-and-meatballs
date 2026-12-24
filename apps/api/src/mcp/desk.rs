@@ -224,9 +224,12 @@ pub(super) fn explain(error: &ApiError) -> String {
         ApiError::Refused(refusal) => refusal.message.clone().into_owned(),
         ApiError::NotFound => "ALM doesn't have that.".to_owned(),
         ApiError::Forbidden(message) => (*message).to_owned(),
-        ApiError::Offset(_) | ApiError::LeaseLost | ApiError::TooLate | ApiError::Unanswered(_) => {
-            error.to_string()
-        }
+        ApiError::Offset(_)
+        | ApiError::LeaseLost
+        | ApiError::TooLate
+        | ApiError::Unanswered(_)
+        | ApiError::OtherEpoch
+        | ApiError::Damaged => error.to_string(),
         ApiError::Database(_) | ApiError::File(_) => {
             tracing::error!("{error}");
             "Something broke on the ALM server. Try again in a moment.".to_owned()

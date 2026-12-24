@@ -1,5 +1,7 @@
-import type { Api, EventHandlers } from "./api";
+import type { Entity } from "../protocol";
+import type { Api, EventHandlers, Synced } from "./api";
 import { codeOf } from "./code";
+import { isSameStudio } from "./recovery";
 import type { Store } from "./store";
 
 export type SyncStatus = "starting" | "live" | "offline";
@@ -14,6 +16,7 @@ const copyMark = (): number | string => (codeOf() ? `${COPY} ${codeOf()}` : COPY
 /** A sync since something says what was deleted, and a full one does not. Nothing was ever deleted by the first change. */
 const FROM_THE_START = 1;
 const LONGEST_WAIT_MS = 15_000;
+const OTHER_EPOCH = "The studio came back from a backup meanwhile.";
 const AT_ONCE = 4;
 
 /** Fills the replica, then follows the event stream and picks up where it left off. */
@@ -61,7 +64,10 @@ export class Sync {
         const handlers: EventHandlers = {
           onChange: this.store.takeEvent.bind(this.store),
           onReset: () => this.catchUp(),
-          onSettings: () => void this.store.settings.load(),
+          onSettings: () => {
+            void this.store.settings.load();
+            void this.store.loadRecovery();
+          },
           onSaid: (said) => this.store.said.hear(said),
           onAsk: (ask) => this.store.asks.hear(ask),
         };
@@ -109,8 +115,18 @@ export class Sync {
   }
 
   private async fill(): Promise<void> {
-    const { seq, entities } = await this.api.sync("studio");
-    this.store.take(entities, { cursor: seq, copy: copyMark() });
+    const { seq, epoch, entities } = await this.api.sync("studio");
+    this.store.take(entities, { cursor: seq, epoch, copy: copyMark() });
+  }
+
+  /**
+   * After a recovery a read says nothing about the copies here, whose revisions count on from another past. The
+   * event stream hears of it too, and then all of it is compared.
+   */
+  private async read(...asked: Parameters<Api["sync"]>): Promise<Synced> {
+    const found = await this.api.sync(...asked);
+    if (this.store.cursor !== null && found.epoch !== this.store.epoch) throw new Error(OTHER_EPOCH);
+    return found;
   }
 
   /**
@@ -132,9 +148,19 @@ export class Sync {
     }
   }
 
+  /** What the studio has in these projects now, and in its library, also what was deleted. */
+  async readAgain(projects: readonly string[]): Promise<void> {
+    const { epoch } = this.store;
+    const reads = [this.api.base("studio", epoch), ...projects.map((project) => this.api.base({ project }, epoch))];
+    for (const found of await Promise.all(reads)) {
+      if (found.epoch !== epoch) throw new Error(OTHER_EPOCH);
+      this.store.take(found.entities);
+    }
+  }
+
   private async readAll(): Promise<boolean> {
-    const all = this.store.projects.map((project) => this.api.sync({ project }, FROM_THE_START));
-    const reads = [this.api.sync("studio", FROM_THE_START), ...all].map(async (read) => this.store.take((await read).entities, { orEqual: true }));
+    const all = this.store.projects.map((project) => this.read({ project }, FROM_THE_START));
+    const reads = [this.read("studio", FROM_THE_START), ...all].map(async (read) => this.store.take((await read).entities, { orEqual: true }));
     const done = await Promise.allSettled(reads);
     return done.every(({ status }) => status === "fulfilled");
   }
@@ -159,7 +185,7 @@ export class Sync {
     missing.sort((a, b) => Number(b === this.store.projectOnScreen) - Number(a === this.store.projectOnScreen));
     const fetchNext = async (): Promise<void> => {
       for (let id = missing.shift(); id && !this.stopped.signal.aborted; id = missing.shift()) {
-        const { entities } = await this.api.sync({ project: id });
+        const { entities } = await this.read({ project: id });
         this.store.take(entities, { projects: [...this.store.projects, id], orEqual: true });
       }
     };
@@ -170,16 +196,54 @@ export class Sync {
   private async catchUp(): Promise<void> {
     const since = this.store.cursor ?? 0;
     const studio = await this.api.sync("studio", since);
-    if (studio.seq < since) {
-      const fresh = await this.api.sync("studio");
-      this.store.take(fresh.entities, { reset: true, cursor: fresh.seq, projects: [], copy: copyMark() });
-    } else {
+    if (studio.epoch !== this.store.epoch || studio.seq < since) await this.compare(studio.epoch);
+    else {
       for (const project of this.store.projects) {
-        const { entities } = await this.api.sync({ project }, since);
+        const { entities } = await this.read({ project }, since);
         this.store.take(entities);
       }
       this.store.take(studio.entities, { cursor: studio.seq });
     }
     await this.fillProjects();
+  }
+
+  /**
+   * The studio went back in time, so this device may have what it lost. Everything is read before anything here is
+   * replaced. If that fails partway, nothing has happened, and the next connection starts over.
+   */
+  private async compare(epoch: number): Promise<void> {
+    const { api, store } = this;
+    const from = store.epoch;
+    const check = (found: Synced): Entity[] => {
+      if (found.epoch !== epoch) throw new Error(OTHER_EPOCH);
+      return found.entities;
+    };
+    const studio = await api.sync("studio");
+    const live = check(studio).flatMap(({ kind, id }) => (kind === "project" ? [id] : []));
+    // Of this epoch, that is everything as it is now, with what was deleted.
+    const now = check(await api.base("studio", epoch));
+    const base = check(await api.base("studio", from));
+    for (const project of new Set([...live, ...store.knownProjects])) {
+      now.push(...check(await api.base({ project }, epoch)));
+      base.push(...check(await api.base({ project }, from)));
+    }
+    // Jobs and approvals are nothing that anybody could bring back, so they are only in these.
+    now.push(...studio.entities);
+    for (const project of live) now.push(...check(await api.sync({ project })));
+    const taken = { cursor: studio.seq, epoch, projects: live, copy: copyMark() };
+    if (epoch === from && !isSameStudio(store.replica.ids, base)) {
+      store.take(now, { reset: true, ...taken });
+      store.say("This is another studio than the one this device knew, so it shows what is there now.");
+      return;
+    }
+    const deletions = new Map<string, string>();
+    for (const { id, rev, deleted } of base) {
+      const mine = store.replica.serverCopy(id);
+      if (!deleted || !mine || mine.deleted || mine.rev <= rev) continue;
+      const deletion = (await api.history(id)).find(({ after }) => after === null);
+      if (deletion) deletions.set(id, deletion.changeId);
+    }
+    store.recovery = studio.recovery;
+    await store.comeBack({ epoch, now, base, deletions }, { isThin: store.copy !== copyMark(), taken });
   }
 }

@@ -27,7 +27,10 @@ impl Events {
     pub(crate) async fn open(alm: &Alm, last: i64) -> Self {
         let request = alm.http.get(format!("{}/api/events", alm.origin));
         let request = request.header("Last-Event-ID", last);
-        let response = request.send().await.unwrap();
+        Self::read(request.send().await.unwrap())
+    }
+
+    pub(crate) fn read(response: Response) -> Self {
         assert_eq!(response.headers()["content-type"], "text/event-stream");
         Self {
             response,

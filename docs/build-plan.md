@@ -87,7 +87,7 @@ Everything we name is space-free and grouped under `spaghettisoft/alm/`, which p
 One SQLite file will hold every project, so losing or corrupting it is as serious as a double charge:
 
 - **Rolling online backups.** The app copies the live database by itself with `VACUUM INTO` or SQLite's backup API, never by copying the file under a running WAL. A backup counts, and an older one may go, only after it passes its own integrity check.
-- **A check at every start,** before anything writes. A damaged database is set aside and never overwritten or deleted. The app then offers the newest backup that is whole, and says what time it is from.
+- **A check at every start,** before anything writes. A damaged database is set aside and never overwritten or deleted. The app then comes back from the newest backup that is whole, says what time it is from, and allows no spending until the director has seen that.
 - **Recovery can't spend.** A backup may be older than the last paid job. After a restore, a paid job whose outcome the backup can't know counts as `unknown` and is never submitted again.
 - **The browser's outbox survives it.** Edits that the restored database hasn't seen are merged in again, and none are dropped in silence.
 

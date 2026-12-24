@@ -2,6 +2,7 @@
 node = "24.18.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.2"
 "aqua:gitleaks/gitleaks" = "8.30.1"
+bun = "1.3.13"
 
 [tasks.check-fast]
 description = "Formatting, lints and unit tests for Rust and the web app, and nothing private in the files. Run it before every commit"
@@ -32,6 +33,11 @@ run = [
 	"cargo deny --log-level error check",
 ]
 
+[tasks.sims]
+description = "Simulates crashes, damage, bad lines and money in random orders. Run it when you change the store on either side, spending or jobs"
+depends = ["web-packages"]
+run = "node scripts/sims.mjs"
+
 [tasks.dev]
 description = "Run ALM here with a throwaway database and both demo storyboards. Prints the address"
 depends = ["web-packages"]
@@ -46,6 +52,7 @@ hide = true
 run = [
 	"cargo fmt --all --check",
 	"cargo clippy --workspace --all-targets --locked -- -D warnings",
+	"cargo fmt --manifest-path apps/api/sim/Cargo.toml --check",
 	"cargo test --workspace --lib --bins --locked --quiet",
 ]
 

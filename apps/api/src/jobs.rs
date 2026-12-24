@@ -749,14 +749,26 @@ pub(crate) async fn reclaim_lost(app: Weak<App>) {
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Some(app) = app.upgrade() else { return };
-        let checked = async {
-            reclaim(&app).await?;
-            spending::expire(&app).await
-        };
-        if let Err(error) = checked.await {
+        if app.db.is_damaged() {
+            continue;
+        }
+        if let Err(error) = look_after(&app).await {
             tracing::error!("could not check on jobs and approvals: {error}");
         }
     }
+}
+
+/// Takes jobs back from workers that went quiet, and ends approvals whose time is up.
+pub(crate) async fn look_after(app: &Arc<App>) -> Result<(), ApiError> {
+    let checked = async {
+        reclaim(app).await?;
+        spending::expire(app).await
+    };
+    checked.await.inspect_err(|error| {
+        if let ApiError::Database(error) = error {
+            app.db.note(error);
+        }
+    })
 }
 
 async fn reclaim(app: &Arc<App>) -> Result<(), ApiError> {
@@ -784,7 +796,12 @@ async fn reclaim(app: &Arc<App>) -> Result<(), ApiError> {
             .execute(&mut *write.tx)
             .await?;
         let system = Author::system("ALM");
-        if load_job(&mut write.tx, id).await?.1.paid.is_some() {
+        let (_, job) = load_job(&mut write.tx, id).await?;
+        // The one before may have ended an approval whose time was up, and this one with it.
+        if job.status != JobStatus::Running {
+            continue;
+        }
+        if job.paid.is_some() {
             spending::lose_worker(&mut write, id, &system).await?;
             continue;
         }

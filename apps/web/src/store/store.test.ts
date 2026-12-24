@@ -528,6 +528,27 @@ describe("undo", () => {
 });
 
 describe("when IndexedDB refuses a write", () => {
+  it("never puts an older copy over a newer one that still waits", async () => {
+    const written: Batch[] = [];
+    let go = () => {};
+    const slow = new Promise<void>((done) => (go = done));
+    const saver = new Saver({
+      write: async (batch) => {
+        written.push(batch);
+        await slow;
+      },
+    });
+    const [entity] = [...studio.entities.values()];
+    if (!entity) throw new Error("the studio was not seeded");
+    saver.queue({ meta: { cursor: 1, projects: [] } });
+    // The deletion is here, and then the answer to a change that was sent twice.
+    saver.queue({ entities: [{ ...entity, rev: 3, deleted: true }] });
+    saver.queue({ entities: [{ ...entity, rev: 2 }] });
+    go();
+    await saver.idle();
+    expect(written.at(-1)?.entities).toMatchObject([{ rev: 3, deleted: true }]);
+  });
+
   it("keeps the whole batch, so the cursor never passes an edit that is not on disk", async () => {
     vi.useFakeTimers();
     const disk: Batch[] = [];

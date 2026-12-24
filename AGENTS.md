@@ -17,6 +17,7 @@ Read `docs/experience.md` for the bar every screen must meet, `docs/protocol.md`
 | --- | --- |
 | `mise run check-fast` | While working, and before every commit |
 | `mise run check` | Before a pull request. Adds the whole server on a real database, the worker and the web build |
+| `mise run sims` | When you change spending, jobs, backups or recovery in `apps/api` or `crates/core`, or `apps/web/src/store`. Random crashes and damage. See `docs/simulations.md` |
 | `mise run check-desktop` | When you change `apps/desktop`. `node apps/desktop/scripts/verify.mjs` drives the real Mac app against a throwaway stack |
 | `node scripts/check-public-hygiene.mjs --working-tree` | Part of `check-fast`. Also runs on every push, once `git config core.hooksPath scripts/git-hooks` is set |
 | `mise run dev` | Starts a private stack with both demo storyboards. `node scripts/dev-stack.mjs --json` is the same for scripts and tests |
@@ -24,7 +25,7 @@ Read `docs/experience.md` for the bar every screen must meet, `docs/protocol.md`
 ## Tests
 
 1. **Prove a feature with a whole user flow** against the real API, worker and browser. Only paid providers and models are fakes.
-2. **Simulate the dangerous state machines:** spending, the outbox and its merges, and job leases. Use random orders and crashes, and print the seed.
+2. **Simulate the dangerous state machines:** spending, the outbox and its merges, job leases, and recovery. Use random orders and crashes, and print the seed. A new promise goes into the simulation, with a planted bug that breaks it.
 3. **Test pure logic on its own,** such as frame math, parsers and policy rules.
 
 Don't write unit tests that mock everything around a piece of glue. When a bug gets through, add the flow that would have caught it.

@@ -88,11 +88,55 @@ pub struct UndoRequest {
     pub change_ids: BTreeSet<Uuid>,
 }
 
-/// The answer to a change, a sync and a new job.
+/// The answer to a change and a new job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entities {
     pub seq: i64,
     pub entities: Vec<Entity>,
+}
+
+/// `GET /api/sync`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Synced {
+    pub seq: i64,
+    /// How often the studio came back from a backup. With another one, what a client has may be newer.
+    pub epoch: i64,
+    /// Only until the director has acknowledged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<Recovery>,
+    pub entities: Vec<Entity>,
+}
+
+/// The studio came back from a backup, and money is frozen until the director acknowledges it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovery {
+    pub epoch: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// The file it came back from.
+    pub backup: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub backup_at: OffsetDateTime,
+    /// How many later changes could still be read in the damaged file.
+    pub salvaged: i64,
+    /// The folder with the damaged file.
+    pub quarantine: String,
+}
+
+/// `GET /api/recovery`, and the answer to acknowledging one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recovered {
+    pub epoch: i64,
+    pub recovery: Option<Recovery>,
+}
+
+/// `POST /api/recovery/acknowledge`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcknowledgeRequest {
+    /// The one the director saw. A later one still has to be acknowledged.
+    pub epoch: i64,
 }
 
 /// The body of a 409 from a change.

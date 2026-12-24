@@ -1,6 +1,8 @@
 //! The studio's database: one SQLite file, and how ALM's own types are stored in it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sqlx::encode::IsNull;
@@ -14,15 +16,22 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::Fatal;
+use crate::integrity::is_damage;
 
 /// Its name in the data folder. SQLite keeps two more files beside it while it is open.
-const FILE: &str = "studio.db";
+pub(crate) const FILE: &str = "studio.db";
+/// What SQLite adds to a database's name for those two.
+pub(crate) const BESIDE: [&str; 2] = ["-wal", "-shm"];
+
+/// SQLite found damage while ALM ran. The next start looks through all of the database, and not only at
+/// what is quick to check.
+pub(crate) const SUSPECT: &str = "studio.suspect";
 
 /// The most that read at once. No reader waits for a writer or the other way around.
 const READERS: u32 = 4;
 
-/// How long to wait for a writer in another process, such as `alm-api grant`.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// How long to wait for another process that has the database, such as a server that is about to go.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The open database.
 ///
@@ -33,15 +42,35 @@ pub struct Db {
     pub writer: SqlitePool,
     /// It refuses to write. A transaction on it sees one moment, whatever is written meanwhile.
     pub reader: SqlitePool,
+    /// How often the studio came back from a backup. It only changes before the server starts.
+    pub epoch: i64,
+    pub damage: Arc<Damage>,
 }
 
+/// What SQLite said about the file while it was in use.
+#[derive(Debug)]
+pub struct Damage {
+    is_found: AtomicBool,
+    marker: PathBuf,
+}
+
+/// Why nothing is written any more.
+#[derive(Debug, thiserror::Error)]
+#[error("the database is damaged, so nothing is written to it")]
+pub(crate) struct KnownDamage;
+
 impl Db {
-    /// Opens the database in this folder, and makes both if they aren't there.
+    /// Opens the database in this folder, and makes both if they aren't there. The server looks it over first,
+    /// in [`crate::recovery`].
     pub async fn open(folder: &Path) -> Result<Self, Fatal> {
         std::fs::create_dir_all(folder)?;
+        Self::open_file(&folder.join(FILE)).await
+    }
+
+    pub(crate) async fn open_file(file: &Path) -> Result<Self, Fatal> {
         // A commit is on the disk before anybody hears of it. A Mac needs `fullfsync` for that.
         let options = SqliteConnectOptions::new()
-            .filename(folder.join(FILE))
+            .filename(file)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Full)
             .foreign_keys(true)
@@ -63,17 +92,84 @@ impl Db {
         let mut migrator = sqlx::migrate!();
         migrator.set_ignore_missing(true);
         migrator.run(&writer).await?;
+        let epoch = sqlx::query_scalar("select coalesce(max(epoch), 0) from recoveries")
+            .fetch_one(&writer)
+            .await?;
         let reader = pool()
             .max_connections(READERS)
             .connect_with(options.pragma("query_only", "ON"))
             .await?;
-        Ok(Self { writer, reader })
+        let marker = file.with_file_name(SUSPECT);
+        Ok(Self {
+            writer,
+            reader,
+            epoch,
+            damage: Arc::new(Damage {
+                is_found: AtomicBool::new(false),
+                marker,
+            }),
+        })
+    }
+
+    /// The newest migration of this build.
+    pub(crate) fn schema() -> i64 {
+        let migrator = sqlx::migrate!();
+        migrator
+            .iter()
+            .map(|migration| migration.version)
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// Closes every connection. The last one puts what is in the `-wal` file into the database.
+    pub(crate) async fn close(&self) {
+        self.reader.close().await;
+        self.writer.close().await;
+    }
+
+    /// Whether SQLite found damage since the start. From then on nothing is written, so that the next start
+    /// finds as much as possible of what is there.
+    pub(crate) fn is_damaged(&self) -> bool {
+        self.damage.is_found.load(Ordering::Relaxed)
+    }
+
+    /// Takes note when an error says that the file is damaged.
+    pub(crate) fn note(&self, error: &sqlx::Error) {
+        if is_damage(error) {
+            self.note_damage();
+        }
+    }
+
+    pub(crate) fn note_damage(&self) {
+        if self.damage.is_found.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        tracing::error!(
+            "the database is damaged, so ALM writes nothing more until it is restarted"
+        );
+        if let Err(error) = std::fs::write(&self.damage.marker, "") {
+            tracing::error!("could not leave a note about the damage: {error}");
+        }
     }
 
     /// The one way to write. It takes the write lock right away. A transaction that
     /// reads first and writes later could find that another process was faster, and fail.
     pub(crate) async fn begin(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
-        self.writer.begin_with("begin immediate").await
+        self.check_undamaged()?;
+        let tx = self.writer.begin_with("begin immediate").await?;
+        // Whoever wrote before may have found damage while this one waited for its turn.
+        if let Err(error) = self.check_undamaged() {
+            tx.rollback().await?;
+            return Err(error);
+        }
+        Ok(tx)
+    }
+
+    fn check_undamaged(&self) -> Result<(), sqlx::Error> {
+        if self.is_damaged() {
+            return Err(sqlx::Error::Configuration(KnownDamage.into()));
+        }
+        Ok(())
     }
 }
 
@@ -221,6 +317,25 @@ mod tests {
             .unwrap();
         assert_eq!(bytes, 75);
         drop(open);
+    }
+
+    /// It was let in before anybody knew, and its turn comes after.
+    #[sqlx::test]
+    async fn a_writer_that_waited_writes_nothing_once_there_is_damage() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Db::open(folder.path()).await.unwrap();
+        let first = db.begin().await.unwrap();
+        let mut second = std::pin::pin!(db.begin());
+        let waits = tokio::time::timeout(Duration::from_millis(50), &mut second).await;
+        assert!(waits.is_err(), "it didn't wait");
+        db.note_damage();
+        first.commit().await.unwrap();
+        let error = second.await.unwrap_err();
+        assert!(is_damage(&error), "{error}");
+        // It let go of the lock, so somebody else can still have it.
+        let other = db.writer.begin_with("begin immediate").await.unwrap();
+        other.rollback().await.unwrap();
+        assert!(is_damage(&db.begin().await.unwrap_err()));
     }
 
     #[sqlx::test]

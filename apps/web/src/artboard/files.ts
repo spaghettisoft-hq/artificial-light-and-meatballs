@@ -47,7 +47,7 @@ export async function whenSent(store: Store, cutId: string): Promise<void> {
   const isComing = () => store.uploads.waitingFor(projectId).some(({ goal }) => goal?.to === "picture" && familyOf(goal.cutId) === familyOf(cutId));
   const isSending = () => store.isSending(projectId) || isComing();
   await settled(store, () => !isSending());
-  if (store.lostEdits().some(({ entity }) => entity.id === cutId)) throw new Error("Something you changed here is waiting for your answer. Settle that first.");
+  if (store.lostEdits().some(({ id }) => id === cutId)) throw new Error("Something you changed here is waiting for your answer. Settle that first.");
   if (isSending()) throw new Error("Your last change isn’t in the studio yet, so the file would be an old one. Try again in a moment.");
 }
 

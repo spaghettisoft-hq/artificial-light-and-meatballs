@@ -32,7 +32,7 @@ use crate::clock::Clock;
 use crate::db::{At, Id, uuids};
 use crate::error::{ApiError, Body, check_text};
 use crate::store::{self, EntityRow, NewChange, Write};
-use crate::{App, Shared, jobs, policy};
+use crate::{App, Shared, jobs, policy, recovery};
 
 /// How long a request stands when nobody says.
 const LASTS: Duration = Duration::days(7);
@@ -83,6 +83,7 @@ pub(crate) async fn ask(
         let open = Open::load(&mut write.tx, request.id).await?;
         return open.unchanged(&mut write.tx).await;
     }
+    recovery::check_thawed(&mut write.tx).await?;
     if quote.used_by(&mut write.tx).await?.is_some() {
         return Err(quote_used());
     }
@@ -161,6 +162,7 @@ pub(crate) async fn add_quote(
         Some(_) => return Err(quote_used()),
         None => {}
     }
+    recovery::check_thawed(&mut write.tx).await?;
     open.account.expire(write.now());
     if open.account.approval.status == ApprovalStatus::Requested {
         let why = "The director hasn't said yes to that approval yet.";
@@ -226,6 +228,7 @@ pub(crate) async fn decide(
     Body(request): Body<DecideRequest>,
 ) -> Result<Json<Entities>, ApiError> {
     let mut write = Write::begin(&app).await?;
+    recovery::check_thawed(&mut write.tx).await?;
     let mut open = Open::load(&mut write.tx, id).await?;
     open.account.expire(write.now());
     let is_new = open.account.approval.status == ApprovalStatus::Requested;
@@ -501,6 +504,29 @@ pub(crate) async fn refuse(
     Ok(())
 }
 
+/// The database came back from a backup. Nothing that was allowed before may still go out, and any job that
+/// wasn't over may have been sent and charged since.
+pub(crate) async fn freeze(app: &App) -> Result<(), ApiError> {
+    let mut write = Write::begin(app).await?;
+    let approvals: Vec<Id> =
+        sqlx::query_scalar("select id from entities where kind = 'approval' order by id")
+            .fetch_all(&mut *write.tx)
+            .await?;
+    let (mut changed, mut takes) = (Vec::new(), Takes::default());
+    for Id(id) in approvals {
+        let mut open = Open::load(&mut write.tx, id).await?;
+        open.account.after_restore();
+        changed.extend(open.changes(&mut write.tx, &mut takes).await?);
+    }
+    if !changed.is_empty() {
+        let author = Author::system("ALM");
+        let change = NewChange::by_server("Came back from a backup", &author);
+        write.record(change, changed).await?;
+    }
+    write.commit().await?;
+    Ok(())
+}
+
 /// Ends approvals whose time is up.
 pub(crate) async fn expire(app: &App) -> Result<(), ApiError> {
     const DUE: &str = "select id from entities
@@ -704,6 +730,7 @@ pub(crate) async fn record_grant(
 ) -> Result<Uuid, ApiError> {
     check_amount(cap)?;
     let mut write = Write::begin(app).await?;
+    recovery::check_thawed(&mut write.tx).await?;
     if expires_at <= write.now() {
         return Err(Refusal::invalid("That date has already passed.").into());
     }

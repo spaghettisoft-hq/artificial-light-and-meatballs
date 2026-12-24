@@ -8,12 +8,15 @@ import {
   type FieldConflict,
   type Kind,
   newId,
+  type Recovery,
 } from "../protocol";
 import type { Api } from "./api";
-import { invert, isFirstCut, isGlance, isUpkeep, isWhole, type LocalOp, opsBetween, type Pending, Transaction } from "./changes";
+import { applyOps, invert, isFirstCut, isGlance, isUpkeep, isWhole, type LocalOp, opsBetween, type Pending, Transaction } from "./changes";
 import { Disk, type Meta } from "./disk";
 import { carriedInto, aboutOf, heldReason, type HeldReason, isDeletion, newestOf, wordsIn, wordsLost, writes, written } from "./held";
-import { Outbox } from "./outbox";
+import { canTakeBack, mergeOnto } from "./merge";
+import { Outbox, renamed } from "./outbox";
+import { type Found, toBringBack } from "./recovery";
 import { Replica } from "./replica";
 import { same } from "./same";
 import { Asks, Said } from "./said";
@@ -34,7 +37,9 @@ export type TextField<K extends Kind> = {
 export type LostEdit = {
   changeId: string;
   /** What it is about. */
-  entity: Entity;
+  id: string;
+  /** Missing when a recovery took it and no device has it any more. Then only his words are left. */
+  entity: Entity | undefined;
   words: string[];
   why: HeldReason;
   /** The studio's own sentence, when it refused. */
@@ -103,6 +108,8 @@ export class Store {
   status: SyncStatus = "starting";
   /** One plain sentence for something the director could not have seen otherwise. */
   notice: { id: string; text: string } | null = null;
+  /** The studio came back from a backup, and the director hasn't said yet that they have seen it. */
+  recovery: Recovery | null = null;
   /** The project on screen. Undo includes agent edits made here. */
   projectOnScreen: string | null = null;
 
@@ -146,6 +153,7 @@ export class Store {
       // Kept like any other copy. The event about it will not be written, because it says nothing new.
       onServerCopies: (entities) => this.take(entities),
       onUndoRefused: ({ id }) => this.undoing.delete(id),
+      readAgain: (ops) => this.sync.readAgain([...this.projectsOf(ops)]),
       isCurrent: () => this.sync.isCurrent(),
     });
     const { outbox } = this;
@@ -162,6 +170,7 @@ export class Store {
     const saved = await disk?.load().catch(() => null);
     if (saved) {
       store.meta = saved.meta;
+      if (saved.meta) options.api.epoch = saved.meta.epoch ?? 0;
       store.replica.accept(saved.entities);
     }
     await store.outbox.restore(saved?.outbox ?? []);
@@ -210,11 +219,13 @@ export class Store {
     this.outbox.close();
     this.typed.close();
     this.mirror.close();
-    window.removeEventListener("pagehide", this.outbox.protect);
-    window.removeEventListener("storage", this.outbox.onStorage);
-    window.removeEventListener("online", this.wake);
-    window.removeEventListener("offline", this.sleep);
-    document.removeEventListener("visibilitychange", this.onVisibility);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", this.outbox.protect);
+      window.removeEventListener("storage", this.outbox.onStorage);
+      window.removeEventListener("online", this.wake);
+      window.removeEventListener("offline", this.sleep);
+      document.removeEventListener("visibilitychange", this.onVisibility);
+    }
     this.disk?.close();
   }
 
@@ -288,8 +299,8 @@ export class Store {
   lostEdits(): LostEdit[] {
     return this.outbox.waiting.flatMap((pending): LostEdit[] => {
       const { held, id: changeId } = pending;
-      const entity = held && this.replica.peek(aboutOf(pending) ?? "");
-      if (!held || !entity) return [];
+      const id = aboutOf(pending);
+      if (!held || id === undefined) return [];
       const why = heldReason(held);
       const collided = held.fields.filter((each) => !isDeletion(each) && typeof each.yours === "string");
       const words = why === "changed" && collided.length > 0 ? collided.map((each) => String(each.yours)) : wordsIn(newestOf(pending, this.outbox.waiting));
@@ -297,11 +308,12 @@ export class Store {
       return [
         {
           changeId,
-          entity,
+          id,
+          entity: this.replica.peek(id),
           words,
           why,
           alsoGoes: this.alsoGoes(pending),
-          isFixed: this.refusedOn(entity.id).length > 0,
+          isFixed: this.refusedOn(id).length > 0,
           ...(held.message !== undefined && { message: held.message }),
           ...(typeof theirs === "string" && { theirs }),
         },
@@ -529,7 +541,7 @@ export class Store {
   async bringBack(changeId: string): Promise<void> {
     const lost = this.lostEdits().find((each) => each.changeId === changeId);
     if (!lost) return;
-    const { id } = lost.entity;
+    const { id } = lost;
     if (!this.replica.serverCopy(id)?.deleted) {
       // Something else brought it back already.
       this.resolve(changeId, "yours");
@@ -542,7 +554,7 @@ export class Store {
     }
     this.endBurst();
     // Asking took a moment. His words may have joined an earlier change that was refused meanwhile, or he let them go.
-    const lostNow = this.lostEdits().filter((each) => each.entity.id === id);
+    const lostNow = this.lostEdits().filter((each) => each.id === id);
     const now = lostNow.find((each) => each.changeId === changeId) ?? lostNow[0];
     if (!now) return;
     const [deletion] = past;
@@ -643,9 +655,21 @@ export class Store {
 
   /** Does steps again as a new change, over whatever is there now. */
   private replay(step: Step, ops: LocalOp[], label: string, keep: (step: Step) => void): Step {
+    // A cut is few fields. Only what this step did is taken out of it, and what others did since stays.
+    const isTaken = (op: LocalOp) => canTakeBack(op, this.replica.serverCopy(op.id));
+    const takesBack = ops.some(isTaken);
+    const names = new Map<string, string>();
     const fresh = ops.flatMap((op): LocalOp[] => {
       const entity = this.replica.peek(op.id);
-      if (op.op === "restore") return op.made ? [op.made] : [];
+      if (op.op === "patch" && isTaken(op)) return [{ ...op, baseRev: 0 }];
+      if (op.op === "restore") {
+        const there = this.replica.serverCopy(op.id);
+        // It came back some other way.
+        if (there && !there.deleted) return [];
+        // The studio never uses an id twice, so what it has had before gets another.
+        if (op.made && there) names.set(op.id, newId());
+        return op.made ? [op.made] : [];
+      }
       if (op.op !== "patch") return [op];
       if (!entity) return [];
       const data: Record<string, unknown> = entity.data;
@@ -653,7 +677,9 @@ export class Store {
       return [{ ...op, before, baseRev: entity.rev }];
     });
     if (fresh.length === 0) return step;
-    const pending = this.outbox.add({ id: newId(), label, ops: fresh, state: "ready" });
+    for (const [old, now] of names) this.outbox.moved.set(old, now);
+    const pending = this.outbox.add({ id: newId(), label, ops: renamed(fresh, names), state: "ready", ...(takesBack && { takesBack }) });
+    if (takesBack) this.outbox.catchUp(pending);
     keep({ ...step, changeId: pending.id, ops: pending.ops, local: false });
     void this.outbox.drain();
     return step;
@@ -718,6 +744,74 @@ export class Store {
     return this.meta?.projects ?? [];
   }
 
+  get epoch(): number {
+    return this.meta?.epoch ?? 0;
+  }
+
+  /** Every project this device has something of. */
+  get knownProjects(): readonly string[] {
+    const inside = [...this.replica.ids].flatMap((id) => {
+      const copy = this.replica.serverCopy(id);
+      return copy ? (copy.projectId ?? (copy.kind === "project" ? id : [])) : [];
+    });
+    return [...new Set([...this.projects, ...inside])];
+  }
+
+  /**
+   * The studio came back from a backup. What this device has and the studio lost waits to go out again, before the
+   * copies here are replaced. A crash at any point finds either the older copies or what was made of them.
+   */
+  async comeBack(found: Found, { isThin, taken }: { isThin: boolean; taken: Partial<Meta> }): Promise<void> {
+    this.endBurst();
+    const unsent = this.outbox.free;
+    // The recovery before this one may not be over on this device.
+    const [told, his] = [unsent.filter(({ comesBack }) => comesBack === "copy"), unsent.filter(({ comesBack }) => comesBack !== "copy")];
+    const ops = unsent.flatMap((each) => each.ops);
+    const copy = (id: string) => this.replica.serverCopy(id);
+    const [toldOn, hisOn] = [told, his].map((changes) => (start: Entity | undefined, id: string) => layOn(start, id, changes)) as [Layered, Layered];
+    const copied = (id: string) => toldOn(copy(id), id).entity;
+    const drafts = toBringBack(
+      {
+        ids: [...this.replica.ids, ...ops.map(({ id }) => id)],
+        copy,
+        told: copied,
+        mine: (id) => hisOn(copied(id), id).entity,
+        made: (id) => applyOps(undefined, id, ops.filter((op) => op.op === "create")),
+        // The studio's own word that it was deleted is not his.
+        wrote: (id) => wroteOn(id, his) ?? (hisOn(copied(id), id).entity ? undefined : wroteOn(id, told)),
+        undoes: (id) => unsent.findLast((each) => each.revertOf !== undefined && each.ops.some((op) => op.op === "restore" && op.id === id))?.revertOf,
+        before: (layer, id) => (layer === "copy" ? toldOn(copy(id), id) : hisOn(copied(id), id)).before,
+        saw: (layer, id) => (layer === "copy" ? toldOn(copy(id), id) : hisOn(copied(id), id)).saw,
+        isThin,
+      },
+      found,
+    );
+    this.outbox.startOver(drafts);
+    this.history.startOver();
+    this.sent.clear();
+    this.undoing.clear();
+    await this.outbox.saved();
+    this.outbox.forgetRevisions(drafts);
+    this.take(found.now, { ...taken, reset: true });
+    await this.mirror.idle();
+    this.outbox.goOn();
+  }
+
+  /** Asks whether a recovery still waits for the director. Another of their devices may have said it is fine. */
+  async loadRecovery(): Promise<void> {
+    const recovery = await this.api.recovery().catch(() => this.recovery);
+    if (same(recovery, this.recovery)) return;
+    this.recovery = recovery;
+    this.replica.poke();
+  }
+
+  /** The director has seen it, so spending can be approved again. */
+  async acknowledgeRecovery(): Promise<void> {
+    if (!this.recovery) return;
+    this.recovery = await this.api.acknowledge(this.recovery.epoch);
+    this.replica.poke();
+  }
+
   setStatus(status: SyncStatus): void {
     if (this.status === status) return;
     this.status = status;
@@ -730,10 +824,14 @@ export class Store {
     if (this.closed) return;
     const { reset = false, orEqual = false, ...meta } = update;
     this.meta = { cursor: 0, projects: [], ...this.meta, ...meta };
+    this.api.epoch = this.epoch;
     let newer: Entity[] = [];
     // What his waiting edits are about stays, or his words would have nothing to show them on. It counts
     // as older than anything the studio says, whose revisions may have started lower again.
-    const needed = reset ? this.outbox.waiting.flatMap(({ ops }) => ops.flatMap(({ id }) => this.replica.serverCopy(id) ?? [])) : [];
+    // Something that a waiting change makes needs no older copy.
+    const waiting = this.outbox.waiting.flatMap(({ ops }) => ops);
+    const isMade = (id: string) => waiting.some((op) => op.op === "create" && op.id === id);
+    const needed = reset ? waiting.flatMap(({ id }) => (isMade(id) ? [] : (this.replica.serverCopy(id) ?? []))) : [];
     this.replica.batch(() => {
       if (reset) this.replica.clear();
       newer = this.replica.accept(entities, orEqual);
@@ -829,6 +927,77 @@ export class Store {
       this.wake();
     }
   };
+}
+
+type Fields = Record<string, unknown>;
+type Layered = (start: Entity | undefined, id: string) => { entity: Entity | undefined; before: Fields; saw: Fields | undefined };
+
+/** Some changes on top of a copy, what each field said when he first changed it, and what he saw when he deleted it. */
+function layOn(start: Entity | undefined, id: string, changes: readonly Pending[]): ReturnType<Layered> {
+  let entity = start;
+  let before: Fields = {};
+  let saw: Fields | undefined;
+  for (const each of changes) {
+    // The studio has what he made already, and only its answer never came. The copy may have more in it by now. What
+    // was made again after a recovery can have come from another device, so then nobody has seen the two side by side.
+    const isThere = (op: LocalOp) => op.op === "create" && op.id === id && entity !== undefined;
+    const steps = fitted(each, id, entity).filter((op) => !isThere(op) || each.comesBack !== undefined);
+    for (const op of steps) {
+      if (op.op === "patch" && op.id === id) before = { ...op.before, ...before };
+      if (op.op === "create" && isThere(op)) before = { ...Object.fromEntries(Object.keys(op.data).map((field) => [field, undefined])), ...before };
+      if (op.op === "delete" && op.id === id) {
+        // An undo of something new didn't look at it again.
+        const seen = Object.keys(op.seen).length > 0 ? op.seen : op.made?.data;
+        saw = Object.fromEntries(Object.entries({ ...seen, ...before }).filter(([, value]) => value !== undefined));
+      }
+    }
+    entity = applyOps(entity, id, steps, each.at);
+  }
+  return { entity, before, saw };
+}
+
+/**
+ * Everything he wrote in one thing and didn't take back, as one step that was made on no copy of the studio's. Undefined
+ * when that is nothing, or when he let go of the thing itself.
+ */
+function wroteOn(id: string, changes: readonly Pending[]): LocalOp | undefined {
+  let isGone = false;
+  const before: Fields = {};
+  const patch: Fields = {};
+  for (const { ops, revertOf } of changes) {
+    for (const op of ops) {
+      if (op.id !== id || op.op === "create" || isGlance([op])) continue;
+      if (op.op !== "patch") {
+        isGone = op.op === "delete";
+        continue;
+      }
+      for (const [field, value] of Object.entries(op.patch)) {
+        // What he only undid is from before all this.
+        if (revertOf !== undefined && !(field in patch)) continue;
+        if (!(field in patch)) before[field] = op.before[field];
+        patch[field] = value;
+      }
+    }
+  }
+  const left = Object.keys(patch).filter((field) => !same(patch[field] ?? null, before[field] ?? null));
+  if (isGone || left.length === 0) return undefined;
+  const pick = (from: Fields): Fields => Object.fromEntries(left.map((field) => [field, from[field]]));
+  return { op: "patch", id, baseRev: 0, patch: pick(patch), before: pick(before) };
+}
+
+/**
+ * A step on a cut has the whole cut in it, as it was then. What others did since would go if it were laid on top as it
+ * is, so it is put together with that. Where both changed the same thing, what the studio had only told this device
+ * goes over nothing. It stays as it was made, so that it collides and he is asked.
+ */
+function fitted({ ops, revertOf, takesBack, comesBack }: Pending, id: string, now: Entity | undefined): readonly LocalOp[] {
+  if (!now) return ops;
+  return ops.map((op) => {
+    if (op.id !== id || op.op !== "patch" || !canTakeBack(op, now)) return op;
+    const step = structuredClone({ ...op, baseRev: 0 });
+    const ties = mergeOnto(step, now, now.data, takesBack ?? revertOf !== undefined) ?? [];
+    return comesBack === "copy" && ties.length > 0 ? op : step;
+  });
 }
 
 /** The fields some steps write, as `id:field`. */
