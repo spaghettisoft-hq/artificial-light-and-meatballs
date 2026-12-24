@@ -10,11 +10,26 @@ let now: Pressing | undefined;
  */
 export const pressingNow = (): Pressing | undefined => now;
 
-export function pressAs(pressing: Pressing, press: () => void): void {
+/**
+ * For a press from code that may cost nothing, where whoever presses can't run it inside of `pressAs`. Call it from a
+ * listener that hears the click first. It lasts until the press itself is over. A press that already has a limit keeps it.
+ */
+export function pressForNothing(): void {
+  if (now) return;
+  const nothing: Pressing = { limit: 0, words: "" };
+  now = nothing;
+  queueMicrotask(() => {
+    if (now === nothing) now = undefined;
+  });
+}
+
+/** Runs a press under its limit. One inside of another gives the outer one its limit back. */
+export function pressAs<T>(pressing: Pressing, press: () => T): T {
+  const previous = now;
   now = pressing;
   try {
-    press();
+    return press();
   } finally {
-    now = undefined;
+    now = previous;
   }
 }

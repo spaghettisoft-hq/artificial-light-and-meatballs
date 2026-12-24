@@ -1,4 +1,6 @@
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { textarea, writeInto } from "./primitives";
 
 type InlineTextProps = {
   value: string;
@@ -63,49 +65,58 @@ export function InlineText(props: InlineTextProps) {
     seen.current = revision;
   });
 
+  const handle = usePrimitive(textarea, { value, readOnly, onValueChange: (text) => writeInto(field.current, text) });
+  const area = usePart(
+    handle,
+    "input",
+    {},
+    {
+      ref: field,
+      rows: 1,
+      defaultValue: first,
+      "aria-label": label,
+      placeholder,
+      readOnly,
+      // The caller asks for this only where typing is the page's one job.
+      autoFocus,
+      spellCheck: true,
+      enterKeyHint: multiline ? "enter" : "done",
+      onFocus,
+      onInput: (event) => {
+        const element = event.currentTarget;
+        const text = multiline || keepsBreaks ? element.value : element.value.replace(/\s*\n\s*/g, " ");
+        if (text !== element.value) element.value = text;
+        const base = shown.current;
+        shown.current = text;
+        grow(element);
+        onChange(text, base);
+      },
+      onBlur: () => {
+        show(value);
+        onBlur?.();
+      },
+      onPaste,
+      onKeyDown: (event) => {
+        onKeyDown?.(event);
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") {
+          // In a sheet, Escape closes the sheet, and leaving the field first would cost a second press.
+          if (event.currentTarget.closest("dialog")) return;
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === "Enter" && !(keepsBreaks && event.shiftKey) && (!multiline || event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          if (onSubmit) onSubmit();
+          else event.currentTarget.blur();
+        }
+      },
+    },
+    "textarea",
+  );
+
   return (
     <span className={`inline-text ${className}`} data-value={shown.current || placeholder} data-readonly={readOnly ? "" : undefined}>
-      <textarea
-        ref={field}
-        rows={1}
-        defaultValue={first}
-        aria-label={label}
-        placeholder={placeholder}
-        readOnly={readOnly}
-        // The caller asks for this only where typing is the page's one job.
-        autoFocus={autoFocus}
-        spellCheck
-        enterKeyHint={multiline ? "enter" : "done"}
-        onFocus={onFocus}
-        onInput={(event) => {
-          const element = event.currentTarget;
-          const text = multiline || keepsBreaks ? element.value : element.value.replace(/\s*\n\s*/g, " ");
-          if (text !== element.value) element.value = text;
-          const base = shown.current;
-          shown.current = text;
-          grow(element);
-          onChange(text, base);
-        }}
-        onBlur={() => {
-          show(value);
-          onBlur?.();
-        }}
-        onPaste={onPaste}
-        onKeyDown={(event) => {
-          onKeyDown?.(event);
-          if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-          if (event.key === "Escape") {
-            // In a sheet, Escape closes the sheet, and leaving the field first would cost a second press.
-            if (event.currentTarget.closest("dialog")) return;
-            event.preventDefault();
-            event.currentTarget.blur();
-          } else if (event.key === "Enter" && !(keepsBreaks && event.shiftKey) && (!multiline || event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            if (onSubmit) onSubmit();
-            else event.currentTarget.blur();
-          }
-        }}
-      />
+      {area}
     </span>
   );
 }

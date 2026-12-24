@@ -1,4 +1,6 @@
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { useId, useLayoutEffect, useRef } from "react";
+import { segmentedControl } from "./primitives";
 
 type Option<T extends string> = { value: T; label: string };
 
@@ -14,8 +16,16 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
   const name = useId();
   const root = useRef<HTMLDivElement>(null);
   useMarker(root, value);
-  return (
-    <div ref={root} role="radiogroup" aria-label={label} className="segmented">
+  const handle = usePrimitive(segmentedControl, {
+    value,
+    items: options,
+    onValueChange: (next) => {
+      const chosen = options.find((option) => option.value === next);
+      if (chosen) onChange(chosen.value);
+    },
+  });
+  const children = (
+    <>
       <span className="segmented-marker" data-marker="" aria-hidden="true" />
       {options.map((option) => (
         <label key={option.value} data-current={option.value === value ? "" : undefined}>
@@ -29,8 +39,9 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
           {option.label}
         </label>
       ))}
-    </div>
+    </>
   );
+  return usePart(handle, "root", {}, { ref: root, role: "radiogroup", "aria-label": label, className: "segmented", children });
 }
 
 /**
