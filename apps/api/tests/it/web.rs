@@ -1,10 +1,9 @@
 use reqwest::{Method, StatusCode};
-use sqlx::PgPool;
 
 use crate::harness::Alm;
 
 #[sqlx::test]
-async fn the_web_app_is_served_and_cached_right(pool: PgPool) {
+async fn the_web_app_is_served_and_cached_right() {
     let dist = tempfile::tempdir().unwrap();
     std::fs::create_dir(dist.path().join("assets")).unwrap();
     std::fs::write(dist.path().join("index.html"), "<title>ALM</title>").unwrap();
@@ -14,7 +13,7 @@ async fn the_web_app_is_served_and_cached_right(pool: PgPool) {
     )
     .unwrap();
     let web_dir = dist.path().to_path_buf();
-    let alm = Alm::start_with(pool, |config| config.web_dir = Some(web_dir)).await;
+    let alm = Alm::start_with(|config| config.web_dir = Some(web_dir)).await;
 
     for page in ["/", "/projects/x/scene/y?t=3"] {
         let response = alm.get(page).await;
@@ -41,11 +40,11 @@ async fn the_web_app_is_served_and_cached_right(pool: PgPool) {
 /// A page elsewhere can give its own name this machine's address. The browser then takes the server
 /// for that page's own, and only the `Host` it sends says otherwise.
 #[sqlx::test]
-async fn a_name_that_is_not_this_machines_is_refused(pool: PgPool) {
+async fn a_name_that_is_not_this_machines_is_refused() {
     let dist = tempfile::tempdir().unwrap();
     std::fs::write(dist.path().join("index.html"), "<title>ALM</title>").unwrap();
     let web_dir = dist.path().to_path_buf();
-    let alm = Alm::start_with(pool, |config| config.web_dir = Some(web_dir)).await;
+    let alm = Alm::start_with(|config| config.web_dir = Some(web_dir)).await;
     let status = async |path: &str, hosts: &[&str]| {
         let request = hosts
             .iter()

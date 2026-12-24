@@ -1,4 +1,4 @@
-// Renders and exports against the real API and a throwaway Postgres.
+// Renders and exports against the real API and a throwaway database.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";

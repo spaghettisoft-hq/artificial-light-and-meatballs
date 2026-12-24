@@ -33,22 +33,9 @@ pub(crate) enum ApiError {
     #[error("not found")]
     NotFound,
     #[error("the database failed: {0}")]
-    Database(sqlx::Error),
+    Database(#[from] sqlx::Error),
     #[error("a file failed: {0}")]
     File(io::Error),
-}
-
-impl From<sqlx::Error> for ApiError {
-    fn from(error: sqlx::Error) -> Self {
-        // Postgres can't store U+0000, and says so with one of these two codes.
-        let code = error
-            .as_database_error()
-            .and_then(sqlx::error::DatabaseError::code);
-        if matches!(code.as_deref(), Some("22021" | "22P05")) {
-            return Refusal::invalid("That text has a hidden character ALM can't store.").into();
-        }
-        Self::Database(error)
-    }
 }
 
 impl From<io::Error> for ApiError {
@@ -142,8 +129,46 @@ impl<S: Send + Sync, T: DeserializeOwned + Serialize> FromRequest<S> for Body<T>
 
     async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
         let Json(sent) = Json::<Value>::from_request(req, state).await?;
-        read_strictly(&sent).map(Self).map_err(|error| {
-            Refusal::invalid(format!("ALM can't read that request: {error}.")).into()
-        })
+        let read = read_strictly(&sent)
+            .map_err(|error| Refusal::invalid(format!("ALM can't read that request: {error}.")))?;
+        check_text(&sent)?;
+        Ok(Self(read))
+    }
+}
+
+/// Refuses U+0000 in any text or name. SQLite keeps it, but its functions stop reading there, and so does
+/// much of what the text goes to later.
+pub(crate) fn check_text(sent: &Value) -> Result<(), Refusal> {
+    let is_fine = match sent {
+        Value::String(text) => !text.contains('\0'),
+        Value::Array(values) => return values.iter().try_for_each(check_text),
+        Value::Object(fields) => {
+            fields.values().try_for_each(check_text)?;
+            !fields.keys().any(|name| name.contains('\0'))
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+    };
+    if is_fine {
+        return Ok(());
+    }
+    Err(Refusal::invalid(
+        "That text has a hidden character ALM can't store.",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_character_is_found_however_deep_it_is() {
+        for bad in [
+            json!("a\0b"),
+            json!([1, { "a": ["\0"] }]),
+            json!({ "a": { "b\0": null } }),
+        ] {
+            assert!(check_text(&bad).is_err(), "{bad}");
+        }
+        assert!(check_text(&json!({ "a": ["b\n\u{1}", true, null] })).is_ok());
     }
 }

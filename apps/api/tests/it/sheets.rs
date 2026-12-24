@@ -1,5 +1,4 @@
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{
@@ -57,8 +56,8 @@ async fn edit(alm: &Alm, who: &str, id: Uuid, rev: i64, change: Value) -> Uuid {
 }
 
 #[sqlx::test]
-async fn a_character_from_before_opens_unchanged_and_holds_a_whole_sheet(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_character_from_before_opens_unchanged_and_holds_a_whole_sheet() {
+    let alm = Alm::start().await;
     let bruno = make(&alm, "fictional", json!({})).await;
     assert_eq!(alm.data(bruno).await, character_data("Bruno", "fictional"));
 
@@ -120,8 +119,8 @@ async fn a_character_from_before_opens_unchanged_and_holds_a_whole_sheet(pool: P
 }
 
 #[sqlx::test]
-async fn pictures_come_from_the_studio_or_the_same_film(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn pictures_come_from_the_studio_or_the_same_film() {
+    let alm = Alm::start().await;
     let theirs = picture(&alm, "plan", json!({ "workspace": "private" })).await;
     let film = alm.project().await;
     let in_film = picture(&alm, "still", json!({ "projectId": film })).await;
@@ -148,8 +147,8 @@ async fn pictures_come_from_the_studio_or_the_same_film(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approved_picture_is_only_ever_replaced(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approved_picture_is_only_ever_replaced() {
+    let alm = Alm::start().await;
     let (old, new) = (
         picture(&alm, "old", json!({})).await,
         picture(&alm, "new", json!({})).await,
@@ -176,8 +175,8 @@ async fn an_approved_picture_is_only_ever_replaced(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_photo_of_a_person_stays_a_reference(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_photo_of_a_person_stays_a_reference() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let photo = picture(&alm, "photo", json!({ "projectId": film })).await;
     alm.change(json!([patch(photo, 1, json!({ "photoOfPerson": true }))]))
@@ -249,8 +248,8 @@ async fn a_photo_of_a_person_stays_a_reference(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn every_copy_of_a_photo_is_that_photo(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn every_copy_of_a_photo_is_that_photo() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let in_film = picture(&alm, "photo", json!({ "projectId": film })).await;
     let shared = picture(&alm, "photo", json!({})).await;
@@ -285,8 +284,8 @@ async fn every_copy_of_a_photo_is_that_photo(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn copies_agree_whatever_else_is_in_the_change(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn copies_agree_whatever_else_is_in_the_change() {
+    let alm = Alm::start().await;
     let mut copies = Vec::new();
     for _ in 0..3 {
         let film = alm.project().await;
@@ -330,8 +329,8 @@ async fn copies_agree_whatever_else_is_in_the_change(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_only_suggests(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_only_suggests() {
+    let alm = Alm::start().await;
     let (front, drawn, more) = (
         picture(&alm, "front", json!({})).await,
         picture(&alm, "drawn", json!({})).await,
@@ -415,8 +414,8 @@ async fn an_agent_only_suggests(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn he_takes_a_suggestion_over_and_back_whatever_came_since(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn he_takes_a_suggestion_over_and_back_whatever_came_since() {
+    let alm = Alm::start().await;
     let suggestion = |id: &str, text: &str| {
         json!({ "id": id, "field": "mood", "text": text,
             "author": { "type": "agent", "name": "crew" } })
@@ -472,8 +471,8 @@ async fn he_takes_a_suggestion_over_and_back_whatever_came_since(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_scene_keeps_only_outfits_its_characters_have(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_scene_keeps_only_outfits_its_characters_have() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let robe = json!({ "outfits": [{ "id": "robe", "name": "Bathrobe", "words": "" }] });
     let bruno = make(&alm, "fictional", robe.clone()).await;
@@ -527,8 +526,8 @@ async fn a_scene_keeps_only_outfits_its_characters_have(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn one_change_and_two_give_the_same_answer_about_a_photo(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn one_change_and_two_give_the_same_answer_about_a_photo() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let in_film = picture(&alm, "photo", json!({ "projectId": film })).await;
     let shared = picture(&alm, "photo", json!({})).await;
@@ -554,8 +553,8 @@ async fn one_change_and_two_give_the_same_answer_about_a_photo(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn nobody_changes_clothes_when_a_scene_is_cut_or_joined(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn nobody_changes_clothes_when_a_scene_is_cut_or_joined() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let robe = json!({ "outfits": [{ "id": "robe", "name": "Bathrobe", "words": "" }] });
     let bruno = make(&alm, "fictional", robe).await;
@@ -593,8 +592,8 @@ async fn nobody_changes_clothes_when_a_scene_is_cut_or_joined(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn every_picture_on_the_sheet_leads_back_to_its_person(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn every_picture_on_the_sheet_leads_back_to_its_person() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let quote = async |used: &[Uuid]| {

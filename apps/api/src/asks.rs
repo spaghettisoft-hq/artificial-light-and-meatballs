@@ -11,19 +11,21 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use sqlx::types::Json as Jsonb;
-use sqlx::{FromRow, PgConnection, PgPool};
+use sqlx::{FromRow, SqliteConnection};
+use time::OffsetDateTime;
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::access::ByHand;
+use crate::db::{At, Id};
 use crate::error::{ApiError, Body};
 use crate::{App, Shared, jobs, splicey};
 
-/// How long the page has to take it, and then to do it, in seconds.
-const TO_TAKE: f64 = 8.0;
-const TO_ANSWER: f64 = 60.0;
+/// How long the page has to take it, and then to do it.
+const TO_TAKE: Duration = Duration::from_secs(8);
+const TO_ANSWER: Duration = Duration::from_secs(60);
 /// The worker gives up a moment later than the page, so the two never disagree.
-const GRACE: f64 = 1.0;
+const GRACE: Duration = Duration::from_secs(1);
 /// The most a question or an answer may be, as JSON.
 const MOST_BYTES: usize = 64 * 1024;
 
@@ -43,15 +45,16 @@ pub(crate) async fn ask(
     let end = Instant::now() + app.config.claim_wait;
     loop {
         asked.mark_unchanged();
-        let state = Asked::load(&app.pool, &request).await?;
+        let state = Question::load(&app, &request).await?;
         if let Some(answer) = state.answer {
             return Ok(Json(Answered { answer: answer.0 }).into_response());
         }
         if !state.is_going {
             return Err(ApiError::LeaseLost);
         }
-        if state.left <= 0.0 {
-            let code = if state.is_taken {
+        let left = state.until() - app.clock.now();
+        if !left.is_positive() {
+            let code = if state.taken_at.is_some() {
                 "unclear"
             } else {
                 "nobody_there"
@@ -62,7 +65,7 @@ pub(crate) async fn ask(
             return Ok(StatusCode::NO_CONTENT.into_response());
         }
         // A stopped turn wakes nobody here, so it looks again now and then.
-        let left = Duration::from_secs_f64(state.left).min(Duration::from_secs(1));
+        let left = left.unsigned_abs().min(Duration::from_secs(1));
         let until = end.min(Instant::now() + left);
         // Either way the next look says what to do.
         drop(tokio::time::timeout_at(until, asked.changed()).await);
@@ -72,21 +75,24 @@ pub(crate) async fn ask(
 /// Writes down a new question. Says whether it is one.
 async fn put(app: &App, job: Uuid, request: &AskRequest) -> Result<bool, ApiError> {
     check_size(&request.ask)?;
-    let mut db = app.pool.begin().await?;
-    let turn = splicey::turn_of(&mut db, Some(request.lease)).await?;
+    let mut db = app.db.begin().await?;
+    let now = app.clock.now();
+    let turn = splicey::turn_of(&mut db, now, Some(request.lease)).await?;
     if turn.is_none_or(|turn| turn.job != job) {
         return Err(Refusal::invalid("Only Splicey asks the page something.").into());
     }
-    jobs::renew(&mut db, job, request.lease).await?;
+    jobs::renew(&mut db, now, job, request.lease).await?;
     let (_, turn) = jobs::load_job(&mut db, job).await?;
     let page = SpliceyInput::read(&turn.input, None)?.context.page;
     let added = sqlx::query(
-        "insert into asks (id, job_id, page, ask) values ($1, $2, $3, $4) on conflict do nothing",
+        "insert into asks (id, job_id, page, ask, asked_at) values ($1, $2, $3, $4, $5)
+         on conflict do nothing",
     )
-    .bind(request.id)
-    .bind(job)
+    .bind(Id(request.id))
+    .bind(Id(job))
     .bind(page)
     .bind(Jsonb(&request.ask))
+    .bind(At(now))
     .execute(&mut *db)
     .await?;
     let is_new = added.rows_affected() == 1;
@@ -99,63 +105,69 @@ async fn put(app: &App, job: Uuid, request: &AskRequest) -> Result<bool, ApiErro
 }
 
 async fn is_same(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     job: Uuid,
     request: &AskRequest,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("select job_id = $2 and ask = $3 from asks where id = $1")
-        .bind(request.id)
-        .bind(job)
+        .bind(Id(request.id))
+        .bind(Id(job))
         .bind(Jsonb(&request.ask))
         .fetch_one(db)
         .await
 }
 
 #[derive(Debug, FromRow)]
-struct Asked {
+struct Question {
     answer: Option<Jsonb<Fields>>,
-    is_taken: bool,
     is_going: bool,
-    /// Seconds until the page is too late.
-    left: f64,
+    #[sqlx(try_from = "At")]
+    asked_at: OffsetDateTime,
+    taken_at: Option<At>,
 }
 
-impl Asked {
-    async fn load(pool: &PgPool, request: &AskRequest) -> Result<Self, sqlx::Error> {
+impl Question {
+    async fn load(app: &App, request: &AskRequest) -> Result<Self, sqlx::Error> {
         sqlx::query_as(
-            "select answer, taken_at is not null as is_taken,
-                 exists (select from job_leases where job_leases.job_id = asks.job_id and lease = $2)
-                     and data ->> 'status' = 'running' as is_going,
-                 extract(epoch from coalesce(taken_at + make_interval(secs => $4),
-                     asked_at + make_interval(secs => $3)) - clock_timestamp())::float8 as left
+            "select answer, asked_at, taken_at,
+                 exists (select 1 from job_leases where job_leases.job_id = asks.job_id and lease = $2)
+                     and data ->> 'status' = 'running' as is_going
              from asks join entities on entities.id = job_id where asks.id = $1",
         )
-        .bind(request.id)
-        .bind(request.lease)
-        .bind(TO_TAKE + GRACE)
-        .bind(TO_ANSWER + GRACE)
-        .fetch_one(pool)
+        .bind(Id(request.id))
+        .bind(Id(request.lease))
+        .fetch_one(&app.db.reader)
         .await
+    }
+
+    /// When the page is too late.
+    fn until(&self) -> OffsetDateTime {
+        match self.taken_at {
+            Some(At(taken_at)) => taken_at + TO_ANSWER + GRACE,
+            None => self.asked_at + TO_TAKE + GRACE,
+        }
     }
 }
 
 /// The questions that a page may still take.
-pub(crate) async fn open(pool: &PgPool) -> Result<Vec<AskEvent>, sqlx::Error> {
-    let rows: Vec<(Uuid, Uuid, String, Jsonb<Fields>)> = sqlx::query_as(
+pub(crate) async fn open(app: &App) -> Result<Vec<AskEvent>, sqlx::Error> {
+    let rows: Vec<(Id, Id, String, Jsonb<Fields>)> = sqlx::query_as(
         "select asks.id, job_id, page, ask from asks join entities on entities.id = job_id
-         where taken_at is null and asked_at > clock_timestamp() - make_interval(secs => $1)
+         where taken_at is null and asked_at > $1
              and data ->> 'status' = 'running'
          order by asked_at",
     )
-    .bind(TO_TAKE)
-    .fetch_all(pool)
+    .bind(At(app.clock.now() - TO_TAKE))
+    .fetch_all(&app.db.reader)
     .await?;
-    let events = rows.into_iter().map(|(id, job_id, page, ask)| AskEvent {
-        id,
-        job_id,
-        page,
-        ask: ask.0,
-    });
+    let events = rows
+        .into_iter()
+        .map(|(Id(id), Id(job_id), page, ask)| AskEvent {
+            id,
+            job_id,
+            page,
+            ask: ask.0,
+        });
     Ok(events.collect())
 }
 
@@ -166,18 +178,22 @@ pub(crate) async fn take(
     Path(id): Path<Uuid>,
     Body(request): Body<TakeRequest>,
 ) -> Result<StatusCode, ApiError> {
+    // The time counts from when it is this one's turn to write. By then the worker may have given up.
+    let mut db = app.db.begin().await?;
+    let now = app.clock.now();
     let taken = sqlx::query(
-        "update asks set taken_at = clock_timestamp()
-         where id = $1 and page = $2 and taken_at is null
-             and asked_at > clock_timestamp() - make_interval(secs => $3)
-             and exists (select from entities
+        "update asks set taken_at = $3
+         where id = $1 and page = $2 and taken_at is null and asked_at > $4
+             and exists (select 1 from entities
                  where entities.id = job_id and data ->> 'status' = 'running')",
     )
-    .bind(id)
+    .bind(Id(id))
     .bind(request.page)
-    .bind(TO_TAKE)
-    .execute(&app.pool)
+    .bind(At(now))
+    .bind(At(now - TO_TAKE))
+    .execute(&mut *db)
     .await?;
+    db.commit().await?;
     if taken.rows_affected() == 0 {
         return Err(ApiError::TooLate);
     }
@@ -193,20 +209,22 @@ pub(crate) async fn answer(
     Body(request): Body<AnswerRequest>,
 ) -> Result<StatusCode, ApiError> {
     check_size(&request.answer)?;
+    let mut db = app.db.begin().await?;
+    let now = app.clock.now();
     let answered = sqlx::query(
-        "update asks set answer = $3, words = $4,
-             answered_at = coalesce(answered_at, clock_timestamp())
+        "update asks set answer = $3, words = $4, answered_at = coalesce(answered_at, $5)
          where id = $1 and page = $2 and taken_at is not null
-             and (answer = $3 and words = $4
-                 or answer is null and taken_at > clock_timestamp() - make_interval(secs => $5))",
+             and (answer = $3 and words = $4 or answer is null and taken_at > $6)",
     )
-    .bind(id)
+    .bind(Id(id))
     .bind(request.page)
     .bind(Jsonb(request.answer))
     .bind(request.words)
-    .bind(TO_ANSWER)
-    .execute(&app.pool)
+    .bind(At(now))
+    .bind(At(now - TO_ANSWER))
+    .execute(&mut *db)
     .await?;
+    db.commit().await?;
     if answered.rows_affected() == 0 {
         return Err(ApiError::TooLate);
     }

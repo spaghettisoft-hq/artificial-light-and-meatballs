@@ -7,8 +7,10 @@ use alm_core::spending::credits;
 use time::format_description::well_known::{Iso8601, Rfc3339};
 use time::{Date, OffsetDateTime, Time};
 
+use crate::clock::Clock;
 use crate::config::Config;
-use crate::{App, Fatal, connect, spending};
+use crate::db::Db;
+use crate::{App, Fatal, spending};
 
 const USAGE: &str = "usage: alm-api grant --credits <whole number> --provider <name> \
      --note <what the director said and where> --expires <2026-12-31 or 2026-12-31T18:00:00Z>";
@@ -50,8 +52,8 @@ impl Grant {
 
     /// Returns what it did, in a sentence.
     pub async fn run(self, config: Config) -> Result<String, Fatal> {
-        let pool = connect(&config).await?;
-        let app = App::new(config, pool)?;
+        let db = Db::open(&config.data_dir).await?;
+        let app = App::new(config, db, Clock::default())?;
         let budget = (self.provider.as_str(), self.cap_centicredits);
         let id = spending::record_grant(&app, budget, &self.note, self.expires_at).await?;
         Ok(format!(

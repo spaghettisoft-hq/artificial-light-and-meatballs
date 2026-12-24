@@ -19,7 +19,7 @@ import { until } from "./fake-api.ts";
 import { quietly } from "./quiet.ts";
 
 /**
- * The real API on a throwaway Postgres, a worker, one project, and what a test needs to use them. `slots` turns
+ * The real API on a throwaway database, a worker, one project, and what a test needs to use them. `slots` turns
  * off work that a test isn't about, such as `produce=0`.
  */
 export async function openStudio(providers?: Providers, slots = "") {

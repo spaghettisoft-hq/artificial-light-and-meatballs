@@ -1,6 +1,6 @@
+use alm_api::db::Id;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{
@@ -49,8 +49,8 @@ fn track(id: &str, asset: Uuid, muted: bool) -> Value {
 }
 
 #[sqlx::test]
-async fn a_public_export_names_everything_that_has_to_stay(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_public_export_names_everything_that_has_to_stay() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let fine = asset(&alm, "frame.png", json!({ "rights": "cleared" })).await;
@@ -147,8 +147,8 @@ async fn a_public_export_names_everything_that_has_to_stay(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn another_projects_things_and_blocked_people_never_reach_a_provider(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn another_projects_things_and_blocked_people_never_reach_a_provider() {
+    let alm = Alm::start().await;
     let private = alm.project_in("private").await;
     let (scene, shot, cut) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let picture = asset(
@@ -255,8 +255,8 @@ async fn another_projects_things_and_blocked_people_never_reach_a_provider(pool:
 }
 
 #[sqlx::test]
-async fn agents_never_approve_a_scene(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_never_approve_a_scene() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let approve = json!({ "id": Uuid::now_v7(), "label": "Approve", "ops": [
         { "op": "patch", "id": story.scene, "baseRev": 1, "patch": { "status": "approved" } }
@@ -287,8 +287,8 @@ async fn as_agent(alm: &Alm, ops: Value) -> Result<Value, String> {
 }
 
 #[sqlx::test]
-async fn agents_may_tighten_what_owner_decided_and_never_loosen_it(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_may_tighten_what_owner_decided_and_never_loosen_it() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let song = asset(&alm, "song.mp3", json!({ "rights": "temp" })).await;
     let face = asset(&alm, "face.png", json!({ "rights": "cleared" })).await;
@@ -373,8 +373,8 @@ async fn agents_may_tighten_what_owner_decided_and_never_loosen_it(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn agents_never_unlock_and_an_approved_cut_stays_locked_for_everyone(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_never_unlock_and_an_approved_cut_stays_locked_for_everyone() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let cut = Uuid::now_v7();
     let mut data = cut_data(json!([]), json!({}));
@@ -412,8 +412,8 @@ async fn agents_never_unlock_and_an_approved_cut_stays_locked_for_everyone(pool:
 }
 
 #[sqlx::test]
-async fn agents_add_to_an_approved_scene_and_take_nothing_away(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_add_to_an_approved_scene_and_take_nothing_away() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let file = async |name: &str| asset(&alm, name, json!({ "rights": "cleared" })).await;
@@ -534,8 +534,8 @@ async fn agents_add_to_an_approved_scene_and_take_nothing_away(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_adds_nothing_that_is_already_picked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_adds_nothing_that_is_already_picked() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let clip = asset(&alm, "clip.mp4", json!({ "rights": "cleared" })).await;
@@ -605,8 +605,8 @@ async fn an_agent_adds_nothing_that_is_already_picked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn agents_leave_a_cut_that_an_approved_scene_plays_from(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_leave_a_cut_that_an_approved_scene_plays_from() {
+    let alm = Alm::start().await;
     let project = Some(alm.project().await);
     let file = async |name: &str| asset(&alm, name, json!({ "rights": "cleared" })).await;
     let (footage, render, newer) = (
@@ -687,8 +687,8 @@ async fn agents_leave_a_cut_that_an_approved_scene_plays_from(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn agents_leave_the_speed_and_life_of_a_project_with_something_approved(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn agents_leave_the_speed_and_life_of_a_project_with_something_approved() {
+    let alm = Alm::start().await;
     let speed = |id: Uuid, rev: i64| json!([patch(id, rev, json!({ "fps": 30 }))]);
     let open = alm.story().await;
     as_agent(&alm, speed(open.project, 1)).await.unwrap();
@@ -723,8 +723,8 @@ async fn agents_leave_the_speed_and_life_of_a_project_with_something_approved(po
 }
 
 #[sqlx::test]
-async fn a_render_answers_for_what_it_was_made_from(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_render_answers_for_what_it_was_made_from() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let (song, mayor) = (
@@ -804,8 +804,8 @@ async fn job(alm: &Alm, r#type: &str, project: Option<Uuid>, input: Value) -> Re
 }
 
 #[sqlx::test]
-async fn the_strictest_rights_win(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_strictest_rights_win() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let song = asset(&alm, "song.mp3", json!({ "rights": "blocked" })).await;
     let cut = Uuid::now_v7();
@@ -826,8 +826,8 @@ async fn the_strictest_rights_win(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_outside_job_carries_everything_behind_its_ids(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_outside_job_carries_everything_behind_its_ids() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let shot = alm.shot(story).await;
@@ -879,8 +879,8 @@ async fn an_outside_job_carries_everything_behind_its_ids(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_public_export_follows_the_cut_all_the_way_down(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_public_export_follows_the_cut_all_the_way_down() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let mut files = Vec::new();
@@ -976,8 +976,8 @@ async fn a_public_export_follows_the_cut_all_the_way_down(pool: PgPool) {
 
 /// Grandma was drawn from a picture of Bruno, and so was the look of her film. Bruno isn't in it.
 #[sqlx::test]
-async fn whoever_only_showed_how_things_are_made_is_not_in_the_film(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn whoever_only_showed_how_things_are_made_is_not_in_the_film() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let cleared = |from: &[Uuid]| json!({ "rights": "cleared", "origin": "generated", "mime": "image/png", "madeFrom": from });
@@ -1085,8 +1085,8 @@ async fn whoever_only_showed_how_things_are_made_is_not_in_the_film(pool: PgPool
 }
 
 #[sqlx::test]
-async fn an_unknown_render_passes_only_as_its_own_cuts_render(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_unknown_render_passes_only_as_its_own_cuts_render() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let render = asset(&alm, "render.mp4", json!({ "origin": "render" })).await;
     let fine = asset(&alm, "ok.png", json!({ "rights": "cleared" })).await;
@@ -1136,8 +1136,8 @@ async fn an_unknown_render_passes_only_as_its_own_cuts_render(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_changed_cut_lets_go_of_its_old_render(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_changed_cut_lets_go_of_its_old_render() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let old = asset(&alm, "old.mp4", json!({ "origin": "render" })).await;
     let new = asset(&alm, "new.mp4", json!({ "origin": "render" })).await;
@@ -1183,8 +1183,8 @@ async fn a_changed_cut_lets_go_of_its_old_render(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn stored_bytes_keep_their_limits(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn stored_bytes_keep_their_limits() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     asset(
         &alm,
@@ -1238,8 +1238,8 @@ fn full_cut(file: Uuid) -> Value {
 }
 
 #[sqlx::test]
-async fn a_cut_holds_what_the_cutting_room_makes(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_cut_holds_what_the_cutting_room_makes() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let file = asset(&alm, "clip.mp4", json!({ "rights": "cleared" })).await;
@@ -1281,8 +1281,8 @@ async fn a_cut_holds_what_the_cutting_room_makes(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn everything_on_screen_or_in_the_ear_drops_the_old_render(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn everything_on_screen_or_in_the_ear_drops_the_old_render() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let file = asset(&alm, "clip.mp4", json!({ "rights": "cleared" })).await;
     let render = asset(&alm, "render.mp4", json!({ "origin": "render" })).await;
@@ -1325,8 +1325,8 @@ async fn everything_on_screen_or_in_the_ear_drops_the_old_render(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_logo_or_a_font_on_a_card_counts_like_any_picture(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_logo_or_a_font_on_a_card_counts_like_any_picture() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let project = Some(story.project);
     let render = asset(&alm, "render.mp4", json!({ "rights": "cleared" })).await;
@@ -1373,8 +1373,8 @@ async fn a_logo_or_a_font_on_a_card_counts_like_any_picture(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_owner_says_the_sound_is_right(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn only_owner_says_the_sound_is_right() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let file = asset(&alm, "clip.mp4", json!({ "rights": "cleared" })).await;
     let cut = Uuid::now_v7();
@@ -1415,8 +1415,8 @@ async fn only_owner_says_the_sound_is_right(pool: PgPool) {
     let louder = json!([patch(cut, 3, json!({ "mix": mix }))]);
     as_agent(&alm, louder).await.unwrap();
     assert_eq!(kept().await, None);
-    let change: Uuid = sqlx::query_scalar("select id from changes order by seq desc limit 1")
-        .fetch_one(&alm.pool)
+    let Id(change) = sqlx::query_scalar("select id from changes order by seq desc limit 1")
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     // The director listened to the mix from before, so saying so now is a conflict.

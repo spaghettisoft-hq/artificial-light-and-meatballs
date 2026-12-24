@@ -12,9 +12,11 @@ use alm_protocol::{Entity, ExportCheck, ExportProblem, ExportProblems};
 use axum::Json;
 use axum::extract::State;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
+use sqlx::types::Json as Jsonb;
 use uuid::Uuid;
 
+use crate::db::{Id, uuids};
 use crate::error::{ApiError, Body};
 use crate::{Shared, drawing, jobs, making, store};
 
@@ -23,7 +25,7 @@ pub(crate) async fn check_export(
     State(app): Shared,
     Body(request): Body<ExportCheck>,
 ) -> Result<Json<ExportProblems>, ApiError> {
-    let mut db = app.pool.acquire().await?;
+    let mut db = app.db.reader.acquire().await?;
     let project = store::load_one(&mut db, request.cut_id)
         .await?
         .filter(|cut| cut.kind == Kind::Cut)
@@ -50,7 +52,7 @@ pub(crate) async fn check_export(
 /// Every job passes here when it is made and again when a worker takes it, and a paid one also
 /// right before it is sent.
 pub(crate) async fn check(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     r#type: JobType,
     input: &Fields,
@@ -70,7 +72,7 @@ pub(crate) async fn check(
 /// Follows every id in the input to everything behind it. An id from another project is refused,
 /// so nothing gets around its own project's rules.
 async fn pack(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     r#type: JobType,
     input: &Fields,
@@ -144,7 +146,7 @@ type Followed = (Parcel, BTreeMap<Uuid, Data>, BTreeSet<Uuid>);
 /// Everything behind some things, and who is named on the way. With `shows_only` it stops at the pictures that
 /// only showed ALM how things are made, and returns those apart.
 async fn follow(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     cast: &Cast,
     mut found: BTreeMap<Uuid, Entity>,
     used: &mut BTreeSet<Uuid>,
@@ -192,40 +194,49 @@ async fn follow(
 /// and the file. A picture of one person is about nobody else, an empty place has nobody in it, and a take's
 /// recipe says which of its pictures were for the look.
 async fn made_like(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     found: &BTreeMap<Uuid, Entity>,
 ) -> Result<BTreeSet<(Uuid, Uuid)>, sqlx::Error> {
     let files = found.values().filter(|each| each.kind == Kind::Asset);
     let files: Vec<Uuid> = files.map(|file| file.id).collect();
-    let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "select file.id, made.id::uuid
-         from entities file
-         cross join lateral jsonb_array_elements_text(file.data -> 'madeFrom') as made (id)
-         where file.id = any($1) and file.data ->> 'origin' = 'generated' and (
+    let pairs: Vec<(Id, Id)> = sqlx::query_as(
+        "select file.id, made.value
+         from entities as file join json_each(file.data, '$.madeFrom') as made
+         where file.id in (select value from json_each($1)) and file.data ->> 'origin' = 'generated' and (
              exists (
-                 select from entities person
-                 where person.kind = 'character' and not person.deleted and (
-                     jsonb_path_query_array(person.data, '$.mockups[*].assetId') ? file.id::text
-                     or jsonb_path_query_array(person.data, '$.**.sheet[*].assetId') ? file.id::text
-                     or jsonb_path_query_array(person.data, '$.**.sheet[*].candidateIds[*]') ? file.id::text))
+                 select 1 from entities as person join json_each(person.data, '$.mockups') as mockup
+                 where person.kind = 'character' and not person.deleted
+                     and person.data ->> (mockup.fullkey || '.assetId') = file.id)
+             or exists (
+                 select 1 from entities as person
+                     join json_tree(person.data) as sheet
+                     join json_each(person.data, sheet.fullkey) as place
+                 where person.kind = 'character' and not person.deleted and sheet.key = 'sheet' and (
+                     person.data ->> (place.fullkey || '.assetId') = file.id
+                     or file.id in (
+                         select value from json_each(person.data, place.fullkey || '.candidateIds'))))
              or exists (
                  -- He may have had the place drawn again since.
-                 select from entities place join revisions was on was.entity_id = place.id
-                 where place.kind = 'set' and was.data ->> 'emptyAssetId' = file.id::text)
-             or exists (
-                 select from entities take
-                 cross join lateral jsonb_array_elements_text(take.data #> '{recipe,referenceAssetIds}')
-                     with ordinality as sent (id, place)
-                 where take.kind = 'take' and take.data ->> 'assetId' = file.id::text
-                     and sent.id = made.id
-                 having bool_and(sent.place > jsonb_array_length(take.data #> '{recipe,referenceAssetIds}')
-                     - case when jsonb_typeof(take.data #> '{recipe,params,look}') = 'number'
-                         then (take.data #>> '{recipe,params,look}')::numeric else 0 end)))",
+                 select 1 from entities as place join revisions as was on was.entity_id = place.id
+                 where place.kind = 'set' and was.data ->> 'emptyAssetId' = file.id)
+             or (
+                 -- Whether it was among the last ones, for the look, everywhere it was sent. `key` counts
+                 -- from 0, and a file that was never sent gives null.
+                 select min(sent.key + 1 > json_array_length(take.data, '$.recipe.referenceAssetIds')
+                     - case when json_type(take.data, '$.recipe.params.look') in ('integer', 'real')
+                         then take.data ->> '$.recipe.params.look' else 0 end)
+                 from entities as take
+                     join json_each(take.data, '$.recipe.referenceAssetIds') as sent
+                 where take.kind = 'take' and take.data ->> 'assetId' = file.id
+                     and sent.value = made.value))",
     )
-    .bind(files)
+    .bind(Jsonb(files))
     .fetch_all(db)
     .await?;
-    Ok(pairs.into_iter().collect())
+    let pairs = pairs
+        .into_iter()
+        .map(|(Id(drawing), Id(file))| (drawing, file));
+    Ok(pairs.collect())
 }
 
 fn prompt_in(input: &Fields) -> &str {
@@ -235,7 +246,7 @@ fn prompt_in(input: &Fields) -> &str {
 
 /// Everybody a job is about right now, for checking them again when it goes out.
 pub(crate) async fn everybody(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     r#type: JobType,
     input: &Fields,
@@ -247,7 +258,7 @@ pub(crate) async fn everybody(
 /// What a job names. A drawing shows a whole scene, so its scene comes along and everybody in it is
 /// looked at, also somebody whom only the scene's own words name.
 async fn named_by(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     r#type: JobType,
     ids: &BTreeSet<Uuid>,
@@ -287,15 +298,17 @@ async fn named_by(
 struct Cast(BTreeMap<Uuid, Name>);
 
 impl Cast {
-    async fn load(db: &mut PgConnection, project: Option<Uuid>) -> Result<Self, sqlx::Error> {
-        let names: Vec<(Uuid, String)> = sqlx::query_as(
+    async fn load(db: &mut SqliteConnection, project: Option<Uuid>) -> Result<Self, sqlx::Error> {
+        let names: Vec<(Id, String)> = sqlx::query_as(
             "select id, data ->> 'name' from entities
              where kind = 'character' and not deleted and (project_id is null or project_id = $1)",
         )
-        .bind(project)
+        .bind(project.map(Id))
         .fetch_all(db)
         .await?;
-        let names = names.into_iter().map(|(id, name)| (id, Name::of(&name)));
+        let names = names
+            .into_iter()
+            .map(|(Id(id), name)| (id, Name::of(&name)));
         Ok(Self(names.collect()))
     }
 
@@ -325,7 +338,7 @@ pub(crate) struct People {
 
 /// Who is in each of these shots and lines right now.
 pub(crate) async fn people_in(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Uuid,
     subjects: &[Uuid],
 ) -> Result<People, ApiError> {
@@ -369,7 +382,7 @@ pub(crate) async fn people_in(
 
 /// Refuses when one of these people may not go to an outside provider. `then` were there before.
 pub(crate) async fn check_people(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     now: People,
     then: BTreeSet<Uuid>,
     provider: &str,
@@ -385,7 +398,7 @@ pub(crate) async fn check_people(
 }
 
 async fn characters(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     ids: BTreeSet<Uuid>,
 ) -> Result<Vec<(Uuid, Character)>, ApiError> {
     let mut characters = Vec::new();
@@ -421,40 +434,48 @@ fn find_ids(value: &Value, ids: &mut BTreeSet<Uuid>) {
 /// the take or cut it came from, the people it shows, the file it was made from, and any blocked
 /// copy of the same bytes.
 async fn behind(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     found: &BTreeMap<Uuid, Entity>,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let (mut scenes, mut files, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
     for (id, entity) in found {
         if entity.kind == Kind::Scene {
-            scenes.push(id.to_string());
+            scenes.push(*id);
         } else if entity.kind == Kind::Asset {
-            files.push(id.to_string());
+            files.push(*id);
             let sha = entity.data.get("sha256").and_then(Value::as_str);
             bytes.extend(sha.map(str::to_owned));
         }
     }
-    sqlx::query_scalar(
+    // In a pattern of `glob`, `[[]` is one opening bracket.
+    let behind = sqlx::query_scalar(
         "select id from entities
-         where (kind in ('beat', 'shot') and not deleted and data ->> 'sceneId' = any($1))
-             or (kind = 'take' and data ->> 'assetId' = any($2))
-             or (kind = 'cut' and data ->> 'renderAssetId' = any($2))
-             or (kind = 'character' and not deleted and (
+         where (kind in ('beat', 'shot') and not deleted
+                 and data ->> 'sceneId' in (select value from json_each($1)))
+             or (kind = 'take' and data ->> 'assetId' in (select value from json_each($2)))
+             or (kind = 'cut' and data ->> 'renderAssetId' in (select value from json_each($2)))
+             or (kind = 'character' and not deleted and exists (
                  -- Every picture of them, on their page, on the sheet of any look and in any recipe.
-                 data -> 'referenceAssetIds' ?| $2
-                 or jsonb_path_query_array(data, '$.mockups[*].assetId') ?| $2
-                 or jsonb_path_query_array(data, '$.**.sheet[*].assetId') ?| $2
-                 or jsonb_path_query_array(data, '$.**.sheet[*].candidateIds[*]') ?| $2
-                 or jsonb_path_query_array(data, '$.**.recipes[*].referenceAssetIds[*]') ?| $2
-                 or jsonb_path_query_array(data, '$.**.recipes[*].proofAssetId') ?| $2))
-             or (kind = 'asset' and jsonb_path_query_array(data, '$.derived.*') ?| $3)
-             or (kind = 'asset' and data ->> 'sha256' = any($3) and data ->> 'rights' = 'blocked')",
+                 select 1 from json_tree(data) as one
+                 where one.atom in (select value from json_each($2)) and (
+                     one.fullkey glob '$.referenceAssetIds[[]*]'
+                     or one.fullkey glob '$.mockups[[]*].assetId'
+                     or one.fullkey glob '*.sheet[[]*].assetId'
+                     or one.fullkey glob '*.sheet[[]*].candidateIds[[]*]'
+                     or one.fullkey glob '*.recipes[[]*].referenceAssetIds[[]*]'
+                     or one.fullkey glob '*.recipes[[]*].proofAssetId')))
+             or (kind = 'asset' and exists (
+                 select 1 from json_each(data, '$.derived') as copy
+                 where copy.value in (select value from json_each($3))))
+             or (kind = 'asset' and data ->> 'sha256' in (select value from json_each($3))
+                 and data ->> 'rights' = 'blocked')",
     )
-    .bind(scenes)
-    .bind(files)
-    .bind(bytes)
+    .bind(Jsonb(scenes))
+    .bind(Jsonb(files))
+    .bind(Jsonb(bytes))
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(uuids(behind))
 }
 
 /// Sorts what was found into people and files, each file with the strictest rights anybody gave it.

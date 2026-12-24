@@ -1,9 +1,9 @@
 //! What a rollback finds: a newer release wrote fields that this one doesn't know. They stay, and
 //! nothing they are on stops working.
 
+use alm_api::db::Id;
 use alm_protocol::Entities;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::events::Events;
@@ -13,9 +13,10 @@ use crate::mcp::Agent;
 /// Adds a field the way a newer release would have, to everything there is and all of its past.
 async fn as_if_newer(alm: &Alm) {
     for table in ["entities", "revisions"] {
-        let sql = format!(r#"update {table} set data = data || '{{"grain": {{"iso": 400}}}}'"#);
+        let sql =
+            format!("update {table} set data = json_set(data, '$.grain', json_object('iso', 400))");
         let sql = sqlx::AssertSqlSafe(sql);
-        sqlx::query(sql).execute(&alm.pool).await.unwrap();
+        sqlx::query(sql).execute(&alm.db.writer).await.unwrap();
     }
 }
 
@@ -28,8 +29,8 @@ async fn all_have_it(alm: &Alm, scope: &str) {
 }
 
 #[sqlx::test]
-async fn a_film_from_a_newer_release_can_be_worked_on(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_film_from_a_newer_release_can_be_worked_on() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let film = story.project;
     let shot = alm.shot(story).await;
@@ -81,8 +82,8 @@ async fn a_film_from_a_newer_release_can_be_worked_on(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_job_from_a_newer_release_runs_to_its_end(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_job_from_a_newer_release_runs_to_its_end() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (job, take, shot) = (Uuid::now_v7(), Uuid::now_v7(), alm.shot(story).await);
     let recipe = json!({
@@ -99,10 +100,10 @@ async fn a_job_from_a_newer_release_runs_to_its_end(pool: PgPool) {
     ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
     as_if_newer(&alm).await;
     sqlx::query(
-        "update entities set data = jsonb_set(data, '{input,recipe,seed}', '7') where id = $1",
+        "update entities set data = json_set(data, '$.input.recipe.seed', 7) where id = $1",
     )
-    .bind(job)
-    .execute(&alm.pool)
+    .bind(Id(job))
+    .execute(&alm.db.writer)
     .await
     .unwrap();
 
@@ -118,8 +119,8 @@ async fn a_job_from_a_newer_release_runs_to_its_end(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_kind_and_a_job_from_a_newer_release_stand_in_nobodys_way(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_kind_and_a_job_from_a_newer_release_stand_in_nobodys_way() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (film, run) = (story.project, Uuid::now_v7());
     let pitch = json!({ "id": Uuid::now_v7(), "type": "pitch", "projectId": film,
@@ -136,24 +137,29 @@ async fn a_kind_and_a_job_from_a_newer_release_stand_in_nobodys_way(pool: PgPool
         (job, "job", Some(film), &doing),
     ] {
         sqlx::query(
-            "with entity as (
-                 insert into entities
-                     select $1, $2, $3, 1, max(seq), $4, false, now(), (select author from changes limit 1) from changes
-                 returning id, rev, seq, data, deleted)
-             insert into revisions (entity_id, rev, seq, data, deleted) select * from entity",
+            "insert into entities
+                 select $1, $2, $3, 1, max(seq), $4, false, max(at), author, null from changes",
         )
-        .bind(id)
+        .bind(Id(id))
         .bind(kind)
-        .bind(project)
+        .bind(project.map(Id))
         .bind(data)
-        .execute(&alm.pool)
+        .execute(&alm.db.writer)
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into revisions (entity_id, rev, seq, data, deleted)
+                 select id, rev, seq, data, deleted from entities where id = $1",
+        )
+        .bind(Id(id))
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     }
-    sqlx::query("insert into job_leases values ($1, $2, 'mini', now() - interval '1 hour')")
-        .bind(job)
-        .bind(Uuid::now_v7())
-        .execute(&alm.pool)
+    sqlx::query("insert into job_leases values ($1, $2, 'mini', 0)")
+        .bind(Id(job))
+        .bind(Id(Uuid::now_v7()))
+        .execute(&alm.db.writer)
         .await
         .unwrap();
 

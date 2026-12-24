@@ -11,12 +11,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
 use sqlx::types::Json as Jsonb;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::files::Append;
 use super::uploads::{check_room, finished, offset_in, size};
+use crate::db::{At, Id};
 use crate::error::ApiError;
 use crate::store::Write;
 use crate::{App, Shared};
@@ -61,7 +63,7 @@ pub(crate) async fn append(
 async fn reserve(app: &App, id: Uuid, offset: u64, length: u64) -> Result<(), ApiError> {
     let mut write = Write::begin(app).await?;
     let counted: Option<i64> = sqlx::query_scalar("select bytes from memos where id = $1")
-        .bind(id)
+        .bind(Id(id))
         .fetch_optional(&mut *write.tx)
         .await?;
     let counted = u64::try_from(counted.ok_or(ApiError::NotFound)?).unwrap_or_default();
@@ -77,9 +79,9 @@ async fn reserve(app: &App, id: Uuid, offset: u64, length: u64) -> Result<(), Ap
     Ok(())
 }
 
-async fn count(db: &mut PgConnection, id: Uuid, bytes: u64) -> Result<(), ApiError> {
+async fn count(db: &mut SqliteConnection, id: Uuid, bytes: u64) -> Result<(), ApiError> {
     sqlx::query("update memos set bytes = $2 where id = $1")
-        .bind(id)
+        .bind(Id(id))
         .bind(size(bytes)?)
         .execute(db)
         .await?;
@@ -90,9 +92,11 @@ async fn count(db: &mut PgConnection, id: Uuid, bytes: u64) -> Result<(), ApiErr
 /// nobody deletes.
 async fn start(app: &App, id: Uuid) -> Result<(), ApiError> {
     let mut write = Write::begin(app).await?;
-    clear_old(app, &mut write.tx).await?;
-    sqlx::query("insert into memos (id) values ($1) on conflict do nothing")
-        .bind(id)
+    let now = write.now();
+    clear_old(app, &mut write.tx, now).await?;
+    sqlx::query("insert into memos (id, started_at) values ($1, $2) on conflict do nothing")
+        .bind(Id(id))
+        .bind(At(now))
         .execute(&mut *write.tx)
         .await?;
     write.commit().await?;
@@ -164,13 +168,16 @@ pub(crate) async fn check_arrived(app: &App, phrase: &TranscribeInput) -> Result
 }
 
 /// Lets go of the ones from more than a week ago.
-async fn clear_old(app: &App, db: &mut PgConnection) -> Result<(), ApiError> {
-    let old: Vec<Uuid> = sqlx::query_scalar(
-        "delete from memos where started_at < now() - interval '7 days' returning id",
-    )
-    .fetch_all(db)
-    .await?;
-    for id in old {
+async fn clear_old(
+    app: &App,
+    db: &mut SqliteConnection,
+    now: OffsetDateTime,
+) -> Result<(), ApiError> {
+    let old: Vec<Id> = sqlx::query_scalar("delete from memos where started_at < $1 returning id")
+        .bind(At(now - Duration::WEEK))
+        .fetch_all(db)
+        .await?;
+    for Id(id) in old {
         app.memos.discard(id).await?;
     }
     Ok(())
@@ -180,11 +187,12 @@ async fn clear_old(app: &App, db: &mut PgConnection) -> Result<(), ApiError> {
 async fn phrase_of(app: &App, lease: Option<Uuid>) -> Result<Option<TranscribeInput>, sqlx::Error> {
     let input: Option<Jsonb<TranscribeInput>> = sqlx::query_scalar(
         "select job.data -> 'input' from job_leases join entities as job on job.id = job_id
-         where lease = $1 and expires_at > clock_timestamp()
+         where lease = $1 and expires_at > $2
              and job.data ->> 'type' = 'transcribe' and job.data ->> 'status' = 'running'",
     )
-    .bind(lease)
-    .fetch_optional(&app.pool)
+    .bind(lease.map(Id))
+    .bind(At(app.clock.now()))
+    .fetch_optional(&app.db.reader)
     .await?;
     Ok(input.map(|Jsonb(input)| input))
 }

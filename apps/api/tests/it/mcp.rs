@@ -10,7 +10,6 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{ClientLifecycleMode, ClientServiceExt, RoleClient};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{
@@ -79,8 +78,8 @@ fn id(text: &str, kind: &str) -> Uuid {
 }
 
 #[sqlx::test]
-async fn old_and_new_clients_see_the_same_tools_and_none_approves(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn old_and_new_clients_see_the_same_tools_and_none_approves() {
+    let alm = Alm::start().await;
     let current = Agent::connect(&alm, "new").await;
     let older = Agent::connect_as(&alm, "old", ClientLifecycleMode::Initialize).await;
     let tools = current.0.list_all_tools().await.unwrap();
@@ -124,8 +123,8 @@ async fn old_and_new_clients_see_the_same_tools_and_none_approves(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn an_agent_addresses_owners_note(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_addresses_owners_note() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let note = Uuid::now_v7();
     let mut data = note_data("queued", "owner");
@@ -215,8 +214,8 @@ async fn an_agent_addresses_owners_note(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_script_edit_lands_whole_and_undoes_whole(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_script_edit_lands_whole_and_undoes_whole() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let agent = Agent::connect(&alm, "writer").await;
     let edit = async |edits: Value| {
@@ -332,8 +331,8 @@ async fn a_script_edit_lands_whole_and_undoes_whole(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_approved_scene_stays_as_it_is(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_approved_scene_stays_as_it_is() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.change(json!([patch(
         story.scene,
@@ -369,8 +368,8 @@ async fn an_approved_scene_stays_as_it_is(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_gets_a_price_and_owner_gets_the_question(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_gets_a_price_and_owner_gets_the_question() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let agent = Agent::connect(&alm, "producer").await;
     let shot = json!({
@@ -447,8 +446,8 @@ async fn an_agent_gets_a_price_and_owner_gets_the_question(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_works_with_people_cuts_and_words(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_works_with_people_cuts_and_words() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (gail, cut) = (Uuid::now_v7(), Uuid::now_v7());
     let card = |id: &str| {
@@ -532,8 +531,8 @@ async fn an_agent_works_with_people_cuts_and_words(pool: PgPool) {
 
 /// 15 scenes with 4 lines each, at the length of a real script.
 #[sqlx::test]
-async fn a_fifteen_scene_project_reads_in_under_8000_tokens(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_fifteen_scene_project_reads_in_under_8000_tokens() {
+    let alm = Alm::start().await;
     let project = Uuid::now_v7();
     let mut ops = vec![create("project", project, None, project_data("studio"))];
     let words = "She checks the window again and nobody has moved since the last time she looked";
@@ -564,8 +563,8 @@ async fn a_fifteen_scene_project_reads_in_under_8000_tokens(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_envelope_is_checked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_envelope_is_checked() {
+    let alm = Alm::start().await;
     let send = async |body: Value, headers: Vec<(&'static str, &'static str)>| {
         let mut request = alm
             .http
@@ -627,8 +626,8 @@ async fn the_envelope_is_checked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn changing_a_shot_keeps_what_was_not_said(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn changing_a_shot_keeps_what_was_not_said() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (hero, set, late, early) = (
         Uuid::now_v7(),
@@ -679,8 +678,8 @@ async fn changing_a_shot_keeps_what_was_not_said(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_never_discards_or_moves_lines_it_has_not_read(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_never_discards_or_moves_lines_it_has_not_read() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let agent = Agent::connect(&alm, "writer").await;
     let edit = async |edits: Value| {
@@ -714,8 +713,8 @@ async fn an_agent_never_discards_or_moves_lines_it_has_not_read(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn edits_in_one_call_build_on_each_other(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn edits_in_one_call_build_on_each_other() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (second, hero) = (Uuid::now_v7(), Uuid::now_v7());
     let mut data = scene_data();
@@ -745,8 +744,8 @@ async fn edits_in_one_call_build_on_each_other(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_note_and_an_undo_are_one_step_each(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_note_and_an_undo_are_one_step_each() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let note = Uuid::now_v7();
     let data = note_data("queued", "owner");
@@ -770,8 +769,8 @@ async fn a_note_and_an_undo_are_one_step_each(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_hears_that_a_provider_is_stopped(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn an_agent_hears_that_a_provider_is_stopped() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let agent = Agent::connect(&alm, "producer").await;
@@ -816,9 +815,9 @@ async fn an_agent_hears_that_a_provider_is_stopped(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_never_buys_again_while_a_take_is_unclear(pool: PgPool) {
+async fn an_agent_never_buys_again_while_a_take_is_unclear() {
     const WHY: &str = "“The window” has a paid take that fake may have charged for.";
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (window, street) = (alm.shot(story).await, alm.shot(story).await);
     let title = json!([patch(window, 1, json!({ "title": "The window" }))]);

@@ -3,7 +3,6 @@
 use alm_protocol::{Entities, Entity};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::events::Events;
@@ -37,8 +36,8 @@ async fn history(alm: &Alm, film: Uuid) -> Vec<Value> {
 }
 
 #[sqlx::test]
-async fn a_look_goes_everywhere_and_is_no_edit(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_look_goes_everywhere_and_is_no_edit() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let film = story.project;
     let rename = json!([patch(film, 1, json!({ "title": "The Window" }))]);
@@ -90,17 +89,17 @@ async fn a_look_goes_everywhere_and_is_no_edit(pool: PgPool) {
     // The release before this one refuses a field it doesn't know, in the film and in its past.
     let holds: i64 = sqlx::query_scalar(
         "select count(*) from (select data from entities union all select data from revisions) as all_data
-         where data ? 'seenAt'",
+         where data -> 'seenAt' is not null",
     )
-    .fetch_one(&alm.pool)
+    .fetch_one(&alm.db.reader)
     .await
     .unwrap();
     assert_eq!(holds, 0);
 }
 
 #[sqlx::test]
-async fn a_look_never_goes_back(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_look_never_goes_back() {
+    let alm = Alm::start().await;
     let film = alm.project().await;
     let seen = look(&alm, film, "2026-12-22T10:00:00.5Z").await;
     let seq = alm.sync("scope=studio").await.seq;
@@ -126,8 +125,8 @@ async fn a_look_never_goes_back(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_look_never_stands_in_the_way(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_look_never_stands_in_the_way() {
+    let alm = Alm::start().await;
     let film = Uuid::now_v7();
     let made = json!([create("project", film, None, project_data("studio"))]);
     let (made, _) = sent(&alm, None, made).await;
@@ -159,8 +158,8 @@ async fn a_look_never_stands_in_the_way(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_owner_sees_and_he_says_nothing_else_with_it(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn only_owner_sees_and_he_says_nothing_else_with_it() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let film = story.project;
     let at = "2026-12-22T10:00:00Z";

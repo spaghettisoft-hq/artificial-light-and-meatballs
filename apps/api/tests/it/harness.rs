@@ -1,11 +1,12 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use alm_api::clock::Clock;
 use alm_api::config::{Bind, Config};
+use alm_api::db::{Db, Id};
 use alm_protocol::{Entities, Entity};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -13,20 +14,25 @@ use uuid::Uuid;
 pub(crate) struct Alm {
     pub(crate) http: reqwest::Client,
     pub(crate) origin: String,
-    pub(crate) pool: PgPool,
+    pub(crate) db: Db,
     pub(crate) folder: TempDir,
 }
 
 impl Alm {
-    pub(crate) async fn start(pool: PgPool) -> Self {
-        Self::start_with(pool, |_| {}).await
+    pub(crate) async fn start() -> Self {
+        Self::start_with(|_| {}).await
     }
 
-    pub(crate) async fn start_with(pool: PgPool, adjust: impl FnOnce(&mut Config)) -> Self {
+    pub(crate) async fn start_with(adjust: impl FnOnce(&mut Config)) -> Self {
+        Self::start_at(Clock::default(), adjust).await
+    }
+
+    /// The same with a clock that the test may set by hand.
+    pub(crate) async fn start_at(clock: Clock, adjust: impl FnOnce(&mut Config)) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let mut config = Config {
             bind: Bind::Tcp(SocketAddr::from(([127, 0, 0, 1], 0))),
-            database_url: String::new(),
+            data_dir: folder.path().join("data"),
             media_dir: folder.path().join("media"),
             web_dir: None,
             login: None,
@@ -34,17 +40,19 @@ impl Alm {
             media_cap_bytes: 64 * 1024 * 1024,
             // One look is enough, because a test asks after it queued something.
             claim_wait: Duration::from_millis(100),
+            sync_pause: None,
             revision: "test".to_owned(),
         };
         adjust(&mut config);
-        let router = alm_api::router(config, pool.clone()).unwrap();
+        let db = Db::open(&config.data_dir).await.unwrap();
+        let router = alm_api::router(config, db.clone(), clock).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(axum::serve(listener, router).into_future());
         Self {
             http: reqwest::Client::new(),
             origin,
-            pool,
+            db,
             folder,
         }
     }
@@ -90,8 +98,8 @@ impl Alm {
     /// An entity's data as the database has it now.
     pub(crate) async fn data(&self, id: Uuid) -> Value {
         sqlx::query_scalar("select data from entities where id = $1")
-            .bind(id)
-            .fetch_one(&self.pool)
+            .bind(Id(id))
+            .fetch_one(&self.db.reader)
             .await
             .unwrap()
     }

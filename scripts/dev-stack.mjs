@@ -4,7 +4,7 @@
 //   node scripts/dev-stack.mjs [--json] [--web dev|built|none] [--worker <file>] [--no-seed]
 //
 // With --json it prints one line when everything is up:
-//   { "url", "api", "databaseUrl", "mediaDir", "pids": { "postgres", "api", "web"?, "worker"? } }
+//   { "url", "api", "dataDir", "mediaDir", "pids": { "api", "web"?, "worker"? } }
 // SIGTERM or Ctrl-C stops what this script started, and nothing else. Every port and folder is
 // its own, so any number of stacks can run at once.
 import { execFileSync, spawn } from "node:child_process";
@@ -14,8 +14,6 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-
-import { startPostgres } from "./throwaway-postgres.mjs";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const { values: options } = parseArgs({
@@ -95,21 +93,23 @@ try {
   const target = process.env.CARGO_TARGET_DIR ?? join(repo, "target");
   const binary = join(target, "debug", "alm-api");
 
-  const postgres = await startPostgres(cleanups);
-  const mediaDir = mkdtempSync(join(tmpdir(), "alm-media-"));
-  cleanups.push(() => rmSync(mediaDir, { recursive: true, force: true }));
+  const [dataDir, mediaDir] = ["alm-data-", "alm-media-"].map((name) => {
+    const folder = mkdtempSync(join(tmpdir(), name));
+    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+    return folder;
+  });
 
   const api = start("api", binary, [], {
     ALM_BIND: "127.0.0.1:0",
-    ALM_DATABASE_URL: postgres.url,
+    ALM_DATA_DIR: dataDir,
     ALM_MEDIA_DIR: mediaDir,
     ALM_WEB_DIR: options.web === "built" ? join(repo, "apps/web/dist") : "",
   });
   const stack = {
     url: await api.address(),
-    databaseUrl: postgres.url,
+    dataDir,
     mediaDir,
-    pids: { postgres: postgres.pid, api: api.pid },
+    pids: { api: api.pid },
   };
   stack.api = stack.url;
 

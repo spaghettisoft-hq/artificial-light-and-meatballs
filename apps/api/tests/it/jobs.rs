@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
+use alm_api::db::Id;
 use reqwest::{Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, ok, refusal};
@@ -28,8 +28,8 @@ async fn report(alm: &Alm, job: Uuid, body: Value) -> Response {
 }
 
 async fn expire(alm: &Alm) {
-    sqlx::query("update job_leases set expires_at = now() - interval '1 second'")
-        .execute(&alm.pool)
+    sqlx::query("update job_leases set expires_at = 0")
+        .execute(&alm.db.writer)
         .await
         .unwrap();
 }
@@ -38,8 +38,8 @@ async fn wait_for(alm: &Alm, job: Uuid, status: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let data: Value = sqlx::query_scalar("select data from entities where id = $1")
-            .bind(job)
-            .fetch_one(&alm.pool)
+            .bind(Id(job))
+            .fetch_one(&alm.db.reader)
             .await
             .unwrap();
         if data["status"] == status {
@@ -51,8 +51,8 @@ async fn wait_for(alm: &Alm, job: Uuid, status: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn a_claim_looks_once_however_short_its_wait(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| config.claim_wait = Duration::ZERO).await;
+async fn a_claim_looks_once_however_short_its_wait() {
+    let alm = Alm::start_with(|config| config.claim_wait = Duration::ZERO).await;
     let project = alm.project().await;
     for _ in 0..20 {
         let (job, _) = queue(&alm, "render", Some(project)).await;
@@ -62,9 +62,9 @@ async fn a_claim_looks_once_however_short_its_wait(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_waiting_worker_hears_about_a_job_at_once(pool: PgPool) {
+async fn a_waiting_worker_hears_about_a_job_at_once() {
     let wait = Duration::from_secs(60);
-    let alm = Alm::start_with(pool, |config| config.claim_wait = wait).await;
+    let alm = Alm::start_with(|config| config.claim_wait = wait).await;
     let project = alm.project().await;
     let worker = async { (claim(&alm, "render").await, Instant::now()) };
     let client = async {
@@ -82,17 +82,17 @@ async fn a_waiting_worker_hears_about_a_job_at_once(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_waiting_worker_gets_a_job_that_was_put_off_once_its_time_has_come(pool: PgPool) {
+async fn a_waiting_worker_gets_a_job_that_was_put_off_once_its_time_has_come() {
     let wait = Duration::from_secs(60);
-    let alm = Alm::start_with(pool, |config| config.claim_wait = wait).await;
+    let alm = Alm::start_with(|config| config.claim_wait = wait).await;
     let project = alm.project().await;
     let (job, _) = queue(&alm, "render", Some(project)).await;
     sqlx::query(
-        "update entities set data = jsonb_set(data, '{notBefore}',
-             to_jsonb(clock_timestamp() + interval '1 second')) where id = $1",
+        "update entities set data = json_set(data, '$.notBefore',
+             strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 second')) where id = $1",
     )
-    .bind(job)
-    .execute(&alm.pool)
+    .bind(Id(job))
+    .execute(&alm.db.writer)
     .await
     .unwrap();
     let asked = Instant::now();
@@ -102,8 +102,8 @@ async fn a_waiting_worker_gets_a_job_that_was_put_off_once_its_time_has_come(poo
 }
 
 #[sqlx::test]
-async fn a_job_runs_reports_and_finishes_once(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_job_runs_reports_and_finishes_once() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (job, _) = queue(&alm, "render", Some(project)).await;
     let again = json!({ "id": job, "type": "render", "projectId": project, "input": {} });
@@ -129,8 +129,8 @@ async fn a_job_runs_reports_and_finishes_once(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_lost_worker_gives_its_job_back_three_times(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_lost_worker_gives_its_job_back_three_times() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (job, _) = queue(&alm, "render", Some(project)).await;
     for attempt in 1..=3 {
@@ -150,8 +150,8 @@ async fn a_lost_worker_gives_its_job_back_three_times(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn two_workers_never_share_a_job(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn two_workers_never_share_a_job() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (first, _) = queue(&alm, "render", Some(project)).await;
     let (second, _) = queue(&alm, "render", Some(project)).await;
@@ -162,8 +162,8 @@ async fn two_workers_never_share_a_job(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn paid_work_is_refused(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn paid_work_is_refused() {
+    let alm = Alm::start().await;
     let ours = alm.project().await;
     assert_eq!(
         refusal(queue(&alm, "generate", Some(ours)).await.1).await.0,
@@ -176,8 +176,8 @@ async fn paid_work_is_refused(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_reused_job_id_never_swallows_a_different_job(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_reused_job_id_never_swallows_a_different_job() {
+    let alm = Alm::start().await;
     let (project, other) = (alm.project().await, alm.project().await);
     let id = Uuid::now_v7();
     let send = async |r#type: &str, project: Uuid, preset: Value| {
@@ -197,8 +197,8 @@ async fn a_reused_job_id_never_swallows_a_different_job(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_voice_can_be_heard_before_it_is_picked(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_voice_can_be_heard_before_it_is_picked() {
+    let alm = Alm::start().await;
     let voice = json!({ "engine": "scratch", "voiceId": "af_heart", "speed": 1 });
     let project = alm.story().await;
     let ours = Some(project.project);
@@ -225,8 +225,8 @@ async fn a_voice_can_be_heard_before_it_is_picked(pool: PgPool) {
 
 /// The film finds a voice by its words among these jobs, so they have to stay.
 #[sqlx::test]
-async fn a_projects_finished_voices_stay_in_its_sync(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_projects_finished_voices_stay_in_its_sync() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let voice = json!({ "engine": "scratch", "voiceId": "af_heart", "speed": 1 });
     let input = json!({ "text": "It is ten p.m.", "voice": voice });
@@ -237,9 +237,9 @@ async fn a_projects_finished_voices_stay_in_its_sync(pool: PgPool) {
     let result = json!({ "assetId": Uuid::now_v7() });
     let done = json!({ "lease": lease, "status": "succeeded", "result": result });
     ok::<Value>(report(&alm, id, done).await).await;
-    sqlx::query("update entities set updated_at = now() - interval '5 years' where id = $1")
-        .bind(id)
-        .execute(&alm.pool)
+    sqlx::query("update entities set updated_at = 0 where id = $1")
+        .bind(Id(id))
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     // The server's own housekeeping runs every second.

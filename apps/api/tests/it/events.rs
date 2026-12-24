@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use alm_protocol::ChangeEvent;
 use futures_util::future::join_all;
 use reqwest::Response;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use tokio::sync::Barrier;
 use uuid::Uuid;
 
 use crate::harness::{Alm, create, note_data, patch};
@@ -77,10 +78,10 @@ impl Events {
 }
 
 #[sqlx::test]
-async fn a_returning_client_misses_nothing_and_sees_nothing_twice(pool: PgPool) {
+async fn a_returning_client_misses_nothing_and_sees_nothing_twice() {
     const WRITERS: i64 = 8;
     const EACH: i64 = 15;
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let start = alm.sync("scope=studio").await.seq;
 
@@ -113,8 +114,8 @@ async fn a_returning_client_misses_nothing_and_sees_nothing_twice(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_replayed_event_shows_each_change_as_it_was(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_replayed_event_shows_each_change_as_it_was() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let start = alm.sync("scope=studio").await.seq;
     for (rev, line) in [(1, "One"), (2, "Two")] {
@@ -128,15 +129,17 @@ async fn a_replayed_event_shows_each_change_as_it_was(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_client_too_far_behind_or_ahead_starts_over(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_client_too_far_behind_or_ahead_starts_over() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     sqlx::query(
-        "insert into changes (seq, id, label, author)
-         select n, gen_random_uuid(), 'Old', '{\"type\":\"owner\",\"name\":\"Director\"}'
-         from generate_series(2, 1500) as n",
+        "with recursive old (n) as (select 2 union all select n + 1 from old where n < 1500)
+         insert into changes (seq, id, label, author, at)
+         select n, format('00000000-0000-7000-8000-%012d', n), 'Old',
+             '{\"type\":\"owner\",\"name\":\"Director\"}', 0
+         from old",
     )
-    .execute(&alm.pool)
+    .execute(&alm.db.writer)
     .await
     .unwrap();
     for lost in [1, 99_999] {
@@ -155,19 +158,19 @@ async fn a_client_too_far_behind_or_ahead_starts_over(pool: PgPool) {
         let seq = alm.change(json!([note])).await.seq;
         assert_eq!(events.change().await.seq, seq);
         sqlx::query("delete from revisions where seq > 1500")
-            .execute(&alm.pool)
+            .execute(&alm.db.writer)
             .await
             .unwrap();
         sqlx::query("delete from changes where seq > 1500")
-            .execute(&alm.pool)
+            .execute(&alm.db.writer)
             .await
             .unwrap();
     }
 }
 
 #[sqlx::test]
-async fn sync_sends_the_right_things(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn sync_sends_the_right_things() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (open, seen) = (Uuid::now_v7(), Uuid::now_v7());
     let note = |id, state| create("note", id, Some(story.project), note_data(state, "owner"));
@@ -204,39 +207,25 @@ async fn sync_sends_the_right_things(pool: PgPool) {
 
 /// A change that commits while a sync is reading is in both halves of the answer or in neither.
 #[sqlx::test]
-async fn a_sync_is_one_moment(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_sync_is_one_moment() {
+    let pause = Arc::new(Barrier::new(2));
+    let alm = Alm::start_with(|config| config.sync_pause = Some(Arc::clone(&pause))).await;
     let story = alm.story().await;
-    let before = alm.sync("scope=studio").await;
-
-    // Holds the sync between its two reads, then changes the project under it.
-    let mut writer = alm.pool.begin().await.unwrap();
-    sqlx::query("lock table entities in access exclusive mode")
-        .execute(&mut *writer)
-        .await
-        .unwrap();
-    let change = async {
-        let blocked = "select exists (select from pg_locks where not granted
-            and relation = 'entities'::regclass and mode = 'AccessShareLock')";
-        while !sqlx::query_scalar::<_, bool>(blocked)
-            .fetch_one(&alm.pool)
-            .await
-            .unwrap()
-        {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        for sql in [
-            "insert into changes (seq, id, label, author)
-             select max(seq) + 1, gen_random_uuid(), 'Late', '{\"type\":\"owner\",\"name\":\"Director\"}' from changes",
-            "update entities set rev = rev + 1, seq = (select max(seq) from changes) where kind = 'project'",
-        ] {
-            sqlx::query(sql).execute(&mut *writer).await.unwrap();
-        }
-        writer.commit().await.unwrap();
+    // Holds a sync between its two reads for as long as this takes.
+    let sync_around = async |meanwhile: Option<Value>| {
+        let held = async {
+            pause.wait().await;
+            if let Some(ops) = meanwhile {
+                alm.change(ops).await;
+            }
+            pause.wait().await;
+        };
+        tokio::join!(alm.sync("scope=studio"), held).0
     };
-    let (during, ()) = tokio::join!(alm.sync("scope=studio"), change);
-    assert_eq!(during, before);
-    let after = alm.sync("scope=studio").await;
+    let before = sync_around(None).await;
+    let late = json!([patch(story.project, 1, json!({ "title": "Late" }))]);
+    assert_eq!(sync_around(Some(late)).await, before);
+    let after = sync_around(None).await;
     assert_eq!((after.seq, after.entities[0].rev), (before.seq + 1, 2));
     assert_eq!(after.entities[0].id, story.project);
 }

@@ -1,6 +1,8 @@
+use alm_api::clock::Clock;
+use alm_api::db::Id;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::harness::{Alm, ok, refusal};
@@ -38,8 +40,8 @@ async fn claim(alm: &Alm) -> Value {
 }
 
 #[sqlx::test]
-async fn a_memo_grows_while_he_talks_and_carries_on_after_a_break(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_memo_grows_while_he_talks_and_carries_on_after_a_break() {
+    let alm = Alm::start().await;
     let memo = Uuid::now_v7();
     let path = format!("/api/memos/{memo}");
     assert_eq!(alm.get(&path).await.status(), StatusCode::NOT_FOUND);
@@ -59,8 +61,8 @@ async fn a_memo_grows_while_he_talks_and_carries_on_after_a_break(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_phrase_is_written_down_once_all_of_it_is_here(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_phrase_is_written_down_once_all_of_it_is_here() {
+    let alm = Alm::start().await;
     let memo = Uuid::now_v7();
     ok::<Value>(say(&alm, memo, 0, &vec![0; 64_000]).await).await;
 
@@ -82,8 +84,8 @@ async fn a_phrase_is_written_down_once_all_of_it_is_here(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_the_worker_that_writes_it_down_hears_it_and_only_that_phrase(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn only_the_worker_that_writes_it_down_hears_it_and_only_that_phrase() {
+    let alm = Alm::start().await;
     let memo = Uuid::now_v7();
     let sound: Vec<u8> = (0..=255).cycle().take(2000).collect();
     ok::<Value>(say(&alm, memo, 0, &sound).await).await;
@@ -126,9 +128,9 @@ async fn said(alm: &Alm, words: &str) -> (Uuid, Value) {
 /// Everything over HTTP that answers with entities, changes or a memo, asked by an agent. A new
 /// one belongs in this list.
 #[sqlx::test]
-async fn no_door_gives_an_agent_his_words(pool: PgPool) {
+async fn no_door_gives_an_agent_his_words() {
     const WORDS: &str = "The kettle is a spy";
-    let alm = Alm::start(pool).await;
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (memo, asked) = said(&alm, WORDS).await;
     let job = asked["id"].as_str().unwrap();
@@ -188,10 +190,11 @@ async fn no_door_gives_an_agent_his_words(pool: PgPool) {
         doors.push(("an edit", agent(Method::POST, "/api/changes").json(&change)));
     }
     // The worker is an agent too, so an agent may take back what it did.
-    let changes: Vec<Uuid> = sqlx::query_scalar("select id from changes")
-        .fetch_all(&alm.pool)
+    let changes: Vec<Id> = sqlx::query_scalar("select id from changes")
+        .fetch_all(&alm.db.reader)
         .await
         .unwrap();
+    let changes: Vec<Uuid> = changes.into_iter().map(Uuid::from).collect();
     for change in &changes {
         let undo = agent(Method::POST, &format!("/api/changes/{change}/revert"));
         doors.push(("undo", undo.json(&json!({ "id": Uuid::now_v7() }))));
@@ -224,16 +227,16 @@ async fn no_door_gives_an_agent_his_words(pool: PgPool) {
         assert!(!answer.contains(WORDS), "{tool}: {answer}");
     }
     let still: Value = sqlx::query_scalar("select data from entities where id = $1")
-        .bind(Uuid::parse_str(job).unwrap())
-        .fetch_one(&alm.pool)
+        .bind(job)
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     assert_eq!(still["result"]["text"], WORDS);
 }
 
 #[sqlx::test]
-async fn only_owner_talks_to_alm(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn only_owner_talks_to_alm() {
+    let alm = Alm::start().await;
     let memo = Uuid::now_v7();
     ok::<Value>(say(&alm, memo, 0, &[0; 400]).await).await;
     let path = format!("/api/memos/{memo}");
@@ -252,16 +255,18 @@ async fn only_owner_talks_to_alm(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn what_he_said_is_gone_after_a_week(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn what_he_said_is_gone_after_a_week() {
+    let start = OffsetDateTime::UNIX_EPOCH + Duration::weeks(3000);
+    let clock = Clock::by_hand(start);
+    let alm = Alm::start_at(clock.clone(), |_| {}).await;
     let old = Uuid::now_v7();
     ok::<Value>(say(&alm, old, 0, &[0; 100]).await).await;
     let asked = phrase(old, 0, 50);
     let job: Value = ok(alm.post("/api/jobs", &asked).await).await;
-    sqlx::query("update memos set started_at = now() - interval '8 days'")
-        .execute(&alm.pool)
-        .await
-        .unwrap();
+    clock.set(start + Duration::days(6));
+    ok::<Value>(say(&alm, Uuid::now_v7(), 0, &[0; 100]).await).await;
+    ok::<Value>(alm.get(&format!("/api/memos/{old}")).await).await;
+    clock.set(start + Duration::days(8));
     let new = Uuid::now_v7();
     ok::<Value>(say(&alm, new, 0, &[0; 100]).await).await;
     let gone = alm.get(&format!("/api/memos/{old}")).await;
@@ -273,8 +278,8 @@ async fn what_he_said_is_gone_after_a_week(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_memo_takes_its_room_on_the_disk_for_as_long_as_it_grows(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| config.media_cap_bytes = 1000).await;
+async fn a_memo_takes_its_room_on_the_disk_for_as_long_as_it_grows() {
+    let alm = Alm::start_with(|config| config.media_cap_bytes = 1000).await;
     let memo = Uuid::now_v7();
     ok::<Value>(say(&alm, memo, 0, &[0; 600]).await).await;
     let more = say(&alm, memo, 600, &[0; 600]).await;
@@ -287,14 +292,18 @@ async fn a_memo_takes_its_room_on_the_disk_for_as_long_as_it_grows(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn a_memo_is_counted_once_whatever_was_sent_twice_or_cut_off(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| config.media_cap_bytes = 1000).await;
+async fn a_memo_is_counted_once_whatever_was_sent_twice_or_cut_off() {
+    let alm = Alm::start_with(|config| config.media_cap_bytes = 1000).await;
     let memo = Uuid::now_v7();
     let early = say(&alm, memo, 100, &[0; 100]).await;
     assert_eq!(early.status(), StatusCode::NOT_FOUND);
     let bytes = async || -> i64 {
         let bytes = sqlx::query_scalar("select bytes from memos where id = $1");
-        bytes.bind(memo).fetch_one(&alm.pool).await.unwrap()
+        bytes
+            .bind(Id(memo))
+            .fetch_one(&alm.db.reader)
+            .await
+            .unwrap()
     };
     ok::<Value>(say(&alm, memo, 0, &[0; 600]).await).await;
     // Its answer got lost. There is no room for another 600, and none is needed.
@@ -304,7 +313,7 @@ async fn a_memo_is_counted_once_whatever_was_sent_twice_or_cut_off(pool: PgPool)
 
     // The server stopped after the sound was on the disk and before it was counted.
     sqlx::query("update memos set bytes = 0")
-        .execute(&alm.pool)
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     let more = say(&alm, memo, 600, &[0; 500]).await;
@@ -315,7 +324,7 @@ async fn a_memo_is_counted_once_whatever_was_sent_twice_or_cut_off(pool: PgPool)
     // Two parts at once: one lands, and the count is what is on the disk.
     let other = Uuid::now_v7();
     sqlx::query("update memos set bytes = 0")
-        .execute(&alm.pool)
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     ok::<Value>(say(&alm, other, 0, &[0; 100]).await).await;
@@ -327,21 +336,21 @@ async fn a_memo_is_counted_once_whatever_was_sent_twice_or_cut_off(pool: PgPool)
     assert!(landed.contains(&StatusCode::OK) && landed.contains(&StatusCode::CONFLICT));
     let whole: Value = ok(alm.get(&format!("/api/memos/{other}")).await).await;
     let counted: i64 = sqlx::query_scalar("select bytes from memos where id = $1")
-        .bind(other)
-        .fetch_one(&alm.pool)
+        .bind(Id(other))
+        .fetch_one(&alm.db.reader)
         .await
         .unwrap();
     assert_eq!(whole["offset"], counted);
 }
 
 #[sqlx::test]
-async fn a_memo_from_last_week_makes_room_for_a_new_one(pool: PgPool) {
-    let alm = Alm::start_with(pool, |config| config.media_cap_bytes = 1000).await;
+async fn a_memo_from_last_week_makes_room_for_a_new_one() {
+    let alm = Alm::start_with(|config| config.media_cap_bytes = 1000).await;
     ok::<Value>(say(&alm, Uuid::now_v7(), 0, &[0; 900]).await).await;
     let full = say(&alm, Uuid::now_v7(), 0, &[0; 900]).await;
     assert_eq!(refusal(full).await.0, "storage_full");
-    sqlx::query("update memos set started_at = now() - interval '8 days'")
-        .execute(&alm.pool)
+    sqlx::query("update memos set started_at = started_at - 8 * 86400 * 1000000")
+        .execute(&alm.db.writer)
         .await
         .unwrap();
     ok::<Value>(say(&alm, Uuid::now_v7(), 0, &[0; 900]).await).await;
@@ -349,13 +358,17 @@ async fn a_memo_from_last_week_makes_room_for_a_new_one(pool: PgPool) {
 
 /// A disk that fails, or a server that stops, between counting a part and writing it.
 #[sqlx::test]
-async fn a_part_is_counted_before_it_is_on_the_disk(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_part_is_counted_before_it_is_on_the_disk() {
+    let alm = Alm::start().await;
     let memo = Uuid::now_v7();
     ok::<Value>(say(&alm, memo, 0, &[0; 100]).await).await;
     let bytes = async || -> i64 {
         let bytes = sqlx::query_scalar("select bytes from memos where id = $1");
-        bytes.bind(memo).fetch_one(&alm.pool).await.unwrap()
+        bytes
+            .bind(Id(memo))
+            .fetch_one(&alm.db.reader)
+            .await
+            .unwrap()
     };
     let path = alm.folder.path().join(format!("media/memos/{memo}"));
     let as_it_was = std::fs::metadata(&path).unwrap().permissions();

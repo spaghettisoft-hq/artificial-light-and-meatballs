@@ -1,6 +1,7 @@
+use std::time::{Duration, Instant};
+
 use alm_protocol::SearchResults;
-use serde_json::{Value, json};
-use sqlx::PgPool;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::harness::{Alm, character_data, create, note_data, ok, patch};
@@ -10,8 +11,8 @@ async fn find(alm: &Alm, query: &str) -> SearchResults {
 }
 
 #[sqlx::test]
-async fn search_finds_words_wherever_they_are(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn search_finds_words_wherever_they_are() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let (gail, note) = (Uuid::now_v7(), Uuid::now_v7());
     let mut person = character_data("Gail", "fictional");
@@ -45,62 +46,49 @@ async fn search_finds_words_wherever_they_are(pool: PgPool) {
     assert!(find(&alm, "q=scout").await.results.is_empty());
 }
 
-/// The milliseconds the database counts for a search, the best of five. On a busy machine the server
-/// and the test wait for their turn too, and that says nothing about the search.
-async fn time_in_database(alm: &Alm, words: &[&str]) -> f64 {
-    let patterns: Vec<String> = words.iter().map(|word| format!("%{word}%")).collect();
-    let explain = format!(
-        "explain (analyze, timing off, format json) {}",
-        alm_api::SEARCH
-    );
-    let mut best = f64::MAX;
+/// How long a search takes, the best of five. On a busy machine the server and the test wait for their
+/// turn too, and that says nothing about the search.
+async fn time_of(alm: &Alm, query: &str) -> Duration {
+    let mut best = Duration::MAX;
     for _ in 0..5 {
-        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(explain.as_str()))
-            .bind(&patterns)
-            .bind(None::<Uuid>)
-            .bind(format!("{}%", words[0]))
-            .bind(&patterns[0])
-            .bind(50_i64)
-            .fetch_one(&alm.pool)
-            .await
-            .unwrap();
-        let took = |what: &str| plan[0][what].as_f64().unwrap();
-        best = best.min(took("Planning Time") + took("Execution Time"));
+        let start = Instant::now();
+        find(alm, query).await;
+        best = best.min(start.elapsed());
     }
     best
 }
 
 #[sqlx::test]
-async fn five_thousand_assets_take_under_200_ms(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn five_thousand_assets_take_under_200_ms() {
+    let alm = Alm::start().await;
     sqlx::query(
-        "insert into entities
-             (id, kind, project_id, rev, seq, data, deleted, updated_at, updated_by)
-         select gen_random_uuid(), 'asset', null, 1, 0, jsonb_build_object(
-                 'name', 'shot-' || n || '-kitchen.mp4', 'tags', jsonb_build_array('b-roll', 'take'),
-                 'rightsNote', repeat('licensed for the web ', 10)),
-             false, now(), '{\"type\": \"owner\", \"name\": \"Director\"}'
-         from generate_series(1, 5000) as n",
+        "with recursive assets (n) as (select 1 union all select n + 1 from assets where n < 5000)
+         insert into entities (id, kind, rev, seq, data, deleted, updated_at, updated_by)
+         select format('%08x-0000-7000-8000-000000000000', n), 'asset', 1, 0, json_object(
+                 'name', 'shot-' || n || '-kitchen.mp4', 'tags', json_array('b-roll', 'take'),
+                 'rightsNote', replace(hex(zeroblob(10)), '00', 'licensed for the web ')),
+             false, 0, '{\"type\": \"owner\", \"name\": \"Director\"}'
+         from assets",
     )
-    .execute(&alm.pool)
+    .execute(&alm.db.writer)
     .await
     .unwrap();
     for words in [
-        &["kitchen"][..],
-        &["shot-4999"],
-        &["licensed", "b-roll"],
-        &["nothing-like-it"],
+        "kitchen",
+        "shot-4999",
+        "licensed%20b-roll",
+        "nothing-like-it",
     ] {
-        let took = time_in_database(&alm, words).await;
-        println!("{words:?}: {took:.0} ms");
-        assert!(took < 200.0, "{words:?} took {took:.0} ms");
+        let took = time_of(&alm, &format!("q={words}")).await;
+        println!("{words}: {took:.0?}");
+        assert!(took < Duration::from_millis(200), "{words} took {took:.0?}");
     }
     assert_eq!(find(&alm, "q=shot-4999").await.results.len(), 1);
 }
 
 #[sqlx::test]
-async fn a_project_search_stays_in_the_project(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_project_search_stays_in_the_project() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     alm.project().await;
     let (gail, cut) = (Uuid::now_v7(), Uuid::now_v7());

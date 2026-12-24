@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde_json::Value;
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
 use sqlx::types::Json as Jsonb;
 
 use crate::Shared;
@@ -32,7 +32,7 @@ const FOLLOW: [JobType; 5] = [
 
 /// `GET /api/settings`
 pub(crate) async fn read(State(app): Shared) -> Result<Json<Studio>, ApiError> {
-    let row = Row::load(&mut *app.pool.acquire().await?).await?;
+    let row = Row::load(&mut *app.db.reader.acquire().await?).await?;
     Ok(Json(row.studio()))
 }
 
@@ -46,7 +46,7 @@ pub(crate) async fn change(
         let why = "Only the director changes the settings.";
         return Err(Refusal::new("owner_decides", why).into());
     }
-    // Every writer holds one lock, so two devices never lose each other's choice.
+    // There is one writer at a time, so two devices never lose each other's choice.
     let mut write = Write::begin(&app).await?;
     let mut row = Row::load(&mut write.tx).await?;
     let chosen = Value::Object(choose(&row.chosen, new)?);
@@ -90,7 +90,7 @@ struct Row {
 }
 
 impl Row {
-    async fn load(db: &mut PgConnection) -> Result<Self, sqlx::Error> {
+    async fn load(db: &mut SqliteConnection) -> Result<Self, sqlx::Error> {
         let row: Option<(Jsonb<Value>, Option<Jsonb<Value>>)> =
             sqlx::query_as("select chosen, worker from settings")
                 .fetch_optional(db)
@@ -102,7 +102,7 @@ impl Row {
         })
     }
 
-    async fn store(&self, db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    async fn store(&self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         sqlx::query(
             "insert into settings (chosen, worker) values ($1, $2)
              on conflict (only_one) do update set
@@ -132,7 +132,7 @@ impl Row {
 /// Writes today's settings into a new job that has none. It may bring some along only from another
 /// job of its run, so a running film goes on as it began and nobody makes any up.
 pub(crate) async fn keep(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     r#type: JobType,
     input: &mut Fields,
 ) -> Result<(), ApiError> {
@@ -146,13 +146,13 @@ pub(crate) async fn keep(
         return Ok(());
     };
     let is_known: bool = sqlx::query_scalar(
-        "select exists (select from entities
-             where kind = 'job' and data -> 'input' -> 'run' = $1
-                 and data -> 'input' -> 'settings' = $2 and data ->> 'type' = any($3))",
+        "select exists (select 1 from entities
+             where kind = 'job' and data -> '$.input.run' = $1 and data -> '$.input.settings' = $2
+                 and data ->> 'type' in (select value from json_each($3)))",
     )
     .bind(input.get("run").map(Jsonb))
     .bind(Jsonb(settings))
-    .bind(FOLLOW.map(JobType::name))
+    .bind(Jsonb(FOLLOW.map(JobType::name)))
     .fetch_one(db)
     .await?;
     if follows && is_known {

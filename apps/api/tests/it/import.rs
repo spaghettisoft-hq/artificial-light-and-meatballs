@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use alm_api::import::Import;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 use crate::harness::{Alm, patch};
 
@@ -17,8 +16,8 @@ async fn import(alm: &Alm, storyboard: &str, movie: Option<&str>) -> String {
 }
 
 #[sqlx::test]
-async fn importing_twice_keeps_the_directors_edits(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn importing_twice_keeps_the_directors_edits() {
+    let alm = Alm::start().await;
     import(&alm, "last-fork.storyboard.json", None).await;
     let studio = alm.sync("scope=studio").await;
     let project = studio.entities[0].id;
@@ -62,8 +61,8 @@ async fn importing_twice_keeps_the_directors_edits(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_movie_becomes_the_cut_its_scenes_point_at(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_movie_becomes_the_cut_its_scenes_point_at() {
+    let alm = Alm::start().await;
     let movie = alm.folder.path().join("nine-oclock.mp4");
     // More than one part, so the upload has to loop.
     std::fs::write(&movie, vec![7; 9 * 1024 * 1024]).unwrap();

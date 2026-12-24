@@ -3,7 +3,6 @@
 use alm_protocol::Entities;
 use reqwest::{Method, Response};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::drawing::picture;
@@ -43,8 +42,8 @@ async fn write(alm: &Alm, lease: &Value, id: Uuid, data: Value) -> Response {
 }
 
 #[sqlx::test]
-async fn a_campaign_is_in_a_workspace_and_a_film_is_in_a_campaign(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_campaign_is_in_a_workspace_and_a_film_is_in_a_campaign() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (workspace, regulars) = (Uuid::now_v7(), Uuid::now_v7());
     let data = json!({ "name": "Regulars", "productId": workspace, "tone": { "rating": "R" } });
@@ -95,8 +94,8 @@ async fn a_campaign_is_in_a_workspace_and_a_film_is_in_a_campaign(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn somebody_new_is_drawn_and_then_made(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn somebody_new_is_drawn_and_then_made() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (workspace, who) = (Uuid::now_v7(), Uuid::now_v7());
     let mut file = Vec::new();
@@ -242,8 +241,8 @@ async fn somebody_new_is_drawn_and_then_made(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_engine_casts_a_film_and_lets_go_of_a_sketch(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn the_engine_casts_a_film_and_lets_go_of_a_sketch() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (sketch, friend) = (Uuid::now_v7(), Uuid::now_v7());
     let mut data = character_data("Dale", "parodyPending");
@@ -273,8 +272,8 @@ async fn the_engine_casts_a_film_and_lets_go_of_a_sketch(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn no_picture_of_somebody_blocked_slips_out(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn no_picture_of_somebody_blocked_slips_out() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let mut file = Vec::new();
     for _ in 0..5 {
@@ -297,8 +296,8 @@ async fn no_picture_of_somebody_blocked_slips_out(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn another_look_is_made_like_its_own_workspace(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn another_look_is_made_like_its_own_workspace() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let (felt, ink, who) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let (nose, line, drawn) = (
@@ -344,8 +343,8 @@ async fn another_look_is_made_like_its_own_workspace(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn somebody_known_shows_how_people_are_made(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn somebody_known_shows_how_people_are_made() {
+    let alm = Alm::start().await;
     let project = alm.project().await;
     let mut file = Vec::new();
     for origin in [

@@ -1,7 +1,6 @@
 use alm_protocol::Entities;
 use reqwest::{Response, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::harness::{Alm, beat_data, character_data, create, ok, patch, refusal};
@@ -45,8 +44,8 @@ pub(crate) async fn picture(alm: &Alm, origin: &str) -> Uuid {
 }
 
 #[sqlx::test]
-async fn a_free_drawing_makes_one_take_that_ends_with_its_job(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_free_drawing_makes_one_take_that_ends_with_its_job() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (drawing, body, answer) = ask(&alm, story.project, shot, recipe("codex", &[])).await;
@@ -84,8 +83,8 @@ async fn a_free_drawing_makes_one_take_that_ends_with_its_job(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn nothing_that_costs_credits_starts_as_a_free_drawing(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn nothing_that_costs_credits_starts_as_a_free_drawing() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let mut priced = recipe("codex", &[]);
@@ -98,8 +97,8 @@ async fn nothing_that_costs_credits_starts_as_a_free_drawing(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_an_approved_drawing_of_somebody_goes_along_once_there_is_one(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn only_an_approved_drawing_of_somebody_goes_along_once_there_is_one() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (pile, chosen, other, photo, came) = (
@@ -143,8 +142,8 @@ async fn only_an_approved_drawing_of_somebody_goes_along_once_there_is_one(pool:
 }
 
 #[sqlx::test]
-async fn a_picture_of_the_product_goes_along_for_its_own_films(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_picture_of_the_product_goes_along_for_its_own_films() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (phone, photo, icon, nose) = (
@@ -215,8 +214,8 @@ async fn a_picture_of_the_product_goes_along_for_its_own_films(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn his_picture_of_a_place_goes_along(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn his_picture_of_a_place_goes_along() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (own, photo, stray, far) = (
@@ -262,8 +261,8 @@ async fn his_picture_of_a_place_goes_along(pool: PgPool) {
 
 /// What appears while a drawing is under way was in no job when it was checked.
 #[sqlx::test]
-async fn a_picture_found_on_the_way_is_asked_about(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_picture_found_on_the_way_is_asked_about() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let gail = Uuid::now_v7();
@@ -302,8 +301,8 @@ async fn a_picture_found_on_the_way_is_asked_about(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn private_work_and_blocked_people_are_not_drawn(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn private_work_and_blocked_people_are_not_drawn() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let gail = Uuid::now_v7();
@@ -404,8 +403,8 @@ async fn claim_nothing(alm: &Alm) -> bool {
 
 /// The page leaves a blocked drawing out of what it asks for, so the scene and the ones after it can still be drawn.
 #[sqlx::test]
-async fn a_blocked_drawing_stops_only_what_names_it(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_blocked_drawing_stops_only_what_names_it() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (drawing, _, answer) = ask(&alm, story.project, shot, recipe("codex", &[])).await;
@@ -435,8 +434,8 @@ async fn a_blocked_drawing_stops_only_what_names_it(pool: PgPool) {
 
 /// The director allowed it for any grown-up he adds.
 #[sqlx::test]
-async fn his_photo_of_somebody_goes_until_they_have_a_drawn_front(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn his_photo_of_somebody_goes_until_they_have_a_drawn_front() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (photo, stray, drawn) = (
@@ -508,8 +507,8 @@ async fn his_photo_of_somebody_goes_until_they_have_a_drawn_front(pool: PgPool) 
 /// What he pastes on a card goes to whoever draws this one, also a photo. Only he can do that, and only for
 /// this drawing.
 #[sqlx::test]
-async fn a_picture_he_puts_with_what_he_says_goes_along_with_that_drawing(pool: PgPool) {
-    let alm = Alm::start(pool).await;
+async fn a_picture_he_puts_with_what_he_says_goes_along_with_that_drawing() {
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let (photo, stray, blocked) = (

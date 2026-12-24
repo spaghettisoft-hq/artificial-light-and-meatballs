@@ -22,12 +22,15 @@ use axum::{Extension, Json};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::SqliteConnection;
+use sqlx::types::Json as Jsonb;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::access::ByHand;
-use crate::error::{ApiError, Body};
+use crate::clock::Clock;
+use crate::db::{At, Id, uuids};
+use crate::error::{ApiError, Body, check_text};
 use crate::store::{self, EntityRow, NewChange, Write};
 use crate::{App, Shared, jobs, policy};
 
@@ -92,7 +95,7 @@ pub(crate) async fn ask(
         );
         return Err(Refusal::new("over_cap", message).into());
     }
-    let now = store::now(&mut write.tx).await?;
+    let now = write.now();
     let expires_at = request.expires_at.unwrap_or(now + LASTS);
     if expires_at <= now {
         return Err(
@@ -158,7 +161,7 @@ pub(crate) async fn add_quote(
         Some(_) => return Err(quote_used()),
         None => {}
     }
-    open.account.expire(store::now(&mut write.tx).await?);
+    open.account.expire(write.now());
     if open.account.approval.status == ApprovalStatus::Requested {
         let why = "The director hasn't said yes to that approval yet.";
         return Err(Refusal::new("needs_approval", why).into());
@@ -224,7 +227,7 @@ pub(crate) async fn decide(
 ) -> Result<Json<Entities>, ApiError> {
     let mut write = Write::begin(&app).await?;
     let mut open = Open::load(&mut write.tx, id).await?;
-    open.account.expire(store::now(&mut write.tx).await?);
+    open.account.expire(write.now());
     let is_new = open.account.approval.status == ApprovalStatus::Requested;
     open.account
         .decide(request.decision, request.cap_centicredits)?;
@@ -306,16 +309,16 @@ async fn let_go_on(
     label: &str,
     author: &Author,
 ) -> Result<Vec<Entity>, ApiError> {
-    let approvals: Vec<Uuid> = sqlx::query_scalar(
-        "select distinct (data -> 'paid' ->> 'approvalId')::uuid from entities
-         where kind = 'job' and data -> 'paid' ->> 'state' = 'approved'
-             and coalesce(data -> 'input' ->> 'shotId', data -> 'input' ->> 'beatId') = $1",
+    let approvals: Vec<Id> = sqlx::query_scalar(
+        "select distinct data ->> '$.paid.approvalId' from entities
+         where kind = 'job' and data ->> '$.paid.state' = 'approved'
+             and coalesce(data ->> '$.input.shotId', data ->> '$.input.beatId') = $1",
     )
-    .bind(target.to_string())
+    .bind(Id(target))
     .fetch_all(&mut *write.tx)
     .await?;
     let mut done = Vec::new();
-    for approval in approvals {
+    for Id(approval) in approvals {
         let mut open = Open::load(&mut write.tx, approval).await?;
         let saved = open.save(write, label, author).await?;
         done.extend(saved.map_or_default(|saved| saved.entities));
@@ -330,12 +333,13 @@ pub(crate) async fn resume(
     Extension(author): Extension<Author>,
     Path(provider): Path<String>,
 ) -> Result<Json<Entities>, ApiError> {
+    check_text(&json!(provider))?;
     let mut write = Write::begin(&app).await?;
-    let approvals: Vec<Uuid> = sqlx::query_scalar(
+    let approvals: Vec<Id> = sqlx::query_scalar(
         "select id from entities
-         where kind = 'approval' and data ->> 'provider' = $1 and id::text in (
-             select data -> 'paid' ->> 'approvalId' from entities
-             where kind = 'job' and data -> 'paid' -> 'stoppedProvider' = 'true')
+         where kind = 'approval' and data ->> 'provider' = $1 and id in (
+             select data ->> '$.paid.approvalId' from entities
+             where kind = 'job' and data -> '$.paid.stoppedProvider' = 'true')
          order by id",
     )
     .bind(&provider)
@@ -344,7 +348,7 @@ pub(crate) async fn resume(
     let label = format!("Let {provider} go on");
     let mut done = BTreeMap::new();
     // The last stop to go lets the next job out.
-    for approval in approvals {
+    for Id(approval) in approvals {
         let mut open = Open::load(&mut write.tx, approval).await?;
         open.account.resume();
         let entities = open.save(&mut write, &label, &author).await?;
@@ -367,14 +371,15 @@ pub(crate) async fn report(
     Body(PaidReport { lease, step }): Body<PaidReport>,
 ) -> Result<Json<Entity>, ApiError> {
     let mut write = Write::begin(&app).await?;
-    jobs::renew(&mut write.tx, id, lease).await?;
+    let now = write.now();
+    jobs::renew(&mut write.tx, now, id, lease).await?;
     let mut open = Open::of_job(&mut write.tx, id).await?;
     let (step, refused) = open.look_over(&mut write.tx, id, step).await?;
     let input = open.account.jobs.get(&id).map(|job| &job.input);
     let is_voice = input.is_some_and(|input| input.contains_key("beatId"));
     let label = label(&step, if is_voice { "voice" } else { "take" });
     let was_running = open.is_running(id);
-    let verdict = open.step(&mut write.tx, id, step).await?;
+    let verdict = open.step(&mut write.tx, &app.clock, id, step).await?;
     let voiced = if was_running {
         open.place_voice(&mut write.tx, id).await?
     } else {
@@ -422,17 +427,17 @@ fn label(step: &Step, what: &str) -> String {
 
 /// One provider job can't pay for two takes.
 async fn check_unclaimed(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     (job, provider): (Uuid, &str),
     provider_job_id: &str,
 ) -> Result<(), ApiError> {
     let taken: bool = sqlx::query_scalar(
         "select exists (
-             select from entities
-             where kind = 'job' and id <> $1 and data -> 'paid' ->> 'provider' = $2
-                 and data -> 'paid' ->> 'providerJobId' = $3)",
+             select 1 from entities
+             where kind = 'job' and id <> $1 and data ->> '$.paid.provider' = $2
+                 and data ->> '$.paid.providerJobId' = $3)",
     )
-    .bind(job)
+    .bind(Id(job))
     .bind(provider)
     .bind(provider_job_id)
     .fetch_one(db)
@@ -449,7 +454,7 @@ async fn check_unclaimed(
 
 /// A take or a voice isn't done until its file is here, in its own project or the studio.
 async fn check_arrived(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     result: Option<&Fields>,
 ) -> Result<(), ApiError> {
@@ -500,14 +505,20 @@ pub(crate) async fn refuse(
 pub(crate) async fn expire(app: &App) -> Result<(), ApiError> {
     const DUE: &str = "select id from entities
         where kind = 'approval' and data ->> 'status' in ('requested', 'approved')
-            and (data ->> 'expiresAt')::timestamptz <= clock_timestamp()";
-    let due: Vec<Uuid> = sqlx::query_scalar(DUE).fetch_all(&app.pool).await?;
+            and unixepoch(data ->> 'expiresAt', 'subsec') * 1e6 <= $1";
+    let due: Vec<Id> = sqlx::query_scalar(DUE)
+        .bind(At(app.clock.now()))
+        .fetch_all(&app.db.reader)
+        .await?;
     if due.is_empty() {
         return Ok(());
     }
     let mut write = Write::begin(app).await?;
-    let due: Vec<Uuid> = sqlx::query_scalar(DUE).fetch_all(&mut *write.tx).await?;
-    for id in due {
+    let due: Vec<Id> = sqlx::query_scalar(DUE)
+        .bind(At(write.now()))
+        .fetch_all(&mut *write.tx)
+        .await?;
+    for Id(id) in due {
         let mut open = Open::load(&mut write.tx, id).await?;
         open.store(&mut write, "An approval ran out", &Author::system("ALM"))
             .await?;
@@ -518,7 +529,7 @@ pub(crate) async fn expire(app: &App) -> Result<(), ApiError> {
 
 /// What a quote has to be before a worker prices it: one provider, and things that exist.
 pub(crate) async fn check_quote(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Option<Uuid>,
     input: &Fields,
 ) -> Result<(), ApiError> {
@@ -565,24 +576,23 @@ pub(crate) async fn check_quote(
 /// Which of these shots and lines have a paid job that may have been charged while nobody knows, and
 /// a sentence for each. Nothing more is bought for one until the director settles it.
 async fn unsettled(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     targets: &[Uuid],
 ) -> Result<BTreeMap<Uuid, String>, sqlx::Error> {
-    let targets: Vec<String> = targets.iter().map(Uuid::to_string).collect();
-    let unclear: Vec<(Uuid, String)> = sqlx::query_as(
-        "select coalesce(data -> 'input' ->> 'shotId', data -> 'input' ->> 'beatId')::uuid as target,
-             min(data -> 'paid' ->> 'provider')
+    let unclear: Vec<(Id, String)> = sqlx::query_as(
+        "select coalesce(data ->> '$.input.shotId', data ->> '$.input.beatId') as target,
+             min(data ->> '$.paid.provider')
          from entities
-         where kind = 'job' and data -> 'paid' ->> 'state' = 'unknown'
-             and coalesce(data -> 'input' ->> 'shotId', data -> 'input' ->> 'beatId') = any($1)
+         where kind = 'job' and data ->> '$.paid.state' = 'unknown'
+             and target in (select value from json_each($1))
          group by target",
     )
-    .bind(targets)
+    .bind(Jsonb(targets))
     .fetch_all(&mut *db)
     .await?;
-    let ids: Vec<Uuid> = unclear.iter().map(|(target, _)| *target).collect();
+    let ids: Vec<Uuid> = unclear.iter().map(|(Id(target), _)| *target).collect();
     let found = store::load(db, &ids).await?;
-    let sentences = unclear.into_iter().map(|(target, provider)| {
+    let sentences = unclear.into_iter().map(|(Id(target), provider)| {
         let (what, name) = match found.get(&target) {
             Some(beat) if beat.kind == Kind::Beat => ("voice", short(beat, "line", "A line")),
             Some(shot) => ("take", short(shot, "title", "A shot")),
@@ -599,20 +609,18 @@ async fn unsettled(
 
 /// The shots and lines with an unclear job under any approval but these.
 async fn unsettled_elsewhere(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     approvals: &[Uuid],
 ) -> Result<BTreeSet<Uuid>, sqlx::Error> {
-    let approvals: Vec<String> = approvals.iter().map(Uuid::to_string).collect();
-    let targets: Vec<Uuid> = sqlx::query_scalar(
-        "select coalesce(data -> 'input' ->> 'shotId', data -> 'input' ->> 'beatId')::uuid
-         from entities
-         where kind = 'job' and data -> 'paid' ->> 'state' = 'unknown'
-             and data -> 'paid' ->> 'approvalId' <> all($1)",
+    let targets = sqlx::query_scalar(
+        "select coalesce(data ->> '$.input.shotId', data ->> '$.input.beatId') from entities
+         where kind = 'job' and data ->> '$.paid.state' = 'unknown'
+             and data ->> '$.paid.approvalId' not in (select value from json_each($1))",
     )
-    .bind(approvals)
+    .bind(Jsonb(approvals))
     .fetch_all(db)
     .await?;
-    Ok(BTreeSet::from_iter(targets))
+    Ok(uuids(targets))
 }
 
 /// The start of a field in quotes, or something to call it by.
@@ -635,7 +643,7 @@ fn not_settled(sentences: &BTreeMap<Uuid, String>) -> Refusal {
 
 /// Who each shot or line of a new quote is about, by its id.
 pub(crate) async fn people_in(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     project: Uuid,
     input: &Fields,
 ) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, ApiError> {
@@ -658,7 +666,7 @@ pub(crate) fn check_prices(input: &Fields, result: Option<&Fields>) -> Result<()
 /// Whether a line got another voice since this one was asked for. One that an older job brought is
 /// not newer, whenever it landed, and a scratch voice only holds the place for a real one.
 async fn chose_another(
-    db: &mut PgConnection,
+    db: &mut SqliteConnection,
     beat: &Beat,
     beat_id: Uuid,
     (job, quote): (Uuid, Uuid),
@@ -673,16 +681,16 @@ async fn chose_another(
                      and seq <= (select seq from revisions where entity_id = $3 and rev = 1)
                  order by rev desc limit 1)
              and exists (
-                 select from entities where id::text = $1 and not deleted
+                 select 1 from entities where id = $1 and not deleted
                      and data ->> 'origin' <> 'scratch')
              and not exists (
-                 select from entities where kind = 'job' and id < $4
-                     and data ->> 'type' = 'generate' and data -> 'result' ->> 'assetId' = $1)",
+                 select 1 from entities where kind = 'job' and id < $4
+                     and data ->> 'type' = 'generate' and data ->> '$.result.assetId' = $1)",
     )
-    .bind(voice.to_string())
-    .bind(beat_id)
-    .bind(quote)
-    .bind(job)
+    .bind(Id(voice))
+    .bind(Id(beat_id))
+    .bind(Id(quote))
+    .bind(Id(job))
     .fetch_one(db)
     .await
 }
@@ -696,12 +704,12 @@ pub(crate) async fn record_grant(
 ) -> Result<Uuid, ApiError> {
     check_amount(cap)?;
     let mut write = Write::begin(app).await?;
-    if expires_at <= store::now(&mut write.tx).await? {
+    if expires_at <= write.now() {
         return Err(Refusal::invalid("That date has already passed.").into());
     }
     let same: bool = sqlx::query_scalar(
         "select exists (
-             select from entities
+             select 1 from entities
              where kind = 'approval' and data -> 'standing' = 'true'
                  and data ->> 'status' = 'approved' and data ->> 'provider' = $1
                  and data ->> 'reason' = $2)",
@@ -760,7 +768,7 @@ struct Quote {
 }
 
 impl Quote {
-    async fn load(db: &mut PgConnection, id: Uuid) -> Result<Self, ApiError> {
+    async fn load(db: &mut SqliteConnection, id: Uuid) -> Result<Self, ApiError> {
         let (entity, job) = jobs::load_job(db, id).await?;
         let (JobType::Quote, Some(project)) = (job.r#type, entity.project_id) else {
             return Err(ApiError::NotFound);
@@ -788,7 +796,7 @@ impl Quote {
     }
 
     async fn lines(
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         quote: Uuid,
         items: &[QuoteItem],
     ) -> Result<BTreeMap<Uuid, Beat>, ApiError> {
@@ -796,17 +804,22 @@ impl Quote {
             Subject::Beat(beat) => Some(beat),
             Subject::Shot(_) => None,
         });
-        let rows: Vec<(Uuid, sqlx::types::Json<Fields>)> = sqlx::query_as(
-            "select distinct on (entity_id) entity_id, data from revisions
-             where entity_id = any($1)
-                 and seq <= (select seq from revisions where entity_id = $2 and rev = 1)
-             order by entity_id, rev desc",
+        let rows: Vec<(Id, Jsonb<Fields>)> = sqlx::query_as(
+            "select entity_id, data from (
+                 select entity_id, data,
+                     row_number() over (partition by entity_id order by rev desc) as place
+                 from revisions
+                 where entity_id in (select value from json_each($1))
+                     and seq <= (select seq from revisions where entity_id = $2 and rev = 1))
+             where place = 1",
         )
-        .bind(beats.collect::<Vec<_>>())
-        .bind(quote)
+        .bind(Jsonb(beats.collect::<Vec<_>>()))
+        .bind(Id(quote))
         .fetch_all(db)
         .await?;
-        let lines = rows.into_iter().map(|(id, data)| Ok((id, read(data.0)?)));
+        let lines = rows
+            .into_iter()
+            .map(|(Id(id), data)| Ok((id, read(data.0)?)));
         lines.collect()
     }
 
@@ -830,16 +843,17 @@ impl Quote {
     }
 
     /// The approval this quote already started takes under.
-    async fn used_by(&self, db: &mut PgConnection) -> Result<Option<Uuid>, sqlx::Error> {
-        sqlx::query_scalar(
-            "select (data -> 'paid' ->> 'approvalId')::uuid from entities
+    async fn used_by(&self, db: &mut SqliteConnection) -> Result<Option<Uuid>, sqlx::Error> {
+        let approval: Option<Id> = sqlx::query_scalar(
+            "select data ->> '$.paid.approvalId' from entities
              where kind = 'job' and data -> 'paid' is not null
                  and data -> 'input' ->> 'quoteId' = $1
              limit 1",
         )
-        .bind(self.id.to_string())
+        .bind(Id(self.id))
         .fetch_optional(db)
-        .await
+        .await?;
+        Ok(approval.map(Uuid::from))
     }
 }
 
@@ -867,7 +881,7 @@ impl Open {
         }
     }
 
-    async fn load(db: &mut PgConnection, id: Uuid) -> Result<Self, ApiError> {
+    async fn load(db: &mut SqliteConnection, id: Uuid) -> Result<Self, ApiError> {
         let entity = store::load_one(db, id).await?.ok_or(ApiError::NotFound)?;
         let Data::Approval(approval) = Data::parse(entity.kind, entity.data.clone())? else {
             return Err(ApiError::NotFound);
@@ -879,7 +893,7 @@ impl Open {
              where kind = 'job' and data -> 'paid' is not null
                  and data -> 'paid' ->> 'approvalId' = $1",
         )
-        .bind(id.to_string())
+        .bind(Id(id))
         .fetch_all(db)
         .await?;
         for entity in jobs.into_iter().map(Entity::from) {
@@ -891,14 +905,14 @@ impl Open {
         Ok(open)
     }
 
-    async fn of_job(db: &mut PgConnection, id: Uuid) -> Result<Self, ApiError> {
+    async fn of_job(db: &mut SqliteConnection, id: Uuid) -> Result<Self, ApiError> {
         let (_, job) = jobs::load_job(db, id).await?;
         let approval = job.paid.and_then(|paid| paid.approval_id);
         Self::load(db, approval.ok_or(ApiError::NotFound)?).await
     }
 
     /// Adds a quote's takes, except for a shot or a line that has an unclear one.
-    async fn add(&mut self, db: &mut PgConnection, quote: &Quote) -> Result<(), ApiError> {
+    async fn add(&mut self, db: &mut SqliteConnection, quote: &Quote) -> Result<(), ApiError> {
         self.add_all(quote)?;
         self.refuse_unsettled(db).await
     }
@@ -940,7 +954,7 @@ impl Open {
 
     /// Ends the new jobs for a shot or a line that has an unclear one, and lets the others go on.
     /// Refuses when that leaves none.
-    async fn refuse_unsettled(&mut self, db: &mut PgConnection) -> Result<(), ApiError> {
+    async fn refuse_unsettled(&mut self, db: &mut SqliteConnection) -> Result<(), ApiError> {
         let is_new = |id: &Uuid| self.added.is_empty() || self.added.contains_key(id);
         let jobs = self.account.jobs.iter().filter(|(id, _)| is_new(id));
         let new: Vec<(Uuid, Uuid)> = jobs
@@ -963,7 +977,8 @@ impl Open {
     /// sent, and waits again.
     async fn step(
         &mut self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
+        clock: &Clock,
         id: Uuid,
         step: Step,
     ) -> Result<Result<(), Refusal>, sqlx::Error> {
@@ -977,6 +992,10 @@ impl Open {
             }
         }
         let provider_open = self.provider_open(db).await?;
+        if is_leaving {
+            // Everything before this took time, and an approval that ran out meanwhile pays for nothing.
+            self.account.expire(clock.now());
+        }
         Ok(self.account.report(id, step, provider_open))
     }
 
@@ -984,7 +1003,7 @@ impl Open {
     /// there when it was priced, and whoever is there now.
     async fn check_people(
         &self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         project: Option<Uuid>,
     ) -> Result<(), ApiError> {
         let is_waiting = |job: &&Job| {
@@ -1025,7 +1044,7 @@ impl Open {
     /// sound is paid for, so it stays either way.
     async fn place_voice(
         &mut self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         id: Uuid,
     ) -> Result<Option<Snapshot>, ApiError> {
         let Some(job) = self.account.jobs.get_mut(&id) else {
@@ -1079,14 +1098,13 @@ impl Open {
     /// Checks a worker's step against everything outside the account. A take that may not go out
     /// ends here, and the worker hears why.
     async fn look_over(
-        &mut self,
-        db: &mut PgConnection,
+        &self,
+        db: &mut SqliteConnection,
         id: Uuid,
         step: Step,
     ) -> Result<(Step, Option<Refusal>), ApiError> {
         match &step {
             Step::Submitting {} => {
-                self.account.expire(store::now(db).await?);
                 if let Err(refusal) = self.may_send(db, id).await? {
                     let error = refusal.message.clone().into_owned();
                     return Ok((Step::Unsent { error }, Some(refusal)));
@@ -1113,7 +1131,7 @@ impl Open {
     /// The last look before a take goes out.
     async fn may_send(
         &self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         id: Uuid,
     ) -> Result<Result<(), Refusal>, ApiError> {
         // Only a job that is still set to go is worth a look. The account refuses any other.
@@ -1135,23 +1153,23 @@ impl Open {
     }
 
     /// No overcharge anywhere holds this provider.
-    async fn provider_open(&self, db: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    async fn provider_open(&self, db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
         let stopped: bool = sqlx::query_scalar(
             "select exists (
-                 select from entities
+                 select 1 from entities
                  where kind = 'job' and data -> 'paid' is not null
-                     and data -> 'paid' -> 'stoppedProvider' = 'true'
-                     and data -> 'paid' ->> 'provider' = $1
-                     and data -> 'paid' ->> 'approvalId' <> $2)",
+                     and data -> '$.paid.stoppedProvider' = 'true'
+                     and data ->> '$.paid.provider' = $1
+                     and data ->> '$.paid.approvalId' <> $2)",
         )
         .bind(&self.account.approval.provider)
-        .bind(self.id.to_string())
+        .bind(Id(self.id))
         .fetch_one(db)
         .await?;
         Ok(!stopped && !self.account.stops_provider())
     }
 
-    async fn unchanged(&self, db: &mut PgConnection) -> Result<Entities, ApiError> {
+    async fn unchanged(&self, db: &mut SqliteConnection) -> Result<Entities, ApiError> {
         Ok(Entities {
             seq: store::head(db).await?,
             entities: self.stored.values().cloned().collect(),
@@ -1172,21 +1190,21 @@ impl Open {
     }
 
     /// Every other approval with a job that waits for this provider, is out with it or stops it.
-    async fn others(&self, db: &mut PgConnection) -> Result<Vec<Self>, ApiError> {
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            "select distinct (data -> 'paid' ->> 'approvalId')::uuid from entities
+    async fn others(&self, db: &mut SqliteConnection) -> Result<Vec<Self>, ApiError> {
+        let ids: Vec<Id> = sqlx::query_scalar(
+            "select distinct data ->> '$.paid.approvalId' from entities
              where kind = 'job' and data -> 'paid' is not null
-                 and data -> 'paid' ->> 'provider' = $1
-                 and data -> 'paid' ->> 'approvalId' <> $2
-                 and (data -> 'paid' ->> 'state' in ('approved', 'reserved', 'submitted')
-                     or data -> 'paid' -> 'stoppedProvider' = 'true')",
+                 and data ->> '$.paid.provider' = $1
+                 and data ->> '$.paid.approvalId' <> $2
+                 and (data ->> '$.paid.state' in ('approved', 'reserved', 'submitted')
+                     or data -> '$.paid.stoppedProvider' = 'true')",
         )
         .bind(&self.account.approval.provider)
-        .bind(self.id.to_string())
+        .bind(Id(self.id))
         .fetch_all(&mut *db)
         .await?;
         let mut others = Vec::with_capacity(ids.len());
-        for id in ids {
+        for Id(id) in ids {
             others.push(Self::load(db, id).await?);
         }
         Ok(others)
@@ -1200,7 +1218,7 @@ impl Open {
         label: &str,
         author: &Author,
     ) -> Result<Option<Entities>, ApiError> {
-        let now = store::now(&mut write.tx).await?;
+        let now = write.now();
         let mut others = self.others(&mut write.tx).await?;
         let here: Vec<Uuid> = others.iter().map(|open| open.id).chain([self.id]).collect();
         let unsettled = unsettled_elsewhere(&mut write.tx, &here).await?;
@@ -1230,7 +1248,7 @@ impl Open {
     /// What is different from the database: the approval, its jobs and their takes.
     async fn changes(
         &self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         takes: &mut Takes,
     ) -> Result<Vec<Snapshot>, ApiError> {
         let mut changed = Vec::new();
@@ -1285,7 +1303,7 @@ struct Takes {
 impl Takes {
     async fn follow(
         &mut self,
-        db: &mut PgConnection,
+        db: &mut SqliteConnection,
         entity: &Snapshot,
         job: &Job,
     ) -> Result<Option<Snapshot>, ApiError> {
@@ -1351,7 +1369,11 @@ impl Takes {
         }))
     }
 
-    async fn next_number(&mut self, db: &mut PgConnection, shot: Uuid) -> Result<u32, sqlx::Error> {
+    async fn next_number(
+        &mut self,
+        db: &mut SqliteConnection,
+        shot: Uuid,
+    ) -> Result<u32, sqlx::Error> {
         let highest = if let Some(number) = self.numbers.get(&shot) {
             *number
         } else {
@@ -1363,12 +1385,15 @@ impl Takes {
     }
 }
 
-pub(crate) async fn highest_take(db: &mut PgConnection, shot: Uuid) -> Result<u32, sqlx::Error> {
+pub(crate) async fn highest_take(
+    db: &mut SqliteConnection,
+    shot: Uuid,
+) -> Result<u32, sqlx::Error> {
     let number: i64 = sqlx::query_scalar(
-        "select coalesce(max((data ->> 'number')::bigint), 0) from entities
+        "select coalesce(max(cast(data ->> 'number' as integer)), 0) from entities
          where kind = 'take' and data ->> 'shotId' = $1",
     )
-    .bind(shot.to_string())
+    .bind(Id(shot))
     .fetch_one(db)
     .await?;
     Ok(u32::try_from(number).unwrap_or(u32::MAX))
@@ -1394,12 +1419,66 @@ fn read_value<T: DeserializeOwned>(value: Value) -> Result<T, Refusal> {
 }
 
 /// Providers that charged more than they quoted and that the director hasn't let go on.
-pub(crate) async fn stopped_providers(db: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+pub(crate) async fn stopped_providers(
+    db: &mut SqliteConnection,
+) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select distinct data -> 'paid' ->> 'provider' from entities
+        "select distinct data ->> '$.paid.provider' from entities
          where kind = 'job' and data -> 'paid' is not null
-             and data -> 'paid' -> 'stoppedProvider' = 'true'",
+             and data -> '$.paid.stoppedProvider' = 'true'",
     )
     .fetch_all(db)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use alm_core::data::spending::Paid;
+
+    use super::*;
+    use crate::db::Db;
+
+    #[sqlx::test]
+    async fn an_approval_that_runs_out_after_the_account_was_loaded_sends_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Db::open(folder.path()).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let start = OffsetDateTime::UNIX_EPOCH;
+        let ends = start + Duration::minutes(1);
+        for (at, state) in [
+            (ends - Duration::microseconds(1), PaidState::Submitted),
+            (ends, PaidState::Failed),
+        ] {
+            let clock = Clock::by_hand(start);
+            let (approval, id) = (Uuid::now_v7(), Uuid::now_v7());
+            let mut open = Open::new(
+                approval,
+                None,
+                read(fields(json!({
+                    "provider": "fake", "standing": true, "capCenticredits": 400, "basis": "Cut 1",
+                    "shotIds": [], "status": "approved", "expiresAt": "1970-01-01T00:01:00Z",
+                    "reservedCenticredits": 400, "spentCenticredits": 0, "reason": "A take",
+                })).unwrap())
+                .unwrap(),
+            );
+            let mut job = Job::queued(JobType::Generate, Fields::new());
+            job.status = JobStatus::Running;
+            job.paid = Some(Paid {
+                provider: "fake".to_owned(),
+                model: "reel".to_owned(),
+                approval_id: Some(approval),
+                quote_centicredits: 400,
+                reserved_centicredits: 400,
+                charged_centicredits: None,
+                provider_job_id: None,
+                state: PaidState::Reserved,
+                stopped_provider: false,
+            });
+            open.account.jobs.insert(id, job);
+            clock.set(at);
+            let sent = open.step(&mut tx, &clock, id, Step::Submitting {}).await;
+            assert_eq!(sent.unwrap().is_ok(), state == PaidState::Submitted);
+            assert_eq!(open.state(id), Some(state));
+        }
+    }
 }

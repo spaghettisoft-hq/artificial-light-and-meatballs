@@ -4,11 +4,13 @@ use alm_protocol::{SearchResult, SearchResults};
 use axum::Json;
 use axum::extract::{Query, State};
 use serde::Deserialize;
-use sqlx::{FromRow, PgPool};
+use sqlx::types::Json as Jsonb;
+use sqlx::{FromRow, SqlitePool};
 use uuid::Uuid;
 
 use crate::Shared;
-use crate::error::ApiError;
+use crate::db::Id;
+use crate::error::{ApiError, check_text};
 
 const MOST: i64 = 50;
 
@@ -26,15 +28,16 @@ pub(crate) async fn search(
     State(app): Shared,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<SearchResults>, ApiError> {
-    let results = find(&app.pool, &query.q, query.project).await?;
+    let results = find(&app.db.reader, &query.q, query.project).await?;
     Ok(Json(SearchResults { results }))
 }
 
 #[derive(Debug, FromRow)]
 struct Row {
+    #[sqlx(try_from = "Id")]
     id: Uuid,
     kind: String,
-    project_id: Option<Uuid>,
+    project_id: Option<Id>,
     title: String,
     body: String,
 }
@@ -42,7 +45,7 @@ struct Row {
 /// What a search asks the database. A scan is fast enough at this size and needs no index to keep in
 /// step. The binds are its words as patterns, a project, the first word as a start and as
 /// a pattern, and the most rows.
-pub const SEARCH: &str = "with projects as materialized (
+const SEARCH: &str = "with projects as materialized (
              select id, deleted from entities
              where kind = 'project'
          ), texts as (
@@ -58,28 +61,35 @@ pub const SEARCH: &str = "with projects as materialized (
                      entity.data ->> 'rightsNote', entity.data ->> 'sourceUrl',
                      case when entity.kind = 'set' then entity.data ->> 'notes' end,
                      -- Tags, and every line, alternate, note and card.
-                     (select string_agg(found #>> '{}', ' ') from (
-                         select jsonb_path_query(entity.data, '$.tags[*]') as found
-                         union all select jsonb_path_query(entity.data, '$.*[*].text')
-                         union all select jsonb_path_query(entity.data, '$.sections[*].text.*')
-                     ) as texts where jsonb_typeof(found) = 'string')) as body
+                     (select group_concat(one.atom, ' ') from json_tree(entity.data) as one
+                      where one.type = 'text' and (
+                          one.path = '$.tags'
+                          or one.key = 'text' and one.path glob '$.*' and one.path not glob '$.*.*'
+                          or one.path glob '$.sections[[]*].text'))) as body
              from entities as entity
              left join projects as project on project.id = entity.project_id
              where not entity.deleted and entity.kind not in ('job', 'approval', 'take')
                  and (project.id is null or not project.deleted)
-                 and ($2::uuid is null or $2 in (entity.id, entity.project_id)
+                 and ($2 is null or $2 in (entity.id, entity.project_id)
                      or (entity.project_id is null and entity.kind <> 'project'))
+         ), plain as (
+             select id, kind, project_id, updated_at, title, body,
+                 replace(replace(replace(replace(title, '’', ''''), '‘', ''''), '“', '\"'), '”', '\"')
+                     as name,
+                 replace(replace(replace(replace(body, '’', ''''), '‘', ''''), '“', '\"'), '”', '\"')
+                     as words
+             from texts
          )
-         select id, kind, project_id, title, body from texts,
-             translate(title, '’‘“”', $$''\"\"$$) as name,
-             translate(body, '’‘“”', $$''\"\"$$) as words
-         where name || ' ' || words ilike all($1)
-         order by name ilike $3 desc, name ilike $4 desc, updated_at desc, id
+         select id, kind, project_id, title, body from plain
+         where not exists (
+             select 1 from json_each($1) as word
+             where name || ' ' || words not like word.value escape '\\')
+         order by name like $3 escape '\\' desc, name like $4 escape '\\' desc, updated_at desc, id
          limit $5";
 
 /// Everything that holds every word of `query`, names first, then the newest.
 pub(crate) async fn find(
-    pool: &PgPool,
+    pool: &SqlitePool,
     query: &str,
     project: Option<Uuid>,
 ) -> Result<Vec<SearchResult>, ApiError> {
@@ -87,10 +97,11 @@ pub(crate) async fn find(
     let Some(first) = words.first() else {
         return Err(Refusal::invalid("Type something to look for.").into());
     };
+    check_text(&query.into())?;
     let patterns: Vec<String> = words.iter().map(|word| pattern(word)).collect();
     let rows: Vec<Row> = sqlx::query_as(SEARCH)
-        .bind(&patterns)
-        .bind(project)
+        .bind(Jsonb(patterns))
+        .bind(project.map(Id))
         .bind(format!("{}%", escape(first)))
         .bind(pattern(first))
         .bind(MOST)
@@ -104,7 +115,7 @@ pub(crate) async fn find(
                 id: row.id,
                 // One from a newer release can't be opened here.
                 kind: Kind::try_from(row.kind).ok()?,
-                project_id: row.project_id,
+                project_id: row.project_id.map(Uuid::from),
                 title: row.title,
             })
         })
