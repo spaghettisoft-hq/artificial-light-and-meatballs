@@ -5,6 +5,7 @@ import { Hands, type Told } from "./hands";
 import { tryLook } from "./map";
 import { markWords } from "./words";
 import { isGoing, startWork, workOf } from "../crew/jobs";
+import { wordsOf } from "../genui/split";
 import { canTalk, isAllSaid, leaveWordsOut, listening, onTalking, openBox, type OpenField, openField, settleWords, startTalking, stayOn, stopTalking, stopWaiting, talkingNow } from "../memo";
 import { newId } from "../protocol";
 import { isKeyboardHeld } from "../shell/commands";
@@ -182,10 +183,10 @@ export class Caller {
     }
   }
 
-  /** What Splicey had told him before he began to say this. */
+  /** What Splicey had told him in words before he began to say this. What is on a card is written by a model, and no price that he was told. */
   private repliesBefore(at: number): string[] {
     this.noteAnswers();
-    return workOf(this.store, "crew", null).flatMap(({ id, result }) => ((this.heardAt.get(id) ?? Number.POSITIVE_INFINITY) < at ? (spliceyAnswer.safeParse(result).data?.reply ?? []) : []));
+    return workOf(this.store, "crew", null).flatMap(({ id, result }) => ((this.heardAt.get(id) ?? Number.POSITIVE_INFINITY) < at ? wordsOf(spliceyAnswer.safeParse(result).data?.reply ?? "") : []));
   }
 
   private did(jobId: string, changeIds: readonly string[]): void {
@@ -205,7 +206,7 @@ export class Caller {
       // The director said something else before he was done, and that is what gets the answer.
       if (this.now.turn?.jobId === turn.jobId || answer?.isCutShort || work.status === "cancelled") continue;
       if (this.now.phase === "away" && !this.isUnwanted) this.set({ phase: "here", staysUp: true, turn });
-      else this.store.say(answer?.reply ?? work.error ?? "Splicey couldn’t do that.");
+      else this.store.say((answer && (wordsOf(answer.reply) || (answer.reply && "Splicey has a card for you. Ask him again to see it."))) ?? work.error ?? "Splicey couldn’t do that.");
     }
   }
 

@@ -30,6 +30,8 @@
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/mona-sans": "5.3.1",
     "@fontsource/bebas-neue": "5.3.1",
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
     "@noble/hashes": "2.0.1",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
