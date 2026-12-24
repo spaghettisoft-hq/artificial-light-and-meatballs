@@ -1,6 +1,8 @@
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { does } from "./is";
 import { Button } from "./Button";
+import { dialog as primitive } from "./primitives";
 
 type DialogProps = {
   open: boolean;
@@ -26,6 +28,7 @@ export function Dialog({ open, onClose, title, children, confirm, cost, onConfir
   const element = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const handle = usePrimitive(primitive, { open, onOpenChange: (next) => !next && onClose() });
 
   useEffect(() => {
     const dialog = element.current;
@@ -38,15 +41,17 @@ export function Dialog({ open, onClose, title, children, confirm, cost, onConfir
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  return (
-    <dialog
-      ref={element}
-      className="dialog"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      onPointerDown={(event) => event.target === event.currentTarget && onClose()}
-    >
-      {open && (
+  return usePart(
+    handle,
+    "content",
+    {},
+    {
+      ref: element,
+      className: "dialog",
+      "aria-labelledby": titleId,
+      onClose,
+      onPointerDown: (event) => event.target === event.currentTarget && onClose(),
+      children: open && (
         <div className="dialog-body">
           <h2 id={titleId}>{title}</h2>
           <div className="dialog-text">{children}</div>
@@ -64,7 +69,8 @@ export function Dialog({ open, onClose, title, children, confirm, cost, onConfir
             </Button>
           </div>
         </div>
-      )}
-    </dialog>
+      ),
+    },
+    "dialog",
   );
 }

@@ -1,7 +1,9 @@
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { IconButton } from "./Button";
 import { Search, X } from "./icons";
 import { type MenuItem, MenuList } from "./Menu";
+import { input, writeInto } from "./primitives";
 
 /*
  * What a page shows, as a search and a sentence, such as "Memes for Whistle-Stop". Put both in an
@@ -19,30 +21,38 @@ type AskFieldProps = {
 };
 
 export function AskField({ ref, label, placeholder, value, onChange, onEnter }: AskFieldProps) {
+  const handle = usePrimitive(input, { value, onValueChange: (next) => writeInto(ref.current, next) });
+  const field = usePart(
+    handle,
+    "input",
+    {},
+    {
+      ref,
+      type: "text",
+      "aria-label": label,
+      placeholder,
+      spellCheck: false,
+      autoComplete: "off",
+      enterKeyHint: "search",
+      value,
+      onChange: (event) => onChange(event.target.value),
+      onKeyDown: (event) => {
+        if (event.key === "Enter" || event.key === "ArrowDown") {
+          event.preventDefault();
+          onEnter();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          if (value) onChange("");
+          else event.currentTarget.blur();
+        }
+      },
+    },
+    "input",
+  );
   return (
     <label className="ask-field">
       <Search />
-      <input
-        ref={ref}
-        type="text"
-        aria-label={label}
-        placeholder={placeholder}
-        spellCheck={false}
-        autoComplete="off"
-        enterKeyHint="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === "ArrowDown") {
-            event.preventDefault();
-            onEnter();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            if (value) onChange("");
-            else event.currentTarget.blur();
-          }
-        }}
-      />
+      {field}
       {value && <IconButton label="Clear the search" icon={<X />} onClick={() => onChange("")} />}
     </label>
   );

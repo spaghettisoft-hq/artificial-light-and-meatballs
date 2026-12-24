@@ -18,6 +18,7 @@ import { registerFinders } from "./shell/finders";
 import { preloadAll, preloadPlace } from "./shell/rooms";
 import { here, startRouter } from "./shell/router";
 import { adaptToTouch } from "./shell/touch";
+import { startUiAgent } from "./splicey/agent";
 import { Api, Store, StoreProvider } from "./store";
 import { openDrafts } from "./home/draft";
 import { restoreLocal } from "./store/local";
@@ -31,6 +32,7 @@ adaptToTouch();
 if (!show) {
   startRouter();
   registerFinders();
+  startUiAgent();
 }
 listenForKeys();
 

@@ -1,5 +1,7 @@
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { type Placement, place } from "./place";
+import { menu, popover } from "./primitives";
 
 type PopoverProps = Placement & {
   open: boolean;
@@ -20,6 +22,7 @@ export function Popover(props: PopoverProps) {
   const { open, onClose, anchor, label, role = "dialog", className = "", onKeyDown, children } = props;
   const { side = "bottom", align = "start", gap = 6 } = props;
   const surface = useRef<HTMLDivElement>(null);
+  const handle = usePrimitive(role === "menu" ? menu : popover, { open, onOpenChange: (next) => !next && onClose() });
 
   useLayoutEffect(() => {
     const element = surface.current;
@@ -64,18 +67,20 @@ export function Popover(props: PopoverProps) {
     return () => element?.removeEventListener("toggle", closed);
   }, [onClose]);
 
-  return (
-    // The keys belong to the items inside. This only listens as they bubble.
-    <div
-      ref={surface}
-      popover="auto"
-      role={role}
-      aria-label={label}
-      tabIndex={-1}
-      className={`popover ${className}`}
-      onKeyDown={onKeyDown}
-    >
-      {open && children}
-    </div>
+  return usePart(
+    handle,
+    "content",
+    {},
+    {
+      ref: surface,
+      popover: "auto",
+      role,
+      "aria-label": label,
+      tabIndex: -1,
+      className: `popover ${className}`,
+      // The keys belong to the items inside. This only listens as they bubble.
+      onKeyDown,
+      children: open && children,
+    },
   );
 }

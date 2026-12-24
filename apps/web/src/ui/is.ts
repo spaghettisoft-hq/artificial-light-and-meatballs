@@ -20,11 +20,15 @@ type Press = {
   isFinal?: boolean;
 };
 
-/** What pressing this does, in one sentence, where its label doesn't say all of it. Everything that spends needs one. */
+/**
+ * What pressing this does, in one sentence, where its label doesn't say all of it. Everything that spends needs one.
+ * The UI SDK leaves whatever has `data-agent-confirm` to a person.
+ */
 export const does = (what: string, { cost, isFinal }: Press = {}): Said => ({
   "data-press": what,
   "data-cost": cost === undefined ? undefined : String(cost),
   "data-final": isFinal ? "" : undefined,
+  "data-agent-confirm": cost !== undefined || isFinal ? what : undefined,
 });
 
 /** For the button that is the thing itself, such as the picture of a place on a sheet. It is on the map as a press on that thing, and not once more. */
