@@ -3,8 +3,7 @@
 //! The web app writes every keystroke to disk, but it must first have seen the key. So the window
 //! goes away at once, and the app stays until the page has answered, which it does in order.
 
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -28,14 +27,52 @@ pub(crate) fn quit(app: &AppHandle) {
     leave(app, None);
 }
 
-/// Quits, and opens the app at `bundle` once this one is gone.
-pub(crate) fn restart(app: &AppHandle, bundle: PathBuf) {
-    leave(app, Some(bundle));
+/// Quits, and leaves `reopen` behind to open the app again. See `os::reopen`.
+pub(crate) fn restart(app: &AppHandle, reopen: Option<Command>) {
+    leave(app, reopen);
 }
 
-fn leave(app: &AppHandle, then_open: Option<PathBuf>) {
-    if app.state::<Leaving>().0.swap(true, Ordering::AcqRel) {
+fn leave(app: &AppHandle, reopen: Option<Command>) {
+    let Some(answer) = say_goodbye(app) else {
         return;
+    };
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        write_down(&app, &answer);
+        if let Some(mut reopen) = reopen {
+            drop(reopen.spawn());
+        }
+        app.exit(0);
+    }));
+}
+
+/// Does all of quitting but the end, for an installer that ends the app itself. False when the
+/// app is leaving already.
+#[cfg(windows)]
+pub(crate) async fn put_down(app: &AppHandle) -> bool {
+    let Some(answer) = say_goodbye(app) else {
+        return false;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || write_down(&app, &answer))
+        .await
+        .is_ok()
+}
+
+/// Takes `put_down` back, because the installer did not start. The page never stopped.
+#[cfg(windows)]
+pub(crate) fn come_back(app: &AppHandle) {
+    app.state::<Leaving>().0.store(false, Ordering::Release);
+    if let Some(window) = window::main(app) {
+        drop(window.show());
+        drop(window.set_focus());
+    }
+}
+
+/// Hides the window and tells the page, which answers on the channel. Nothing if it was told.
+fn say_goodbye(app: &AppHandle) -> Option<mpsc::Receiver<String>> {
+    if app.state::<Leaving>().0.swap(true, Ordering::AcqRel) {
+        return None;
     }
     let (told, answer) = mpsc::channel();
     if let Some(window) = window::main(app) {
@@ -45,21 +82,19 @@ fn leave(app: &AppHandle, then_open: Option<PathBuf>) {
             drop(window.hide());
         }
     }
-    let app = app.clone();
-    drop(tauri::async_runtime::spawn_blocking(move || {
-        if let Ok(look) = answer.recv_timeout(PAGE_ANSWERS_WITHIN) {
-            window::keep_look(&app, &look);
-        }
-        wait(SETTLE);
-        drop(app.state::<Memory>().write());
-        if let Some(bundle) = then_open {
-            open_after_exit(&bundle);
-        }
-        app.exit(0);
-    }));
+    Some(answer)
 }
 
-/// macOS can end the app without asking: from the Dock, at log out or at shut down. The page is
+/// Waits until everything is on disk.
+fn write_down(app: &AppHandle, answer: &mpsc::Receiver<String>) {
+    if let Ok(look) = answer.recv_timeout(PAGE_ANSWERS_WITHIN) {
+        window::keep_look(app, &look);
+    }
+    wait(SETTLE);
+    drop(app.state::<Memory>().write());
+}
+
+/// The system can end the app without asking: from the Dock, at log out or at shut down. The page is
 /// still running then, so it gets the same moment.
 pub(crate) fn last_chance(app: &AppHandle) {
     if app.state::<Leaving>().0.swap(true, Ordering::AcqRel) {
@@ -85,19 +120,4 @@ fn goodbye() -> String {
 )]
 fn wait(time: Duration) {
     std::thread::sleep(time);
-}
-
-/// `open` run by the app itself would only bring this copy forward.
-fn open_after_exit(bundle: &std::path::Path) {
-    // For a moment after it is gone, macOS still answers that it is closing. Hence the tries.
-    let script = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.05; done
-        for _ in $(seq 100); do /usr/bin/open "$1" 2>/dev/null && exit; sleep 0.1; done"#;
-    let started = Command::new("/bin/sh")
-        .args(["-c", script, &std::process::id().to_string()])
-        .arg(bundle)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    drop(started);
 }

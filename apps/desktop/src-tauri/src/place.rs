@@ -52,7 +52,7 @@ impl Site {
 
     /// What happens when the page, or a link in it, goes to `url`.
     pub(crate) fn decide(&self, url: &Url) -> Goes {
-        if self.owns(url) || url.as_str() == "about:blank" || is_offline_page(url) {
+        if self.owns(url) || url.as_str() == "about:blank" || is_offline_page(url, cfg!(windows)) {
             return Goes::Here;
         }
         match url.scheme() {
@@ -85,12 +85,28 @@ impl Site {
 
 /// The page inside the app, for when the studio does not answer.
 pub(crate) fn offline_page(theme: &str) -> Result<Url, String> {
-    Url::parse_with_params("tauri://localhost/index.html", [("theme", theme)])
-        .map_err(|error| error.to_string())
+    let page = format!("{}/index.html", offline_origin(cfg!(windows)));
+    Url::parse_with_params(&page, [("theme", theme)]).map_err(|error| error.to_string())
 }
 
-pub(crate) fn is_offline_page(url: &Url) -> bool {
-    url.scheme() == "tauri" && url.host_str() == Some("localhost")
+/// `WebView2` cannot open a scheme of our own, so on Windows Tauri answers for this host instead.
+/// Nothing leaves the machine.
+const fn offline_origin(windows: bool) -> &'static str {
+    if windows {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    }
+}
+
+fn is_offline_page(url: &Url, windows: bool) -> bool {
+    let inside = |origin: &str| {
+        Url::parse(origin).is_ok_and(|page| {
+            (page.scheme(), page.host(), page.port()) == (url.scheme(), url.host(), url.port())
+        })
+    };
+    // Windows names it either way.
+    inside(offline_origin(false)) || (windows && inside(offline_origin(true)))
 }
 
 #[cfg(test)]
@@ -139,6 +155,28 @@ mod tests {
             ("alm://open/", Goes::Nowhere),
         ] {
             assert_eq!(site.decide(&url(address)), goes, "{address}");
+        }
+    }
+
+    #[test]
+    fn each_system_has_its_own_offline_page() {
+        let page = offline_page("studio-dark").unwrap();
+        assert!(is_offline_page(&page, cfg!(windows)));
+        assert_eq!(page.query(), Some("theme=studio-dark"));
+        for (address, windows, elsewhere) in [
+            ("tauri://localhost/index.html", true, true),
+            ("http://tauri.localhost/index.html", true, false),
+            ("http://tauri.localhost:8080/", false, false),
+            ("http://localhost/index.html", false, false),
+            ("http://tauri.localhost.evil.test/", false, false),
+            ("https://tauri.localhost/", false, false),
+        ] {
+            assert_eq!(is_offline_page(&url(address), true), windows, "{address}");
+            assert_eq!(
+                is_offline_page(&url(address), false),
+                elsewhere,
+                "{address}"
+            );
         }
     }
 

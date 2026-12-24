@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "icon": ["../../web/public/icons/icon-32.png", "../../web/public/icons/icon-128.png", "../../web/public/icons/icon-512.png"]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["alm"] }
+    }
+  }
+}

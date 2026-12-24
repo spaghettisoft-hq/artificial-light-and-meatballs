@@ -1,4 +1,4 @@
-//! The few things only `AppKit` and `WebKit` can do.
+//! macOS: the few things only `AppKit` and `WebKit` can do.
 //!
 //! The one file with `unsafe`. `objc2` marks a method unsafe when its author has not proved it
 //! safe, so each use here says why it holds.
@@ -9,8 +9,8 @@
 
 use std::cell::Cell;
 use std::ffi::OsStr;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -23,15 +23,69 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_web_kit::WKWebView;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::webview::WebviewWindowBuilder;
+use tauri::{
+    AppHandle, Builder, LogicalPosition, Manager, RunEvent, TitleBarStyle, WebviewWindow, Wry,
+};
 
+use super::Question;
 use crate::memory::Memory;
-use crate::window;
+use crate::{studio, window};
 
+/// How the app names the system to the web app.
+pub(crate) const NAME: &str = "mac";
+/// What a message calls the machine.
+pub(crate) const MACHINE: &str = "this Mac";
+/// The kinds of file an update may be.
+pub(crate) const UPDATES: &[&str] = &[".app.tar.gz"];
+/// Puts the three buttons in the middle of ALM's 52 point top bar.
+const LIGHTS: LogicalPosition<f64> = LogicalPosition::new(18.0, 28.0);
 /// ALM's top bar, in the page's own pixels.
 const TOP_BAR: f64 = 52.0;
 /// Where the window's three buttons are, in points.
 const BUTTONS: (f64, f64) = (80.0, 44.0);
+
+/// macOS keeps an app to one copy and brings it its links by itself.
+pub(crate) fn plugins(builder: Builder<Wry>) -> Builder<Wry> {
+    // The page's own process died. Everything typed is on disk, so it opens where it was.
+    builder.on_web_content_process_terminate(|webview| drop(webview.reload()))
+}
+
+/// Takes an `alm://` link, and a click on the Dock.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Tauri adds events, and most are not for us"
+)]
+pub(crate) fn opened(app: &AppHandle, event: &RunEvent) {
+    match event {
+        RunEvent::Opened { urls } => {
+            if let Some(link) = urls.first() {
+                studio::open_link(app, link);
+            }
+        }
+        RunEvent::Reopen { .. } => {
+            if let Some(window) = window::main(app) {
+                drop(window.show());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What Safari sends.
+pub(crate) fn browser() -> String {
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15".to_owned()
+}
+
+/// The page runs to the top of the window, under its three buttons.
+pub(crate) fn chrome(
+    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
+) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+    builder
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LIGHTS)
+}
 
 /// Brings the copy that is already running to the front, if there is one.
 pub(crate) fn focus_running_copy(identifier: &str) -> bool {
@@ -179,32 +233,6 @@ fn double_click(window: &NSWindow) {
     }
 }
 
-/// One short question on a sheet, with the answer that does something first.
-#[derive(Debug, Clone)]
-pub(crate) struct Question {
-    pub(crate) title: String,
-    pub(crate) detail: String,
-    pub(crate) buttons: Vec<&'static str>,
-    /// Return presses the first button. Not for a question that arrives by itself, because
-    /// the director may be typing.
-    pub(crate) return_answers: bool,
-}
-
-impl Question {
-    pub(crate) fn note(title: &str, detail: &str) -> Self {
-        Self {
-            title: title.to_owned(),
-            detail: detail.to_owned(),
-            buttons: vec!["OK"],
-            return_answers: true,
-        }
-    }
-}
-
-pub(crate) fn tell(app: &AppHandle, note: Question) {
-    ask(app, note, |_| ());
-}
-
 /// Asks on the window, and gives `answered` the number of the button.
 pub(crate) fn ask(
     app: &AppHandle,
@@ -257,4 +285,30 @@ fn run_open(arguments: &[&OsStr]) {
             drop(child.wait());
         }));
     }
+}
+
+/// Opens this app again once it is gone. `open` run by the app itself would only bring this copy
+/// forward.
+pub(crate) fn reopen(_app: &AppHandle) -> Option<Command> {
+    // For a moment after it is gone, macOS still answers that it is closing. Hence the tries.
+    let script = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.05; done
+        for _ in $(seq 100); do /usr/bin/open "$1" 2>/dev/null && exit; sleep 0.1; done"#;
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", script, &std::process::id().to_string()])
+        .arg(bundle()?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Some(command)
+}
+
+/// `/Applications/Artificial Light and Meatballs.app`
+fn bundle() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    program
+        .ancestors()
+        .nth(3)
+        .filter(|path| path.extension().is_some_and(|kind| kind == "app"))
+        .map(Path::to_owned)
 }
