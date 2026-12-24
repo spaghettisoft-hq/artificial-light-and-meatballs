@@ -1,8 +1,5 @@
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-
-/** Only what a tool needs to find itself, its sign-in and its files. A metered API key never gets through. */
-const PASSED_ON = ["HOME", "CLAUDE_CONFIG_DIR", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "LC_ALL", "TERM"];
+import { killTree, passedOn, spawnSafe } from "../../../../engines/process.ts";
 
 export type Child = {
   /** Every line of output that is JSON. */
@@ -16,26 +13,16 @@ export type Child = {
 type Start = { command: string; args: readonly string[]; folder: string; env?: Record<string, string>; signal: AbortSignal };
 
 /**
- * Starts a tool in its own process group, so stopping it stops whatever it started too. Hold it with
- * `await using`: however a run ends, the tool is gone before anything else happens.
+ * Starts a tool so that stopping it stops whatever it started too. Hold it with `await using`: however
+ * a run ends, the tool is gone before anything else happens. A metered API key never gets through.
  */
 export function startChild({ command, args, folder, env = {}, signal }: Start): Child {
   signal.throwIfAborted();
-  const kept = Object.fromEntries(PASSED_ON.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
-  const child = spawn(command, args, { cwd: folder, env: { ...kept, ...env }, stdio: ["pipe", "pipe", "pipe"], detached: true });
-  const kill = (how: NodeJS.Signals): void => {
-    try {
-      if (child.pid) process.kill(-child.pid, how);
-    } catch {
-      // The whole group has already gone.
-    }
-  };
-  let last: NodeJS.Timeout | undefined;
+  const child = spawnSafe({ command, args, group: true, cwd: folder, env: { ...passedOn(), ...env }, stdio: ["pipe", "pipe", "pipe"] });
+  let killing: Promise<void> | undefined;
   let isGone = false;
   const stop = (): void => {
-    if (isGone) return;
-    kill("SIGTERM");
-    last ??= setTimeout(() => kill("SIGKILL"), 2_000);
+    if (!isGone) killing ??= killTree(child);
   };
   signal.addEventListener("abort", stop, { once: true });
 
@@ -46,23 +33,25 @@ export function startChild({ command, args, folder, env = {}, signal }: Start): 
   child.stderr.on("data", (chunk: Buffer) => hear(chunk.toString()));
   // A tool that stops early closes its input. Its exit code says why.
   child.stdin.on("error", () => undefined);
+  const lines = createInterface({ input: child.stdout });
   const closed = new Promise<{ code: number | null; said: string }>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => resolve({ code, said }));
   }).finally(() => {
     isGone = true;
-    clearTimeout(last);
+    // It doesn't notice by itself when the output was cut off.
+    lines.close();
     signal.removeEventListener("abort", stop);
   });
   closed.catch(() => undefined);
   return {
-    lines: jsonLines(createInterface({ input: child.stdout }), hear),
+    lines: jsonLines(lines, hear),
     write: (value) => void child.stdin.write(`${JSON.stringify(value)}\n`),
     endInput: () => void child.stdin.end(),
     closed,
     async [Symbol.asyncDispose]() {
       stop();
-      await closed.catch(() => undefined);
+      await Promise.all([killing, closed.catch(() => undefined)]);
     },
   };
 }

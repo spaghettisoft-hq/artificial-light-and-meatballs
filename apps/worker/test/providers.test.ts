@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ after(async () => {
   files.close();
   await rm(folder, { recursive: true, force: true });
 });
+const notOnWindows = process.platform === "win32" && "Windows can't run the scripts that stand in for the CLI.";
 const never = new AbortController().signal;
 
 const order = (prompt: string, more: Partial<Order["recipe"]> = {}, references: Order["references"] = []): Order => ({
@@ -350,9 +351,50 @@ describe("the real CLI, run for real", () => {
     await assert.rejects(submit("unknown setting"), (error) => error instanceof NotSent && /Unknown params/.test(error.message));
   });
 
+  it("knows that a CLI that never started bought nothing", { skip: notOnWindows }, async () => {
+    const plain = join(folder, "not-a-program");
+    await writeFile(plain, "just text");
+    const cases = { ENOENT: join(folder, "missing"), EACCES: plain, ENOTDIR: join(plain, "higgsfield") };
+    for (const [code, missing] of Object.entries(cases)) {
+      const cli = higgsfieldCli(missing);
+      await assert.rejects(cli(["generate", "create"]), (error) => error instanceof CliError && (error.cause as NodeJS.ErrnoException).code === code, code);
+      await assert.rejects(higgsfield({ cli }).submit(order("good", { params: {} })), (error) => error instanceof NotSent && /couldn't be started/.test(error.message), code);
+    }
+  });
+
+  it("knows nothing once the CLI did start, even when it was stopped or speaks of a missing file", { skip: notOnWindows }, async () => {
+    for (const [name, script] of Object.entries({ failed: "exit 1", killed: "kill -9 $$", missing: "echo 'Error: spawn higgsfield ENOENT' >&2; exit 127", garbled: "echo nonsense" })) {
+      const program = await standIn(name, script);
+      await assert.rejects(higgsfield({ cli: higgsfieldCli(program) }).submit(order("good", { params: {} })), (error) => error instanceof CliError, name);
+    }
+    // The same code from anything but the start proves nothing.
+    const later = new CliError("no", "", { cause: Object.assign(new Error("no"), { code: "ENOENT", syscall: "open" }) });
+    await assert.rejects(higgsfield({ cli: () => Promise.reject(later) }).submit(order("good")), (error) => error === later);
+  });
+
+  it("gets its own settings and nobody else's keys", { skip: notOnWindows }, async (test) => {
+    const seen = join(folder, "seen");
+    const program = await standIn("nosy", `env > '${seen}'; echo '{}'`);
+    const set = { OPENAI_API_KEY: "sk-made-up", ANTHROPIC_API_KEY: "sk-made-up", HIGGSFIELD_CREDENTIALS_PATH: "/made/up" };
+    const before = Object.keys(set).map((name) => [name, process.env[name]] as const);
+    test.after(() => {
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+    Object.assign(process.env, set);
+    await higgsfieldCli(program)(["account", "status"]);
+    const told = await readFile(seen, "utf8");
+    assert.doesNotMatch(told, /OPENAI_API_KEY|ANTHROPIC_API_KEY|sk-made-up/);
+    assert.match(told, /^HIGGSFIELD_CREDENTIALS_PATH=\/made\/up$/m);
+    assert.match(told, /^PATH=./m);
+    assert.match(told, /^HOME=./m);
+  });
+
   it("stops the program behind the wrapper when time is up", async (test) => {
     const ledger = join(folder, "ledger");
-    process.env.FAKE_LEDGER = ledger;
+    process.env.HIGGSFIELD_FAKE_LEDGER = ledger;
     try {
       const clock = holdTheClock(test);
       const stopped = assert.rejects(higgsfieldCli(command)(["generate", "cost", "x", "--prompt", "hangs"]));
@@ -363,10 +405,18 @@ describe("the real CLI, run for real", () => {
       // By itself it would go on for a minute.
       await until(() => !isAlive(pid), "the child to stop", 30_000);
     } finally {
-      delete process.env.FAKE_LEDGER;
+      delete process.env.HIGGSFIELD_FAKE_LEDGER;
     }
   });
 });
+
+/** A program that does this one thing instead of the CLI's work. */
+async function standIn(name: string, script: string): Promise<string> {
+  const path = join(folder, name);
+  await writeFile(path, `#!/bin/sh\n${script}\n`);
+  await chmod(path, 0o755);
+  return path;
+}
 
 function isAlive(pid: number): boolean {
   try {

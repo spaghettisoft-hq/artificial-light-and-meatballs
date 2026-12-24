@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Caption, Film, Segment, Span } from "../../apps/web/src/film/index.ts";
 import { FileCache, keyOf } from "../cache.ts";
 import { type PictureFacts, probe } from "../media/probe.ts";
 import { countFrames } from "../media/proxy.ts";
+import { rmWithRetry } from "../process.ts";
 import { ffmpeg, run, tool } from "../tool.ts";
 import { bytesOf, setLoudness } from "./loudness.ts";
 import { audibleClips, mixFilm, SAMPLE_RATE } from "./mix.ts";
@@ -81,7 +82,7 @@ export async function renderFilm(request: RenderRequest, target: string, tools: 
     if (frames !== film.frames) throw new Error(`The film came out ${frames} frames long instead of ${film.frames}.`);
     return { frames, sections };
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await rmWithRetry(folder, { recursive: true });
   }
 }
 

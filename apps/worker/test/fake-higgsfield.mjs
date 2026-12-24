@@ -12,7 +12,7 @@ const end = (code, out, error) => {
   process.exitCode = code;
 };
 /** Every call that would have cost money, for a test to count. */
-if (args[1] === "create" && process.env.FAKE_LEDGER) appendFileSync(process.env.FAKE_LEDGER, `${prompt}\n`);
+if (args[1] === "create" && process.env.HIGGSFIELD_FAKE_LEDGER) appendFileSync(process.env.HIGGSFIELD_FAKE_LEDGER, `${prompt}\n`);
 
 if (prompt === "id then error") end(3, `["${ID}"]\n`, "Failed to read the result");
 else if (prompt === "id in broken json") end(1, `{"id": "${ID}", "sta`, "unexpected EOF");
@@ -26,5 +26,5 @@ else if (prompt === "unknown setting") end(4, "", "Unknown params: bogus");
 else if (prompt === "hangs") {
   // As npm's wrapper does: the real program is a child that holds the output open.
   const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "inherit" });
-  if (process.env.FAKE_LEDGER) appendFileSync(process.env.FAKE_LEDGER, `pid ${child.pid}\n`);
+  if (process.env.HIGGSFIELD_FAKE_LEDGER) appendFileSync(process.env.HIGGSFIELD_FAKE_LEDGER, `pid ${child.pid}\n`);
 } else end(0, `["${ID}"]\n`);

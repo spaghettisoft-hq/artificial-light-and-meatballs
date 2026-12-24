@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
+import { isInstalled, KOKORO } from "../../../../engines/voice/model.ts";
 import { toWav } from "../../../../engines/voice/sound.ts";
 import { findVoice } from "../../../../engines/voice/voices.ts";
 import { spokenWords } from "../../../../engines/voice/words.ts";
@@ -26,7 +27,10 @@ export const voice = defineJob({
     voice: z.object({ engine: z.string(), voiceId: z.string(), speed: z._default(z.number(), 1) }),
   }),
   result: z.object({ assetId: z.optional(z.string()), skipped: z.optional(z.string()) }),
-  warm: ({ speaker }) => speaker.warm(),
+  // Loading a model that isn't here would download it, and nobody has asked for a voice yet.
+  warm: async ({ speaker }, stopping) => {
+    if ((await isInstalled(KOKORO)) && !stopping.aborted) await speaker.warm();
+  },
   async run(ctx, { beatId, text, voice: wanted }) {
     const { library, projectId, writes, signal } = ctx;
     if (wanted.engine !== "scratch") throw new JobError("Only scratch voices are free. A paid voice needs an approval.");

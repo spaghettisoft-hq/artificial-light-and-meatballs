@@ -14,15 +14,20 @@ There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it rea
 | --- | --- |
 | `ALM_API` | The API. |
 | `ALM_WORKER_NAME` | How its changes are signed. The machine's name by default. |
-| `ALM_WORK_DIR` | Cache and files in progress, `~/.local/share/spaghettisoft/alm/work` by default. |
+| `ALM_WORK_DIR` | Cache and files in progress. `work` in ALM's folder by default. |
 | `ALM_CONCURRENCY` | Slots by job type, such as `derive=2,voice=1`. 0 turns a type off. |
 | `ALM_CACHE_GB` | Most disk the cache keeps, 30 by default. |
 | `ALM_DRAIN_SECONDS` | How long running jobs get after SIGTERM, 120 by default. |
 | `ALM_HIGGSFIELD` | The Higgsfield CLI, signed in as the director. `higgsfield` on the `PATH` by default. |
 | `ALM_CONFIRMED_PROVIDERS` | Providers whose terms the director said allow a commercial, with commas. None by default. `codex` stands for the free drawings. A paid clip that starts from one is no freer than the drawing. |
 | `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
-| `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. The `PATH` by default. |
-| `ALM_MODEL_DIR` | The voice model, `~/.local/share/spaghettisoft/alm/models` by default. |
+| `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. `ALM_TOOLS_DIR` by default, and then the `PATH`. |
+| `ALM_TOOLS_DIR` | Programs ALM downloads. `tools` in ALM's folder by default. |
+| `ALM_MODEL_DIR` | The voice models. `models` in ALM's folder by default. A Mac that has them only in `~/.local/share/spaghettisoft/alm/models`, where they were before, uses those. |
+
+ALM's folder is `%LOCALAPPDATA%\spaghettisoft\alm` on Windows, `~/Library/Application Support/spaghettisoft/alm` on a Mac, and `$XDG_DATA_HOME/spaghettisoft/alm` (`~/.local/share/spaghettisoft/alm`) on Linux. `engines/paths.ts` knows them all.
+
+The voice models are a gigabyte. Starting the worker never downloads them: `node engines/voice/install.ts` does, or the first job that needs one.
 
 ## Add a job type
 
@@ -38,7 +43,7 @@ Write one file in `src/jobs` that exports `defineJob({ type, slots, input, resul
 `src/providers` holds everybody who can be paid. `provider.ts` is the one interface: quote, submit, poll, fetch, cancel. `jobs/quote.ts` and `jobs/generate.ts` know nothing about any of them. `test/providers.test.ts` makes every adapter keep the same promises.
 
 - **`NotSent` means the provider certainly has nothing.** Any other error from `submit` may have cost credits, so the job turns `unknown` and waits for the director. Never catch one and try again.
-- **No exit code proves that.** Higgsfield's CLI can take a job, print its id and then fail. ALM follows an id wherever it finds exactly one. Only the sentences in `NOTHING_BOUGHT` count as a no.
+- **No exit code proves that.** Higgsfield's CLI can take a job, print its id and then fail. ALM follows an id wherever it finds exactly one. Only the sentences in `NOTHING_BOUGHT` count as a no. So does a CLI that never started, because it is missing or may not be run.
 - A recipe's `params` holds the model's own settings by its own names, such as `duration` or `resolution`. `params.roles` says what each reference is for, by asset id: `{ "<assetId>": "start_image" }`. Only settings and values in `models/catalogue.json` go out, because the CLI uploads any file whose path it is given.
 - Pictures and clips go out as their small copy, never the original. That is enough for a frame, and it doesn't carry a photo's location.
 - **Charges.** Higgsfield's transactions don't name the job. `charge.ts` pairs every job of a model with every charge near it, and believes the result only when there is one way to do it. Anything else is `unknown`. So jobs go out one after another with six seconds between them, and each charge, which comes within a second or so, can only be for one of them. Up to three are then in the works together. Other work on the same account at the same moment costs certainty.

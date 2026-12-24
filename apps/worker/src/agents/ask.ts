@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
+import { CommandTooLong } from "../../../../engines/process.ts";
 import { detail, log } from "../log.ts";
 import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
@@ -94,6 +95,7 @@ async function runOnce(ask: Ask, { folder: parent, signal, minutes }: Limits): P
 
 function asAgentError(error: unknown, vendor: Vendor): AgentError {
   if (error instanceof AgentError) return error;
+  if (error instanceof CommandTooLong) return new AgentError("broken", error.message, { cause: error });
   if (error instanceof Error && "code" in error && error.code === "ENOENT") {
     return new AgentError("signIn", `${TOOL_NAMES[vendor]} isn't installed on the worker's Mac.`, { cause: error });
   }

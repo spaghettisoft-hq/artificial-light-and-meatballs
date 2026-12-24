@@ -27,7 +27,7 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
   /** Loads the model ahead of the first question. */
   warm(): Promise<void> {
     if (this.child && this.ready) return this.ready;
-    const child = fork(fileURLToPath(this.program), [], { serialization: "advanced", execArgv: [] });
+    const child = fork(fileURLToPath(this.program), [], { serialization: "advanced", execArgv: [], windowsHide: true });
     const waiting = new Map<number, Waiting<Reply>>();
     this.child = child;
     this.waiting = waiting;

@@ -1,6 +1,6 @@
 import { availableParallelism, homedir, hostname } from "node:os";
-import { join } from "node:path";
 import * as z from "zod/mini";
+import { appPaths } from "../../../engines/paths.ts";
 
 export type Config = {
   /** `ALM_API`: where the API is, such as `http://127.0.0.1:4300`. */
@@ -29,7 +29,7 @@ const number = (fallback: number) =>
 const environment = z.object({
   ALM_API: z._default(z.url(), "http://127.0.0.1:4300"),
   ALM_WORKER_NAME: z._default(z.string().check(z.minLength(1)), hostname().split(".")[0] ?? "worker"),
-  ALM_WORK_DIR: z._default(z.string().check(z.minLength(1)), join(homedir(), ".local/share/spaghettisoft/alm/work")),
+  ALM_WORK_DIR: z.optional(z.string().check(z.minLength(1))),
   ALM_CONCURRENCY: z._default(z.string().check(z.regex(/^$|^[a-z]+=\d+(,[a-z]+=\d+)*$/)), ""),
   ALM_CACHE_GB: number(30),
   ALM_DRAIN_SECONDS: number(120),
@@ -49,7 +49,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
   return {
     api: values.ALM_API.replace(/\/+$/, ""),
     name: values.ALM_WORKER_NAME,
-    workDir: values.ALM_WORK_DIR,
+    workDir: appPaths({ env, platform: process.platform, home: homedir() }).work,
     slots: new Map(slots.map(([type = "", count]) => [type, Number(count)])),
     cacheBytes: values.ALM_CACHE_GB * 1e9,
     drainMs: values.ALM_DRAIN_SECONDS * 1000,
