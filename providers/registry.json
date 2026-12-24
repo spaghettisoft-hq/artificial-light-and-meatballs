@@ -159,7 +159,67 @@
       "locality": "outside",
       "billing": { "kind": "quoted", "unit": "usd" },
       "limits": { "concurrent": 2 },
-      "http": { "baseUrl": "https://queue.fal.run" },
+      "http": {
+        "baseUrl": "https://queue.fal.run",
+        "dialect": {
+          "platformUrl": "https://api.fal.ai/v1",
+          "endpoints": {
+            "google/nano-banana-3": {
+              "settings": {
+                "resolution": { "options": ["1K", "2K", "4K", "8K"], "usual": "1K" },
+                "aspect_ratio": { "options": ["auto", "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "4:1", "1:4", "8:1", "1:8"], "usual": "auto" },
+                "output_format": { "options": ["png", "jpeg", "webp"], "usual": "png" },
+                "background": { "options": ["auto", "transparent", "opaque"], "usual": "auto" },
+                "thinking_level": { "options": ["minimal", "medium", "high"], "usual": "medium" }
+              },
+              "fixed": { "num_images": 1, "limit_generations": true, "enable_web_search": false, "enable_image_search": false },
+              "files": {},
+              "price": {
+                "per": "token",
+                "inputPerMillion": 1.764,
+                "textPerMillion": 8.823,
+                "imagePerMillion": 35.294,
+                "imageTokens": { "1K": 1120, "2K": 1680, "4K": 3780, "8K": 11340 },
+                "thoughtTokens": 4096,
+                "fileTokens": 1120
+              }
+            },
+            "google/nano-banana-3/edit": {
+              "settings": {
+                "resolution": { "options": ["1K", "2K", "4K", "8K"], "usual": "1K" },
+                "aspect_ratio": { "options": ["auto", "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "4:1", "1:4", "8:1", "1:8"], "usual": "auto" },
+                "output_format": { "options": ["png", "jpeg", "webp"], "usual": "png" },
+                "background": { "options": ["auto", "transparent", "opaque"], "usual": "auto" },
+                "thinking_level": { "options": ["minimal", "medium", "high"], "usual": "medium" }
+              },
+              "fixed": { "num_images": 1, "limit_generations": true, "enable_web_search": false, "enable_image_search": false },
+              "files": { "image_urls": { "most": 10, "isNeeded": true, "isList": true } },
+              "price": {
+                "per": "token",
+                "inputPerMillion": 1.764,
+                "textPerMillion": 8.823,
+                "imagePerMillion": 35.294,
+                "imageTokens": { "1K": 1120, "2K": 1680, "4K": 3780, "8K": 11340 },
+                "thoughtTokens": 4096,
+                "fileTokens": 1120
+              }
+            },
+            "kling/v4/image-to-video": {
+              "settings": {
+                "duration": { "from": 3, "to": 30, "usual": 5 },
+                "resolution": { "options": ["720p", "1080p", "4k"], "usual": "1080p" },
+                "hdr": { "usual": false }
+              },
+              "files": { "start_image_url": { "most": 1, "isNeeded": true }, "end_image_url": { "most": 1 } },
+              "price": {
+                "per": "second",
+                "rates": { "720p": 0.157, "1080p": 0.235, "4k": 0.549 },
+                "hdrRates": { "1080p": 0.047, "4k": 0.078 }
+              }
+            }
+          }
+        }
+      },
       "models": { "draw": "google/nano-banana-3", "video": "kling/v4/image-to-video" },
       "enabledByDefault": false
     },

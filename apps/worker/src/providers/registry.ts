@@ -33,10 +33,13 @@ export const isLocalProvider = (id: string): boolean => getProvider(id)?.localit
 export type AdapterLoader = () => Promise<{ default: MakeAdapter }>;
 
 /**
- * The adapters that are there, by the name entries use. Each line spells its import out, as in
- * `["fal", () => import("./adapters/fal.ts")]`, because a bundler only takes along what it can read here.
+ * The adapters that are there, by the name entries use. Each line spells its import out, because a bundler only
+ * takes along what it can read here.
  */
-const ADAPTERS: ReadonlyMap<string, AdapterLoader> = new Map<string, AdapterLoader>([]);
+const ADAPTERS: ReadonlyMap<string, AdapterLoader> = new Map<string, AdapterLoader>([
+  ["fal", () => import("./adapters/fal.ts")],
+  ["elevenlabs", () => import("./adapters/elevenlabs.ts")],
+]);
 
 /** Loads the entry's adapter. Only what is in the map can be loaded, whatever the entry says. */
 export async function loadAdapter(entry: ProviderEntry, access: Access, adapters: ReadonlyMap<string, AdapterLoader> = ADAPTERS): Promise<Adapter> {
