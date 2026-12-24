@@ -1,5 +1,5 @@
 import "./splicey.css";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Mascot, type SpliceyMood as Mood } from "../art";
 import { useCardNote } from "../cards/keep";
@@ -7,6 +7,8 @@ import { Ink } from "../cards/Ink";
 import type { Mark } from "../cards/note";
 import { UNITS } from "../cards/stroke";
 import { isGoing, useWork } from "../crew/jobs";
+import { hasCards } from "../genui/Card";
+import { ReviewProvider } from "../genui/Review";
 import { type Talking, useTalking } from "../memo";
 import { prefersReducedMotion } from "../motion";
 import { useCommands } from "../shell/commands";
@@ -33,7 +35,9 @@ export default function OnCall({ store }: { store: Store }) {
       next.close();
     };
   }, [store]);
-  return caller ? <OnScreen caller={caller} /> : null;
+  // On a phone he would stand on the buttons of the question.
+  const goHome = useCallback(() => caller?.leave(), [caller]);
+  return caller ? <ReviewProvider onAsk={goHome}><OnScreen caller={caller} /></ReviewProvider> : null;
 }
 
 function OnScreen({ caller }: { caller: Caller }) {
@@ -92,7 +96,7 @@ function Up({ caller }: { caller: Caller }) {
   const [lit, setLit] = useState<readonly Box[]>([]);
   const corner = useCorner(self, host, marks, lit, size, now.isPen, now.isPen && !now.staysUp);
   useLook(self, host, now.isPen);
-  useGoingHome(caller, root, isOver && talking.phase === "off", (answer?.offers.length ?? 0) > 0);
+  useGoingHome(caller, root, isOver && talking.phase === "off", answer !== undefined && (answer.offers.length > 0 || hasCards(answer.reply)));
 
   useOnTop(root, host);
   // A room that covers the window makes everything else untouchable, and he is over that too.

@@ -4,6 +4,7 @@ import { sentencesOf } from "../cards/note";
 import { PictureRow } from "../cards/PictureRow";
 import "../crew/doing.css";
 import { isGoing, type Work } from "../crew/jobs";
+import { isShowing, Reply } from "../genui/Card";
 import { posterOf } from "../media";
 import { canTalk, leaveWordsOut, TalkButton, TalkNote, talkingPrompt, type Talking } from "../memo";
 import type { Offer, SpliceyAnswer } from "../protocol/splicey";
@@ -45,7 +46,7 @@ export function Bubble({ caller, now, talking, work, answer }: BubbleProps) {
         {turn && !isNew && !word && (
           <>
             {(!work || isGoing(work)) && <Saying turn={turn} work={work} />}
-            {answer && <p>{answer.reply}</p>}
+            {answer && <Reply text={answer.reply} />}
             {work?.status === "failed" && <p>{work.error ?? "That didn’t work. Say it again?"}</p>}
             {work?.status === "cancelled" && <p>I stopped. What I did until then stays.</p>}
           </>
@@ -91,10 +92,11 @@ function Saying({ turn, work }: { turn: Turn; work: Work | undefined }) {
   const store = useStore();
   const { reply = "", doing } = useSyncExternalStore(store.said.subscribe, () => store.said.in(turn.jobId)) ?? {};
   const waits = work?.status === "waiting" ? "Waiting for the studio" : (doing ?? work?.progress?.message ?? "Let me look");
+  const isSeen = isShowing(reply);
   return (
     <>
-      {reply && <p>{reply}</p>}
-      {(!reply || doing) && <p className="splicey-doing">{waits}<span className="caret" aria-hidden="true" /></p>}
+      {isSeen && <Reply text={reply} isOver={false} />}
+      {(!isSeen || doing) && <p className="splicey-doing">{waits}<span className="caret" aria-hidden="true" /></p>}
     </>
   );
 }

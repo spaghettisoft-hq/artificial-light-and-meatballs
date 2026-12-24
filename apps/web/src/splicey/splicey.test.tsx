@@ -22,6 +22,8 @@ let hear: ((samples: Int16Array<ArrayBuffer>) => void) | undefined;
 const closing: (() => void)[] = [];
 
 beforeEach(async () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
   localStorage.clear();
   ({ store, studio } = await openFilm([{ id: "s1", title: "The kitchen" }]));
@@ -502,4 +504,99 @@ it("has the key over pictures to choose from, unless something is begun in their
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Stop listening" })).toHaveLength(1));
   expect(him()).toBeNull();
   up();
+});
+
+const asCard = (type: string, props: object) => `{"op":"add","path":"/root","value":"a"}\n${JSON.stringify({ op: "add", path: "/elements/a", value: { type, props, children: [] } })}`;
+async function ask(words: string): Promise<EntityOf<"job">> {
+  const before = jobs("crew").length;
+  await userEvent.type(field(), `${words}{Enter}`);
+  await waitFor(() => expect(jobs("crew")).toHaveLength(before + 1));
+  return jobs("crew").at(-1)!;
+}
+
+it("puts a card between his words, and shows nothing of it before it is whole", async () => {
+  await show();
+  await userEvent.click(screen.getByRole("button", { name: "Call Splicey" }));
+  const job = await ask("What else could she say?");
+  const reply = `Try this.\n${asCard("PitchDiff", { sceneId: "s1", before: "My pot.", after: "Our pot." })}\nIt’s kinder.`;
+  const says = () => him()!.querySelector(".splicey-says")!;
+  for (const end of [reply.indexOf("{") + 9, reply.indexOf("My pot"), reply.lastIndexOf("}")]) {
+    act(() => store.said.hear({ jobId: job.id, reply: reply.slice(0, end) }));
+    expect(says().textContent).toBe("Try this.");
+  }
+  act(() => store.said.hear({ jobId: job.id, reply }));
+  expect(within(him()!).getByRole("region", { name: "Suggested words" })).toBeTruthy();
+  await finish(job, { reply, offers: [{ label: "Take it" }], about: [], changeIds: [] });
+  await screen.findByRole("button", { name: "Take it" });
+  expect([...says().children].map((each) => each.tagName)).toEqual(["P", "SECTION", "P"]);
+  expect(says().textContent).not.toMatch(/[{}]/);
+  await userEvent.click(screen.getByRole("button", { name: "Go to the scene" }));
+  expect(him()).not.toBeNull();
+});
+
+it("still says what he is at while all he has is half a card", async () => {
+  await show();
+  await userEvent.click(screen.getByRole("button", { name: "Call Splicey" }));
+  const job = await ask("Who is she?");
+  act(() => store.said.hear({ jobId: job.id, reply: '{"op":"add","path":"/ro' }));
+  expect(screen.getByText("Let me look")).toBeTruthy();
+});
+
+it("opens the question about money outside of himself, and buys nothing", async () => {
+  const recipe = { provider: "higgsfield", model: "kling4_0", prompt: "", params: {}, referenceAssetIds: [] };
+  const spends = [vi.spyOn(store.api, "askApproval"), vi.spyOn(store.api, "decideApproval"), vi.spyOn(store.api, "addToApproval")];
+  const again = vi.spyOn(store.api, "quote").mockResolvedValue([]);
+  await studio.write({ label: "Seed", ops: [
+    { op: "create", kind: "shot", id: "pot", projectId: PROJECT, data: { sceneId: "s1", order: "a0", beatIds: [], title: "", camera: "", prompt: "", characterIds: [], params: {}, frames: 48 } },
+    { op: "create", kind: "job", id: "q", projectId: PROJECT, data: { type: "quote", input: { items: [{ shotId: "pot", recipe }] }, status: "succeeded", attempt: 1, result: { centicredits: [3100] } } },
+  ] });
+  await show();
+  await userEvent.click(screen.getByRole("button", { name: "Call Splicey" }));
+  await finish(await ask("What does it cost?"), { reply: `Here.\n${asCard("CostQuote", { quoteId: "q" })}`, offers: [], about: [], changeIds: [] });
+  expect(await screen.findByText("31 credits")).toBeTruthy();
+  // jsdom calls no dialog modal.
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":modal" ? this instanceof HTMLDialogElement && this.open : matches.call(this, selector);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Review and approve" }));
+  const dialog = await screen.findByRole("dialog", { name: "Shoot 1 shot" });
+  expect(dialog.closest(".splicey")).toBeNull();
+  // He goes home, so he isn’t in front of it, and it stays.
+  await waitFor(() => expect(him()).toBeNull());
+  await waitFor(() => expect(dialog.contains(screen.getByRole("button", { name: "Call Splicey" }))).toBe(true));
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(again).toHaveBeenCalledOnce());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(dialog.isConnected).toBe(true);
+  for (const spend of spends) expect(spend).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
+it("counts a price as told only when he said it in words", async () => {
+  vi.spyOn(store.api, "takeAsk").mockResolvedValue();
+  const answered = vi.spyOn(store.api, "answerAsk").mockResolvedValue();
+  const bought = vi.fn();
+  // It is not on the screen when the director speaks, so all that is known of the price is what he said.
+  await show(<button type="button" data-press="Shoots it" data-cost="3100" onClick={bought}>Shoot</button>);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 50));
+  const button = screen.getByRole("button", { name: "Shoot" });
+  await userEvent.click(screen.getByRole("button", { name: "Call Splicey" }));
+  const press = async (reply: string, id: string) => {
+    await finish(await ask("What does it cost?"), { reply, offers: [], about: [], changeIds: [] });
+    await waitFor(() => expect(him()!.querySelector(".splicey-says")!.textContent).not.toBe(""));
+    button.hidden = true;
+    const job = await ask("Yes.");
+    button.hidden = false;
+    act(() => store.asks.hear({ id, jobId: job.id, page: PAGE, ask: { do: "press", name: "shoot", centicredits: 3100 } }));
+    await waitFor(() => expect(answered).toHaveBeenCalledWith(id, expect.anything()));
+    const { answer } = answered.mock.lastCall![1];
+    await finish(job, { reply: "Well.", offers: [], about: [], changeIds: [] });
+    return answer;
+  };
+  expect(await press(`Here.\n${asCard("CostQuote", { quoteId: "gone", summary: "31 credits" })}`, "a1")).toMatchObject({ isDone: false, says: expect.stringContaining("hadn’t heard of 31 credits") });
+  expect(bought).not.toHaveBeenCalled();
+  expect(await press("It costs 31 credits.", "a2")).toMatchObject({ isDone: true });
+  expect(bought).toHaveBeenCalledOnce();
+  vi.restoreAllMocks();
 });

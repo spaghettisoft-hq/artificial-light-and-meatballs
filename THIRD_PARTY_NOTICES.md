@@ -11,6 +11,7 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 | What | License | What it asks of a release |
 | --- | --- | --- |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft, prebuilt in `onnxruntime-node` | MIT | Ship its `LICENSE` and `ThirdPartyNotices.txt`, which covers the libraries inside it. The npm package has neither, so take them from its repository at the same version. |
+| [json-render](https://github.com/vercel-labs/json-render), as `@json-render/core` and `@json-render/react` | Apache-2.0 | Keep its license. The web build has it inside. |
 | [SQLite](https://sqlite.org), compiled into the server from the copy in [`libsqlite3-sys`](https://github.com/rusqlite/rusqlite) | SQLite is in the [public domain](https://sqlite.org/copyright.html). `libsqlite3-sys` is MIT | Nothing for SQLite. Keep the notice of `libsqlite3-sys`. |
 | Hubot Sans, Mona Sans, JetBrains Mono and Bebas Neue, from [Fontsource](https://fontsource.org) | OFL-1.1 | The web build ships the font files. The license texts are in `apps/web/public/licenses` and go with them. |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) Regular 2.304, unchanged, in `engines/fonts` | OFL-1.1 | Copyright 2020 The JetBrains Mono Project Authors. The worker writes the numbers on contact sheets with it, and FFmpeg can't read the web build's compressed copy. Ship `JetBrainsMono-OFL.txt` with it. |
