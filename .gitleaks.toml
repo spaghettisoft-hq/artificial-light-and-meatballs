@@ -9,7 +9,7 @@ regexTarget = "secret"
 regexes = ['''^shift\+arrow(left|right)$''']
 
 [[allowlists]]
-description = "Public SHA-256 checksums of the Kokoro voice model's files, pinned in engines/voice/model.ts"
+description = "Public SHA-256 checksums of the Kokoro voice model's files, pinned in engines/tools/catalog.json"
 regexTarget = "secret"
 regexes = [
 	'''^77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34$''',

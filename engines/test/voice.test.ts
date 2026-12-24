@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { KOKORO, modelFolder } from "../voice/model.ts";
-import { cleanUp } from "../voice/sound.ts";
+import { runProgram } from "../tools/program.ts";
+import { TooLong, voiceFor } from "../voice/adapter.ts";
+import { kokoroTokens, kokoroVoice } from "../voice/kokoro.ts";
+import { kokoroPhonemes, prepare } from "../voice/kokoro-words.ts";
+import { Listener } from "../voice/listener.ts";
+import { chosenEar, chosenVoice } from "../voice/model.ts";
+import { macVoices, windowsVoice } from "../voice/os-voice.ts";
+import { Phonemizer } from "../voice/phonemes.ts";
+import { piperIds } from "../voice/piper.ts";
+import { cleanUp, fromWav, type Sound, toWav } from "../voice/sound.ts";
 import { Speaker } from "../voice/speaker.ts";
 import { SCRATCH_VOICES } from "../voice/voices.ts";
-import { halve, sentences, spokenWords } from "../voice/words.ts";
+import { halve, onlyWords, sentences, spokenWords } from "../voice/words.ts";
+import { scratch } from "./helpers.ts";
+
+/** Whether the real models are on this machine. */
+const ready = { voice: (await chosenVoice()).state === "ready", ear: (await chosenEar()).state === "ready" };
 
 describe("scratch voices", () => {
   it("skip stage directions and keep every word of a long line", () => {
@@ -47,8 +59,18 @@ describe("scratch voices", () => {
     assert((await speaker.speak({ text: "Fine.", voice: "af_heart", speed: 1 })).samples.length > 0);
   });
 
-  const here = existsSync(join(modelFolder(), KOKORO.name, "onnx/model.onnx"));
-  it("speak with a warm model, and come back after a crash", { skip: !here && "The voice model isn't on this machine." }, async (test) => {
+  it("changes over to another model from the next line on", async () => {
+    let model = "one";
+    const speaker = new Speaker(new URL("./fake-voice.ts", import.meta.url), async () => ({ state: "ready", plan: { model }, entry: { outputRights: model === "one" ? "cleared" : "temp" } }));
+    after(() => speaker.close());
+    const say = () => speaker.speak({ text: "Fine.", voice: "af_heart", speed: 1 });
+    assert.equal((await say()).outputRights, "cleared");
+    model = "two";
+    const { samples, outputRights } = await say();
+    assert(samples.length > 0 && outputRights === "temp");
+  });
+
+  it("speak with a warm model, and come back after a crash", { skip: !ready.voice && "The voice model isn't on this machine." }, async (test) => {
     const speaker = new Speaker();
     after(() => speaker.close());
     const time = async (text: string, voice: string): Promise<number> => {
@@ -70,5 +92,134 @@ describe("scratch voices", () => {
     const seconds = apple.samples.length / apple.rate;
     assert(seconds > 38 * 1.5, `${seconds} seconds for 38 numbers`);
     for (const { id } of SCRATCH_VOICES) await time("Testing, one two.", id);
+  });
+
+  it("are understood by the model that listens", { skip: !(ready.voice && ready.ear) && "The voice models aren't on this machine." }, async () => {
+    const [speaker, listener] = [new Speaker(), new Listener()];
+    after(() => Promise.all([speaker.close(), listener.close()]));
+    const { samples, rate } = await speaker.speak({ text: "The cat sat on the kitchen table.", voice: "bf_emma", speed: 1 });
+    const step = rate / 16_000;
+    const heard = Int16Array.from({ length: Math.floor(samples.length / step) }, (_, n) => (samples[Math.floor(n * step)] ?? 0) * 32_767);
+    assert.match(await listener.hear(new Uint8Array(heard.buffer)), /cat sat on the kitchen table/i);
+    assert.equal(await listener.hear(new Uint8Array(32_000)), "");
+  });
+});
+
+describe("the voices of this computer", () => {
+  it("speak without a download", { skip: process.platform !== "darwin" && process.platform !== "win32" && "This system has none." }, async () => {
+    const plan = { adapter: "os-voice", folder: "", voices: {} };
+    const speaker = new Speaker(new URL("../voice/child.ts", import.meta.url), async () => ({ state: "ready", plan, entry: { outputRights: "temp" } }));
+    after(() => speaker.close());
+    // Nothing in a line is a command, for a shell or for the voice.
+    const say = async (voice: string, speed: number): Promise<number> => {
+      const { samples, rate } = await speaker.speak({ text: "It's $HOME; \"fine\" && done.", voice, speed });
+      return samples.length / rate;
+    };
+    const slow = await say("af_heart", 1);
+    assert(slow > 0.8, `${slow} seconds`);
+    assert((await say("bm_george", 1)) > 0.8);
+    assert((await say("af_heart", 2)) < slow);
+  });
+
+  it("are found by their names in any language", () => {
+    const list = "Reed (Englisch (UK)) en_GB    # Hello! My name is Reed.\nBad News            en_US    # Hello!\nGrandma (English (US)) en_US # Hi\nnonsense";
+    assert.deepEqual(macVoices(list).map(({ name }) => name), ["Reed (Englisch (UK))", "Bad News", "Grandma (English (US))"]);
+    assert.deepEqual(windowsVoice({ text: "", voice: "bm_george", speed: 1 }), { ALM_VOICE_GENDER: "Male", ALM_VOICE_CULTURE: "en-GB", ALM_VOICE_RATE: "0" });
+    assert.deepEqual([0.5, 2].map((speed) => windowsVoice({ text: "", voice: "af_heart", speed }).ALM_VOICE_RATE), ["-6", "6"]);
+  });
+
+  it("run with an environment of their own, and stop when they are told to", async () => {
+    const script = "process.stdin.on('data', (text) => process.stdout.write(process.env.ALM_VOICE_FILE + text))";
+    assert.equal((await runProgram(process.execPath, ["-e", script], { env: { ALM_VOICE_FILE: "é " }, input: "ü" })).toString(), "é ü");
+    assert.equal(process.env.ALM_VOICE_FILE, undefined);
+    await assert.rejects(runProgram(process.execPath, ["-e", "console.error('oh no'); process.exit(3)"], { input: "x".repeat(1e6) }), /stopped with 3: oh no/);
+    await assert.rejects(runProgram("/no/such/program", []), { code: "ENOENT" });
+    await assert.rejects(runProgram(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { signal: AbortSignal.timeout(100) }), { name: "TimeoutError" });
+  });
+
+  it("come as a WAV, whatever else is in it", () => {
+    const sound: Sound = { rate: 24_000, samples: Float32Array.from([0, 0.5, -0.5, 0.25]) };
+    const wav = toWav(sound);
+    const extra = Buffer.from("LIST\x03\0\0\0abc\0", "latin1");
+    for (const file of [wav, Buffer.concat([wav.subarray(0, 12), extra, wav.subarray(12)])]) {
+      const { rate, samples } = fromWav(file);
+      assert.equal(rate, 24_000);
+      assert.deepEqual([...samples].map((value) => Math.round(value * 100) / 100), [0, 0.5, -0.5, 0.25]);
+    }
+    assert.throws(() => fromWav(Buffer.from("not a wav at all, really")));
+  });
+});
+
+describe("what a model is given", () => {
+  it("is a voice of its own for each of ALM's, or the nearest", () => {
+    const voices = { af_heart: "p1", am_puck: "p2" };
+    assert.deepEqual(["af_heart", "am_puck", "bm_george", "bf_emma"].map((id) => voiceFor(voices, id)), ["p1", "p2", "p2", "p1"]);
+    assert.equal(voiceFor({}, "af_heart"), undefined);
+  });
+
+  it("is a Kokoro voice that has a file, whatever a line asks for", () => {
+    const files = new Set(["af_heart.bin", "bm_lewis.bin", "mine.bin"]);
+    assert.equal(kokoroVoice({ af_heart: "mine" }, files, "am_puck"), "mine");
+    assert.deepEqual(["bm_lewis", "am_puck", "../../escape"].map((id) => kokoroVoice({}, files, id)), ["bm_lewis", "af_heart", "af_heart"]);
+    assert.equal(kokoroVoice({ af_heart: "../../escape" }, files, "af_heart"), "af_heart");
+    assert.throws(() => kokoroVoice({}, new Set(), "af_heart"), /none of its voices/);
+  });
+
+  it("has numbers, money and titles written out for Kokoro", () => {
+    const wanted: [string, string][] = [
+      ["Dr. Marlow paid $3.50 at 4:05.", "Doctor Marlow paid 3 dollars and 50 cents at 4 oh 5."],
+      ["In 1984, or the 1990s, or 1905.", "In 19 84, or the 19 90s, or 19 oh 5."],
+      ["£1.01, $1 and $5 million", "1 pound and 1 penny, 1 dollar and 5 million dollars"],
+      ["12:00 (noon)", "12 o'clock «noon»"],
+      ["3-4 of 2,500 is 0.12", "3 to 4 of 2500 is 0 point 1 2"],
+    ];
+    for (const [text, prepared] of wanted) assert.equal(prepare(text), prepared);
+  });
+
+  it("is refused by Kokoro when it is too long, and leaves out sounds it doesn't know", () => {
+    const vocabulary = { $: 0, a: 43, " ": 16 };
+    assert.deepEqual(kokoroTokens("a?a a", vocabulary), [0, 43, 43, 16, 43, 0]);
+    assert.equal(kokoroTokens("a".repeat(510), vocabulary).length, 512);
+    assert.throws(() => kokoroTokens("a".repeat(511), vocabulary), TooLong);
+  });
+
+  it("has a pause between all sounds for Piper, and pairs where it has them", () => {
+    const map = { "^": [1], _: [0], $: [2], a: [14], ɪ: [74], c: [16], "\u0327": [140], aɪ: [161] };
+    assert.deepEqual(piperIds("aɪa?ç", map), [1, 0, 161, 0, 14, 0, 16, 0, 140, 0, 2]);
+  });
+
+  it("comes from another program that knows how words sound, with the punctuation where it was", async () => {
+    const folder = await scratch();
+    assert.throws(() => new Phonemizer(undefined), /phonemizer, and it isn't installed/);
+    assert.throws(() => new Phonemizer(folder), /phonemizer, and it isn't installed/);
+    // Stands in for eSpeak NG. It says each word backwards, and "crash" ends it.
+    await writeFile(join(folder, "phonemizer.mjs"), `import { writeSync } from "node:fs";
+    console.log("loading");
+    export async function phonemize(text, language) {
+      console.log("{ a stray line");
+      process.stdout.write("and half of one");
+      if (text === "garble") writeSync(1, "not an answer\\n");
+      if (text === "null") writeSync(1, "null\\n");
+      if (text === "crash") process.exit(3);
+      if (text === "fail") throw new Error("no such word");
+      return [language, ...text.split(" ").map((word) => [...word].reverse().join(""))];
+    }`);
+    const phonemizer = new Phonemizer(folder);
+    after(() => phonemizer.close());
+    assert.equal(await phonemizer.withMarks("one two, three… “four”", "x"), "x eno owt, x eerht… “x ruof”");
+    assert.equal(await kokoroPhonemes("bar (pin)", "af_heart", phonemizer), "en-us ɹab «en-us nip»");
+    assert.equal(await kokoroPhonemes("bar", "bf_emma", phonemizer), "en ɹab");
+    await assert.rejects(phonemizer.withMarks("fail", "x"), /no such word/);
+    await assert.rejects(phonemizer.withMarks("crash", "x"), /The phonemizer stopped/);
+    assert.equal(await phonemizer.withMarks("back", "x"), "x kcab");
+    for (const text of ["garble", "null"]) {
+      await assert.rejects(phonemizer.withMarks(text, "x"), /an answer that ALM can't read/);
+      assert.equal(await phonemizer.withMarks("back", "x"), "x kcab");
+    }
+  });
+
+  it("comes back from Whisper without what nobody said", () => {
+    assert.equal(onlyWords(" [BLANK_AUDIO]"), "");
+    assert.equal(onlyWords(" (music) Hello  there. ♪ "), "Hello there.");
   });
 });

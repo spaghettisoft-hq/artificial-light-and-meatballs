@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
 import { constants, homedir, setPriority } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { finished } from "node:stream/promises";
 import { appPaths } from "./paths.ts";
 import { findOnPath, killTree, programName, spawnSafe } from "./process.ts";
+import { ownCatalog } from "./tools/catalog.ts";
+import { findInstalledNow } from "./tools/install.ts";
 
 export type RunOptions = {
   signal?: AbortSignal | undefined;
@@ -31,14 +32,17 @@ export class CantRead extends ToolError {
   override name = "CantRead";
 }
 
-/** `ALM_FFMPEG_DIR`: the folder with FFmpeg and ffprobe. Without it they come from ALM's own tools, and then from the `PATH`. */
+/** `ALM_FFMPEG_DIR`: the folder with FFmpeg and ffprobe. Without it they come from the build ALM installed, and then from the `PATH`. */
 export function tool(name: "ffmpeg" | "ffprobe"): string {
   const { env, platform } = process;
+  const { ffmpeg: chosen, tools } = appPaths({ env, platform, home: homedir() });
+  const folder = chosen ?? (ffmpegBuild && findInstalledNow(ffmpegBuild, tools));
   // Whole, because a tool may run in another folder.
-  const own = resolve(join(appPaths({ env, platform, home: homedir() }).ffmpeg, programName(name)));
-  if (env.ALM_FFMPEG_DIR || existsSync(own)) return own;
-  return findOnPath(name) ?? name;
+  return folder ? resolve(folder, programName(name)) : (findOnPath(name) ?? name);
 }
+
+/** The catalog's FFmpeg for this system, if it has one. */
+const ffmpegBuild = ownCatalog().find(({ id }) => id === "ffmpeg");
 
 /** Runs FFmpeg and returns what it wrote to standard output. */
 export function ffmpeg(args: readonly string[], options?: RunOptions): Promise<Buffer> {

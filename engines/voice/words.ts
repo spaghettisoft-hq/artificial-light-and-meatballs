@@ -42,3 +42,6 @@ export function halve(text: string): [string, string] {
   const at = space > 0 ? space : middle;
   return [text.slice(0, at).trim(), text.slice(at).trim()];
 }
+
+/** Whisper also writes down what isn't speech, such as [BLANK_AUDIO] or (music). */
+export const onlyWords = (text: string): string => text.replace(/\[[^\]]*\]|\([^)]*\)|[♪♫]/gu, " ").replace(/\s+/gu, " ").trim();

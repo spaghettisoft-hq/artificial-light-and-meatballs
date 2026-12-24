@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
-import { isInstalled, KOKORO } from "../../../../engines/voice/model.ts";
+import { ModelMissing } from "../../../../engines/voice/model.ts";
 import { toWav } from "../../../../engines/voice/sound.ts";
 import { findVoice } from "../../../../engines/voice/voices.ts";
 import { spokenWords } from "../../../../engines/voice/words.ts";
@@ -27,10 +27,7 @@ export const voice = defineJob({
     voice: z.object({ engine: z.string(), voiceId: z.string(), speed: z._default(z.number(), 1) }),
   }),
   result: z.object({ assetId: z.optional(z.string()), skipped: z.optional(z.string()) }),
-  // Loading a model that isn't here would download it, and nobody has asked for a voice yet.
-  warm: async ({ speaker }, stopping) => {
-    if ((await isInstalled(KOKORO)) && !stopping.aborted) await speaker.warm();
-  },
+  warm: ({ speaker }, stopping) => speaker.warm(stopping),
   async run(ctx, { beatId, text, voice: wanted }) {
     const { library, projectId, writes, signal } = ctx;
     if (wanted.engine !== "scratch") throw new JobError("Only scratch voices are free. A paid voice needs an approval.");
@@ -75,15 +72,17 @@ async function say(
 ): Promise<string> {
   const { files, speaker, folder, writes, signal } = ctx;
   const speed = Math.min(2, Math.max(0.5, wanted.speed));
-  const sound = await speaker.speak({ text: words, voice: wanted.voiceId, speed }, signal);
+  const sound = await speaker.speak({ text: words, voice: wanted.voiceId, speed }, signal).catch((error: unknown) => {
+    throw error instanceof ModelMissing ? new JobError(error.message) : error;
+  });
   if (sound.samples.length === 0) throw new JobError("The voice said nothing. Try the line another way.");
   const path = join(folder, "voice.wav");
   await writeFile(path, toWav(sound));
 
   const name = `${words.slice(0, 40)}.wav`;
   const home = { workspace: project?.data.workspace ?? "studio", projectId: project?.id ?? null };
-  // Kokoro is Apache 2.0, so what it says is ours to use.
-  const assetId = await files.upload(path, { name, mime: "audio/wav", ...home, rights: "cleared", origin: "scratch" }, ctx);
+  // The model that spoke decides what its sound may be used for. The catalog in engines/tools has that for each.
+  const assetId = await files.upload(path, { name, mime: "audio/wav", ...home, rights: sound.outputRights, origin: "scratch" }, ctx);
   // Its length goes on before anything uses it, so a film is timed right from the start.
   const durationMs = Math.round((sound.samples.length * 1000) / sound.rate);
   await writes.edit("time", { kind: "asset", id: assetId, projectId: null }, "Timed a voice", () => ({ durationMs }));

@@ -74,6 +74,27 @@ export function toWav({ samples, rate }: Sound): Buffer {
   return file;
 }
 
+/** Reads a 16-bit WAV with one channel, whatever else its writer put in it. */
+export function fromWav(file: Buffer): Sound {
+  let rate = 0;
+  for (let at = 12; at + 8 <= file.length; ) {
+    const [name, size, from] = [file.toString("latin1", at, at + 4), file.readUInt32LE(at + 4), at + 8];
+    if (name === "fmt ") {
+      const [kind, channels, bits] = [file.readUInt16LE(from), file.readUInt16LE(from + 2), file.readUInt16LE(from + 14)];
+      // 0xfffe says that the details come later. With 16 bits they are the same.
+      if (![1, 0xfffe].includes(kind) || channels !== 1 || bits !== 16) throw new Error("That WAV isn't 16-bit with one channel.");
+      rate = file.readUInt32LE(from + 4);
+    }
+    if (name === "data" && rate > 0) {
+      const length = Math.floor(Math.min(size, file.length - from) / 2);
+      return { rate, samples: Float32Array.from({ length }, (_, n) => file.readInt16LE(from + n * 2) / 32_768) };
+    }
+    // A part of odd length is filled up to an even one.
+    at = from + size + (size % 2);
+  }
+  throw new Error("That isn't a WAV with sound in it.");
+}
+
 function rms(samples: Float32Array): number {
   let sum = 0;
   for (const value of samples) sum += value * value;

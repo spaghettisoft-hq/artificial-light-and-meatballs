@@ -5,12 +5,10 @@ export type Env = Readonly<Record<string, string | undefined>>;
 export type Machine = { env: Env; platform: NodeJS.Platform; home: string };
 
 export type AppPaths = {
-  /** `ALM_TOOLS_DIR`: programs ALM downloads. */
+  /** `ALM_TOOLS_DIR`: the programs and models ALM downloads, and which of them a person chose. `ALM_MODEL_DIR` is its older name. */
   tools: string;
-  /** `ALM_FFMPEG_DIR`: FFmpeg and ffprobe. With the other tools by default. */
-  ffmpeg: string;
-  /** `ALM_MODEL_DIR`: the voice models. */
-  models: string;
+  /** `ALM_FFMPEG_DIR`: FFmpeg and ffprobe. Without it, `tool()` looks for the one ALM installed. */
+  ffmpeg?: string;
   /** `ALM_DATA_DIR`: the studio's database. */
   data: string;
   /** `ALM_MEDIA_DIR`: people's files. */
@@ -44,11 +42,10 @@ export function appPaths({ env, platform, home }: Machine): AppPaths {
     };
   };
   const { root, cache, config } = folders();
-  const tools = readEnv(env, "ALM_TOOLS_DIR", platform) ?? join(root, "tools");
+  const ffmpeg = readEnv(env, "ALM_FFMPEG_DIR", platform);
   return {
-    tools,
-    ffmpeg: readEnv(env, "ALM_FFMPEG_DIR", platform) ?? tools,
-    models: readEnv(env, "ALM_MODEL_DIR", platform) ?? join(root, "models"),
+    tools: readEnv(env, "ALM_TOOLS_DIR", platform) ?? readEnv(env, "ALM_MODEL_DIR", platform) ?? join(root, "tools"),
+    ...(ffmpeg && { ffmpeg }),
     data: readEnv(env, "ALM_DATA_DIR", platform) ?? join(root, "data"),
     media: readEnv(env, "ALM_MEDIA_DIR", platform) ?? join(root, "media"),
     cache: readEnv(env, "ALM_CACHE_DIR", platform) ?? cache,
