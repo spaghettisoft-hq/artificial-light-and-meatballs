@@ -10,8 +10,10 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="ALM" />
     <script>
-      // The Mac app names itself. It has no title bar, so the page leaves room for the window's buttons.
-      if (navigator.userAgent.includes(" ALMShell/")) document.documentElement.dataset.shell = "mac";
+      // The app names itself and its system. On a Mac it has no title bar, so the page leaves room for the
+      // window's buttons. The first Mac apps gave no system.
+      const shell = / ALMShell\/\S+(?: \((mac|windows|linux)\))?/.exec(navigator.userAgent);
+      if (shell) document.documentElement.dataset.shell = shell[1] ?? "mac";
       try {
         const theme = localStorage.getItem("alm.theme");
         if (theme) document.documentElement.dataset.theme = theme;

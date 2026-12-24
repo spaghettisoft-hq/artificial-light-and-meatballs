@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "license": "MIT",
-  "description": "ALM for Mac.",
+  "description": "ALM for Mac, Windows and Linux.",
   "type": "module",
   "scripts": {
     "offline": "node scripts/offline-page.mjs",

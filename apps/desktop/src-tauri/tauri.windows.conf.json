@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/alm.ico"]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["alm"] }
+    }
+  }
+}

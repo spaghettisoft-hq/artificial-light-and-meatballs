@@ -3,7 +3,6 @@
 //! The updater checks the signature, and that the archive was signed as the version the feed
 //! names. This module keeps it to one folder on one server, and decides when to ask the director.
 
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -13,7 +12,7 @@ use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager, Url, Wry};
 use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt};
 
-use crate::mac::{self, Question};
+use crate::os::{self, Question};
 use crate::{quit, window};
 
 /// Once the page is up, and before the director is in the middle of something.
@@ -122,7 +121,7 @@ async fn look(app: &AppHandle, why: Why) {
         }
         Ok(None) if why == Why::Menu => {
             let version = app.package_info().version.to_string();
-            mac::tell(
+            os::tell(
                 app,
                 Question::note(
                     "ALM is up to date.",
@@ -131,7 +130,7 @@ async fn look(app: &AppHandle, why: Why) {
             );
         }
         Err(reason) if why == Why::Menu => {
-            mac::tell(
+            os::tell(
                 app,
                 Question::note("ALM could not check for updates.", &reason),
             );
@@ -169,7 +168,7 @@ fn offer(app: &AppHandle, update: Update, why: Why) {
         return_answers: why == Why::Menu,
     };
     let owner = app.clone();
-    mac::ask(app, question, move |button| {
+    os::ask(app, question, move |button| {
         if button == 0 {
             drop(tauri::async_runtime::spawn(async move {
                 install(&owner, update).await;
@@ -193,22 +192,32 @@ async fn install(app: &AppHandle, update: Update) {
             .max(1);
         dock(&shown, Some(have.saturating_mul(100) / whole));
     };
-    let installed = update.download_and_install(progress, || ()).await;
+    let downloaded = update.download(progress, || ()).await;
     dock(app, None);
-    match (installed, bundle()) {
-        (Ok(()), Some(bundle)) => quit::restart(app, bundle),
-        (Ok(()), None) => quit::quit(app),
-        (Err(_), _) => {
-            mac::tell(
-                app,
-                Question::note(
-                    "ALM could not install the update.",
-                    "It was damaged, did not come from the studio, or this Mac could not replace the app. You still have the version you had.",
-                ),
-            );
-            app.state::<Updates>().busy.store(false, Ordering::Release);
+    if let Ok(archive) = downloaded {
+        // The installer for Windows ends the app on the spot, so the last words go to disk before it.
+        #[cfg(windows)]
+        if !quit::put_down(app).await {
+            return;
         }
+        if update.install(archive).is_ok() {
+            quit::restart(app, os::reopen(app));
+            return;
+        }
+        #[cfg(windows)]
+        quit::come_back(app);
     }
+    os::tell(
+        app,
+        Question::note(
+            "ALM could not install the update.",
+            &format!(
+                "It was damaged, did not come from the studio, or {} could not replace the app. You still have the version you had.",
+                os::MACHINE
+            ),
+        ),
+    );
+    app.state::<Updates>().busy.store(false, Ordering::Release);
 }
 
 fn dock(app: &AppHandle, percent: Option<usize>) {
@@ -222,16 +231,6 @@ fn dock(app: &AppHandle, percent: Option<usize>) {
             progress: percent.and_then(|part| u64::try_from(part.min(100)).ok()),
         }));
     }
-}
-
-/// `/Applications/Artificial Light and Meatballs.app`
-fn bundle() -> Option<PathBuf> {
-    let program = std::env::current_exe().ok()?;
-    program
-        .ancestors()
-        .nth(3)
-        .filter(|path| path.extension().is_some_and(|kind| kind == "app"))
-        .map(Path::to_owned)
 }
 
 fn feed(app: &AppHandle) -> Option<Url> {
@@ -263,7 +262,7 @@ async fn find(updater: UpdaterBuilder, feed: Option<Url>) -> Result<Option<Updat
     Ok(Some(update))
 }
 
-/// An archive must sit in the feed's own folder.
+/// An archive must sit in the feed's own folder, and be of a kind this system installs.
 fn trusted(feed: &Url, archive: &Url) -> bool {
     let folder = feed
         .path()
@@ -278,8 +277,9 @@ fn trusted(feed: &Url, archive: &Url) -> bool {
         && archive.password().is_none()
         && archive.query().is_none()
         && archive.fragment().is_none()
-        && inside
-            .is_some_and(|name| name.ends_with(".app.tar.gz") && !name.contains(['/', '%', '\\']))
+        && inside.is_some_and(|name| {
+            os::UPDATES.iter().any(|kind| name.ends_with(kind)) && !name.contains(['/', '%', '\\'])
+        })
 }
 
 #[cfg(test)]

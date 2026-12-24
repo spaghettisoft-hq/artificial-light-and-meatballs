@@ -12,45 +12,12 @@ const UPDATE: &str = "update";
 const UPDATE_TITLE: &str = "Check for Updates…";
 
 pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let item = |id: &str, title: &str, keys: &str| {
-        MenuItem::with_id(
-            app,
-            id,
-            title,
-            true,
-            Some(keys).filter(|keys| !keys.is_empty()),
-        )
-    };
+    let item = |id: &str, title: &str, keys: &str| item(app, id, title, keys);
     let line = || Standard::separator(app);
-    let about = AboutMetadata {
-        name: Some("Artificial Light and Meatballs".to_owned()),
-        copyright: Some("Spaghettisoft, LLC".to_owned()),
-        ..AboutMetadata::default()
-    };
-    let update = item(UPDATE, UPDATE_TITLE, "")?;
-    app.state::<Updates>().set_menu_item(update.clone());
-
-    let alm: [&dyn IsMenuItem<Wry>; 10] = [
-        &Standard::about(
-            app,
-            Some("About Artificial Light and Meatballs"),
-            Some(about),
-        )?,
-        &update,
-        &line()?,
-        &Standard::services(app, None)?,
-        &line()?,
-        &Standard::hide(app, Some("Hide ALM"))?,
-        &Standard::hide_others(app, None)?,
-        &Standard::show_all(app, None)?,
-        &line()?,
-        // Ours, and not the standard one, so the last words typed reach the disk. See quit.rs.
-        &item("quit", "Quit ALM", "Cmd+Q")?,
-    ];
     let edit: [&dyn IsMenuItem<Wry>; 7] = [
         // Ours, so they undo in ALM and not only in the text field.
-        &item("undo", "Undo", "Cmd+Z")?,
-        &item("redo", "Redo", "Cmd+Shift+Z")?,
+        &item("undo", "Undo", "CmdOrCtrl+Z")?,
+        &item("redo", "Redo", "CmdOrCtrl+Shift+Z")?,
         &line()?,
         &Standard::cut(app, None)?,
         &Standard::copy(app, None)?,
@@ -58,27 +25,30 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &Standard::select_all(app, None)?,
     ];
     let view: [&dyn IsMenuItem<Wry>; 7] = [
-        &item("reload", "Reload", "Cmd+R")?,
+        &item("reload", "Reload", "CmdOrCtrl+R")?,
         &line()?,
-        &item("zoom-same", "Actual Size", "Cmd+0")?,
-        &item("zoom-in", "Zoom In", "Cmd+=")?,
-        &item("zoom-out", "Zoom Out", "Cmd+-")?,
+        &item("zoom-same", "Actual Size", "CmdOrCtrl+0")?,
+        &item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
+        &item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         &line()?,
+        #[cfg(target_os = "macos")]
         &Standard::fullscreen(app, Some("Enter Full Screen"))?,
+        #[cfg(not(target_os = "macos"))]
+        &item("full-screen", "Full Screen", "F11")?,
     ];
     let windows = window_menu(app)?;
     Menu::with_items(
         app,
         &[
-            &Submenu::with_items(app, "ALM", true, &alm)?,
+            &alm_menu(app)?,
             &Submenu::with_items(
                 app,
                 "File",
                 true,
                 &[
-                    &item("browser", "Open in Browser", "Cmd+Shift+O")?,
+                    &item("browser", "Open in Browser", "CmdOrCtrl+Shift+O")?,
                     &line()?,
-                    &item("close", "Close Window", "Cmd+W")?,
+                    &item("close", "Close Window", "CmdOrCtrl+W")?,
                 ],
             )?,
             &Submenu::with_items(app, "Edit", true, &edit)?,
@@ -88,6 +58,49 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     )
 }
 
+fn item(app: &AppHandle, id: &str, title: &str, keys: &str) -> tauri::Result<MenuItem<Wry>> {
+    let keys = Some(keys).filter(|keys| !keys.is_empty());
+    MenuItem::with_id(app, id, title, true, keys)
+}
+
+fn alm_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    let about = AboutMetadata {
+        name: Some("Artificial Light and Meatballs".to_owned()),
+        copyright: Some("Spaghettisoft, LLC".to_owned()),
+        ..AboutMetadata::default()
+    };
+    let update = item(app, UPDATE, UPDATE_TITLE, "")?;
+    app.state::<Updates>().set_menu_item(update.clone());
+
+    let about = Standard::about(
+        app,
+        Some("About Artificial Light and Meatballs"),
+        Some(about),
+    )?;
+    let line = || Standard::separator(app);
+    let alm: &[&dyn IsMenuItem<Wry>] = &[
+        &about,
+        &update,
+        &line()?,
+        #[cfg(target_os = "macos")]
+        &Standard::services(app, None)?,
+        #[cfg(target_os = "macos")]
+        &line()?,
+        #[cfg(target_os = "macos")]
+        &Standard::hide(app, Some("Hide ALM"))?,
+        #[cfg(target_os = "macos")]
+        &Standard::hide_others(app, None)?,
+        #[cfg(target_os = "macos")]
+        &Standard::show_all(app, None)?,
+        #[cfg(target_os = "macos")]
+        &line()?,
+        // Ours, and not the standard one, so the last words typed reach the disk. See quit.rs.
+        &item(app, "quit", "Quit ALM", "CmdOrCtrl+Q")?,
+    ];
+    Submenu::with_items(app, "ALM", true, alm)
+}
+
+#[cfg(target_os = "macos")]
 fn window_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     let windows = Submenu::with_items(
         app,
@@ -102,6 +115,20 @@ fn window_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     )?;
     windows.set_as_windows_menu_for_nsapp()?;
     Ok(windows)
+}
+
+/// Both are ours, because Linux has no standard ones.
+#[cfg(not(target_os = "macos"))]
+fn window_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &item(app, "minimize", "Minimize", "")?,
+            &item(app, "maximize", "Maximize", "")?,
+        ],
+    )
 }
 
 #[expect(
@@ -123,20 +150,31 @@ pub(crate) fn run(app: &AppHandle, id: &str) {
         "zoom-same" => window::zoom(app, 0),
         "zoom-in" => window::zoom(app, 1),
         "zoom-out" => window::zoom(app, -1),
+        #[cfg(not(target_os = "macos"))]
+        "full-screen" => window::toggle_full_screen(app),
+        #[cfg(not(target_os = "macos"))]
+        "minimize" => window::minimize(app),
+        #[cfg(not(target_os = "macos"))]
+        "maximize" => window::toggle_maximized(app),
         "browser" => studio::open_in_browser(app),
         _ => {}
     }
 }
 
-/// Gives the page Cmd+Z. What it does not want goes to the text field that has the caret.
+/// Gives the page its keys for undo. What it does not want goes to the text field that has the caret.
 fn press(app: &AppHandle, redo: bool) {
     let Some(window) = window::main(app) else {
         return;
     };
     let command = if redo { "redo" } else { "undo" };
+    let held = if cfg!(target_os = "macos") {
+        "metaKey"
+    } else {
+        "ctrlKey"
+    };
     drop(window.eval(format!(
         "(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', \
-         {{ key: 'z', code: 'KeyZ', metaKey: true, shiftKey: {redo}, bubbles: true, cancelable: true }})) \
+         {{ key: 'z', code: 'KeyZ', {held}: true, shiftKey: {redo}, bubbles: true, cancelable: true }})) \
          && document.execCommand('{command}');"
     )));
 }

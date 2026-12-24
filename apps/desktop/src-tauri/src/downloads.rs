@@ -1,4 +1,4 @@
-//! Files go to Downloads under their own name, and Finder shows them. A file has its real name
+//! Files go to Downloads under their own name, and the file manager shows them. A file has its real name
 //! only once all of it is there.
 
 use std::fs;
@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use tauri::webview::DownloadEvent;
 use tauri::{Manager, Url, Webview};
 
-use crate::mac::{self, Question};
+use crate::os::{self, Question};
 
 #[derive(Debug, Default)]
 pub(crate) struct Downloads(Mutex<Vec<Going>>);
@@ -18,7 +18,7 @@ struct Going {
     url: Url,
     part: PathBuf,
     done: PathBuf,
-    /// Whether it worked, once macOS has said so.
+    /// Whether it worked, once the system has said so.
     ended: Option<bool>,
 }
 
@@ -54,10 +54,10 @@ pub(crate) fn handle(webview: Webview, event: DownloadEvent<'_>) -> bool {
             let size = |part: &Path| fs::metadata(part).map_or(0, |file| file.len());
             for (each, whole) in end(&mut going, &url, success, size) {
                 if whole && fs::rename(&each.part, &each.done).is_ok() {
-                    mac::reveal(&each.done);
+                    os::reveal(&each.done);
                 } else {
                     drop(fs::remove_file(&each.part));
-                    mac::tell(webview.app_handle(), failed(&each.done));
+                    os::tell(webview.app_handle(), failed(&each.done));
                 }
             }
         }
@@ -75,7 +75,7 @@ fn part_of(done: &Path) -> PathBuf {
 /// Notes that a download of `url` ended, and returns those that can be settled, each with whether
 /// it is whole.
 ///
-/// macOS names only the address, so with two of one file on the way nobody can say which ended.
+/// The system names only the address, so with two of one file on the way nobody can say which ended.
 /// They wait for each other. Then as many as worked are whole, and those are the largest, because
 /// one address is one file.
 fn end(
@@ -108,7 +108,10 @@ fn failed(file: &Path) -> Question {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     Question::note(
         &format!("“{name}” did not download."),
-        "The connection to the studio broke, or this Mac is out of space. Nothing was kept. Try it again.",
+        &format!(
+            "The connection to the studio broke, or {} is out of space. Nothing was kept. Try it again.",
+            os::MACHINE
+        ),
     )
 }
 
@@ -125,23 +128,48 @@ fn name_for(url: &Url, suggested: &Path) -> String {
             .to_string_lossy()
             .into_owned()
     });
+    safe_name(&name, cfg!(windows))
+}
+
+/// `name` as a file may have it. Windows forbids far more than the others.
+fn safe_name(name: &str, windows: bool) -> String {
     // A slash would leave the folder, a colon is a slash to Finder, and a dot hides the file.
-    let safe: String = name
-        .chars()
-        .map(|each| {
-            if matches!(each, '/' | ':' | '\0') {
-                '-'
-            } else {
-                each
-            }
-        })
-        .collect();
-    let safe = safe.trim_start_matches('.').trim();
+    let forbidden = |each: char| {
+        matches!(each, '/' | ':' | '\0')
+            || windows
+                && (each.is_control() || matches!(each, '<' | '>' | '"' | '|' | '?' | '*' | '\\'))
+    };
+    let safe = name.replace(forbidden, "-");
+    let mut safe = safe.trim_start_matches('.').trim();
+    if windows {
+        // It drops these from the end by itself, and the file would then have another name.
+        safe = safe.trim_end_matches(|each: char| each == '.' || each.is_whitespace());
+    }
     if safe.is_empty() {
         "ALM download".to_owned()
+    } else if windows && is_device(safe) {
+        format!("_{safe}")
     } else {
         safe.to_owned()
     }
+}
+
+/// Whether Windows takes `name` for a device, such as the printer, which it does whatever comes
+/// after the first dot.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end().to_ascii_uppercase();
+    let port = |rest: &str| {
+        let mut rest = rest.chars();
+        // It reads the small raised digits as digits too.
+        matches!(rest.next(), Some('1'..='9' | '¹' | '²' | '³')) && rest.next().is_none()
+    };
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"]
+        .iter()
+        .any(|kind| stem.strip_prefix(kind).is_some_and(port))
 }
 
 /// "Cut.mp4", then "Cut 2.mp4", as Finder does it.
@@ -184,10 +212,76 @@ mod tests {
     }
 
     #[test]
+    fn windows_gets_only_names_it_can_keep() {
+        for (name, kept) in [
+            ("Cut 4.1 — final.mp4", "Cut 4.1 — final.mp4"),
+            ("what? <a|b> \"c\" *.mp4", "what- -a-b- -c- -.mp4"),
+            ("..\\..\\evil.exe", "-..-evil.exe"),
+            ("C:\\Windows\\x.dll", "C--Windows-x.dll"),
+            ("film.mp4:stream", "film.mp4-stream"),
+            ("a\tb\nc\u{1f}d\u{7f}.mp4", "a-b-c-d-.mp4"),
+            ("film.mp4. . ", "film.mp4"),
+            ("film...", "film"),
+            (" . . ", "ALM download"),
+            ("", "ALM download"),
+        ] {
+            assert_eq!(safe_name(name, true), kept, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn windows_never_mistakes_a_file_for_a_device() {
+        let numbered = ["COM", "LPT"]
+            .iter()
+            .flat_map(|kind| (1..=9).map(move |number| format!("{kind}{number}")));
+        let named = [
+            "CON", "PRN", "AUX", "NUL", "COM¹", "LPT³", "CONIN$", "CONOUT$",
+        ];
+        for device in numbered.chain(named.map(str::to_owned)) {
+            for name in [
+                device.clone(),
+                device.to_lowercase(),
+                format!("{device}.mp4"),
+                format!("{device}.tar.gz"),
+                format!("{device} .txt"),
+            ] {
+                assert_eq!(safe_name(&name, true), format!("_{name}"));
+            }
+            // The end goes first, and what is left is a device.
+            assert_eq!(
+                safe_name(&format!("{device}. "), true),
+                format!("_{device}")
+            );
+        }
+        for fine in [
+            "CONTRACT.pdf",
+            "COM.mp4",
+            "COM0.mp4",
+            "COM10.mp4",
+            "LPTX.mp4",
+            "my CON.mp4",
+            "film.CON",
+            "NULL",
+        ] {
+            assert_eq!(safe_name(fine, true), fine);
+        }
+    }
+
+    #[test]
+    fn the_others_keep_what_only_windows_forbids() {
+        for name in ["what? <a|b> \"c\" *.mp4", "a\\b.mp4", "CON.mp4", "film."] {
+            assert_eq!(safe_name(name, false), name);
+        }
+        assert_eq!(safe_name("a/b:c\0d.mp4", false), "a-b-c-d.mp4");
+    }
+
+    #[test]
     fn a_second_copy_gets_a_number_before_the_extension() {
         let folder = Path::new("/d");
         let taken = |path: &Path| {
-            ["/d/Cut 4.1.mp4", "/d/Cut 4.1 2.mp4", "/d/notes"].contains(&path.to_str().unwrap())
+            ["/d/Cut 4.1.mp4", "/d/Cut 4.1 2.mp4", "/d/notes"]
+                .iter()
+                .any(|each| path == Path::new(each))
         };
         assert_eq!(
             free_path(folder, "Cut 4.1.mp4", taken),

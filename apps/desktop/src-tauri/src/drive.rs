@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use crate::{mac, menu, window};
+use crate::{menu, os, window};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,7 +72,7 @@ pub(crate) fn listen(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> 
 /// `WebKit`'s pretend microphone, which plays a tone to the page and asks macOS for nothing. No test
 /// ever listens to a room.
 fn pretend_microphone(app: &AppHandle) {
-    let page = MainThreadMarker::new().and_then(|mtm| mac::page(&window::main(app)?, mtm));
+    let page = MainThreadMarker::new().and_then(|mtm| os::page(&window::main(app)?, mtm));
     if let Some((_, page)) = page {
         // SAFETY: a private setter that takes one flag. Only a test build has this file.
         unsafe {
@@ -84,7 +84,7 @@ fn pretend_microphone(app: &AppHandle) {
 
 /// A page stops painting while its window is covered, and on a locked Mac every window is.
 fn keep_painting(app: &AppHandle) {
-    let page = MainThreadMarker::new().and_then(|mtm| mac::page(&window::main(app)?, mtm));
+    let page = MainThreadMarker::new().and_then(|mtm| os::page(&window::main(app)?, mtm));
     if let Some((_, page)) = page {
         // SAFETY: a private setter that takes one flag. Only a test build has this file.
         let (): () = unsafe { objc2::msg_send![&page, _setWindowOcclusionDetectionEnabled: false] };
@@ -127,7 +127,7 @@ fn answer(app: &AppHandle, ask: Ask) -> Value {
 }
 
 fn act(app: &AppHandle, ask: Ask, mtm: MainThreadMarker) -> Option<Value> {
-    let (window, page) = mac::page(&window::main(app)?, mtm)?;
+    let (window, page) = os::page(&window::main(app)?, mtm)?;
     match ask {
         Ask::Js(_) => return None,
         Ask::Type(text) => {

@@ -8,14 +8,11 @@ use tauri::webview::{
     NewWindowFeatures, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse,
     WebviewWindowBuilder,
 };
-use tauri::{
-    AppHandle, LogicalPosition, Manager, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow,
-    Window, WindowEvent,
-};
+use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, Window, WindowEvent};
 
 use crate::downloads;
-use crate::mac;
 use crate::memory::{self, Frame, Memory};
+use crate::os;
 use crate::place::{Goes, Site};
 use crate::quit;
 use crate::studio::{self, Studio};
@@ -25,8 +22,6 @@ pub(crate) const MAIN: &str = "main";
 
 const SIZE: (f64, f64) = (1440.0, 900.0);
 const LEAST: (f64, f64) = (760.0, 520.0);
-/// Puts the three buttons in the middle of ALM's 52 point top bar.
-const BUTTONS: LogicalPosition<f64> = LogicalPosition::new(18.0, 28.0);
 const ZOOMS: [f64; 9] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
 /// Asks the page how it looks now.
@@ -51,9 +46,6 @@ pub(crate) fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(Url::parse("about:blank")?))
         // It stays this. macOS puts the buttons back where they were when a title changes.
         .title("Artificial Light and Meatballs")
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(BUTTONS)
         .min_inner_size(LEAST.0, LEAST.1)
         .background_color(Color(red, green, blue, 255))
         .theme(Some(if dark { Theme::Dark } else { Theme::Light }))
@@ -72,9 +64,14 @@ pub(crate) fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             let app = window.app_handle();
             match load.event() {
                 PageLoadEvent::Started => dress(app),
-                PageLoadEvent::Finished => studio::loaded(app, load.url()),
+                PageLoadEvent::Finished => {
+                    studio::loaded(app, load.url());
+                    #[cfg(target_os = "linux")]
+                    os::check_codecs(app);
+                }
             }
         });
+    let builder = os::chrome(builder);
     let place = kept.frame.and_then(|old| memory::fit(old, &screens));
     let builder = if let Some(at) = place {
         builder.position(at.x, at.y).inner_size(at.width, at.height)
@@ -88,27 +85,26 @@ pub(crate) fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     };
     let window = builder.build()?;
     // Nothing from the network has loaded yet, and nothing will if this fails.
-    mac::strip_bridge(&window)?;
-    mac::let_top_bar_drag(app)?;
+    os::strip_bridge(&window)?;
+    #[cfg(target_os = "macos")]
+    os::let_top_bar_drag(app)?;
     window.set_zoom(kept.zoom)?;
     // Not while it is made, or leaving full screen would not find the old size.
     window.set_fullscreen(kept.full_screen)?;
     Ok(())
 }
 
-/// What Safari sends, and one word more so the web app knows where it is.
+/// What the system's own browser sends, and two words more so the web app knows where it is.
 fn user_agent(app: &AppHandle) -> String {
-    format!(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15 ALMShell/{}",
-        app.package_info().version
-    )
+    let version = &app.package_info().version;
+    format!("{} ALMShell/{version} ({})", os::browser(), os::NAME)
 }
 
 fn navigates(app: AppHandle) -> impl Fn(&Url) -> bool {
     move |url| match app.state::<Studio>().site().decide(url) {
         Goes::Here => true,
         Goes::Browser => {
-            mac::open(url.as_str());
+            os::open(url.as_str());
             false
         }
         Goes::Nowhere => false,
@@ -139,7 +135,7 @@ fn opens_window(
             };
         }
         if site.owns(&url) || site.decide(&url) == Goes::Browser {
-            mac::open(url.as_str());
+            os::open(url.as_str());
         }
         NewWindowResponse::Deny
     }
@@ -165,7 +161,10 @@ fn audience(
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .build()?;
-    mac::strip_bridge(&window)?;
+    os::strip_bridge(&window)?;
+    // Each window has its own menu bar there, and the audience should see only the slides.
+    #[cfg(not(target_os = "macos"))]
+    drop(window.remove_menu()?);
     Ok(window)
 }
 
@@ -232,6 +231,10 @@ fn moved(app: &AppHandle) {
 }
 
 fn frame_of(window: &WebviewWindow) -> Option<Frame> {
+    // Windows moves a minimized window far off every screen.
+    if cfg!(windows) && window.is_minimized().ok()? {
+        return None;
+    }
     let scale = window.scale_factor().ok()?;
     let at = window.outer_position().ok()?.to_logical::<f64>(scale);
     let size = window.inner_size().ok()?.to_logical::<f64>(scale);
@@ -268,6 +271,32 @@ fn dress(app: &AppHandle) {
          document.documentElement.toggleAttribute('data-shell-full', {});",
         kept.zoom, kept.full_screen
     )));
+}
+
+/// Goes into full screen, or back. macOS has a menu item of its own for it.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn toggle_full_screen(app: &AppHandle) {
+    if let Some(window) = main(app) {
+        drop(window.set_fullscreen(!window.is_fullscreen().unwrap_or_default()));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn minimize(app: &AppHandle) {
+    if let Some(window) = main(app) {
+        drop(window.minimize());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn toggle_maximized(app: &AppHandle) {
+    if let Some(window) = main(app) {
+        drop(if window.is_maximized().unwrap_or_default() {
+            window.unmaximize()
+        } else {
+            window.maximize()
+        });
+    }
 }
 
 /// Makes the page larger (1), smaller (-1) or its own size (0).

@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url};
 
-use crate::mac::{self, Question};
 use crate::memory::Memory;
+use crate::os::{self, Question};
 use crate::place::{self, Site};
 use crate::window;
 
@@ -204,11 +204,14 @@ pub(crate) fn reload(app: &AppHandle) {
                 drop(window.reload());
             }
         } else {
-            mac::tell(
+            os::tell(
                 &app,
                 Question::note(
                     "The studio is not answering.",
-                    "ALM did not reload, because it could not come back. Keep working. Your edits are safe on this Mac. Check that the ALM server is running.",
+                    &format!(
+                        "ALM did not reload, because it could not come back. Keep working. Your edits are safe on {}. Check that the ALM server is running.",
+                        os::MACHINE
+                    ),
                 ),
             );
         }
@@ -222,7 +225,7 @@ pub(crate) fn open_in_browser(app: &AppHandle) {
         .and_then(|window| window.url().ok())
         .filter(|url| studio.site.owns(url));
     let page = shown.unwrap_or_else(|| studio.state().page.clone());
-    mac::open(page.as_str());
+    os::open(page.as_str());
 }
 
 #[cfg(test)]
