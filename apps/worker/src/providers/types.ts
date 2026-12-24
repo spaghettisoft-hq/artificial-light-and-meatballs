@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import type { Standing } from "../agents/standing.ts";
-import type { Ask, Model } from "../agents/types.ts";
+import type { Ask, Asking, Model } from "../agents/types.ts";
 import type { Made, Order, Provider } from "./provider.ts";
 
 export type { Standing };
@@ -104,12 +104,29 @@ export type Limits = { folder: string; signal: AbortSignal };
 /** A question for a model of this provider. It is `Ask` without the vendor, because the adapter knows who it is. */
 export type ModelAsk = Omit<Ask, "model"> & { model: Pick<Model, "model" | "effort"> };
 
+/** What a conversation starts with. `tools` is the address of ALM's tools, as in `Ask`. */
+export type SessionStart = Pick<ModelAsk, "model" | "role" | "tools"> & { folder: string };
+
+/** Somebody who is asked again and again, and remembers what was said before. */
+export type Session = {
+  readonly isOpen: boolean;
+  /** Nobody waits for an answer. */
+  readonly isIdle: boolean;
+  /** How many answers it gave. */
+  readonly answers: number;
+  /** An older question about the same thing is dropped and throws `Overtaken`. One whose `signal` aborts throws its reason. */
+  ask: (about: string, prompt: string, signal?: AbortSignal, more?: Asking) => Promise<string>;
+  close: () => Promise<void>;
+};
+
 /** Somebody who writes. */
 export type ModelRunner = {
   /** What a question can bring along besides words. */
   accepts: readonly Extract<Capability, "json" | "tools" | "images">[];
   /** Answers with the final text, and throws `AgentError`. */
   run: (ask: ModelAsk, limits: Limits) => Promise<string>;
+  /** For somebody who can stay open between two questions, which is quicker. `agents/session.ts` does without it. */
+  openSession?: (start: SessionStart) => Session;
 };
 
 /** Somebody who makes pictures and clips, at a price that is known first. Amounts are hundredths of the adapter's `unit`, whatever the field is called. */
@@ -129,22 +146,29 @@ export type ConnectStep =
   | { kind: "wait"; says: string }
   | { kind: "done"; standing: Standing };
 
+/** `until` is how many percent of a subscription may be used up, by anybody, before a drawing waits. */
+export type DrawLimits = Limits & { until: number };
+
 /** Everything ALM can do with one provider. It has the parts that its entry's `capabilities` name, and no others. */
 export type Adapter = {
   /** The id of its entry. */
   id: string;
   unit: BillingUnit;
-  /** Says whether it can be used now. Free, always. */
-  probe: (signal: AbortSignal) => Promise<Standing>;
+  /** Says whether it can be used now. Free, always. It only throws when `signal` stopped it. A command line tool runs in `folder`, or in one of its own. */
+  probe: (signal: AbortSignal, folder?: string) => Promise<Standing>;
   connect?: (signal: AbortSignal) => AsyncIterable<ConnectStep>;
   models?: ModelRunner;
   /** Draws for nothing, on a subscription or on this machine. A drawing that costs something goes through `media`. */
-  draw?: (order: Order, limits: Limits) => Promise<Made>;
+  draw?: (order: Order, limits: DrawLimits) => Promise<Made>;
   media?: MediaProvider;
   voice?: VoiceProvider;
 };
 
 /** What an adapter gets from outside. */
-export type Access = { secret?: string };
+export type Access = {
+  secret?: string;
+  /** The program to start, when it isn't the usual name on the `PATH`. */
+  command?: string;
+};
 /** The default export of a module in `src/providers/adapters`, which `ADAPTERS` in `registry.ts` lists. */
 export type MakeAdapter = (entry: ProviderEntry, access: Access) => Adapter;

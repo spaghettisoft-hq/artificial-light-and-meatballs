@@ -41,7 +41,14 @@ Write one file in `src/jobs` that exports `defineJob({ type, slots, input, resul
 
 ## Providers
 
-`src/providers` holds everybody who can be paid. `provider.ts` is the one interface: quote, submit, poll, fetch, cancel. `jobs/quote.ts` and `jobs/generate.ts` know nothing about any of them. `test/providers.test.ts` makes every adapter keep the same promises.
+`providers/registry.json` lists everybody ALM can work with, and each has an adapter in `src/providers/adapters`. `registry.ts` loads them, and `test/adapters.test.ts` runs each one against a fake of its tool.
+
+- **Ask what somebody can do, never who they are.** `hasCapability(id, "images")` decides who is shown pictures, because Antigravity can't be. `play` in `src/agents/models.ts` refuses to give a part to somebody who can't do what it needs.
+- **A model** needs `run`, one question and its answer. `openSession` is for a tool that can stay open, as Claude does. `src/agents/session.ts` holds the conversation for everybody else: each question is a new run that hears the last twelve turns, one after another.
+- **`probe` is free** and says who is signed in.
+- **Names.** The API still says `anthropic`, `openai` and `google` for the tools that are `claude`, `codex` and `google` in the registry. There, `openai` and `anthropic` are the APIs that cost money. `src/providers/legacy.ts` is the only place that goes from one to the other. The API refuses a whole report over a name it doesn't know.
+
+`src/providers` also holds everybody who can be paid. `provider.ts` is the one interface: quote, submit, poll, fetch, cancel. `jobs/quote.ts` and `jobs/generate.ts` know nothing about any of them. `test/providers.test.ts` makes every adapter keep the same promises.
 
 - **`NotSent` means the provider certainly has nothing.** Any other error from `submit` may have cost credits, so the job turns `unknown` and waits for the director. Never catch one and try again.
 - **No exit code proves that.** Higgsfield's CLI can take a job, print its id and then fail. ALM follows an id wherever it finds exactly one. Only the sentences in `NOTHING_BOUGHT` count as a no. So does a CLI that never started, because it is missing or may not be run.
@@ -79,8 +86,10 @@ Sound is mixed here in plain arithmetic with the player's gain and duck function
 
 Writers, the crew, notes and the panel run on the subscriptions that are signed in on this Mac: `claude`, `codex` and `agy`. No metered API is used, and no API key is passed on.
 
+**ALM starts the Claude Code that you installed and signed in to yourself.** It never contains, shows or copies a Claude.ai sign-in, and never sees your account. The same goes for `codex`, `agy` and `higgsfield`. You are responsible for using each of them within its provider's terms.
+
 - **Prompts** are plain Markdown in `agents/`. They are read for every run, so an edit counts at once.
-- **Models** are one line each in `src/agents/models.ts`.
+- **Parts** are one line each in `src/agents/models.ts`. The models are in `providers/registry.json`, so one changed there changes for every part that uses it.
 - `askFor({ model, role, prompt, shape })` answers with checked data and `askWords` with plain text. Both stream, time out, stop with the job and try once more when an answer is unusable. A used-up subscription or a missing sign-in is never retried. It becomes a plain sentence.
 - An agent that needs tools gets a `Desk`: a local address that passes on ALM's own `/mcp`, for one project and one list of tools, and writes down every change.
 - Read a project with `Snapshot.read`. `mayShow` says whether a file may go to a model.

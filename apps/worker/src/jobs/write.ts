@@ -3,9 +3,8 @@ import { plainName } from "../../../web/src/film/index.ts";
 import { settingsIn } from "../../../web/src/protocol/settings.ts";
 import { type DataOf, type EntityOf, type HistoryEntry, type Kind, type Op, ranksBetween } from "../../../web/src/protocol/index.ts";
 import { askFor } from "../agents/ask.ts";
-import { MODELS } from "../agents/models.ts";
+import { MODELS, withStandIns } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { WRITERS as MODEL_OF } from "../agents/standing.ts";
 import { AgentError } from "../agents/types.ts";
 import { drawNext, drawPlaces, type Going, settings } from "../chain.ts";
 import { Refused } from "../http.ts";
@@ -123,7 +122,7 @@ async function cutUp(ctx: JobContext, now: Snapshot, asked: z.infer<typeof fromD
   const casting = newcomers(ctx, now, toldIn(made), going);
   const cuts = new CutReader(made);
   const card = new Card(ctx, made.id, (raw) => cuts.read(raw));
-  const cutting = firstWho([MODELS.script, MODEL_OF.openai, MODEL_OF.google], (model) =>
+  const cutting = firstWho(withStandIns(MODELS.script, "json"), (model) =>
     askFor(
       {
         model, role, shape: cut, prompt: cutPrompt(now, made, isCast), onPart: (raw) => card.show(raw),

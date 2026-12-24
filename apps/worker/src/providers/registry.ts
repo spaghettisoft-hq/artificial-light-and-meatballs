@@ -10,8 +10,8 @@ import { type Access, type Adapter, type Capability, type MakeAdapter, type Mode
  * Everybody ALM can work with, from `providers/registry.json`. One more is an entry there and, if it speaks a
  * language of its own, a module in `adapters` and its line in `ADAPTERS`. Nothing else changes.
  *
- * An id here is not a `Vendor` from `agents/types.ts`. The vendor `anthropic` is the subscription, which is
- * `claude` here. The provider `anthropic` is the API, which costs money with every use.
+ * An id here is not a `Vendor`. The vendor `anthropic` is the subscription, which is `claude` here. The provider
+ * `anthropic` is the API, which costs money with every use. Only `legacy.ts` goes from one to the other.
  */
 const { providers } = RegistrySchema.parse(registry);
 const byId: ReadonlyMap<string, ProviderEntry> = new Map(providers.map((entry) => [entry.id, entry]));
@@ -20,6 +20,14 @@ export const listProviders = (): readonly ProviderEntry[] => providers;
 export const getProvider = (id: string): ProviderEntry | undefined => byId.get(id);
 export const providersByCapability = (capability: Capability): ProviderEntry[] => providers.filter(({ capabilities }) => capabilities.includes(capability));
 export const providersByCategory = (category: ProviderEntry["category"]): ProviderEntry[] => providers.filter((entry) => entry.category === category);
+
+/** Whether its entry says that it can do this. Somebody unknown can do nothing. */
+export const hasCapability = (id: string, capability: Capability): boolean => getProvider(id)?.capabilities.includes(capability) ?? false;
+
+/** Tools that go by another name than what they are listed under. */
+const TOOL_NAMES: ReadonlyMap<string, string> = new Map([["google", "Antigravity"]]);
+/** What people call the tool behind a provider, in messages. */
+export const toolName = (id: string): string => TOOL_NAMES.get(id) ?? getProvider(id)?.label ?? id;
 
 /** Whether it draws without asking the director for money first. */
 export function isFreeDrawingProvider(id: string): boolean {
@@ -37,16 +45,35 @@ export type AdapterLoader = () => Promise<{ default: MakeAdapter }>;
  * takes along what it can read here.
  */
 const ADAPTERS: ReadonlyMap<string, AdapterLoader> = new Map<string, AdapterLoader>([
+  ["codex-cli", () => import("./adapters/codex-cli.ts")],
+  ["claude-cli", () => import("./adapters/claude-cli.ts")],
+  ["agy-cli", () => import("./adapters/agy-cli.ts")],
+  ["higgsfield", () => import("./adapters/higgsfield.ts")],
   ["fal", () => import("./adapters/fal.ts")],
   ["elevenlabs", () => import("./adapters/elevenlabs.ts")],
 ]);
 
-/** Loads the entry's adapter. Only what is in the map can be loaded, whatever the entry says. */
-export async function loadAdapter(entry: ProviderEntry, access: Access, adapters: ReadonlyMap<string, AdapterLoader> = ADAPTERS): Promise<Adapter> {
+/** Loads the module of the entry's adapter. Only what is in the map can be loaded, whatever the entry says. */
+export async function loadMaker(entry: ProviderEntry, adapters: ReadonlyMap<string, AdapterLoader> = ADAPTERS): Promise<MakeAdapter> {
   const load = adapters.get(entry.adapter);
   if (!load) throw new Error(`${entry.label} has no adapter yet: ${entry.adapter} isn't in ADAPTERS.`);
-  const { default: make } = await load();
-  return make(entry, access);
+  return (await load()).default;
+}
+
+export const loadAdapter = async (entry: ProviderEntry, access: Access, adapters?: ReadonlyMap<string, AdapterLoader>): Promise<Adapter> => (await loadMaker(entry, adapters))(entry, access);
+
+const loaded = new Map<string, Promise<Adapter>>();
+
+/** The adapter of somebody who works without a key, such as a command line tool. It is made once. */
+export function adapterFor(id: string): Promise<Adapter> {
+  const known = loaded.get(id);
+  if (known) return known;
+  const entry = getProvider(id);
+  if (!entry) return Promise.reject(new Error(`Nobody in the registry is called ${id}.`));
+  const adapter = loadAdapter(entry, {});
+  loaded.set(id, adapter);
+  adapter.catch(() => loaded.delete(id));
+  return adapter;
 }
 
 /** A fake of the provider behind the adapter, and what makes it misbehave. */

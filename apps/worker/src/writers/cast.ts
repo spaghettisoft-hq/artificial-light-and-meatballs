@@ -1,7 +1,7 @@
 import type { DataOf } from "../../../web/src/protocol/index.ts";
-import type { Vendor } from "../../../web/src/protocol/settings.ts";
-import { WRITERS as MODEL_OF } from "../agents/standing.ts";
+import { HOUSE } from "../agents/models.ts";
 import type { Model } from "../agents/types.ts";
+import { fromVendor, type Vendor } from "../providers/legacy.ts";
 
 /** How ALM signs what the writers do. */
 export const WRITERS = "The writers";
@@ -20,9 +20,6 @@ export const NO_LENS = "Reading your idea from start to end";
 type Lens = keyof typeof LENSES;
 const IN_ORDER: readonly Lens[] = ["true", "genre", "turn", "worse", "official", "outsider"];
 
-/** The studio's own three, one from each vendor. */
-const HOUSE: readonly Model[] = Object.values(MODEL_OF);
-
 /** Without a lens there is only his film. */
 export type Writer = { model: Model; lens: Lens | undefined };
 
@@ -32,11 +29,11 @@ export type Writer = { model: Model; lens: Lens | undefined };
  * own, so a whole film gets none. Without anybody named it is whoever the director set.
  */
 export function writersFor(round: number, wanted: readonly DataOf<"pitch">["writer"][], set: readonly Vendor[], isWhole = false): Writer[] {
-  const models = wanted.length > 0 ? wanted.flatMap(modelFor) : HOUSE.filter(({ vendor }) => set.includes(vendor));
+  const models = wanted.length > 0 ? wanted.flatMap(modelFor) : HOUSE.filter(({ provider }) => set.some((vendor) => fromVendor(vendor) === provider));
   return models.map((model, index) => ({ model, lens: isWhole ? undefined : (IN_ORDER[(index + (round - 1) * (models.length + 1)) % IN_ORDER.length] ?? "true") }));
 }
 
 function modelFor({ vendor, model }: DataOf<"pitch">["writer"]): Model[] {
-  const known = HOUSE.find((one) => one.vendor === vendor);
+  const known = HOUSE.find(({ provider }) => provider === fromVendor(vendor));
   return known ? [{ ...known, model: model || known.model }] : [];
 }

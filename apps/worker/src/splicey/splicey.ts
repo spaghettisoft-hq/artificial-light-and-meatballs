@@ -4,10 +4,12 @@ import * as z from "zod/mini";
 import { parseEntities, syncResponse } from "../../../web/src/protocol/index.ts";
 import { spliceyAnswer, type SpliceyAnswer, type SpliceyContext } from "../../../web/src/protocol/splicey.ts";
 import { MODELS } from "../agents/models.ts";
-import { OpenClaude, Overtaken } from "../agents/open-claude.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
+import { openSession } from "../agents/session.ts";
+import { Overtaken } from "../agents/types.ts";
 import type { JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
+import type { Session } from "../providers/types.ts";
 import { forThePage, shownOf } from "./answer.ts";
 import { SpliceyDesk } from "./desk.ts";
 import { Hands, SPLICEY } from "./hands.ts";
@@ -33,7 +35,7 @@ const DOING: Readonly<Record<string, string>> = {
   find: "Looking for it", read: "Reading", look: "Looking at the picture", change: "Changing it", start_job: "Getting it made", press: "Pressing it", go_to: "Going there", undo: "Taking it back",
 };
 
-type Mind = { claude: OpenClaude; desk: SpliceyDesk; studio: Studio; folder: string; /** What he changed, for `undo`. */ changes: string[]; turns: number; /** He has not heard of the turns before he was opened. */ isNew: boolean; hasSaidHello: boolean };
+type Mind = { session: Session; desk: SpliceyDesk; studio: Studio; folder: string; /** What he changed, for `undo`. */ changes: string[]; turns: number; /** He has not heard of the turns before he was opened. */ isNew: boolean; hasSaidHello: boolean };
 
 /** The one conversation the director has with Splicey, over the whole studio. */
 export class Splicey {
@@ -50,10 +52,10 @@ export class Splicey {
   /** When the key goes down. By the time he has said it, somebody is there. */
   async wake(ctx: JobContext): Promise<void> {
     const mind = await this.open(ctx);
-    if (mind.hasSaidHello || mind.turns > 0 || !mind.claude.isIdle) return;
+    if (mind.hasSaidHello || mind.turns > 0 || !mind.session.isIdle) return;
     mind.hasSaidHello = true;
     // What the director says waits behind this. On a busy Mac it has to come late, and not go down with it.
-    await mind.claude.ask("hello", HELLO, ctx.signal, { patienceMs: PATIENCE_MS }).catch((error: unknown) => {
+    await mind.session.ask("hello", HELLO, ctx.signal, { patienceMs: PATIENCE_MS }).catch((error: unknown) => {
       if (!(error instanceof Overtaken)) throw error;
     });
   }
@@ -83,7 +85,7 @@ export class Splicey {
       const before = mind.isNew ? await this.earlier(ctx) : "";
       const words = page(before, screen?.describe(marks) ?? "", brought(put.map(({ id, image }) => ({ id, isSeen: image !== undefined })), studio.names), part("The director says", prompt));
       const mine = hands;
-      await mind.claude.ask("turn", words, signal, {
+      await mind.session.ask("turn", words, signal, {
         images, patienceMs: PATIENCE_MS,
         onBegin: () => {
           desk.hands = mine;
@@ -122,7 +124,7 @@ export class Splicey {
   private async open(ctx: JobContext): Promise<Mind> {
     const known = this.mind;
     const mind = await known?.catch(() => undefined);
-    if (mind?.claude.isOpen && (mind.turns < MOST_TURNS || !mind.claude.isIdle)) return mind;
+    if (mind?.session.isOpen && (mind.turns < MOST_TURNS || !mind.session.isIdle)) return mind;
     // Two can find him gone at once. The first one brings the next.
     if (this.mind !== known) return this.open(ctx);
     if (mind) void leave(mind).catch((error: unknown) => log("could not close Splicey", { error: detail(error) }));
@@ -133,9 +135,18 @@ export class Splicey {
   private async start(ctx: JobContext): Promise<Mind> {
     const folder = join(this.workDir, "splicey", crypto.randomUUID());
     await mkdir(folder, { recursive: true });
-    const desk = await SpliceyDesk.open();
-    const claude = new OpenClaude(MODELS.splicey, await readRole("splicey"), folder, { alm: { type: "http", url: desk.url } });
-    return { claude, desk, studio: new Studio(ctx.http.signedBy(SPLICEY)), folder, changes: [], turns: 0, isNew: true, hasSaidHello: false };
+    let desk: SpliceyDesk | undefined;
+    try {
+      desk = await SpliceyDesk.open();
+      const studio = new Studio(ctx.http.signedBy(SPLICEY));
+      const session = await openSession(MODELS.splicey, { role: await readRole("splicey"), folder, tools: desk.url });
+      return { session, desk, studio, folder, changes: [], turns: 0, isNew: true, hasSaidHello: false };
+    } catch (error) {
+      // Nobody else knows of these two yet.
+      await desk?.close();
+      await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch((left: unknown) => log("could not clear up after Splicey", { error: detail(left) }));
+      throw error;
+    }
   }
 
   /** What they said to each other before he was opened, as the studio kept it. */
@@ -159,8 +170,8 @@ export class Splicey {
 
 const heard = z.object({ prompt: z.string(), context: z.object({ ask: z.literal("splicey"), step: z.literal("say") }) });
 
-async function leave({ claude, desk, folder }: Mind): Promise<void> {
-  await claude.close();
+async function leave({ session, desk, folder }: Mind): Promise<void> {
+  await session.close();
   await desk.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });
 }

@@ -1,32 +1,19 @@
+import type { ModelAsk, Session } from "../providers/types.ts";
 import { type Child, startChild } from "./child.ts";
 import { bareClaude, checkTools, event } from "./claude.ts";
 import { troubleFrom } from "./trouble.ts";
-import { AgentError, type Model } from "./types.ts";
+import { AgentError, type Asking, Overtaken } from "./types.ts";
 
 /** Longer than any answer about one sentence. */
 const PATIENCE_MS = 20_000;
 
-/** What a question can bring along, and who listens while it is answered. */
-export type Asking = {
-  images?: readonly { mimeType: string; data: string }[];
-  /** Everything it said so far, one text before, between and after its tools. */
-  onText?: (blocks: readonly string[]) => void;
-  /** It starts on this one now. */
-  onBegin?: () => void;
-  patienceMs?: number;
-};
 type Turn = { about: string; prompt: string; done: (text: string) => void; fail: (error: unknown) => void; timer?: NodeJS.Timeout; blocks: string[] } & Asking;
-
-/** Somebody asked again about the same thing, so nobody waits for this answer. */
-export class Overtaken extends Error {
-  override name = "Overtaken";
-}
 
 /**
  * One Claude that stays open and is asked again and again. Starting it is most of the wait for a short
  * answer. It remembers what was said before. Without `servers` it has no tools, so all it can do is answer.
  */
-export class OpenClaude {
+export class OpenClaude implements Session {
   private readonly child: Child;
   private readonly stop = new AbortController();
   /** In the order they were asked. The first is being answered. */
@@ -35,7 +22,7 @@ export class OpenClaude {
   /** How many answers it gave. They all stay in its memory, which makes it slower. */
   answers = 0;
 
-  constructor(model: Model, role: string, folder: string, servers: object = {}) {
+  constructor(model: ModelAsk["model"], role: string, folder: string, servers: object = {}) {
     this.child = startChild({ command: "claude", args: bareClaude(model, role, servers), folder, signal: this.stop.signal });
     void this.listen();
   }
@@ -111,12 +98,12 @@ export class OpenClaude {
           clearTimeout(turn?.timer);
           this.answers += 1;
           // For one that was overtaken this does nothing. It has failed already.
-          if (said.is_error || said.subtype !== "success") turn?.fail(troubleFrom("anthropic", said.result ?? said.subtype, resetsAt));
+          if (said.is_error || said.subtype !== "success") turn?.fail(troubleFrom("claude", said.result ?? said.subtype, resetsAt));
           else turn?.done(said.result ?? "");
           this.begin();
         }
       }
-      this.end(troubleFrom("anthropic", (await this.child.closed).said, resetsAt));
+      this.end(troubleFrom("claude", (await this.child.closed).said, resetsAt));
     } catch (error) {
       this.end(error instanceof Error ? error : new Error(String(error)));
     }

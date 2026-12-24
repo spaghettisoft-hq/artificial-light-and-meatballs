@@ -23,6 +23,9 @@ const drawn = z.object({
   result: z.optional(z.string()),
 });
 
+/** What a finished drawing is and what it may be used for. */
+export const DRAWN = { mime: "image/png", rights: "cleared" as const, rightsNote: "Drawn with ChatGPT’s image tool, on the director’s subscription." };
+
 type Wanted = { prompt: string; images: readonly string[]; until: number };
 
 /** It ended without a picture and without saying why. */
@@ -65,7 +68,7 @@ async function drawOnce({ prompt, images, until }: Wanted, limits: { folder: str
     else continue;
     // It keeps a copy of everything it draws. ALM has this one.
     if (savedPath) await rm(savedPath, { force: true });
-    note("openai");
+    note("codex");
     // There is nothing more to hear, and every further word costs some of the subscription.
     return path;
   }

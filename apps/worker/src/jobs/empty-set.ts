@@ -1,5 +1,5 @@
 import { hasCloseUps } from "../../../web/src/production/place-picture.ts";
-import { drawFrame } from "../agents/draw.ts";
+import { DRAWN, drawFrame } from "../agents/draw.ts";
 import type { JobContext } from "../job.ts";
 import { JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
@@ -10,7 +10,6 @@ import { store } from "./generate.ts";
 export const MINUTES = 5;
 
 /** How anything drawn on the subscription is kept. Cleared only once the director has confirmed the terms, like any other provider. */
-export const DRAWN = { mime: "image/png", rights: "cleared" as const, rightsNote: "Drawn with ChatGPT’s image tool, on the director’s subscription." };
 
 /** A picture of the look, on this Mac. */
 export type CloseUp = { assetId: string; path: string };

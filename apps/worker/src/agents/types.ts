@@ -1,10 +1,8 @@
-/** The companies whose command line tools are signed in on this Mac, each with its own subscription. */
-export type Vendor = "anthropic" | "openai" | "google";
+import type { ModelRunner } from "../providers/types.ts";
+import type { Vendor } from "../providers/legacy.ts";
 
-export type Model = { vendor: Vendor; model: string; effort: "low" | "medium" | "high" };
-
-/** What people call each vendor's tool, here and in messages. */
-export const TOOL_NAMES: Readonly<Record<Vendor, string>> = { anthropic: "Claude", openai: "Codex", google: "Antigravity" };
+/** `provider` is an id in `providers/registry.json`. A model from the API still comes with a `vendor`, and `providers/legacy.ts` knows who that is. */
+export type Model = { model: string; effort: "low" | "medium" | "high" } & ({ provider: string; vendor?: never } | { vendor: Vendor; provider?: never });
 
 export type Ask = {
   model: Model;
@@ -22,7 +20,22 @@ export type Ask = {
 };
 
 /** One run of one tool, in an empty folder of its own. It answers with the final text. */
-export type Runner = (ask: Ask, run: { folder: string; signal: AbortSignal }) => Promise<string>;
+export type Runner = ModelRunner["run"];
+
+/** What a question in an open conversation can bring along, and who listens while it is answered. */
+export type Asking = {
+  images?: readonly { mimeType: string; data: string }[];
+  /** Everything it said so far, one text before, between and after its tools. */
+  onText?: (blocks: readonly string[]) => void;
+  /** It starts on this one now. */
+  onBegin?: () => void;
+  patienceMs?: number;
+};
+
+/** Somebody asked again about the same thing, so nobody waits for this answer. */
+export class Overtaken extends Error {
+  override name = "Overtaken";
+}
 
 /**
  * limit     the subscription is used up for now

@@ -2,9 +2,8 @@ import * as z from "zod/mini";
 import { plainName } from "../../../web/src/film/index.ts";
 import type { DataOf, EntityOf } from "../../../web/src/protocol/index.ts";
 import { askFor } from "../agents/ask.ts";
-import { MODELS } from "../agents/models.ts";
+import { MODELS, withStandIns } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { WRITERS as MODEL_OF } from "../agents/standing.ts";
 import { follow, type Going } from "../chain.ts";
 import type { JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
@@ -107,6 +106,6 @@ async function describeAll({ folder, signal }: JobContext, now: Snapshot, { beat
     return [missing.length > 0 && `${missing.join(", ")} missing from \`people\``, few.length > 0 && `${few.join(", ")} is main and needs ${VERSIONS} versions`, blocked].filter(Boolean).join("; ") || undefined;
   };
   const role = page(await readRole("people"), await readRole("kit"));
-  const { said } = await firstWho([MODELS.script, MODEL_OF.openai, MODEL_OF.google], (model) => askFor({ model, role, shape: answer, prompt, check }, { folder, signal, minutes: 3 }));
+  const { said } = await firstWho(withStandIns(MODELS.script, "json"), (model) => askFor({ model, role, shape: answer, prompt, check }, { folder, signal, minutes: 3 }));
   return said.people;
 }

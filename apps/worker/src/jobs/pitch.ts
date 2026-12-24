@@ -6,6 +6,8 @@ import { page, part, readRole } from "../agents/prompts.ts";
 import { AgentError } from "../agents/types.ts";
 import { follow, settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError } from "../job.ts";
+import { providerIn, signed } from "../providers/legacy.ts";
+import { hasCapability } from "../providers/registry.ts";
 import { Snapshot } from "../snapshot.ts";
 import { describeRow, rowsOf } from "../writers/breakdown.ts";
 import type { Kit } from "../../../web/src/kit/kit-of.ts";
@@ -47,7 +49,10 @@ export const pitch = defineJob({
   result: z.object({ pitchIds: z.array(z.string()), problems: z.array(z.string()) }),
   async run(ctx, { round, writers: wanted, run, settings: set }) {
     const now = await Snapshot.read(ctx.http, ctx.projectId, ctx.signal);
-    const writers = writersFor(round, wanted, settingsIn({ settings: set }).writers, isWholeFilm(now)).map((writer) => ({ ...writer, id: ctx.writes.idFor(`pitch/${writer.model.vendor}/${writer.model.model}`) }));
+    const writers = writersFor(round, wanted, settingsIn({ settings: set }).writers, isWholeFilm(now)).map((writer) => {
+      const { vendor, model } = signed(writer.model);
+      return { ...writer, id: ctx.writes.idFor(`pitch/${vendor}/${model}`) };
+    });
     if (writers.length === 0) throw new JobError("None of those writers work here.");
     const missing = writers.filter(({ id }) => !now.has(id));
     if (missing.length > 0) {
@@ -101,7 +106,7 @@ class NextStep {
   }
 }
 
-const blank = (round: number, { model: { vendor, model }, lens }: Writer): Pitch => ({ round, writer: { vendor, model }, title: "", premise: "", lines: [], why: lens ? LENSES[lens] : NO_LENS, status: "writing" });
+const blank = (round: number, { model, lens }: Writer): Pitch => ({ round, writer: signed(model), title: "", premise: "", lines: [], why: lens ? LENSES[lens] : NO_LENS, status: "writing" });
 
 /** One writer from start to finish. It answers with what went wrong, if anything did. */
 async function write(ctx: JobContext, { id, model, lens }: Writer & { id: string }, brief: string, kit: Kit, images: readonly string[]): Promise<string | undefined> {
@@ -114,7 +119,7 @@ async function write(ctx: JobContext, { id, model, lens }: Writer & { id: string
   });
   try {
     const role = page(await readRole("writer"), await readRole("kit"), lens ? await readRole(`lenses/${lens}`) : "");
-    const pictures = model.vendor === "google" ? {} : { images };
+    const pictures = hasCapability(providerIn(model), "images") ? { images } : {};
     const written = await askFor(
       { model, role, prompt: brief, shape: answer, check: (written) => checkSwearing(kit, written.parts.flatMap(({ lines }) => lines)), ...pictures, onPart: (written) => card.show(written) },
       { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES },
