@@ -17,6 +17,7 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  *
  * - The worker runs `apps/web/src/film` as it is, and its tests start the real API.
  * - The web app's tests and types read `apps/worker` and `engines`.
+ * - `providers/` is the list of providers. The core, the server, the web app and the worker all read it.
  * - The Mac app is built with the web app's offline page and the icon in `brand/icons`.
  */
 const RULES = [
@@ -28,6 +29,7 @@ const RULES = [
   [/^apps\/web\//, ["web", "worker", "desktop"]],
   [/^(?:apps\/worker|engines)\//, ["worker", "web"]],
   [/^agents\//, ["worker"]],
+  [/^providers\//, ["core", "server", "web", "worker"]],
   [/^apps\/desktop\//, ["desktop"]],
   [/^(?:fixtures|seed)\//, ["server", "web"]],
   [/^(?:(?:Cargo|clippy|rustfmt|deny|rust-toolchain)\.toml|Cargo\.lock|\.cargo\/.*)$/, ["core", "server", "desktop", "worker"]],
