@@ -4,6 +4,7 @@ import { Star } from "lucide-react";
 import { useRef, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { AskField, Button, Dialog, IconButton, InlineText, MenuButton, SegmentedControl, Slider } from "../ui";
+import { BareButton } from "../ui/Button";
 import { does } from "../ui/is";
 import { pressAs, pressForNothing, pressingNow } from "../ui/pressing";
 import { captureUiSnapshot, executeUiAction, startUiAgent } from "./agent";
@@ -216,5 +217,78 @@ describe("what an agent may do", () => {
     expect(title.value).toBe("Theirs and mine");
     expect(search.value).toBe("train");
     expect(document.activeElement).toBe(title);
+  });
+});
+
+describe("a bare button", () => {
+  it("is a plain button, with only what it was given", () => {
+    const ref = { current: null as HTMLButtonElement | null };
+    const { container } = render(
+      <>
+        <BareButton ref={ref} className="card-tile" style={{ opacity: 0.5 }} aria-pressed data-scene="s1" tabIndex={-1}><i>1</i>Arrival</BareButton>
+        <BareButton type="submit" disabled>Send</BareButton>
+      </>,
+    );
+    const [tile, send] = container.children;
+    expect(tile).toBe(ref.current);
+    expect(tile?.tagName).toBe("BUTTON");
+    expect(tile?.innerHTML).toBe("<i>1</i>Arrival");
+    expect(Object.fromEntries([...(tile?.attributes ?? [])].map(({ name, value }) => [name, value]))).toEqual({
+      // The SDK's own mark, on every one of its buttons.
+      "data-slot": "button",
+      type: "button", class: "card-tile", style: "opacity: 0.5;", "aria-pressed": "true", "data-scene": "s1", tabindex: "-1",
+    });
+    expect(send?.innerHTML).toBe("Send");
+    expect(send?.hasAttribute("class")).toBe(false);
+    expect(send).toMatchObject({ type: "submit", disabled: true });
+  });
+
+  it("is seen by its name, and a press of it may cost nothing", async () => {
+    const pressed = vi.fn(() => pressingNow()?.limit);
+    render(<><BareButton aria-label="Open Arrival" onClick={pressed}><img alt="" /></BareButton><BareButton role="radio" aria-checked={false} onClick={pressed}>Wide</BareButton><BareButton disabled onClick={pressed}>Later</BareButton></>);
+    expect(named("Later")).toMatchObject({ disabled: true, actions: [] });
+    for (const name of ["Open Arrival", "Wide"]) {
+      pressed.mockClear();
+      expect(named(name)).toMatchObject({ component: "button", actions: ["press"] });
+      expect(await press(name)).toEqual({ isDone: true, says: "Done." });
+      expect(pressed).toHaveBeenCalledOnce();
+      expect(pressed).toHaveReturnedWith(0);
+      expect(pressingNow()).toBeUndefined();
+    }
+  });
+
+  it("is left to the director when it spends or can't be undone", async () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <BareButton onClick={onClick} {...does("Records the line", { cost: 1875 })}>Record</BareButton>
+        <BareButton onClick={onClick} {...does("Records them all", { cost: "unknown" })}>Record all</BareButton>
+        <BareButton onClick={onClick} {...does("Signs it off", { isFinal: true })}>Sign off</BareButton>
+        <BareButton onClick={onClick} data-agent-confirm="Publishes it">Publish</BareButton>
+      </>,
+    );
+    for (const [name, what] of [["Record", "Records the line"], ["Record all", "Records them all"], ["Sign off", "Signs it off"], ["Publish", "Publishes it"]] as const) {
+      expect(await press(named(name)?.ref ?? "")).toEqual({ isDone: false, says: `Only the director can do this: ${what}` });
+    }
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("can't be reached behind a sheet", async () => {
+    const onClick = vi.fn();
+    const Page = ({ open }: { open: boolean }) => (
+      <>
+        <BareButton onClick={onClick}>Behind</BareButton>
+        <Dialog open={open} onClose={() => undefined} title="Shoot?" confirm="Shoot" onConfirm={() => undefined}><BareButton onClick={onClick}>In front</BareButton></Dialog>
+      </>
+    );
+    const { rerender } = render(<Page open={false} />);
+    const ref = named("Behind")?.ref ?? "";
+    expect(ref).not.toBe("");
+    rerender(<Page open />);
+    expect(named("Behind")).toBeUndefined();
+    expect(await press(ref)).toEqual({ isDone: false, says: "That is behind the sheet that is open." });
+    expect(onClick).not.toHaveBeenCalled();
+    expect((await press(named("In front")?.ref ?? "")).isDone).toBe(true);
+    expect(onClick).toHaveBeenCalledOnce();
   });
 });

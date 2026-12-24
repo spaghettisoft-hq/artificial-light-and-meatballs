@@ -7,6 +7,7 @@ import { EditableText } from "../shell/EditableText";
 import { useSelect, useStore } from "../store";
 import { cardWords, isLocked, type Scene, shotsOf } from "../story/read";
 import { Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Camera as CameraIcon } from "../ui/icons";
 import { ANGLES, cameraIn, FRAMINGS, withAngle, withFraming } from "./camera";
 import { redraw } from "./Draw";
@@ -60,10 +61,10 @@ export function CameraLine({ scene, onChosen }: { scene: Scene; /** Does somethi
   if (isTitle) return <span className="card-camera" />;
   return (
     <>
-      <button ref={button} type="button" className="card-camera" tabIndex={-1} disabled={locked} aria-haspopup="dialog" aria-expanded={open} aria-label={`Camera: ${text || "not chosen"}`} onClick={show}>
+      <BareButton ref={button} type="button" className="card-camera" tabIndex={-1} disabled={locked} aria-haspopup="dialog" aria-expanded={open} aria-label={`Camera: ${text || "not chosen"}`} onClick={show}>
         <CameraIcon />
         <span>{text || "Any camera"}</span>
-      </button>
+      </BareButton>
       <Popover open={open} onClose={close} anchor={button} label="Camera" className="camera-panel" gap={4}>
         {shot && <CameraPanel shotId={shot.id} text={text} onDone={close} />}
       </Popover>
@@ -85,18 +86,18 @@ function CameraPanel({ shotId, text, onDone }: { shotId: string; text: string; o
     >
       <div role="radiogroup" aria-label="How much is in the picture">
         {FRAMINGS.map(({ id, name }) => (
-          <button key={id} type="button" role="radio" aria-checked={now.framing === id} onClick={() => set(withFraming(text, id))}>
+          <BareButton key={id} type="button" role="radio" aria-checked={now.framing === id} onClick={() => set(withFraming(text, id))}>
             <FramingGlyph framing={id} />
             {name}
-          </button>
+          </BareButton>
         ))}
       </div>
       <div role="radiogroup" aria-label="Where the camera is">
         {ANGLES.map(({ id, name }) => (
-          <button key={id} type="button" role="radio" aria-checked={now.angle === id} onClick={() => set(withAngle(text, id))}>
+          <BareButton key={id} type="button" role="radio" aria-checked={now.angle === id} onClick={() => set(withAngle(text, id))}>
             <AngleGlyph angle={id} />
             {name}
-          </button>
+          </BareButton>
         ))}
       </div>
       <EditableText kind="shot" id={shotId} field="camera" label="Camera, in words" placeholder="Or say it in words" />

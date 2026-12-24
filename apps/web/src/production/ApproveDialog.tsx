@@ -5,6 +5,7 @@ import { useSelect, useStore } from "../store";
 import { addToCast } from "../cast/casting";
 import { go, pageHref } from "../shell/router";
 import { Button, Dialog } from "../ui";
+import { BareButton } from "../ui/Button";
 import { type Booking, countOf, useBooking } from "./booking";
 import { faceless } from "./stills";
 import { providerName } from "./standing";
@@ -112,7 +113,7 @@ function Small({ watched, onPlay }: { watched: boolean; onPlay: () => void }) {
       {!watched && (
         <p className="approve-watch">
           You haven’t watched this version of the film.{" "}
-          <button type="button" onClick={onPlay}>Play it first</button>
+          <BareButton type="button" onClick={onPlay}>Play it first</BareButton>
         </p>
       )}
     </>

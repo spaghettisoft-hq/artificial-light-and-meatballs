@@ -6,6 +6,7 @@ import { score } from "../shell/match";
 import { useSelect, useStore } from "../store";
 import { beatsOf, cardWords, scenesOf, type Shot } from "../story/read";
 import { Button, IconButton, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Mic, Pause, Play, Search } from "../ui/icons";
 import type { Booking } from "./booking";
 import { coveredBeats } from "./read";
@@ -103,9 +104,9 @@ function Voices({ chosen, onPick }: { chosen: string | undefined; onPick: (voice
       </label>
       <div className="models-list voices-list" role="radiogroup" aria-label="Voices">
         {found.map((voice) => (
-          <button key={voice.id} type="button" role="radio" aria-checked={voice.id === chosen} {...does(`Has the line recorded by ${voice.name}. It costs credits`, { cost: "unknown" })} onClick={() => onPick(voice)}>
+          <BareButton key={voice.id} type="button" role="radio" aria-checked={voice.id === chosen} {...does(`Has the line recorded by ${voice.name}. It costs credits`, { cost: "unknown" })} onClick={() => onPick(voice)}>
             <strong>{voice.name}</strong>
-          </button>
+          </BareButton>
         ))}
         {found.length === 0 && <p>No voice has that name.</p>}
       </div>

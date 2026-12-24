@@ -5,6 +5,7 @@ import type { Section } from "../../protocol";
 import { useCommands } from "../../shell/commands";
 import { useEntity, useSelect, useStore } from "../../store";
 import { Button, IconButton, KeyHint } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { Plus, Scissors, Trash2, Type } from "../../ui/icons";
 import type { CardSection } from "../cards/styles";
 import { CardPanel } from "../cards/CardPanel";
@@ -51,10 +52,10 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
         <ul className="shot-takes" aria-label="Takes of this shot">
           {takes.map((take, index) => (
             <li key={take.id}>
-              <button type="button" aria-pressed={take.data.assetId === shown} aria-label={`Take ${take.data.number}`} onClick={() => showTake(desk, store, take.data.assetId, take.data.number)}>
+              <BareButton type="button" aria-pressed={take.data.assetId === shown} aria-label={`Take ${take.data.number}`} onClick={() => showTake(desk, store, take.data.assetId, take.data.number)}>
                 <Poster assetId={take.data.assetId} />
                 <KeyHint keys={String(index + 1)} />
-              </button>
+              </BareButton>
             </li>
           ))}
         </ul>

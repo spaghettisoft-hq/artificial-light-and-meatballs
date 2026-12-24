@@ -1,6 +1,7 @@
 import type { Mix } from "../../protocol";
 import { useCommands } from "../../shell/commands";
 import { Button, formatTimecode, IconButton } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { X } from "../../ui/icons";
 import type { Desk } from "../desk";
 import { addStop, setStops } from "../edit/mix";
@@ -23,9 +24,9 @@ export function Stops({ desk, mix }: { desk: Desk; mix: Mix }) {
         <ul>
           {stops.map(({ at, frames }) => (
             <li key={at}>
-              <button type="button" className="data" onClick={() => desk.player.playFrom(at)}>
+              <BareButton type="button" className="data" onClick={() => desk.player.playFrom(at)}>
                 {formatTimecode(at, fps)}
-              </button>
+              </BareButton>
               <span>for {(frames / fps).toFixed(1)}s</span>
               <IconButton label={`Let the music play at ${formatTimecode(at, fps)}`} icon={<X />} onClick={() => desk.change("Let the music play on", (edit) => setStops(edit, stops.filter((stop) => stop.at !== at)))} />
             </li>

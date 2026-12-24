@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { MenuList } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, ChevronDown } from "../ui/icons";
 import type { Cut } from "./edit/shots";
 import { headingOf } from "./family/names";
@@ -13,7 +14,7 @@ export function CutName({ cuts, cut, onCut, onMake }: CutNameProps) {
   const isApproved = cut.data.status === "approved";
   return (
     <>
-      <button
+      <BareButton
         ref={button}
         type="button"
         className="cut-name"
@@ -30,7 +31,7 @@ export function CutName({ cuts, cut, onCut, onMake }: CutNameProps) {
             <span>Approved</span>
           </small>
         )}
-      </button>
+      </BareButton>
       <MenuList
         open={open}
         onClose={() => setOpen(false)}

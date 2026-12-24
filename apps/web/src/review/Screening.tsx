@@ -10,6 +10,7 @@ import { useCover } from "../shell/cover";
 import { keep, keepUntilSaved, kept } from "../shell/kept";
 import { useStore } from "../store";
 import { Button, InlineText } from "../ui";
+import { BareButton } from "../ui/Button";
 import { leaveNote } from "./actions";
 
 const GROUP = "Screening";
@@ -176,10 +177,10 @@ export function Screening({ projectFilm, onLeave }: ScreeningProps) {
           <h2 className="sr-only">What did you think?</h2>
           <div className="screening-faces">
             {REACTIONS.map(({ mood, words }) => (
-              <button key={mood} type="button" onClick={() => say(words, mood)}>
+              <BareButton key={mood} type="button" onClick={() => say(words, mood)}>
                 <Face mood={mood} size="100%" />
                 {words}
-              </button>
+              </BareButton>
             ))}
           </div>
           <div className="screening-words" data-own-undo="">

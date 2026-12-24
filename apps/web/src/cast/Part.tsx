@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 
 type PartProps = {
@@ -36,8 +37,8 @@ export function Part({ title, add, onAdd, beside, aside, isEmpty = false, childr
 /** A part with nothing in it: one quiet line that says what goes there, and adds it. */
 export const BlankPart = ({ title, words, onAdd }: { title: string; words: string; onAdd: (beside: HTMLElement) => void }) => (
   <Part title={title} isEmpty>
-    <button type="button" className="sheet-blank" onClick={(event) => onAdd(event.currentTarget)}>
+    <BareButton type="button" className="sheet-blank" onClick={(event) => onAdd(event.currentTarget)}>
       {words}
-    </button>
+    </BareButton>
   </Part>
 );

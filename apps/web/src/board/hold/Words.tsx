@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { BareButton } from "../../ui/Button";
 import { useNow } from "./use-now";
 import { useReveal } from "../../writers/reveal";
 import { writerNames } from "../../writers/rounds";
@@ -28,9 +29,9 @@ export function SeatWords({ seat, isStopped, onType, onRead }: SeatProps) {
     <section className="hold-seat" data-state={state}>
       <h2>
         {lines.length > 0 ? (
-          <button type="button" aria-label={`Read all of what ${name} wrote`} onClick={() => onRead(id)}>
+          <BareButton type="button" aria-label={`Read all of what ${name} wrote`} onClick={() => onRead(id)}>
             {name}
-          </button>
+          </BareButton>
         ) : (
           name
         )}

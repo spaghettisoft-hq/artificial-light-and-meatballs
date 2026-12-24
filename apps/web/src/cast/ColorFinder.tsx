@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { shapeOf, stillOf } from "../media";
 import type { EntityOf } from "../protocol";
+import { BareButton } from "../ui/Button";
 
 type Spot = { x: number; y: number };
 
@@ -29,7 +30,7 @@ export function ColorFinder({ asset: { data }, name, onPick }: { asset: EntityOf
 
   return (
     <div className="color-finder">
-      <button
+      <BareButton
         type="button"
         data-autofocus=""
         aria-label={`Pick ${name}. Move with the arrow keys, and take the color with Return`}
@@ -50,7 +51,7 @@ export function ColorFinder({ asset: { data }, name, onPick }: { asset: EntityOf
       >
         <img ref={picture} src={stillOf(data) ?? ""} alt="" draggable={false} onLoad={() => look(spot)} />
         <i style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%`, ...(hex && { background: hex }) }} />
-      </button>
+      </BareButton>
       <p role="status">
         {name} <span className="data">{hex?.slice(1).toUpperCase()}</span>
       </p>

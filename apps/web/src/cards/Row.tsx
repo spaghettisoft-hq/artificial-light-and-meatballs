@@ -4,6 +4,7 @@ import { scenePicture } from "../projects/film-facts";
 import { cardWords, firstLine } from "../story/read";
 import { useSelect } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check } from "../ui/icons";
 import { keepFocus } from "./hands";
 import type { Card, State } from "./stack";
@@ -52,12 +53,12 @@ function Small({ id, number, state, isHeld, isCurrent, since, onPick }: { id: st
     return { title: scene.data.title, words: cardWords(store, scene) ?? (firstLine(store, scene) || scene.data.title), revision: revisionsOf(store, scene).now + 1 };
   });
   return (
-    <button type="button" className="cards-small" {...is("scene", id, "", isHeld ? "waits for somebody new" : WORDS[state])} {...does("Goes to its card")} data-scene={id} data-state={state} aria-current={isCurrent ? "step" : undefined} aria-label={`Scene ${number}${title ? `, ${title}` : ""}: ${isHeld ? "waits for somebody new" : WORDS[state]}${revision > 1 ? `, revision ${revision}` : ""}`} onPointerDown={(event) => event.preventDefault()} onClick={() => onPick(id)}>
+    <BareButton type="button" className="cards-small" {...is("scene", id, "", isHeld ? "waits for somebody new" : WORDS[state])} {...does("Goes to its card")} data-scene={id} data-state={state} aria-current={isCurrent ? "step" : undefined} aria-label={`Scene ${number}${title ? `, ${title}` : ""}: ${isHeld ? "waits for somebody new" : WORDS[state]}${revision > 1 ? `, revision ${revision}` : ""}`} onPointerDown={(event) => event.preventDefault()} onClick={() => onPick(id)}>
       {picture ? <img src={picture} alt="" draggable={false} /> : <span>{words}</span>}
       {state === "ready" && <i><Check /></i>}
       {state === "making" && !isHeld && <u key={since} style={{ animationDuration: `${DRAWN_MS}ms`, animationDelay: `${Math.min(0, (since ?? Date.now()) - Date.now())}ms` }} />}
       {state === "moment" && <q>One moment</q>}
       {revision > 1 && <em>{revision}</em>}
-    </button>
+    </BareButton>
   );
 }

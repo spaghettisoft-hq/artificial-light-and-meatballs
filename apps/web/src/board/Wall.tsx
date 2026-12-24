@@ -10,6 +10,7 @@ import { useKeptScroll } from "../shell/scroll";
 import { useStore } from "../store";
 import { beatsOf, timesOf } from "../story/read";
 import { addScene, moveScene, moveScenes } from "../story/scenes";
+import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 import { Card } from "./Card";
 import { hasFiles, pictureIn, setFrame } from "./frames";
@@ -160,7 +161,7 @@ export function Wall({ ids, density, selection, isShown, top }: WallProps) {
           </li>
         ))}
         <li className="wall-add">
-          <button
+          <BareButton
             type="button"
             onClick={() => {
               const { sceneId } = addScene(store, projectId, ids.length);
@@ -172,7 +173,7 @@ export function Wall({ ids, density, selection, isShown, top }: WallProps) {
           >
             <Plus />
             New scene
-          </button>
+          </BareButton>
         </li>
       </ol>
     </div>

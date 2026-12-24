@@ -12,6 +12,7 @@ import { formatLength, parseLength } from "../story/length";
 import { beatsOf, isLocked, type Scene, type Shot, shotLetter, shotsOf } from "../story/read";
 import { addFirstShots, addShot, moveShot, toggleBeat } from "../story/shots";
 import { Button, IconButton, MenuList } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus, X } from "../ui/icons";
 import { is } from "../ui/is";
 
@@ -118,14 +119,14 @@ function Covers({ shot, scene }: { shot: Shot; scene: Scene }) {
   const words = (line: string, action: string) => line || action || "An empty line";
   return (
     <>
-      <button ref={button} type="button" className="shot-covers" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>
+      <BareButton ref={button} type="button" className="shot-covers" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>
         {covered.length === 0 && <span className="shot-none">Which lines?</span>}
         {covered.map((beat) => (
           <span key={beat.id}>
             {beat.data.speaker && <small>{beat.data.speaker}</small>} {words(beat.data.line, beat.data.action)}
           </span>
         ))}
-      </button>
+      </BareButton>
       <MenuList
         open={open}
         onClose={() => setOpen(false)}
@@ -155,9 +156,9 @@ function People({ shot }: { shot: Shot }) {
   const names = cast.filter(({ id }) => isIn(id)).map(({ data }) => data.name);
   return (
     <>
-      <button ref={button} type="button" className="shot-people" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>
+      <BareButton ref={button} type="button" className="shot-people" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>
         {names.length > 0 ? names.join(", ") : <span className="shot-none">Who?</span>}
-      </button>
+      </BareButton>
       <MenuList
         open={open}
         onClose={() => setOpen(false)}

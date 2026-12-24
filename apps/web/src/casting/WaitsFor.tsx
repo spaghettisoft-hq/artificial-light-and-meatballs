@@ -4,6 +4,7 @@ import { drawingOf } from "../production/drawing";
 import { moveTo } from "../shell/router";
 import { useStore } from "../store";
 import type { Scene } from "../story/read";
+import { BareButton } from "../ui/Button";
 import { waitedFor } from "./people";
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
@@ -14,9 +15,9 @@ export function WaitsFor({ scene }: { scene: Scene }) {
   const people = useCards(() => (drawingOf(store, scene) ? [] : waitedFor(store, scene).map(({ id, data }) => ({ id, name: data.name }))));
   if (people.length === 0) return null;
   return (
-    <button type="button" className="waits-for" onClick={() => moveTo({ view: "casting", card: people[0]?.id })}>
+    <BareButton type="button" className="waits-for" onClick={() => moveTo({ view: "casting", card: people[0]?.id })}>
       Waits for {list.format(people.map(({ name }) => name))}
       <b>Meet them</b>
-    </button>
+    </BareButton>
   );
 }

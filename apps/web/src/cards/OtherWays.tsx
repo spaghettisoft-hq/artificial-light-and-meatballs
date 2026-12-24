@@ -2,6 +2,7 @@ import { type MouseEvent, useState } from "react";
 import { useSelect, useStore } from "../store";
 import type { Scene } from "../story/read";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowLeftRight } from "../ui/icons";
 import { KeyHint } from "../ui/KeyHint";
 import { addSceneAfter, scenesAfter, type Way, whose } from "./ways";
@@ -23,23 +24,23 @@ export function Ways({ ways, now, isWaiting, onTake }: WaysProps) {
   };
   return (
     <div className="card-ways" onPointerEnter={(event) => event.pointerType === "mouse" && setOpen(true)} onPointerLeave={() => setOpen(false)}>
-      <button type="button" disabled={isWaiting} aria-label={now ? `${whose(now)}. ${countOf(ways)}` : countOf(ways)} data-now={now ? "" : undefined} onClick={(event) => {
+      <BareButton type="button" disabled={isWaiting} aria-label={now ? `${whose(now)}. ${countOf(ways)}` : countOf(ways)} data-now={now ? "" : undefined} onClick={(event) => {
         letGo(event);
         take();
       }}>
         <ArrowLeftRight />
         <span>{now ? whose(now) : countOf(ways)}</span>
         <KeyHint keys="v" />
-      </button>
+      </BareButton>
       {isOpen && !isWaiting && (
         <ol>
           {ways.map((way) => (
             <li key={way.id}>
-              <button type="button" onClick={() => take(way.id)}>
+              <BareButton type="button" onClick={() => take(way.id)}>
                 <b>{whose(way.by)}</b>
                 {way.what && way.what !== whose(way.by) && <span>{way.what}</span>}
                 <Said way={way} />
-              </button>
+              </BareButton>
             </li>
           ))}
         </ol>
@@ -61,10 +62,10 @@ export function NextScene({ scene, onAdd }: { scene: Scene; onAdd: (sceneId: str
   const [open, setOpen] = useState<string>();
   return ways.map((way) => (
     <div className="card-after" key={way.id} onPointerEnter={(event) => event.pointerType === "mouse" && setOpen(way.id)} onPointerLeave={(event) => event.pointerType === "mouse" && setOpen(undefined)}>
-      <button type="button" aria-expanded={open === way.id} onClick={(event) => {
+      <BareButton type="button" aria-expanded={open === way.id} onClick={(event) => {
         letGo(event);
         setOpen(open === way.id ? undefined : way.id);
-      }}>Could come after this: {way.what || whose(way.by)}</button>
+      }}>Could come after this: {way.what || whose(way.by)}</BareButton>
       <Button look="quiet" onClick={() => {
         const id = addSceneAfter(store, scene, way);
         if (id) onAdd(id);

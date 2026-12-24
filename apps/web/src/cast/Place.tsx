@@ -4,6 +4,7 @@ import type { EntityOf } from "../protocol";
 import { DraftText } from "../shell/DraftText";
 import { type Store, useSelect, useStore } from "../store";
 import { Button, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Play, Plus } from "../ui/icons";
 import { useInLook, useLookId, useMakingHere } from "./in-look";
 import { frontOf, isPartOfWhole, makeAgain } from "./making";
@@ -73,7 +74,7 @@ export function PlacePicture({ character, shown, emptyShape = EMPTY_SHAPE, share
       {...target}
       {...is("place", character.id, shown.id ?? `${shown.place}/${shown.feeling ?? ""}`, isComing ? (isAgain ? "another is being drawn" : "on its way") : "")}
     >
-      <button
+      <BareButton
         ref={share}
         type="button"
         {...opens(takes ? "Puts the picture they hold here" : picture ? "Opens it large, to choose another or to say what’s off" : "Looks for a picture to put here")}
@@ -88,7 +89,7 @@ export function PlacePicture({ character, shown, emptyShape = EMPTY_SHAPE, share
       >
         {source ? <img src={source} alt="" draggable={false} decoding="async" loading={isLarge ? "eager" : "lazy"} /> : !isComing && <Plus />}
         {picture?.data.media === "video" && <Play className="sheet-plays" />}
-      </button>
+      </BareButton>
       <figcaption ref={caption}>
         {standIn ? <span>{name}</span> : <Name character={character} shown={shown} />}
         {isComing ? <small>{isAgain ? "Drawing another" : "On its way"}</small> : <Behind pictures={pictures} isApproved={isApproved} older={older} />}
@@ -182,15 +183,15 @@ function Choices({ character, shown, pictures, onDone }: ChoicesProps) {
         {pictures.length > 1 &&
           pictures.map((asset) => (
             <li key={asset.id}>
-              <button type="button" draggable aria-label={`Look at ${asset.data.name}`} aria-pressed={asset === large} onClick={() => setLookingAt(asset.id)} onDragStart={(event) => carry(event.dataTransfer, { kind: "asset", ids: [asset.id] }, asset.data.name)}>
+              <BareButton type="button" draggable aria-label={`Look at ${asset.data.name}`} aria-pressed={asset === large} onClick={() => setLookingAt(asset.id)} onDragStart={(event) => carry(event.dataTransfer, { kind: "asset", ids: [asset.id] }, asset.data.name)}>
                 <img src={posterOf(asset.data) ?? ""} alt="" style={{ aspectRatio: shapeOf(asset.data) }} />
-              </button>
+              </BareButton>
             </li>
           ))}
         <li>
-          <button type="button" className="sheet-another" aria-label="Put in a picture of your own" onClick={(event) => find(shown, event.currentTarget)}>
+          <BareButton type="button" className="sheet-another" aria-label="Put in a picture of your own" onClick={(event) => find(shown, event.currentTarget)}>
             <Plus />
-          </button>
+          </BareButton>
         </li>
       </ul>
     </div>

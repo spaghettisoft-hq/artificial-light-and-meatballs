@@ -10,6 +10,7 @@ import { drawingOf, wishIn } from "../production/drawing";
 import { pictureOf, ratioOf } from "../projects/film-facts";
 import { useEntity, useSelect, useStore } from "../store";
 import { beatsOf, cardWords, isLocked, type Scene, shotsOf, timesOf } from "../story/read";
+import { BareButton } from "../ui/Button";
 import { Pause, Play } from "../ui/icons";
 import { CardScript } from "./CardScript";
 import { boxOf, type Cards } from "./cards";
@@ -98,7 +99,7 @@ export function SceneCard({ scene, number, cards, player, isMaking, isBefore, sw
         {before && <span className="card-tag">Revision {(at ?? 0) + 1}, while you hold it</span>}
         {span && !before && (
           <span className="card-play">
-            <button type="button" aria-label={isPlaying ? "Pause" : "Play the scene"} onPointerDown={(event) => event.preventDefault()} onClick={play}>{isPlaying ? <Pause /> : <Play />}</button>
+            <BareButton type="button" aria-label={isPlaying ? "Pause" : "Play the scene"} onPointerDown={(event) => event.preventDefault()} onClick={play}>{isPlaying ? <Pause /> : <Play />}</BareButton>
             {isOn ? <Elapsed player={player} at={span.at} fps={player.getState().film?.fps ?? 24} /> : <time>{secondsOf(span.frames, project?.data.fps ?? 24)}</time>}
           </span>
         )}
@@ -143,7 +144,7 @@ function Revision({ number, isNow, isLocked: locked, picture, onHold, onPick }: 
     if (wasHeld.current) onHold(false);
   };
   return (
-    <button
+    <BareButton
       type="button"
       aria-pressed={isNow}
       aria-label={`Revision ${number}`}
@@ -163,7 +164,7 @@ function Revision({ number, isNow, isLocked: locked, picture, onHold, onPick }: 
     >
       <img src={picture} alt="" draggable={false} />
       {number}{isNow ? " now" : ""}
-    </button>
+    </BareButton>
   );
 }
 

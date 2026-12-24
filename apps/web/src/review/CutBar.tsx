@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { EntityOf } from "../protocol";
 import { IconButton, MenuList } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ChevronDown, Columns2, History } from "../ui/icons";
 
 export type View = "notes" | "log" | "compare";
@@ -45,7 +46,7 @@ export function CutMenu({ label, cuts, cutId, onCut }: CutMenuProps) {
   if (cuts.length === 0) return <p className="cutmenu">{LIVE}</p>;
   return (
     <>
-      <button
+      <BareButton
         ref={button}
         type="button"
         className="cutmenu"
@@ -56,7 +57,7 @@ export function CutMenu({ label, cuts, cutId, onCut }: CutMenuProps) {
       >
         {name}
         <ChevronDown />
-      </button>
+      </BareButton>
       <MenuList
         open={open}
         onClose={() => setOpen(false)}

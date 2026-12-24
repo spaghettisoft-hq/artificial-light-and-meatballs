@@ -8,6 +8,7 @@ import { bookingFor } from "../production/booking";
 import { usePlan } from "../production/shoot/use-plan";
 import { cardWords, firstLine } from "../story/read";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Play } from "../ui/icons";
 import { Ink } from "./Ink";
 import { secondsOf } from "./SceneCard";
@@ -69,10 +70,10 @@ function Film({ projectId, player }: { projectId: string; player: FilmPlayer }) 
     if (player.getState().status !== "playing") player.seek(0);
   }, [player]);
   return (
-    <button type="button" className="cards-film" style={{ "--ratio": project ? ratioOf(project.data) : 16 / 9 }} aria-label={isPlaying ? "Pause the film" : "Play the film so far"} onPointerDown={(event) => event.preventDefault()} onClick={() => player.toggle()}>
+    <BareButton type="button" className="cards-film" style={{ "--ratio": project ? ratioOf(project.data) : 16 / 9 }} aria-label={isPlaying ? "Pause the film" : "Play the film so far"} onPointerDown={(event) => event.preventDefault()} onClick={() => player.toggle()}>
       <div ref={host} />
       {!isPlaying && <span><Play />The film so far <time>{secondsOf(film?.frames ?? 0, film?.fps ?? 24)}</time></span>}
-    </button>
+    </BareButton>
   );
 }
 

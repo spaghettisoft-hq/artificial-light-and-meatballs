@@ -4,6 +4,7 @@ import { posterOf } from "../media";
 import { useSelect, type useStore } from "../store";
 import { beatsOf, type Shot } from "../story/read";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Columns2, Frame as FrameIcon } from "../ui/icons";
 import type { Booking } from "./booking";
 import { isForDrawing } from "./drawing";
@@ -45,7 +46,7 @@ export const ShotRow = memo(function ShotRow({ shot, booking, isChosen, isOpen, 
         <label className="shot-choose" data-tip={isChosen ? "Leave this one out" : "Choose this shot"}>
           <input type="checkbox" checked={isChosen} aria-label={`Choose ${name}`} onChange={() => booking.toggle(shot.id)} />
         </label>
-        <button type="button" className="shot-open" {...opens(isOpen ? "Folds it" : "Opens it, with its takes and its prompt")} aria-expanded={isOpen} onClick={() => actions.open(shot)}>
+        <BareButton type="button" className="shot-open" {...opens(isOpen ? "Folds it" : "Opens it, with its takes and its prompt")} aria-expanded={isOpen} onClick={() => actions.open(shot)}>
           <span className="shot-title">
             <span className="data">{name}</span> {title}
           </span>
@@ -56,7 +57,7 @@ export const ShotRow = memo(function ShotRow({ shot, booking, isChosen, isOpen, 
           ) : (
             <span className="shot-facts">{facts}</span>
           )}
-        </button>
+        </BareButton>
       </div>
       {standing.type === "failed" && <FailedTake why={standing.why} onWords={focusWords} onAgain={again} />}
       {standing.type === "unknown" && <UnknownTake key={standing.job.id} job={standing.job} />}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { ProjectFilm } from "../../player";
 import { useSelect, useStore } from "../../store";
 import { Button, formatTimecode, InlineText } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import type { Desk } from "../desk";
 import { useEdit } from "../use-desk";
 import { captionAt, captionsFromScript, isGuess } from "./captions";
@@ -43,9 +44,9 @@ export function CaptionList({ desk, projectFilm }: { desk: Desk; projectFilm: Pr
       <ol ref={list}>
         {captions.map((caption) => (
           <li key={caption.id} data-current={caption.id === currentId ? "" : undefined}>
-            <button type="button" className="data" aria-label={`Play from ${formatTimecode(caption.at, fps)}`} onClick={() => player.playFrom(caption.at, 0)}>
+            <BareButton type="button" className="data" aria-label={`Play from ${formatTimecode(caption.at, fps)}`} onClick={() => player.playFrom(caption.at, 0)}>
               {formatTimecode(caption.at, fps)}
-            </button>
+            </BareButton>
             <InlineText
               label={`Caption at ${formatTimecode(caption.at, fps)}`}
               value={caption.text}

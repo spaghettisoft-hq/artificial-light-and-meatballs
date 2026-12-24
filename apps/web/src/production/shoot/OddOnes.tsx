@@ -1,6 +1,7 @@
 import "./shoot.css";
 import { moveTo } from "../../shell/router";
 import { useSelect } from "../../store";
+import { BareButton } from "../../ui/Button";
 import { shotName } from "../read";
 import { type Odd, oddOnes, oddSentence } from "./outcome";
 
@@ -14,9 +15,9 @@ export function OddOnes({ projectId }: { projectId: string }) {
       <ul>
         {odd.map(({ id, why, name }) => (
           <li key={id}>
-            <button type="button" onClick={() => moveTo({ shot: id, open: undefined, beat: undefined })}>
+            <BareButton type="button" onClick={() => moveTo({ shot: id, open: undefined, beat: undefined })}>
               <span className="data">{name}</span> {why}
-            </button>
+            </BareButton>
           </li>
         ))}
       </ul>
