@@ -8,7 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
 import { readConfig } from "../src/config.ts";
 import { backoff } from "../src/http.ts";
-import { defineJob, type JobContext, JobError, type JobType } from "../src/job.ts";
+import { defineJob, type JobContext, JobError, type JobType, type Tools } from "../src/job.ts";
+import { transcribe } from "../src/jobs/transcribe.ts";
+import { voice } from "../src/jobs/voice.ts";
 import { rotate } from "../src/log.ts";
 import { startWorker, type Worker } from "../src/start.ts";
 import { fakeApi, until } from "./fake-api.ts";
@@ -249,6 +251,27 @@ it("reads its settings, and refuses ones that make no sense", () => {
   assert.deepEqual([...config.slots], [["derive", 2], ["render", 0]]);
   assert.throws(() => readConfig({ ALM_CONCURRENCY: "derive:2" }), /ALM_CONCURRENCY/);
   assert.throws(() => readConfig({ ALM_API: "nowhere" }), /ALM_API/);
+  assert.equal(readConfig({ ALM_WORK_DIR: "/elsewhere" }).workDir, "/elsewhere");
+  assert.match(readConfig({}).workDir, /spaghettisoft.alm.work$/);
+});
+
+/** Fails when a model is loaded. */
+const asleep = { warm: () => assert.fail("Nobody asked for it.") };
+const warmBoth = async (stopping: AbortSignal) => {
+  for (const job of [voice, transcribe]) await job.warm?.({ speaker: asleep, listener: asleep } as unknown as Tools, stopping);
+};
+
+it("loads no model once it is stopping, because nobody would close it", () => warmBoth(AbortSignal.abort()));
+
+it("doesn't download a voice model just because it starts", async () => {
+  const before = process.env.ALM_MODEL_DIR;
+  process.env.ALM_MODEL_DIR = join(workDir, "no-models");
+  try {
+    await warmBoth(new AbortController().signal);
+  } finally {
+    if (before === undefined) delete process.env.ALM_MODEL_DIR;
+    else process.env.ALM_MODEL_DIR = before;
+  }
 });
 
 it("keeps the last few logs and no more", async () => {

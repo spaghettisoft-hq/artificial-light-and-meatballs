@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process";
-import { constants, setPriority } from "node:os";
+import { existsSync } from "node:fs";
+import { constants, homedir, setPriority } from "node:os";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
+import { appPaths } from "./paths.ts";
+import { findOnPath, killTree, programName, spawnSafe } from "./process.ts";
 
 export type RunOptions = {
   signal?: AbortSignal | undefined;
@@ -13,6 +15,8 @@ export type RunOptions = {
   hear?: (text: string) => void;
   /** Stops everything the tool started along with it, for one that is only a wrapper around another. */
   group?: boolean;
+  /** All the tool gets to see of the environment. Without it, that is everything ALM has. */
+  env?: Record<string, string>;
 };
 
 /** A tool that stopped with an error. `message` holds its last words. */
@@ -20,8 +24,13 @@ export class ToolError extends Error {
   override name = "ToolError";
 }
 
-/** `ALM_FFMPEG_DIR`: the folder with FFmpeg and ffprobe. Without it they come from the `PATH`. */
-export const tool = (name: "ffmpeg" | "ffprobe"): string => (process.env.ALM_FFMPEG_DIR ? join(process.env.ALM_FFMPEG_DIR, name) : name);
+/** `ALM_FFMPEG_DIR`: the folder with FFmpeg and ffprobe. Without it they come from ALM's own tools, and then from the `PATH`. */
+export function tool(name: "ffmpeg" | "ffprobe"): string {
+  const { env, platform } = process;
+  const own = join(appPaths({ env, platform, home: homedir() }).ffmpeg, programName(name));
+  if (env.ALM_FFMPEG_DIR || existsSync(own)) return own;
+  return findOnPath(name) ?? name;
+}
 
 /** Runs FFmpeg and returns what it wrote to standard output. */
 export function ffmpeg(args: readonly string[], options?: RunOptions): Promise<Buffer> {
@@ -40,17 +49,19 @@ export async function ffmpegReport(args: readonly string[], options?: RunOptions
   return report;
 }
 
+/** Runs a tool to its end. However that goes, the tool is gone before this settles. */
 export async function run(
   command: string,
   args: readonly string[],
-  { signal, feed, take, hear, group = false }: RunOptions = {},
+  { signal, feed, take, hear, group = false, env }: RunOptions = {},
 ): Promise<Buffer> {
   signal?.throwIfAborted();
-  const child = spawn(command, args, { stdio: [feed ? "pipe" : "ignore", "pipe", "pipe"], detached: group });
+  const child = spawnSafe({ command, args, group, ...(env && { env }), stdio: [feed ? "pipe" : "ignore", "pipe", "pipe"] });
   if (child.pid) yieldToSpeech(child.pid);
+  let killing: Promise<void> | undefined;
+  let isClosed = false;
   const stop = (): void => {
-    if (group && child.pid) killGroup(child.pid);
-    else child.kill("SIGKILL");
+    if (!isClosed) killing ??= killTree(child, { graceMs: 0 });
   };
   signal?.addEventListener("abort", stop, { once: true });
   const out: Buffer[] = [];
@@ -63,25 +74,21 @@ export async function run(
   });
   const closed = new Promise<number | null>((resolve, reject) => {
     child.once("error", reject);
-    child.once("close", resolve);
+    child.once("close", (code) => {
+      isClosed = true;
+      resolve(code);
+    });
   });
   try {
     const [code] = await Promise.all([closed, feed && child.stdin ? feedInput(child.stdin, feed) : undefined]);
     signal?.throwIfAborted();
     if (code === 0) return Buffer.concat(out);
     const last = said.trim().split("\n").slice(-4).join("\n");
-    throw new ToolError(`${command.split("/").at(-1)} stopped with ${code ?? "a signal"}: ${last}`);
+    throw new ToolError(`${command.split(/[\\/]/).at(-1)} stopped with ${code ?? "a signal"}: ${last}`);
   } finally {
     signal?.removeEventListener("abort", stop);
-    if (child.exitCode === null && child.signalCode === null) stop();
-  }
-}
-
-function killGroup(pid: number): void {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // Nobody is left in it.
+    stop();
+    await Promise.all([killing, closed.catch(() => undefined)]);
   }
 }
 

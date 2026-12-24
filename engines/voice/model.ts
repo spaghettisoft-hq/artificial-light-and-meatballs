@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
+import { appPaths } from "../paths.ts";
+import { renameWithRetry, rmWithRetry } from "../process.ts";
 
 type Model = {
   /** Its folder in `modelFolder()`. */
@@ -37,7 +39,17 @@ export const PARAKEET: Model = {
 };
 
 export function modelFolder(): string {
-  return process.env.ALM_MODEL_DIR ?? join(homedir(), ".local/share/spaghettisoft/alm/models");
+  const { env, platform } = process;
+  const { models } = appPaths({ env, platform, home: homedir() });
+  // Until M2 they were here on a Mac too. Nobody should have to download a gigabyte again.
+  const before = join(homedir(), ".local/share/spaghettisoft/alm/models");
+  return platform === "darwin" && !env.ALM_MODEL_DIR && !existsSync(models) && existsSync(before) ? before : models;
+}
+
+/** Whether all of a model is here, so loading it downloads nothing. */
+export async function isInstalled({ name: model, files }: Model, folder = modelFolder()): Promise<boolean> {
+  for (const [name, wanted] of Object.entries(files)) if ((await checksum(join(folder, model, name))) !== wanted) return false;
+  return true;
 }
 
 /** Makes sure a model's files are here and whole, and downloads the ones that are not. Returns their folder. */
@@ -52,9 +64,9 @@ export async function ensureModel({ name: model, source, files }: Model, folder 
       if (!response.ok || !response.body) throw new Error(`The model ${model} didn't download (${response.status}).`);
       await pipeline(Readable.fromWeb(response.body as ReadableStream), createWriteStream(partial));
       if ((await checksum(partial)) !== wanted) throw new Error(`The model file ${name} isn't the pinned one.`);
-      await rename(partial, path);
+      await renameWithRetry(partial, path);
     } finally {
-      await rm(partial, { force: true });
+      await rmWithRetry(partial);
     }
   }
   return join(folder, model);

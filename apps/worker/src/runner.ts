@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
+import { rmWithRetry } from "../../../engines/process.ts";
 import { type EntityOf, parseEntity } from "../../web/src/protocol/index.ts";
 import type { Config } from "./config.ts";
 import { Away, backoff, type Call, type Http, Refused } from "./http.ts";
@@ -56,7 +57,7 @@ export class Runner {
     for (const job of jobs) {
       const slots = this.config.slots.get(job.type) ?? job.slots;
       if (slots === 0) continue;
-      job.warm?.(this.tools).catch((error: unknown) => log("could not warm up", { type: job.type, error: detail(error) }));
+      job.warm?.(this.tools, this.noMoreClaims.signal).catch((error: unknown) => log("could not warm up", { type: job.type, error: detail(error) }));
       for (let slot = 0; slot < slots; slot++) this.loops.push(this.loop(job));
       log("ready", { type: job.type, slots });
     }
@@ -173,7 +174,7 @@ export class Runner {
         report = { status: "failed", error: plainMessage(error, type.type) };
       }
     } finally {
-      if (folder) await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      if (folder) await rmWithRetry(folder, { recursive: true }).catch(() => undefined);
     }
     try {
       if (report) await this.settle(type, held, report, handedOver, { ...about, ms: Math.round(performance.now() - started) });
@@ -240,7 +241,8 @@ function plainMessage(error: unknown, type: string): string {
 async function clearLeftovers(folder: string): Promise<void> {
   for (const name of await readdir(folder).catch(() => [])) {
     const pid = Number(name.split("-")[0]);
-    if (!isAlive(pid)) await rm(join(folder, name), { recursive: true, force: true });
+    if (isAlive(pid)) continue;
+    await rmWithRetry(join(folder, name), { recursive: true }).catch((error: unknown) => log("could not clear a leftover", { name, error: detail(error) }));
   }
 }
 

@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { isInstalled, PARAKEET } from "../../../../engines/voice/model.ts";
 import { spellNames } from "../../../../engines/voice/names.ts";
 import { defineJob, type JobContext } from "../job.ts";
 
@@ -9,7 +10,10 @@ export const transcribe = defineJob({
   slots: 1,
   input: z.object({ memoId: z.string(), from: z.number(), to: z.number() }),
   result: z.object({ text: z.string() }),
-  warm: ({ listener }) => listener.warm(),
+  // Loading a model that isn't here would download it, and nobody has said anything yet.
+  warm: async ({ listener }, stopping) => {
+    if ((await isInstalled(PARAKEET)) && !stopping.aborted) await listener.warm();
+  },
   async run(ctx, { memoId }) {
     const { http, listener, lease, signal } = ctx;
     // The API knows from the lease which phrase this is, and gives out no other.

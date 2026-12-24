@@ -88,8 +88,8 @@ export type JobType<Input extends Shape = Shape, Result extends Shape = Shape> =
    * it, such as bad input.
    */
   endsItself?: { failed: (job: Pick<JobContext, "http" | "jobId" | "lease">, error: string) => Promise<void> };
-  /** Runs once when the worker starts, for a tool that is slow the first time. */
-  warm?: (tools: Tools) => Promise<void>;
+  /** Runs once when the worker starts, for a tool that is slow the first time. After `stopping` aborts, nobody closes what it opens. */
+  warm?: (tools: Tools, stopping: AbortSignal) => Promise<void>;
 };
 
 /** Ties a job's input and result to its schemas. A new job type is one file that exports this. */
