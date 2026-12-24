@@ -219,21 +219,84 @@ jobs:
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
 
-  # The only job on a Mac: what `portable` does elsewhere, then the Mac app, and then the worker. The
-  # worker is here until M2, because it still uses `sips`, `afconvert` and Menlo, which only a Mac has.
-  # It comes last because it takes the longest.
+  worker:
+    needs: scope
+    if: needs.scope.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      # The worker's tests start the real API, so they need Rust too.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -version
+          echo "ALM_MODEL_DIR=$RUNNER_TEMP/alm-models" >> "$GITHUB_ENV"
+      - id: cargo
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: worker-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Install the web app, the worker and the engines
+        env:
+          # On Linux this package also downloads libraries for NVIDIA cards, which nothing here has.
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          npm --prefix apps/worker ci --no-audit --no-fund
+          npm --prefix engines ci --no-audit --no-fund
+      - name: Install a browser, and the libraries and fonts it needs
+        # Playwright calls sudo by itself, and only for the system's packages.
+        run: node engines/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+      - id: models
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ALM_MODEL_DIR }}
+          key: voice-models-${{ hashFiles('engines/voice/model.ts') }}
+      - name: Get the voice models that aren't here, and check all of them
+        run: node engines/voice/install.ts
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ALM_MODEL_DIR }}
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      - name: Check the worker's types
+        run: npm --prefix apps/worker run typecheck
+      - name: Build the API once, before several tests ask for it
+        run: cargo build --locked --package alm-api
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - name: Test the worker and the engines
+        run: npm --prefix apps/worker run test:ci
+
+  # The only job on a Mac. A pull request gets it for the Mac app alone, because `portable` and `worker` do
+  # the rest elsewhere. A push to main and a manual run also do here what `portable` does.
   macos:
     needs: scope
-    if: needs.scope.outputs.core == 'true' || needs.scope.outputs.web == 'true' || needs.scope.outputs.worker == 'true' || needs.scope.outputs.desktop == 'true'
+    if: needs.scope.outputs.desktop == 'true' || github.event_name != 'pull_request'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
-      CORE: ${{ needs.scope.outputs.core }}
-      WEB: ${{ needs.scope.outputs.web }}
-      WORKER: ${{ needs.scope.outputs.worker }}
-      DESKTOP: ${{ needs.scope.outputs.desktop }}
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-      HOMEBREW_NO_ENV_HINTS: 1
+      PORTABLE: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,55 +306,57 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
       - name: Test the checks themselves
-        if: env.CORE == 'true' || env.WEB == 'true'
+        if: env.PORTABLE == 'true'
         run: node --test scripts/ci-classify.test.mjs scripts/check-public-hygiene.test.mjs
-      # The worker's tests start the real API, so they need Rust too.
-      - if: env.CORE == 'true' || env.WORKER == 'true' || env.DESKTOP == 'true'
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.0
           components: clippy, rustfmt
 
-      # The core and the API build into the same folder, so they share a cache. It is saved after the API.
       - id: cargo
-        if: env.CORE == 'true' || env.WORKER == 'true'
+        if: env.PORTABLE == 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: core-api-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: portable-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Lint the core
-        if: env.CORE == 'true'
+        if: env.PORTABLE == 'true'
         run: cargo clippy -p alm-core -p alm-protocol --all-targets --locked -- -D warnings
       - name: Test the core
-        if: env.CORE == 'true'
+        if: env.PORTABLE == 'true'
         run: cargo test -p alm-core -p alm-protocol --locked
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
 
-      - name: Install the web app
-        if: env.WEB == 'true' || env.WORKER == 'true' || env.DESKTOP == 'true'
+      - name: Install the web app, which the Mac app's offline page is made from
         run: npm --prefix apps/web ci --no-audit --no-fund
       - name: Install the worker's packages, which the web app's type check reads too
-        if: env.WEB == 'true' || env.WORKER == 'true'
+        if: env.PORTABLE == 'true'
         run: npm --prefix apps/worker ci --no-audit --no-fund
       - name: Check the web app's types
-        if: env.WEB == 'true'
+        if: env.PORTABLE == 'true'
         run: npm --prefix apps/web run typecheck
       - name: Test the web app
-        if: env.WEB == 'true'
+        if: env.PORTABLE == 'true'
         run: npm --prefix apps/web test -- --maxWorkers=2
       - name: Build the web app
-        if: env.WEB == 'true'
+        if: env.PORTABLE == 'true'
         run: npm --prefix apps/web run build
 
-      - if: env.DESKTOP == 'true'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny@0.22.2
           fallback: none
       - id: desktop-cargo
-        if: env.DESKTOP == 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -299,26 +364,19 @@ jobs:
             ~/.cargo/registry/cache
             apps/desktop/src-tauri/target
           key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
-      - if: env.DESKTOP == 'true'
-        run: node apps/desktop/scripts/offline-page.mjs
-      - if: env.DESKTOP == 'true'
-        run: node --test apps/desktop/scripts/check-update.test.mjs
-      - if: env.DESKTOP == 'true'
-        working-directory: apps/desktop/src-tauri
+      - run: node apps/desktop/scripts/offline-page.mjs
+      - run: node --test apps/desktop/scripts/check-update.test.mjs
+      - working-directory: apps/desktop/src-tauri
         run: cargo fmt --check
-      - if: env.DESKTOP == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-      - if: env.DESKTOP == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked --features drive -- -D warnings
-      - if: env.DESKTOP == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo test --locked
-      - if: env.DESKTOP == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo deny --log-level error check
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DESKTOP == 'true' && steps.desktop-cargo.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.desktop-cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -327,66 +385,21 @@ jobs:
             apps/desktop/src-tauri/target
           key: ${{ steps.desktop-cargo.outputs.cache-primary-key }}
 
-      - name: Install FFmpeg
-        if: env.WORKER == 'true'
-        run: |
-          # The plain `ffmpeg` formula has no zscale, drawtext or libwebp. This one isn't linked into the PATH.
-          if ! brew list --versions ffmpeg-full; then brew install ffmpeg-full; fi
-          {
-            echo "ALM_FFMPEG_DIR=$(brew --prefix ffmpeg-full)/bin"
-            echo "ALM_MODEL_DIR=$RUNNER_TEMP/alm-models"
-          } >> "$GITHUB_ENV"
-      - name: Install the engines and a browser
-        if: env.WORKER == 'true'
-        run: |
-          npm --prefix engines ci --no-audit --no-fund
-          node engines/node_modules/playwright-core/cli.js install --only-shell chromium
-      - id: models
-        if: env.WORKER == 'true'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: ${{ env.ALM_MODEL_DIR }}
-          key: voice-models-${{ hashFiles('engines/voice/model.ts') }}
-      - name: Get the voice models that aren't here, and check all of them
-        if: env.WORKER == 'true'
-        run: node engines/voice/install.ts
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.WORKER == 'true' && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: ${{ env.ALM_MODEL_DIR }}
-          key: ${{ steps.models.outputs.cache-primary-key }}
-      - name: Check the worker's types
-        if: env.WORKER == 'true'
-        run: npm --prefix apps/worker run typecheck
-      - name: Build the API once, before several tests ask for it
-        if: env.WORKER == 'true'
-        run: cargo build --locked --package alm-api
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.WORKER == 'true' && steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: ${{ steps.cargo.outputs.cache-primary-key }}
-      - name: Test the worker and the engines
-        if: env.WORKER == 'true'
-        run: npm --prefix apps/worker run test:ci
-
   ci-merge-gate:
     name: ci-merge-gate
-    needs: [scope, hygiene, portable, server, macos]
+    needs: [scope, hygiene, portable, server, worker, macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Decide
         env:
+          EVENT_NAME: ${{ github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          # A job may only be skipped when `scope` said that nothing needs it. An answer that is
-          # missing or odd counts as a no.
+          # A job may only be skipped when nothing needs it. `needed` says the same as that job's own `if`.
+          # An answer that is missing or odd counts as a no.
           jq --exit-status '
             .scope.outputs as $scope
             | (.scope.result == "success")
@@ -395,6 +408,7 @@ jobs:
             and ([
               { result: .portable.result, needed: ($scope.core == "true" or $scope.web == "true") },
               { result: .server.result, needed: ($scope.server == "true") },
-              { result: .macos.result, needed: ($scope.core == "true" or $scope.web == "true" or $scope.worker == "true" or $scope.desktop == "true") }
+              { result: .worker.result, needed: ($scope.worker == "true") },
+              { result: .macos.result, needed: ($scope.desktop == "true" or env.EVENT_NAME != "pull_request") }
             ] | all(.result == "success" or (.result == "skipped" and (.needed | not))))
           ' <<< "$NEEDS" > /dev/null || { echo "::error::Something that this change needs did not pass."; exit 1; }
