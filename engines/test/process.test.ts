@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,7 +9,6 @@ import {
   checkCommandLength, CommandTooLong, type Disk, findOnPath, killTree, passedOn, programName, renameWithRetry, resolveCliCommand, rmWithRetry, spawnSafe,
 } from "../process.ts";
 import { run, type RunOptions } from "../tool.ts";
-import { isInstalled, type KOKORO } from "../voice/model.ts";
 import { scratch } from "./helpers.ts";
 
 const folder = await scratch();
@@ -246,7 +245,7 @@ describe("ALM's folders", () => {
     const home = "C:\\Users\\Name O'Neil";
     const root = `${home}\\AppData\\Local\\spaghettisoft\\alm`;
     const paths = {
-      tools: `${root}\\tools`, ffmpeg: `${root}\\tools`, models: `${root}\\models`, data: `${root}\\data`, media: `${root}\\media`, cache: `${root}\\cache`, work: `${root}\\work`, config: `${root}\\config`,
+      tools: `${root}\\tools`, data: `${root}\\data`, media: `${root}\\media`, cache: `${root}\\cache`, work: `${root}\\work`, config: `${root}\\config`,
     };
     assert.deepEqual(at("win32", home), paths);
     assert.deepEqual(at("win32", "C:\\else", { LocalAppData: `${home}\\AppData\\Local` }), paths);
@@ -268,7 +267,8 @@ describe("ALM's folders", () => {
   it("move when a setting says so, and not when it is empty", () => {
     const env = { ALM_TOOLS_DIR: "/t", ALM_MODEL_DIR: "/m", ALM_WORK_DIR: "/w", ALM_DATA_DIR: "/d", ALM_CACHE_DIR: "/c", ALM_MEDIA_DIR: "/f" };
     const { config: _, ...paths } = at("linux", "/home/alice", env);
-    assert.deepEqual(paths, { tools: "/t", ffmpeg: "/t", models: "/m", work: "/w", data: "/d", cache: "/c", media: "/f" });
+    assert.deepEqual(paths, { tools: "/t", work: "/w", data: "/d", cache: "/c", media: "/f" });
+    assert.equal(at("linux", "/home/alice", { ALM_MODEL_DIR: "/m" }).tools, "/m", "Its older name.");
     assert.equal(at("linux", "/home/alice", { ...env, ALM_FFMPEG_DIR: "/ff" }).ffmpeg, "/ff");
     assert.equal(at("linux", "/home/alice", { ALM_WORK_DIR: "" }).work, "/home/alice/.local/share/spaghettisoft/alm/work");
   });
@@ -307,14 +307,4 @@ describe("files that somebody has open", () => {
       assert.equal(tries.count, count);
     }
   });
-});
-
-it("knows whether a model is here without fetching it", async () => {
-  const model: typeof KOKORO = { name: "tiny", source: "http://127.0.0.1:1", files: { "a.bin": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" } };
-  assert.equal(await isInstalled(model, folder), false);
-  await mkdir(join(folder, "tiny"));
-  await writeFile(join(folder, "tiny", "a.bin"), "ab");
-  assert.equal(await isInstalled(model, folder), false, "Half of it isn't enough.");
-  await writeFile(join(folder, "tiny", "a.bin"), "abc");
-  assert.equal(await isInstalled(model, folder), true);
 });

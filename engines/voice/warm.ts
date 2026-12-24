@@ -13,6 +13,8 @@ type Waiting<Reply> = { resolve: (reply: Reply) => void; reject: (error: Error) 
 export class WarmModel<Request extends object, Reply extends { id: number }> {
   private child: ChildProcess | undefined;
   private ready: Promise<void> | undefined;
+  /** What this child was told to load. */
+  private loaded = "";
   /** Questions that this child still owes an answer. */
   private waiting = new Map<number, Waiting<Reply>>();
   private next = 1;
@@ -24,10 +26,13 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
     this.name = name;
   }
 
-  /** Loads the model ahead of the first question. */
-  warm(): Promise<void> {
-    if (this.child && this.ready) return this.ready;
-    const child = fork(fileURLToPath(this.program), [], { serialization: "advanced", execArgv: [], windowsHide: true });
+  /** Loads the model ahead of the first question. The process gets `plan` as JSON, and another plan starts another process. */
+  warm(plan: object = {}): Promise<void> {
+    const wanted = JSON.stringify(plan);
+    if (this.child && this.ready && this.loaded === wanted) return this.ready;
+    this.child?.kill("SIGKILL");
+    this.loaded = wanted;
+    const child = fork(fileURLToPath(this.program), [wanted], { serialization: "advanced", execArgv: [], windowsHide: true });
     const waiting = new Map<number, Waiting<Reply>>();
     this.child = child;
     this.waiting = waiting;
@@ -53,8 +58,8 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
     return this.ready;
   }
 
-  async ask(question: Request, signal?: AbortSignal): Promise<Reply> {
-    await this.orCancelled(this.warm(), signal);
+  async ask(question: Request, signal?: AbortSignal, plan?: object): Promise<Reply> {
+    await this.orCancelled(this.warm(plan), signal);
     return this.orCancelled(this.send(question), signal);
   }
 

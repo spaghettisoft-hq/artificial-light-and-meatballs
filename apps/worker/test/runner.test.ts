@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import { after, afterEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
+import { Listener } from "../../../engines/voice/listener.ts";
+import { chosenEar, chosenVoice } from "../../../engines/voice/model.ts";
+import { Speaker } from "../../../engines/voice/speaker.ts";
 import { readConfig } from "../src/config.ts";
 import { backoff } from "../src/http.ts";
 import { defineJob, type JobContext, JobError, type JobType, type Tools } from "../src/job.ts";
@@ -255,22 +258,27 @@ it("reads its settings, and refuses ones that make no sense", () => {
   assert.match(readConfig({}).workDir, /spaghettisoft.alm.work$/);
 });
 
-/** Fails when a model is loaded. */
-const asleep = { warm: () => assert.fail("Nobody asked for it.") };
-const warmBoth = async (stopping: AbortSignal) => {
-  for (const job of [voice, transcribe]) await job.warm?.({ speaker: asleep, listener: asleep } as unknown as Tools, stopping);
+/** Loading a model fails here, because there is no such program. */
+const nowhere = new URL("./no-such-program.ts", import.meta.url);
+const warmBoth = async (stopping: AbortSignal, speaker: Speaker, listener: Listener) => {
+  for (const job of [voice, transcribe]) await job.warm?.({ speaker, listener } as unknown as Tools, stopping);
 };
 
-it("loads no model once it is stopping, because nobody would close it", () => warmBoth(AbortSignal.abort()));
+it("loads no model once it is stopping, because nobody would close it", async () => {
+  const both = [new Speaker(nowhere), new Listener(nowhere)] as const;
+  await assert.rejects(warmBoth(new AbortController().signal, ...both), /process stopped/);
+  await warmBoth(AbortSignal.abort(), ...both);
+});
 
 it("doesn't download a voice model just because it starts", async () => {
-  const before = process.env.ALM_MODEL_DIR;
-  process.env.ALM_MODEL_DIR = join(workDir, "no-models");
+  const before = process.env.ALM_TOOLS_DIR;
+  process.env.ALM_TOOLS_DIR = join(workDir, "no-models");
   try {
-    await warmBoth(new AbortController().signal);
+    await warmBoth(new AbortController().signal, new Speaker(nowhere, () => chosenVoice()), new Listener(nowhere, () => chosenEar()));
+    assert(!existsSync(join(workDir, "no-models")));
   } finally {
-    if (before === undefined) delete process.env.ALM_MODEL_DIR;
-    else process.env.ALM_MODEL_DIR = before;
+    if (before === undefined) delete process.env.ALM_TOOLS_DIR;
+    else process.env.ALM_TOOLS_DIR = before;
   }
 });
 

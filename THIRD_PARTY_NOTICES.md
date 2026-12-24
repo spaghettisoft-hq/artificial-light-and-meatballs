@@ -10,8 +10,7 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 
 | What | License | What it asks of a release |
 | --- | --- | --- |
-| [sharp](https://github.com/lovell/sharp) | Apache-2.0 | Keep its license and notices. |
-| [libvips](https://github.com/libvips/libvips) and the libraries in it, prebuilt as `@img/sharp-libvips-*` | LGPL-3.0-or-later | sharp links to it dynamically. **Ship it as a separate shared library that a user can replace**, with its license text and a way to its source. Never link it statically or pack it into another binary. The Windows and WebAssembly builds of sharp (`@img/sharp-win32-*`, `@img/sharp-wasm32`) carry it inside their own package, so look at those again before a Windows release. |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft, prebuilt in `onnxruntime-node` | MIT | Ship its `LICENSE` and `ThirdPartyNotices.txt`, which covers the libraries inside it. The npm package has neither, so take them from its repository at the same version. |
 | [SQLite](https://sqlite.org), compiled into the server from the copy in [`libsqlite3-sys`](https://github.com/rusqlite/rusqlite) | SQLite is in the [public domain](https://sqlite.org/copyright.html). `libsqlite3-sys` is MIT | Nothing for SQLite. Keep the notice of `libsqlite3-sys`. |
 | Hubot Sans, Mona Sans, JetBrains Mono and Bebas Neue, from [Fontsource](https://fontsource.org) | OFL-1.1 | The web build ships the font files. The license texts are in `apps/web/public/licenses` and go with them. |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) Regular 2.304, unchanged, in `engines/fonts` | OFL-1.1 | Copyright 2020 The JetBrains Mono Project Authors. The worker writes the numbers on contact sheets with it, and FFmpeg can't read the web build's compressed copy. Ship `JetBrainsMono-OFL.txt` with it. |
@@ -25,13 +24,19 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 
 ## Models, downloaded to the user's machine
 
-They are not in this repository or in an installer. `engines/voice/model.ts` pins each file by its SHA-256.
+They are not in this repository or in an installer. `engines/tools/catalog.json` pins each file by its size and SHA-256, and names its license and where it comes from. Only the ones a person chose are downloaded, or the recommended ones.
 
-**Kokoro 82M** makes the scratch voices. [The model](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad and its [ONNX conversion](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) are under Apache-2.0, and so is [`kokoro-js`](https://github.com/hexgrad/kokoro).
+**Kokoro 82M** makes the recommended scratch voices. [The model](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad and its [ONNX conversion](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) by onnx-community are under Apache-2.0.
 
-> **Check before bundling.** `kokoro-js` depends on [`phonemizer`](https://github.com/xenova/phonemizer.js). That package says Apache-2.0, but it contains a WebAssembly build of [eSpeak NG](https://github.com/espeak-ng/espeak-ng), which is under GPL-3.0-or-later. What that means for a release installer has to be settled before one includes it.
+**Parakeet TDT 0.6B v3** is the recommended model for dictation. [The model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by **NVIDIA**, under the [Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). ALM uses a [conversion to the GGUF family of formats](https://huggingface.co/ggml-org/parakeet-GGUF) by ggml-org, with its weights quantized to 8 bits. NVIDIA does not endorse ALM.
 
-**Parakeet TDT 0.6B v3** listens to dictation. [The model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by **NVIDIA**, under the [Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). ALM uses a [conversion to the GGUF family of formats](https://huggingface.co/ggml-org/parakeet-GGUF) by ggml-org, with its weights quantized to 8 bits. NVIDIA does not endorse ALM.
+**Whisper** by OpenAI also listens. [Whisper base](https://huggingface.co/openai/whisper-base) is under Apache-2.0 and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) under MIT. ALM uses [conversions](https://huggingface.co/ggerganov/whisper.cpp) by ggml-org, with their weights quantized.
+
+**Piper** also speaks. Its [VCTK voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium) was made from the CSTR VCTK Corpus by the University of Edinburgh and from Hi-Fi TTS, both under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ALM runs it on ONNX Runtime and uses no code from Piper.
+
+## eSpeak NG
+
+[eSpeak NG](https://github.com/espeak-ng/espeak-ng) tells Kokoro and Piper how words sound. It is under GPL-3.0-or-later. **It is not in this repository, and it must not be bundled in an installer.** The [`phonemizer`](https://github.com/xenova/phonemizer.js) package by Xenova has it, built for WebAssembly. That package says Apache-2.0, but the eSpeak NG in it stays under the GPL. ALM downloads it into `spaghettisoft/alm/tools/` along with a voice that needs it, and runs it as a separate program that takes text and returns phonemes.
 
 ## Chromium headless shell
 

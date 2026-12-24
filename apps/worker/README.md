@@ -21,14 +21,14 @@ There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it rea
 | `ALM_HIGGSFIELD` | The Higgsfield CLI, signed in as the director. `higgsfield` on the `PATH` by default. |
 | `ALM_CONFIRMED_PROVIDERS` | Providers whose terms the director said allow a commercial, with commas. None by default. `codex` stands for the free drawings. A paid clip that starts from one is no freer than the drawing. |
 | `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
-| `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. `ALM_TOOLS_DIR` by default, and then the `PATH`. |
+| `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. By default the build that ALM installed in `ALM_TOOLS_DIR`, and then the `PATH`. |
 | `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions and slides. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
-| `ALM_TOOLS_DIR` | Programs ALM downloads. `tools` in ALM's folder by default. |
-| `ALM_MODEL_DIR` | The voice models. `models` in ALM's folder by default. A Mac that has them only in `~/.local/share/spaghettisoft/alm/models`, where they were before, uses those. |
+| `ALM_TOOLS_DIR` | The programs and voice models ALM downloads, and which of them were chosen. `tools` in ALM's folder by default. |
+| `ALM_MODEL_DIR` | The older name of `ALM_TOOLS_DIR`. It counts when that one isn't set. |
 
 ALM's folder is `%LOCALAPPDATA%\spaghettisoft\alm` on Windows, `~/Library/Application Support/spaghettisoft/alm` on a Mac, and `$XDG_DATA_HOME/spaghettisoft/alm` (`~/.local/share/spaghettisoft/alm`) on Linux. `engines/paths.ts` knows them all.
 
-The voice models are a gigabyte. Starting the worker never downloads them: `node engines/voice/install.ts` does, or the first job that needs one.
+The voice models are a gigabyte. Neither starting the worker nor a job downloads them: only `node engines/voice/install.ts` does. A job that needs one that isn't there fails and says so. Models from before the catalog, in `~/.local/share/spaghettisoft/alm/models`, aren't used any more and can be deleted.
 
 ## Add a job type
 
