@@ -25,7 +25,7 @@ use super::with;
 use crate::Fatal;
 use crate::backup::{self, Backup};
 use crate::db::{At, BESIDE, Db, Id};
-use crate::integrity;
+use crate::{integrity, metered};
 
 /// SQLite refused a value, such as an id that is there already.
 const CONSTRAINT: i32 = 19;
@@ -332,7 +332,8 @@ async fn add_recoveries(
     Ok(())
 }
 
-/// What is beside the history: which files are stored, what was said into a microphone and the settings. Each
+/// What is beside the history: which files are stored, what was said into a microphone, what the metered
+/// providers were asked for and the settings. Each
 /// stands by itself, so whatever can be read is taken. Whether a file is a photo of somebody only gets
 /// stricter.
 async fn add_the_rest(from: &mut SqliteConnection, into: &Db) -> Result<(), sqlx::Error> {
@@ -373,6 +374,7 @@ async fn add_the_rest(from: &mut SqliteConnection, into: &Db) -> Result<(), sqlx
         .execute(&mut *tx)
         .await?;
     }
+    metered::salvage(&mut *from, &mut tx).await?;
     let settings: Option<(Json<Value>, Option<Json<Value>>)> =
         sqlx::query_as("select chosen, worker from settings")
             .fetch_optional(from)

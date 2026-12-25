@@ -27,7 +27,7 @@ use crate::db::{At, BESIDE, Db, FILE, Id, PATIENCE, SUSPECT};
 use crate::error::{ApiError, Body};
 use crate::integrity::{self, Depth, Found, Place};
 use crate::session::Session;
-use crate::{App, Fatal, Shared, spending};
+use crate::{App, Fatal, Shared, metered, spending};
 
 const LOCK: &str = "studio.lock";
 const QUARANTINE: &str = "quarantine";
@@ -138,7 +138,7 @@ pub(crate) async fn look_over(folder: &Path, backups: &Backups) -> Result<Looked
     };
     // When its own backup has changes that it doesn't, it lost them. A manifest that only says so is no reason
     // to replace a whole database.
-    let further = backups.newest_whole_after((place.epoch, place.seq)).await?;
+    let further = backups.newest_whole_after(&place).await?;
     Ok(match further {
         Some(_) => Looked::Lost("the database is older than its own backup".to_owned()),
         None => Looked::Ready(place),
@@ -331,6 +331,7 @@ impl Desk<'_> {
         spending::freeze(&app).await?;
         let mut tx = db.begin().await?;
         take_jobs_back(&mut tx).await?;
+        metered::after_restore(&mut tx).await?;
         let folder = case.folder.file_name().unwrap_or_default();
         let quarantine = Path::new(QUARANTINE).join(folder);
         sqlx::query(

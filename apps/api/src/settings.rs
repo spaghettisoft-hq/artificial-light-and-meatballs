@@ -71,6 +71,7 @@ pub(crate) async fn report(
         ));
     }
     status.check()?;
+    let status = status.in_step();
     let mut write = Write::begin(&app).await?;
     let mut row = Row::load(&mut write.tx).await?;
     let is_news = !row.status().says_the_same(&status);
@@ -116,15 +117,21 @@ impl Row {
     }
 
     fn status(&self) -> WorkerStatus {
-        serde_json::from_value(self.worker.clone()).unwrap_or_default()
+        let status: WorkerStatus = serde_json::from_value(self.worker.clone()).unwrap_or_default();
+        status.in_step()
     }
 
     fn studio(&self) -> Studio {
-        let WorkerStatus { models, chatgpt } = self.status();
+        let WorkerStatus {
+            models,
+            chatgpt,
+            allowances,
+        } = self.status();
         Studio {
             settings: Settings::read(&self.chosen),
             models,
             chatgpt,
+            allowances,
         }
     }
 }

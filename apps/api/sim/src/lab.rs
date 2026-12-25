@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::disk::{self, Backup, Harm};
 use crate::look::{self, Look};
+use crate::meters::Meter;
 
 pub type Broken = Box<dyn Error + Send + Sync>;
 
@@ -51,6 +52,14 @@ pub mod bugs {
     pub const LATE_WORD: &str = "late-word";
     /// A job that was out when the studio came back waits as if it had never been sent.
     pub const FORGET_SENT: &str = "forget-sent";
+    /// What a metered provider was asked for is forgotten right before the next call.
+    pub const FORGET_CALLS: &str = "forget-calls";
+    /// A monthly cap goes on after a recovery.
+    pub const KEEP_CAP: &str = "keep-cap";
+    /// A metered call that was out when the studio came back waits as if nothing had happened.
+    pub const KEEP_CALLS: &str = "keep-calls";
+    /// Backups don't say how far the metered calls are.
+    pub const FORGET_METERED: &str = "forget-metered";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -118,6 +127,8 @@ pub struct Memory {
     pub quotes: Vec<Quote>,
     pub cancelled: BTreeSet<Uuid>,
     pub unknown: BTreeSet<Uuid>,
+    /// The provider that is paid by use, by its own records.
+    pub meter: Meter,
     pub quarantine: BTreeMap<String, BTreeMap<String, String>>,
     /// Backups that are whole, and those that an old disk broke.
     pub whole: Vec<Backup>,
@@ -309,7 +320,7 @@ impl Lab {
         self.send("POST", path, Some(agent), body)
     }
 
-    fn send(
+    pub fn send(
         &self,
         method: &str,
         path: &str,
@@ -424,7 +435,14 @@ impl Lab {
     pub fn damage(&mut self, harm: Harm, steps: Option<u32>) -> Result<(), Failure> {
         self.kill().map_err(odd)?;
         let data = self.data();
-        self.rt.block_on(disk::harm(&data, harm)).map_err(odd)?;
+        let older = self.older_file().cloned();
+        let harmed = disk::harm(&data, harm, older.as_ref());
+        self.rt.block_on(harmed).map_err(odd)?;
+        if self.has_bug(bugs::FORGET_METERED) {
+            for backup in &self.memory.whole {
+                backup.forget_metered(&data).map_err(odd)?;
+            }
+        }
         let found = disk::hashes(&data);
         if let Some(steps) = steps {
             // It may be done before that, or have nothing to come back from.
@@ -434,8 +452,17 @@ impl Lab {
         self.start(Fuse::default()).map_err(odd)?;
         let (before, epoch) = (self.look.clone(), self.look.epoch);
         self.see().map_err(odd)?;
-        if self.look.epoch > epoch {
+        let has_come_back = self.look.epoch > epoch;
+        hold(
+            harm != Harm::PutBack || has_come_back,
+            "an-older-file-is-noticed",
+            || format!("{older:?} took its place, and nobody says so"),
+        )?;
+        if has_come_back {
             self.came_back(&before, &found)?;
+        }
+        if harm == Harm::PutBack {
+            self.memory.reached.insert("an-older-file");
         }
         let lost = self.lost();
         hold(
@@ -446,6 +473,16 @@ impl Lab {
         self.forget_what_is_gone();
         self.tick().map_err(odd)?;
         self.see().map_err(odd)
+    }
+
+    /// A whole file from before the newest backup, which somebody could put back. One with the same history is the
+    /// hardest to notice, because only metered calls have moved since.
+    pub fn older_file(&self) -> Option<&Backup> {
+        let newest = self.memory.whole.last()?;
+        let older = self.memory.whole.iter().rev();
+        older
+            .filter(|backup| backup.place() < newest.place())
+            .max_by_key(|backup| (backup.epoch, backup.seq) == (newest.epoch, newest.seq))
     }
 
     /// Whether a page that reads everything again hears of it.
@@ -527,6 +564,7 @@ impl Lab {
             })?;
         }
         self.check_restored(before)?;
+        self.meter_came_back()?;
         // From here on they stay that way, like any other.
         self.memory.unknown.clear();
         self.remember_unknown();

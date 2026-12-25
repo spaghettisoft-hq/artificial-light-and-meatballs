@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use tokio::sync::Barrier;
 
+use crate::secrets::SecretBackend;
+
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// Everything the server reads from its environment.
@@ -29,6 +31,10 @@ pub struct Config {
     pub sync_pause: Option<Arc<Barrier>>,
     /// Only a test lights one, to stop a backup or a recovery partway as a crash would.
     pub fuse: Fuse,
+    /// `ALM_SECRETS`: where API keys are. `keychain` is the system's own, with a file for where there is none, and
+    /// `file` is only that file. Unless it is set it is `file`, so that a test, a script or a second studio never
+    /// touches the director's own keychain. Whoever starts the server as a library sets this field.
+    pub secrets: SecretBackend,
     /// `ALM_REVISION`: the commit this release was built from.
     pub revision: String,
 }
@@ -85,6 +91,7 @@ impl Config {
     pub fn new(data_dir: PathBuf, media_dir: PathBuf) -> Self {
         Self {
             tools_dir: data_dir.with_file_name("tools"),
+            secrets: SecretBackend::file(&data_dir),
             data_dir,
             media_dir,
             web_dir: None,
@@ -107,6 +114,13 @@ impl Config {
             config.media_cap_bytes = bytes
                 .parse()
                 .map_err(|_error| ConfigError::Bad("ALM_MEDIA_CAP_BYTES", bytes))?;
+        }
+        if let Some(kind) = env("ALM_SECRETS") {
+            config.secrets = match kind.as_str() {
+                "keychain" => SecretBackend::system(&config.data_dir),
+                "file" => SecretBackend::file(&config.data_dir),
+                _ => return Err(ConfigError::Bad("ALM_SECRETS", kind)),
+            };
         }
         if let Some(revision) = env("ALM_REVISION") {
             config.revision = revision;
@@ -208,6 +222,23 @@ mod tests {
         // The desktop app and the tests name only the first two.
         let config = Config::new("/alm/data".into(), "/alm/media".into());
         assert_eq!(config.tools_dir, PathBuf::from("/alm/tools"));
+    }
+
+    #[test]
+    fn nobody_gets_at_the_keychain_without_asking_for_it() {
+        let with = |secrets: Option<&'static str>| {
+            Config::from_env(|name| match name {
+                "ALM_SECRETS" => secrets.map(str::to_owned),
+                "ALM_DATA_DIR" | "ALM_MEDIA_DIR" => Some("/x".to_owned()),
+                _ => None,
+            })
+        };
+        let file = SecretBackend::file("/x".as_ref());
+        assert_eq!(with(None).unwrap().secrets, file);
+        assert_eq!(with(Some("file")).unwrap().secrets, file);
+        let keychain = SecretBackend::system("/x".as_ref());
+        assert_eq!(with(Some("keychain")).unwrap().secrets, keychain);
+        assert!(with(Some("pocket")).is_err());
     }
 
     #[test]

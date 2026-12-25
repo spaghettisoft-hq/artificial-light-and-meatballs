@@ -185,7 +185,7 @@ async fn a_clean_start_makes_a_backup_and_then_one_when_something_changed() {
             &manifest["appRevision"],
             &manifest["schema"]
         ),
-        (&json!(2), &json!(0), &json!("test"), &json!(2))
+        (&json!(2), &json!(0), &json!("test"), &json!(3))
     );
     assert_eq!(manifest["size"], fs::metadata(file).unwrap().len());
     assert_eq!(manifest["sha256"].as_str().unwrap().len(), 64);
@@ -314,6 +314,159 @@ async fn a_damaged_database_comes_back_with_his_words_and_money_frozen() {
     assert_eq!(provider.submissions(), sent);
 
     nothing_is_bought_until_he_has_seen_it(&machine, bought.story).await;
+}
+
+/// A call that a backup doesn't know of may have been made all the same. So no cap from before allows another.
+#[sqlx::test]
+async fn a_monthly_cap_is_gone_after_a_recovery_and_no_call_is_forgotten() {
+    let reserve = "/api/providers/openai/metered/reserve";
+    let settle = "/api/providers/openai/metered/settle";
+    let set_cap = async |alm: &Alm| {
+        let request = alm.request(Method::PUT, "/api/providers/openai/cap");
+        let request = request.json(&json!({ "capHundredths": 100 }));
+        request.send().await.unwrap()
+    };
+    let machine = Machine::new().await;
+    machine.alm.project().await;
+    ok::<Value>(set_cap(&machine.alm).await).await;
+    let [done, out, late] = [(); 3].map(|()| Uuid::now_v7());
+    let call = |id: Uuid| json!({ "chargeId": id, "estimateHundredths": 20 });
+    let charged = |id: Uuid| json!({ "chargeId": id, "outcome": "charged", "actualHundredths": 7 });
+    ok::<Value>(machine.alm.post_as("mini", reserve, &call(done)).await).await;
+    // This is in the backup, and the rest only in the file that breaks.
+    machine.wait(15).await;
+    let alm = &machine.alm;
+    ok::<Value>(alm.post_as("mini", settle, &charged(done)).await).await;
+    ok::<Value>(alm.post_as("mini", reserve, &call(out)).await).await;
+    let (folder, clock) = machine.kill();
+    break_page_of(&folder.path().join("data"), "entities_by_project").await;
+
+    let machine = Machine::start(folder, clock).await;
+    let alm = &machine.alm;
+    let openai = async || {
+        let caps: Value = ok(alm.get("/api/providers/caps").await).await;
+        let cap = &caps["caps"][0];
+        json!([
+            cap["capHundredths"],
+            cap["spentHundredths"],
+            cap["reservedHundredths"]
+        ])
+    };
+    assert_eq!(openai().await, json!([null, 7, 20]));
+    let refused = alm.post_as("mini", reserve, &call(late)).await;
+    assert_eq!(refusal(refused).await.0, "recovered");
+    assert_eq!(refusal(set_cap(alm).await).await.0, "recovered");
+    // The one that was out is unclear, and its worker can't talk it away.
+    let refused = alm.post_as("mini", settle, &charged(out)).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+
+    let seen = json!({ "epoch": 1 });
+    ok::<Value>(alm.post("/api/recovery/acknowledge", &seen).await).await;
+    let refused = alm.post_as("mini", reserve, &call(late)).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT, "nobody set a cap");
+    ok::<Value>(set_cap(alm).await).await;
+    ok::<Value>(alm.post_as("mini", reserve, &call(late)).await).await;
+    assert_eq!(openai().await, json!([100, 7, 40]));
+}
+
+/// Caps and calls are no changes of the history, so a file from before them has the same `seq` as its backup.
+#[sqlx::test]
+async fn a_file_from_before_a_cap_was_taken_back_or_a_call_was_made_is_noticed() {
+    let reserve = "/api/providers/openai/metered/reserve";
+    let settle = "/api/providers/openai/metered/settle";
+    let set_cap = async |alm: &Alm, cap: Value| {
+        let request = alm.request(Method::PUT, "/api/providers/openai/cap");
+        let request = request.json(&json!({ "capHundredths": cap }));
+        request.send().await.unwrap()
+    };
+    let [open, late] = [(); 2].map(|()| Uuid::now_v7());
+    let call = |id: Uuid| json!({ "chargeId": id, "estimateHundredths": 20 });
+    for (what, after) in [
+        ("the cap was taken back", json!([null, 0, 20])),
+        ("a call went out", json!([null, 0, 40])),
+        ("a call was charged", json!([null, 7, 0])),
+    ] {
+        let machine = Machine::new().await;
+        let alm = &machine.alm;
+        alm.project().await;
+        ok::<Value>(set_cap(alm, json!(100)).await).await;
+        ok::<Value>(alm.post_as("mini", reserve, &call(open)).await).await;
+        machine.wait(0).await;
+        let old = machine.copy();
+        match what {
+            "the cap was taken back" => {
+                ok::<Value>(set_cap(alm, Value::Null).await).await;
+            }
+            "a call went out" => {
+                ok::<Value>(alm.post_as("mini", reserve, &call(late)).await).await;
+            }
+            _ => {
+                let body = json!({ "chargeId": open, "outcome": "charged", "actualHundredths": 7 });
+                ok::<Value>(alm.post_as("mini", settle, &body).await).await;
+            }
+        }
+        // Such a change is backed up long before the usual quarter of an hour is over.
+        machine.wait(1).await;
+        let made = backups(&machine.data());
+        assert_eq!(made.len(), 2, "{what}");
+        assert_eq!(made[0].1["seq"], made[1].1["seq"], "{what}");
+        assert_eq!(made[1].1["meteredSeq"], 3, "{what}");
+
+        let (folder, clock) = machine.kill();
+        let data = folder.path().join("data");
+        for name in ["studio.db", "studio.db-wal", "studio.db-shm"] {
+            drop(fs::remove_file(data.join(name)));
+            drop(fs::copy(
+                old.path().join("data").join(name),
+                data.join(name),
+            ));
+        }
+        let machine = Machine::start(folder, clock).await;
+        let alm = &machine.alm;
+        let recovery = machine.synced("scope=studio").await.recovery;
+        assert_eq!(recovery.unwrap().epoch, 1, "{what}");
+        let caps: Value = ok(alm.get("/api/providers/caps").await).await;
+        let cap = &caps["caps"][0];
+        let now = json!([
+            cap["capHundredths"],
+            cap["spentHundredths"],
+            cap["reservedHundredths"]
+        ]);
+        assert_eq!(now, after, "{what}");
+        let states: Vec<String> = sqlx::query_scalar("select distinct state from metered_charges")
+            .fetch_all(&alm.db.reader)
+            .await
+            .unwrap();
+        let state = if what == "a call was charged" {
+            "charged"
+        } else {
+            "unknown"
+        };
+        assert_eq!(states, [state], "{what}");
+        let refused = alm.post_as("mini", reserve, &call(Uuid::now_v7())).await;
+        assert_eq!(refusal(refused).await.0, "recovered", "{what}");
+    }
+}
+
+/// The server looks every 20 seconds whether a backup is due, and at once when money moved.
+#[sqlx::test]
+async fn a_change_to_a_cap_wakes_whoever_makes_the_backups() {
+    let clock = Clock::by_hand(START);
+    let alm = Alm::start_at(clock.clone(), |_| {}).await;
+    let data = data_of(&alm);
+    let wait_for = async |many: usize| {
+        let from = Instant::now();
+        while backups(&data).len() < many {
+            assert!(from.elapsed() < Duration::from_secs(10), "it makes none");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    wait_for(1).await;
+    clock.set(START + time::Duration::minutes(1));
+    let request = alm.request(Method::PUT, "/api/providers/openai/cap");
+    let request = request.json(&json!({ "capHundredths": 100 }));
+    ok::<Value>(request.send().await.unwrap()).await;
+    wait_for(2).await;
 }
 
 fn data_of(alm: &Alm) -> PathBuf {

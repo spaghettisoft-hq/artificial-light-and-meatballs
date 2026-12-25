@@ -9,8 +9,8 @@ use alm_core::data::spending::{Approval, ApprovalStatus, PaidState};
 use alm_core::data::{Beat, Data, Kind, Take, production::TakeStatus};
 use alm_core::job::{Job, JobStatus, JobType};
 use alm_core::spending::{
-    Account, Decision, GenerateInput, QuoteInput, QuoteItem, QuoteResult, Settlement, Step,
-    Subject, check_amount, credits, release, target,
+    Account, Decision, GenerateInput, Money, QuoteInput, QuoteItem, QuoteResult, Settlement, Step,
+    Subject, check_amount, release, target,
 };
 use alm_core::{Author, Fields, Refusal, newer};
 use alm_protocol::{
@@ -88,12 +88,10 @@ pub(crate) async fn ask(
         return Err(quote_used());
     }
     check_amount(request.cap_centicredits)?;
-    let total = quote.prices.total()?;
-    if request.cap_centicredits < total {
-        let message = format!(
-            "The cap has to cover the quote, which is {}.",
-            credits(total)
-        );
+    let provider = quote.provider()?;
+    let total = quote.prices.total(&provider)?;
+    if request.cap_centicredits < total.hundredths() {
+        let message = format!("The cap has to cover the quote, which is {total}.");
         return Err(Refusal::new("over_cap", message).into());
     }
     let now = write.now();
@@ -103,10 +101,9 @@ pub(crate) async fn ask(
             Refusal::invalid("The approval would run out before the director sees it.").into(),
         );
     }
-    let provider = quote.provider()?;
     let label = format!(
         "Asked for up to {} on {provider}",
-        credits(request.cap_centicredits)
+        Money::at(&provider, request.cap_centicredits)
     );
     let (shot_ids, beat_ids) = quote.subjects();
     let basis = match request.basis {
@@ -248,7 +245,7 @@ pub(crate) async fn decide(
     let label = match request.decision {
         Decision::Approved => format!(
             "Approved up to {} on {}",
-            credits(approval.cap_centicredits),
+            Money::at(&approval.provider, approval.cap_centicredits),
             approval.provider
         ),
         Decision::Declined => format!("Declined spending on {}", approval.provider),
@@ -288,7 +285,8 @@ pub(crate) async fn settle(
     } else {
         None
     };
-    let label = format!("Settled an unclear take at {}", credits(charged));
+    let cost = Money::at(&open.account.approval.provider, charged);
+    let label = format!("Settled an unclear take at {cost}");
     let target = open.account.jobs.get(&id).and_then(target);
     let mut entities = open.store(&mut write, &label, &author).await?;
     if let Some(target) = target {
@@ -686,7 +684,8 @@ pub(crate) fn check_prices(input: &Fields, result: Option<&Fields>) -> Result<()
         let why = "A quote's result needs one price in `centicredits` for each item.";
         return Err(Refusal::invalid(why));
     }
-    prices.total().map(|_total| ())
+    let provider = items.first().map_or("", |item| &item.recipe.provider);
+    prices.total(provider).map(|_total| ())
 }
 
 /// Whether a line got another voice since this one was asked for. One that an older job brought is
@@ -766,7 +765,10 @@ pub(crate) async fn record_grant(
         reason: note.to_owned(),
         words: None,
     };
-    let label = format!("Recorded a budget of {} on {provider}", credits(cap));
+    let label = format!(
+        "Recorded a budget of {} on {provider}",
+        Money::at(provider, cap)
+    );
     let id = Uuid::now_v7();
     Open::new(id, None, approval)
         .store(&mut write, &label, &Author::system("alm-api grant"))

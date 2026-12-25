@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { credits } from "../protocol";
+import { priceAt } from "../protocol";
 import { NextRoom } from "../shell/NextRoom";
 import { inCorner } from "../splicey/ground";
 import { useSelect, useStore } from "../store";
@@ -7,6 +7,7 @@ import { Button, IconButton } from "../ui";
 import { X } from "../ui/icons";
 import { pressingNow } from "../ui/pressing";
 import { type Booking, countOf, leftIn, useBooking } from "./booking";
+import { PROVIDER } from "./models/models";
 import { secondsOf } from "./recipe";
 import { shotsInOrder, takeInFilm } from "./read";
 import { needsTake, standingOf, stoppers, whyStopped } from "./standing";
@@ -40,7 +41,7 @@ export function PriceBar({ booking, projectId }: { booking: Booking; projectId: 
           <span>{unclear ?? refused ?? (isSlow ? "The Mac that asks for prices isn’t answering. It may be asleep." : [chosen.size > 0 && `${seconds} s of film`, covered && "you already approved this"].filter(Boolean).join(", ") || "In a real voice")}</span>
         </p>
         <span className="price data" data-asking={isAsking ? "" : undefined} role="status">
-          {price ? credits(price.total) : isAsking ? "Pricing" : ""}
+          {price ? priceAt(PROVIDER, price.total) : isAsking ? "Pricing" : ""}
         </span>
         {unclear ? null : refused ? (
           <Button onClick={() => { booking.choose([...chosen], lines); void booking.price(); }}>Try again</Button>

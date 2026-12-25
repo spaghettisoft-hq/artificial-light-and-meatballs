@@ -1,8 +1,10 @@
 import * as z from "zod/mini";
 
+/** The ones every studio starts with, in the order they sit at the table. */
 export const VENDORS = ["anthropic", "openai", "google"] as const;
-export type Vendor = (typeof VENDORS)[number];
-const vendor = z.enum(VENDORS);
+/** Who writes, by the name that settings and drafts have for them. `protocol/providers.ts` knows who that is. It may be somebody that only a newer release has. */
+export type Vendor = string;
+const vendor = z.string().check(z.minLength(1));
 
 /**
  * What the director set once, for every film. It is no entity, so an older release that has never heard of it
@@ -14,7 +16,8 @@ export const settings = z.object({
   editor: z.catch(vendor, "anthropic"),
   /** 1 to 4. */
   drawingsAtOnce: z.catch(z.number().check(z.gte(1), z.lte(4)), 4),
-  roughVoices: z.catch(z.enum(["own", "elevenlabs"]), "own"),
+  /** `own`, or a provider's id. */
+  roughVoices: z.catch(z.string().check(z.minLength(1)), "own"),
   /** One of `TALK_KEYS`. */
   talkKey: z.catch(z.string(), "alt"),
   /** From the idea to the storyboard without asking. */
@@ -45,5 +48,26 @@ export const settingsResponse = z.object({
   settings,
   models: z.catch(z.array(modelStanding), []),
   chatgpt: z.catch(z.nullable(allowance), null),
+  /** What is used of each subscription, by the provider's id. */
+  allowances: z.catch(z.record(z.string(), allowance), {}),
 });
 export type SettingsResponse = z.infer<typeof settingsResponse>;
+
+/** What a provider that is paid by use may spend in a month. Amounts are hundredths of `unit`. */
+export const providerCap = z.object({
+  provider: z.string(),
+  unit: z.enum(["credits", "usd"]),
+  /** "2026-12", in UTC. */
+  month: z.string(),
+  /** Null until the director sets one. Then nothing may be spent. */
+  capHundredths: z.nullable(z.number()),
+  spentHundredths: z.number(),
+  reservedHundredths: z.number(),
+  remainingHundredths: z.number(),
+});
+export type ProviderCap = z.infer<typeof providerCap>;
+export const providerCaps = z.object({ caps: z.array(providerCap) });
+
+/** Which API keys are there. What they are never leaves the studio. */
+export const secretsStatus = z.object({ storage: z.enum(["keychain", "file"]), connected: z.record(z.string(), z.boolean()) });
+export type SecretsStatus = z.infer<typeof secretsStatus>;

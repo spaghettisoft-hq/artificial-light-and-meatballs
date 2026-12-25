@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { writerNames } from "../../writers/rounds";
+import { vendorName } from "../../protocol/providers";
 import { IconButton } from "../../ui";
 import { X } from "../../ui/icons";
 import type { Seat } from "./model";
@@ -11,7 +11,7 @@ const NEAR = 60;
 export function WholeTake({ seat: { vendor, state, title, lines }, onClose }: { seat: Seat; onClose: () => void }) {
   const element = useRef<HTMLDialogElement>(null);
   const isAtEnd = useRef(true);
-  const name = writerNames[vendor];
+  const name = vendorName(vendor);
   useEffect(() => {
     const dialog = element.current;
     if (dialog && !dialog.open) dialog.showModal();

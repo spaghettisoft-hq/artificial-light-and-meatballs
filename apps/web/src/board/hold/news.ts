@@ -1,4 +1,4 @@
-import { writerNames } from "../../writers/rounds";
+import { vendorName } from "../../protocol/providers";
 import type { Editor, Hold, Seat } from "./model";
 
 /** What a writer does, in words. How far it is changes all the time, and is said beside it. */
@@ -16,7 +16,7 @@ export function editorDoes({ vendor, words, version }: Editor, seats: readonly S
   const reading = seats.length === 1 ? "reading the take" : "reading the takes";
   const doing = length === 0 ? reading : version.of ? `part ${Math.min(length + 1, version.of)} of ${version.of}` : `part ${length + 1}`;
   const does = isStopped ? "stopped" : doing;
-  return vendor ? `${writerNames[vendor]}, ${does}` : `${does.slice(0, 1).toUpperCase()}${does.slice(1)}`;
+  return vendor ? `${vendorName(vendor)}, ${does}` : `${does.slice(0, 1).toUpperCase()}${does.slice(1)}`;
 }
 
 function cuts({ scenes, lines }: NonNullable<Editor["version"]>): string {
@@ -39,7 +39,7 @@ export function newsOf(before: Hold, now: Hold): string {
   if (now.state !== before.state && now.state !== "going") return now.why ?? "Stopped.";
   const seats = now.seats.flatMap((seat) => {
     const old = before.seats.find(({ vendor }) => vendor === seat.vendor);
-    return old?.state === seat.state ? [] : `${writerNames[seat.vendor]}: ${doesNow(seat, false)}.${seat.why && seat.state === "failed" ? ` ${seat.why}` : ""}`;
+    return old?.state === seat.state ? [] : `${vendorName(seat.vendor)}: ${doesNow(seat, false)}.${seat.why && seat.state === "failed" ? ` ${seat.why}` : ""}`;
   });
   return [...seats, ...(now.editor && now.editor.words !== before.editor?.words ? [`${now.editor.words}.`] : [])].join(" ");
 }

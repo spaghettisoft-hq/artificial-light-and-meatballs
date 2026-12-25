@@ -98,10 +98,10 @@ tools! {
         "Check on a job: how far it is, what it made, what it cost, or why it failed. A quote shows \
          its prices here.";
     "request_spending" Writes write::RequestSpending => write::request_spending,
-        "Ask the director to pay for the takes in a finished quote. Give a cap in whole credits that covers \
-         the quote, and a reason they can decide on. They approve or decline in ALM, never here. The \
+        "Ask the director to pay for the takes in a finished quote. Give a cap in whole credits, or whole \
+         dollars when the quote is in dollars, that covers the quote, and a reason they can decide on. They approve or decline in ALM, never here. The \
          takes start by themselves once they say yes. If read_project shows an approval on the same \
-         provider with credits left, pass its id as approvalId instead, and the takes start without \
+         provider with something left, pass its id as approvalId instead, and the takes start without \
          asking again. A job marked `unknown` may have been charged: never replace it by asking \
          again unless the director says so.";
     "list_cuts" Reads read::ListCuts => read::list_cuts,

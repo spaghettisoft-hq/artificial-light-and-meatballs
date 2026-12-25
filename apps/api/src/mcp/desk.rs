@@ -221,7 +221,9 @@ impl Patch {
 pub(super) fn explain(error: &ApiError) -> String {
     match error {
         ApiError::Conflict(body) => explain_conflict(body),
-        ApiError::Refused(refusal) => refusal.message.clone().into_owned(),
+        ApiError::Refused(refusal) | ApiError::NotNow(refusal) => {
+            refusal.message.clone().into_owned()
+        }
         ApiError::NotFound => "ALM doesn't have that.".to_owned(),
         ApiError::Forbidden(message) => (*message).to_owned(),
         ApiError::Offset(_)

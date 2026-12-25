@@ -2,13 +2,15 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use alm_core::data::Kind;
 use alm_core::data::library::{Origin, Rights, Sha256Hex};
 use alm_core::data::project::Workspace;
 use alm_core::job::{JobType, Progress};
+use alm_core::metered::{ChargeState, Outcome};
 use alm_core::policy::Audience;
+use alm_core::providers::Unit;
 use alm_core::settings::{Settings, Usage, VendorModel};
 use alm_core::spending::{Decision, QuoteItem, Step};
 use alm_core::{Author, Fields};
@@ -410,6 +412,75 @@ pub struct SettleRequest {
     pub charged_centicredits: u64,
 }
 
+/// What a provider that is paid by use may spend in a month, and what it has. Amounts are hundredths of `unit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCap {
+    pub provider: String,
+    pub unit: Unit,
+    /// Such as `2026-12`, in UTC.
+    pub month: String,
+    /// `null` until the director sets one. Then nothing may be spent.
+    pub cap_hundredths: Option<u64>,
+    pub spent_hundredths: u64,
+    pub reserved_hundredths: u64,
+    pub remaining_hundredths: u64,
+}
+
+/// `GET /api/providers/caps`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderCaps {
+    pub caps: Vec<ProviderCap>,
+}
+
+/// `PUT /api/providers/{provider}/cap`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CapRequest {
+    /// `null` takes the cap away. It has to be there, so that a typo doesn't.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cap_hundredths: Option<u64>,
+}
+
+/// `POST /api/providers/{provider}/metered/reserve`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReserveRequest {
+    /// A new one for each call to the provider.
+    pub charge_id: Uuid,
+    /// The most that the call can cost, rounded up.
+    pub estimate_hundredths: u64,
+}
+
+/// `POST /api/providers/{provider}/metered/settle`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeteredSettle {
+    pub charge_id: Uuid,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+}
+
+/// A call to a metered provider, and where that leaves the month it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeteredCharge {
+    pub charge_id: Uuid,
+    pub state: ChargeState,
+    pub estimate_hundredths: u64,
+    pub charged_hundredths: Option<u64>,
+    pub cap: ProviderCap,
+}
+
+/// `GET /api/secrets`. It says which keys are there, and never what they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretsStatus {
+    /// `keychain`, or `file` where the system has none.
+    pub storage: String,
+    /// Whether there is a key, for every slot in the registry.
+    pub connected: BTreeMap<String, bool>,
+}
+
 /// `POST /api/exports/check`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -456,6 +527,8 @@ pub struct Studio {
     /// What the worker last said about each model it can ask.
     pub models: Vec<VendorModel>,
     pub chatgpt: Option<Usage>,
+    /// How much of each subscription is used, by the provider's id.
+    pub allowances: BTreeMap<String, Usage>,
 }
 
 /// `GET /api/health`

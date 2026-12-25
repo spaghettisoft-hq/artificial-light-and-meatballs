@@ -1,7 +1,7 @@
 import "../production.css";
 import { EmptyQueue } from "../../art";
 import { pictureOf } from "../../projects/film-facts";
-import { credits, type EntityOf } from "../../protocol";
+import { type EntityOf, priceAt } from "../../protocol";
 import { pageHref, projectHref } from "../../shell/router";
 import { useKeptScroll } from "../../shell/scroll";
 import { type Store, useSelect, useStore } from "../../store";
@@ -74,7 +74,7 @@ export default function Queue() {
                   <FirstFrame shotId={data.shotIds[0]} />
                   <span className="queue-text">
                     <strong>
-                      Approve up to {credits(data.capCenticredits)} for {countOf(data.shotIds.length, data.beatIds?.length ?? 0)}
+                      Approve up to {priceAt(data.provider, data.capCenticredits)} for {countOf(data.shotIds.length, data.beatIds?.length ?? 0)}
                     </strong>
                     <span>{data.reason}</span>
                   </span>

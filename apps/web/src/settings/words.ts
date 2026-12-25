@@ -1,6 +1,4 @@
-import type { Allowance, ModelStanding, Vendor } from "../protocol/settings";
-
-export const NAMES: Readonly<Record<Vendor, string>> = { anthropic: "Claude", openai: "GPT", google: "Gemini" };
+import type { Allowance, ModelStanding } from "../protocol/settings";
 
 export const COUNTS = ["One", "Two", "Three", "Four"] as const;
 

@@ -97,3 +97,17 @@ it("says how much of what he approved is spent, whichever month it was in", asyn
   // It ran out, but the credits of a job nobody has settled are still held.
   expect(spendingLine(store, new Date("2031-01-01"))).toBe(line);
 });
+
+it("keeps dollars and credits apart, whoever they went to", async () => {
+  const store = await film();
+  await add("shot", "shot", shot);
+  await add("approval", "credits", approval({ status: "approved", capCenticredits: 2000, spentCenticredits: 600 }));
+  await add("approval", "dollars", approval({ provider: "fal", status: "approved", capCenticredits: 1000, spentCenticredits: 123, reservedCenticredits: 50 }));
+  expect(spendingLine(store)).toBe("6 of 20 approved credits spent. $1.23 of $10.00 approved spent, $0.50 set aside");
+  await add("approval", "ask", approval({ provider: "fal", capCenticredits: 250 }));
+  await add("job", "one", paidJob({}));
+  await add("job", "other", paidJob({ provider: "fal", reservedCenticredits: 75 }));
+  const said = needsOf(store).map(({ text, about }) => `${text}: ${about}`).join("\n");
+  expect(said).toContain("Approve $2.50");
+  expect(said).toContain("6 credits and $0.75 held");
+});

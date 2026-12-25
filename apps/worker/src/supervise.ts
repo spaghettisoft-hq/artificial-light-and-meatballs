@@ -3,14 +3,22 @@
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { isGroupLeft, killTree, watchPrograms } from "../../../engines/process.ts";
+import { SecretPipe, type SecretQuestion, useSecrets } from "./providers/secrets.ts";
 
-type Message = { type: "hello"; pid: number } | { type: "group"; pid: number; state: "started" | "stopped" };
+type Message = { type: "hello"; pid: number } | { type: "group"; pid: number; state: "started" | "stopped" } | SecretQuestion;
+type Work = (providers: undefined, told: AbortSignal) => Promise<void>;
 
 /** How often to look whether a group is gone whose first program has ended. */
 const LOOK_MS = 100;
 
-/** Says hello, waits for `start`, and then runs the worker until `stop`. When the input closes instead, the app is gone, and so is everything here. */
-export async function supervise(): Promise<void> {
+/** Only loaded once it is needed, so that nothing at all has happened before the app has a hold of this process. */
+const worker = async (): Promise<Work> => (await import("./start.ts")).main;
+
+/**
+ * Says hello, waits for `start`, and then runs the worker until `stop`. When the input closes instead, the app is gone,
+ * and so is everything here. `load` gives the work to do, which only a test changes.
+ */
+export async function supervise(load: () => Promise<Work> = worker): Promise<void> {
   const write = process.stdout.write.bind(process.stdout);
   const say = (message: Message): void => void write(`${JSON.stringify(message)}\n`);
   // Whatever anybody prints would end up between the messages.
@@ -21,19 +29,26 @@ export async function supervise(): Promise<void> {
   const started = Promise.withResolvers<void>();
   const stopping = new AbortController();
   let hasStarted = false;
+  const keys = new SecretPipe(say);
+  useSecrets(keys);
   const input = createInterface({ input: process.stdin });
   input.on("line", (line) => {
-    const type = typeOf(line);
+    const message = read(line);
+    const type = message?.type;
     if (type === "start") {
       hasStarted = true;
       started.resolve();
     } else if (type === "stop") {
       if (!hasStarted) process.exit(0);
       stopping.abort();
+    } else if (type === "secret" && message) {
+      // Nobody waits any more for one that comes too late.
+      keys.hear(message);
     } else console.error("The worker was told something it doesn't know.");
   });
   let isLeaving = false;
   const gone = (): void => {
+    keys.close();
     // After `stop` nothing else is to come, and a job that is being paid for still gets its time to finish.
     if (isLeaving || stopping.signal.aborted) return;
     isLeaving = true;
@@ -46,9 +61,8 @@ export async function supervise(): Promise<void> {
   const running = watch(say);
   say({ type: "hello", pid: process.pid });
   await started.promise;
-  // Only now, so that nothing at all has happened before the app has a hold of this process.
-  const { main } = await import("./start.ts");
-  await main(undefined, stopping.signal);
+  const work = await load();
+  await work(undefined, stopping.signal);
 
   async function leave(): Promise<void> {
     // First of all, so that no slot takes another job while this one waits below.
@@ -82,9 +96,10 @@ function watch(say: (message: Message) => void): ReadonlySet<ChildProcess> {
 
 const kill = (programs: ReadonlySet<ChildProcess>): Promise<unknown> => Promise.all([...programs].map((child) => killTree(child, { graceMs: 0 })));
 
-function typeOf(line: string): unknown {
+function read(line: string): { type?: unknown; id?: unknown; value?: unknown } | undefined {
   try {
-    return (JSON.parse(line) as { type?: unknown } | null)?.type;
+    const message: unknown = JSON.parse(line);
+    return typeof message === "object" && message !== null ? message : undefined;
   } catch {
     return undefined;
   }

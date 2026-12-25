@@ -7,7 +7,7 @@ use alm_core::data::{
 };
 use alm_core::job::{Job, JobType};
 use alm_core::note::{Note, NoteState};
-use alm_core::spending::{self as money, QuoteResult, credits};
+use alm_core::spending::{self as money, Money, QuoteInput, QuoteResult};
 use alm_core::{Fields, Rank, Refusal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -228,14 +228,15 @@ async fn budgets(desk: &Desk<'_>, project: Uuid) -> Result<String, ApiError> {
 }
 
 fn budget(approval: &Approval) -> String {
-    let cap = credits(approval.cap_centicredits);
+    let amount = |hundredths| Money::at(&approval.provider, hundredths);
+    let cap = amount(approval.cap_centicredits);
     if approval.status == ApprovalStatus::Requested {
         return format!(
             "Waiting for the director: up to {cap} on {}",
             approval.provider
         );
     }
-    let left = credits(approval.left());
+    let left = amount(approval.left());
     let covers = if approval.standing {
         "any shot or line".to_owned()
     } else {
@@ -563,7 +564,8 @@ fn describe_take(item: &Item, take: &Take) -> Result<String, Refusal> {
         clip(&recipe.prompt, 400)
     );
     if let Some(cost) = recipe.cost_centicredits {
-        text.line(format_args!("    quoted at {}", credits(cost)));
+        let cost = Money::at(&recipe.provider, cost);
+        text.line(format_args!("    quoted at {cost}"));
     }
     if let Some(asset) = take.asset_id {
         text.line(format_args!("    asset={asset}"));
@@ -638,13 +640,14 @@ pub(super) async fn job_status(desk: &Desk<'_>, args: OneJob) -> Result<String, 
         text.line(format_args!("why: {error}"));
     }
     if let Some(paid) = &job.paid {
-        let quoted = credits(paid.quote_centicredits);
+        let amount = |hundredths| Money::at(&paid.provider, hundredths);
+        let quoted = amount(paid.quote_centicredits);
         text.line(format_args!(
             "money: {} (quoted {quoted})",
             word(paid.state)?
         ));
         if let Some(charged) = paid.charged_centicredits {
-            text.line(format_args!("charged: {}", credits(charged)));
+            text.line(format_args!("charged: {}", amount(charged)));
         }
         let stopped =
             spending::stopped_providers(&mut *desk.app.db.reader.acquire().await?).await?;
@@ -664,11 +667,17 @@ fn outcome(item: &Item, job: &Job) -> Result<String, Refusal> {
     let (JobType::Quote, Ok(prices)) = (job.r#type, prices) else {
         return Ok(format!("result: {}\n", Value::Object(result.clone())));
     };
-    let each: Vec<String> = prices.centicredits.iter().copied().map(credits).collect();
+    let asked = serde_json::from_value::<QuoteInput>(Value::Object(job.input.clone())).ok();
+    let provider = asked.and_then(|asked| Some(asked.items.into_iter().next()?.recipe.provider));
+    let provider = provider.unwrap_or_default();
+    let each = prices.centicredits.iter();
+    let each: Vec<String> = each
+        .map(|price| Money::at(&provider, *price).to_string())
+        .collect();
     Ok(format!(
         "prices in order: {}\ntotal: {}\nNext: request_spending with quoteId {}\n",
         each.join(", "),
-        credits(prices.total()?),
+        prices.total(&provider)?,
         item.id
     ))
 }

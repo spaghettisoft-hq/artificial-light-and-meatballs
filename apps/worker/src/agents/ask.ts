@@ -3,7 +3,7 @@ import { join } from "node:path";
 import * as z from "zod/mini";
 import { detail, log } from "../log.ts";
 import { providerIn } from "../providers/legacy.ts";
-import { adapterFor, toolName } from "../providers/registry.ts";
+import { adapterFor, isMetered, toolName } from "../providers/registry.ts";
 import { findJson, parsePartial } from "./partial.ts";
 import { note } from "./standing.ts";
 import { asAgentError } from "./trouble.ts";
@@ -14,7 +14,7 @@ export type Limits = {
   folder: string;
   signal: AbortSignal;
   minutes: number;
-  /** Whether a run that broke may start over. By default it may. */
+  /** Whether a run that broke may start over. By default it may, once. Whoever is paid by use is never asked twice. */
   mayRetry?: () => boolean;
 };
 
@@ -58,6 +58,8 @@ class WrongAnswer extends AgentError {
 async function attempt<T>(ask: Ask, limits: Limits, read: (text: string) => T): Promise<T> {
   const provider = providerIn(ask.model);
   const about = { model: ask.model.model, effort: ask.model.effort };
+  // A second question costs as much as the first, and nobody allowed that one.
+  const most = isMetered(provider) ? 1 : 2;
   for (let tries = 1, prompt = ask.prompt; ; tries++) {
     const started = performance.now();
     try {
@@ -71,7 +73,7 @@ async function attempt<T>(ask: Ask, limits: Limits, read: (text: string) => T): 
       const failure = asAgentError(error, provider);
       // An answer ALM can't use is still an answer.
       note(provider, failure instanceof WrongAnswer ? undefined : failure);
-      if (failure.trouble !== "broken" || tries === 2 || limits.mayRetry?.() === false) throw failure;
+      if (failure.trouble !== "broken" || tries >= most || limits.mayRetry?.() === false) throw failure;
       if (failure instanceof WrongAnswer) prompt = `${ask.prompt}\n\nYour last answer could not be used: ${failure.why}\nAnswer again, in full.`;
     }
   }

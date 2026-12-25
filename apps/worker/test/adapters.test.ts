@@ -50,25 +50,31 @@ const TOOLS: [id: string, tool: ToolName, name: string][] = [["claude", "claude"
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ROOM = { ordinaryUsageAllowed: true, rateLimits: { primary: { usedPercent: 5, resetsAt: null }, secondary: null } };
 
-describe("the names the API still uses", () => {
-  it("go there and back without a loss, and nobody else gets one", () => {
+describe("the names the API uses", () => {
+  it("go there and back without a loss, and no two share one", () => {
     assert.deepEqual(VENDORS.map((vendor) => [vendor, fromVendor(vendor)]), [["anthropic", "claude"], ["openai", "codex"], ["google", "google"]]);
-    for (const vendor of VENDORS) assert.equal(toVendor(fromVendor(vendor)), vendor);
-    for (const name of ["claude", "codex", "nobody", "", "constructor", "__proto__"]) assert.equal(fromVendor(name), undefined);
-    // `openai` and `anthropic` are other providers in the registry, and those cost money.
-    for (const { id } of registry.providers) assert.equal(toVendor(id), { claude: "anthropic", codex: "openai", google: "google" }[id]);
+    for (const name of ["nobody", "", "constructor", "__proto__"]) assert.equal(fromVendor(name), undefined);
+    // `openai` and `anthropic` are other providers in the registry, and those cost money. So they have another name there.
+    const other = new Map([["claude", "anthropic"], ["codex", "openai"], ["anthropic", "anthropic-api"], ["openai", "openai-api"]]);
+    for (const { id } of registry.providers) {
+      assert.equal(toVendor(id), other.get(id) ?? id);
+      assert.equal(fromVendor(toVendor(id)), id);
+    }
+    assert.equal(new Set(registry.providers.map(({ id }) => toVendor(id))).size, registry.providers.length);
   });
 
   it("mean the subscription, whichever way a model is named", () => {
     assert.equal(providerIn({ vendor: "openai", model: "m", effort: "low" }), "codex");
     assert.equal(providerIn({ provider: "openai", model: "m", effort: "low" }), "openai");
     assert.deepEqual(signed({ provider: "claude", model: "m", effort: "low" }), { vendor: "anthropic", model: "m" });
-    assert.throws(() => signed({ provider: "openai", model: "m", effort: "low" }), /no name for openai/);
-    for (const vendor of ["codex", "constructor"]) assert.throws(() => providerIn({ vendor, model: "m", effort: "low" } as unknown as Model), new RegExp(`API's name ${vendor}`));
+    assert.deepEqual(signed({ provider: "openai", model: "m", effort: "low" }), { vendor: "openai-api", model: "m" });
+    // Whoever writes the id of a subscription means that one.
+    assert.equal(providerIn({ vendor: "codex", model: "m", effort: "low" }), "codex");
+    for (const vendor of ["nobody", "constructor"]) assert.throws(() => providerIn({ vendor, model: "m", effort: "low" } as unknown as Model), new RegExp(`API's name ${vendor}`));
   });
 
-  it("are all a report ever says", async () => {
-    const heard: { models: { vendor: string }[] }[] = [];
+  it("are in a report, and an API is never taken for a subscription", async () => {
+    const heard: { models: { vendor: string; state: string }[]; chatgpt: object | null; allowances: Record<string, object> }[] = [];
     const server = createServer(async (request, response) => {
       let text = "";
       for await (const chunk of request) text += String(chunk);
@@ -83,7 +89,9 @@ describe("the names the API still uses", () => {
       note("anthropic", new AgentError("broken", "The API stopped."));
       reportStandings({ http: new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "worker"), workDir: folder, drawUntil: 80, signal: stop.signal, togetherMs: 10 });
       const [first] = await until(() => heard.length > 0 && heard, "the report");
-      assert.deepEqual(first?.models.map(({ vendor }) => vendor), ["anthropic", "openai", "google"]);
+      assert.deepEqual(first?.models.map(({ vendor, state }) => [vendor, state]), [["anthropic", "ready"], ["openai", "ready"], ["google", "ready"], ["anthropic-api", "broken"], ["xai", "ready"]]);
+      assert(first.chatgpt);
+      assert.deepEqual(first.allowances, { codex: first.chatgpt });
     } finally {
       stop.abort();
       server.close();
@@ -120,7 +128,9 @@ describe("who plays which part", () => {
 
   it("follows what the API asks for by its own names", () => {
     const asked = writersFor(1, [{ vendor: "openai", model: "" }, { vendor: "google", model: "other" }, { vendor: "codex", model: "m" }], []);
-    assert.deepEqual(asked.map(({ model }) => signed(model)), [{ vendor: "openai", model: MODELS.writerCodex.model }, { vendor: "google", model: "other" }]);
+    assert.deepEqual(asked.map(({ model }) => signed(model)), [{ vendor: "openai", model: MODELS.writerCodex.model }, { vendor: "google", model: "other" }, { vendor: "openai", model: "m" }]);
+    // Nobody who isn't one of the house's own writers gets a part, whatever is asked for.
+    assert.deepEqual(writersFor(1, [{ vendor: "openai-api", model: "" }, { vendor: "xai", model: "" }, { vendor: "nobody", model: "" }], []), []);
     assert.deepEqual(writersFor(1, [], ["google", "anthropic"]).map(({ model }) => providerIn(model)), ["claude", "google"]);
     assert.deepEqual(HOUSE.map((one) => signed(one).vendor), ["anthropic", "openai", "google"]);
   });

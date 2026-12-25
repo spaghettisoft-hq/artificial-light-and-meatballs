@@ -8,6 +8,8 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, SqliteConnection};
 use uuid::Uuid;
 
+use crate::meters::{Call, Meter};
+
 /// Only a job that costs money has one.
 #[derive(Debug, Clone)]
 pub struct Paid {
@@ -80,6 +82,8 @@ pub struct Look {
     pub leases: BTreeMap<Uuid, Uuid>,
     /// Free jobs that came to an end more than once.
     pub ended_twice: Vec<String>,
+    /// The provider that is paid by use.
+    pub meter: Meter,
 }
 
 /// Opens it only to read.
@@ -152,6 +156,7 @@ impl Look {
         .fetch_one(&mut *db)
         .await?;
         look.read_entities(db).await?;
+        look.read_meter(db).await?;
         let leases: Vec<(String, String)> = sqlx::query_as("select job_id, lease from job_leases")
             .fetch_all(&mut *db)
             .await?;
@@ -171,6 +176,27 @@ impl Look {
         .fetch_all(db)
         .await?;
         Ok(look)
+    }
+
+    async fn read_meter(&mut self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+        let cap: Option<i64> = sqlx::query_scalar("select cap from provider_caps")
+            .fetch_optional(&mut *db)
+            .await?;
+        self.meter.cap = cap.map(|cap| cap.try_into().unwrap_or_default());
+        let calls: Vec<(String, String, i64, String, Option<i64>)> =
+            sqlx::query_as("select id, month, estimate, state, charged from metered_charges")
+                .fetch_all(db)
+                .await?;
+        for (id, month, most, state, charged) in calls {
+            let call = Call {
+                month,
+                most: most.try_into().unwrap_or_default(),
+                state,
+                charged: charged.map(|charged| charged.try_into().unwrap_or_default()),
+            };
+            self.meter.calls.insert(uuid(&id), call);
+        }
+        Ok(())
     }
 
     async fn read_entities(&mut self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {

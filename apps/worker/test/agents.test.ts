@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { after, describe, it, mock } from "node:test";
 import * as z from "zod/mini";
 import { askFor, askWords } from "../src/agents/ask.ts";
 import { parsePartial } from "../src/agents/partial.ts";
 import { AgentError, type Model } from "../src/agents/types.ts";
 import { readSubtitles } from "../src/panel/words.ts";
+import { adapterFor, listProviders } from "../src/providers/registry.ts";
 import { fakeAgents, type ToolName } from "./fake-agents.ts";
 import { holdTheClock, until } from "./fake-api.ts";
 
@@ -115,4 +116,38 @@ it("reads JSON while it is still being written", () => {
   assert.deepEqual(parsePartial(whole), JSON.parse(whole.slice(6)));
   assert.deepEqual(parsePartial(`{"title": "Half a wo`), { title: "Half a wo" });
   assert.equal(parsePartial("Let me think."), undefined);
+});
+
+describe("a second try", () => {
+  /** How often somebody is asked when every answer is as bad as this one. */
+  async function calls(provider: string, answer: () => Promise<string>, mayRetry?: () => boolean): Promise<number> {
+    const { models } = await adapterFor(provider);
+    assert(models);
+    const run = mock.method(models, "run", answer);
+    try {
+      const failed = await failure(askFor({ model: { provider, model: "m", effort: "low" }, role: "", prompt: "A toaster.", shape: joke }, { ...limits, ...(mayRetry && { mayRetry }) }));
+      assert.equal(failed.trouble, "broken");
+      return run.mock.callCount();
+    } finally {
+      run.mock.restore();
+    }
+  }
+  const broken = () => Promise.reject(new AgentError("broken", "It stopped halfway."));
+  const unusable = async () => JSON.stringify({ title: "Never any lines" });
+
+  it("is never made where each one costs money, whatever went wrong", async () => {
+    const metered = listProviders().filter(({ billing }) => billing.kind === "metered");
+    assert(metered.length >= 5);
+    for (const { id } of metered) {
+      for (const answer of [broken, unusable]) {
+        assert.equal(await calls(id, answer), 1, id);
+        assert.equal(await calls(id, answer, () => true), 1, id);
+      }
+    }
+  });
+
+  it("is made once where it costs nothing", async () => {
+    for (const id of ["claude", "codex", "ollama"]) for (const answer of [broken, unusable]) assert.equal(await calls(id, answer), 2, id);
+    assert.equal(await calls("claude", broken, () => false), 1);
+  });
 });

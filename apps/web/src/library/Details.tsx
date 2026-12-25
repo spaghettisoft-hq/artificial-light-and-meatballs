@@ -1,5 +1,5 @@
 import { downloadUrl, lengthText, sizeText, typeText } from "../media";
-import { credits, type EntityOf } from "../protocol";
+import { type EntityOf, priceAt } from "../protocol";
 import { EditableText } from "../shell/EditableText";
 import { useSelect, useStore } from "../store";
 import { MenuButton } from "../ui";
@@ -60,7 +60,7 @@ export function Details({ asset, onRights, onDelete }: DetailsProps) {
           )}
         </p>
         {data.origin === "generated" && (
-          <p className="data">{take?.data.recipe.costCenticredits === undefined ? "Cost not recorded" : credits(take.data.recipe.costCenticredits)}</p>
+          <p className="data">{take?.data.recipe.costCenticredits === undefined ? "Cost not recorded" : priceAt(take.data.recipe.provider, take.data.recipe.costCenticredits)}</p>
         )}
       </section>
       <section aria-label="Where it is used">

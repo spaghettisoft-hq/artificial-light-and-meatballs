@@ -223,6 +223,36 @@ async fn a_voice_can_be_heard_before_it_is_picked() {
     ok::<Value>(alm.post("/api/jobs", &job).await).await;
 }
 
+/// They are on this machine and cost nothing, and still they only write.
+#[sqlx::test]
+async fn somebody_local_who_can_not_speak_gets_no_voice_job() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    for (engine, code) in [
+        ("ollama", "invalid_data"),
+        ("lmstudio", "invalid_data"),
+        ("elevenlabs", "needs_approval"),
+        ("nobody", "needs_approval"),
+    ] {
+        let voice = json!({ "engine": engine, "voiceId": "a", "speed": 1 });
+        for beat in [Value::Null, json!(story.beat)] {
+            let mut input = json!({ "text": "It is ten p.m.", "voice": voice });
+            if !beat.is_null() {
+                input["beatId"] = beat;
+            }
+            let job = json!({
+                "id": Uuid::now_v7(), "type": "voice", "projectId": story.project, "input": input
+            });
+            let (refused, why) = refusal(alm.post("/api/jobs", &job).await).await;
+            assert_eq!(refused, code, "{engine}: {why}");
+            assert!(
+                code != "invalid_data" || why.contains("can't speak"),
+                "{why}"
+            );
+        }
+    }
+}
+
 /// The film finds a voice by its words among these jobs, so they have to stay.
 #[sqlx::test]
 async fn a_projects_finished_voices_stay_in_its_sync() {

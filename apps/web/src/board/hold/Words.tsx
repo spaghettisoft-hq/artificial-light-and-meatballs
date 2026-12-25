@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { BareButton } from "../../ui/Button";
 import { useNow } from "./use-now";
 import { useReveal } from "../../writers/reveal";
-import { writerNames } from "../../writers/rounds";
+import { vendorName } from "../../protocol/providers";
 import { type Hold, type Line, type Seat, wordsIn } from "./model";
 import { doesNow, editorDoes } from "./news";
 import { lettersIn, shownOf } from "./rows";
@@ -23,7 +23,7 @@ export function SeatWords({ seat, isStopped, onType, onRead }: SeatProps) {
   const now = useNow(isBusy && since !== undefined);
   const time = took ?? (isBusy && since !== undefined ? now - since : undefined);
   const count = shownOf(lines, letters).length;
-  const name = writerNames[vendor];
+  const name = vendorName(vendor);
   const far = [doesNow(seat, isStopped), count > 0 && state !== "failed" && `${count} ${count === 1 ? "line" : "lines"}`].filter(Boolean).join(", ");
   return (
     <section className="hold-seat" data-state={state}>
@@ -87,7 +87,7 @@ export function VersionWords({ hold: { editor, seats, state } }: { hold: Hold })
   const scene = version?.scenes[sure - 1] ?? version?.scenes.at(-1);
   const part = version?.parts.find(({ id }) => id === last?.part);
   const from = last?.from === "owner" ? "your own words" : seats.find(({ id }) => id === last?.from)?.vendor;
-  const whose = from && (from === "your own words" ? from : `from ${writerNames[from]}`);
+  const whose = from && (from === "your own words" ? from : `from ${vendorName(from)}`);
   return (
     <div className="hold-version">
       <section className="hold-seat">

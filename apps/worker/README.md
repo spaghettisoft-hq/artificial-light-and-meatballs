@@ -57,6 +57,8 @@ With `--supervised` the worker and the app that started it talk in JSON lines. E
 | App | `{"type":"start"}` | Get to work. |
 | Worker | `{"type":"group","pid":2,"state":"started"}` | It started a program that leads a process group, such as a model's CLI or a voice. If the worker crashes, the app has to stop that group. |
 | Worker | `{"type":"group","pid":2,"state":"stopped"}` | Nobody is left in that group. |
+| Worker | `{"type":"secret","id":"1","slot":"openai"}` | It needs the API key in this slot of the registry. |
+| App | `{"type":"secret","id":"1","value":"sk-…"}` | The key, or null when there is none. This is the only way a key gets here. `src/providers/secrets.ts` has the worker's side. |
 | App | `{"type":"stop"}` | Take no more jobs, finish the running ones within `ALM_DRAIN_SECONDS`, and exit with 0. Before `start` it exits at once. |
 
 When its input closes or breaks without a `stop`, the app is gone. The worker then takes no more jobs, stops every program it started, and exits with 0 at once. After a `stop` a closed input means nothing, so a job that is being paid for still gets its time. When the worker exits, all its groups have been stopped, also those without a last message.
@@ -77,8 +79,8 @@ Write one file in `src/jobs` that exports `defineJob({ type, slots, input, resul
 - **Ask what somebody can do, never who they are.** `hasCapability(id, "images")` decides who is shown pictures, because Antigravity can't be. `play` in `src/agents/models.ts` refuses to give a part to somebody who can't do what it needs.
 - **A model** needs `run`, one question and its answer. `openSession` is for a tool that can stay open, as Claude does. `src/agents/session.ts` holds the conversation for everybody else: each question is a new run that hears the last twelve turns, one after another.
 - **`probe` is free** and says who is signed in.
-- **An API over HTTP** is switched off until a metered key has a monthly cap. `openai-compatible.ts` speaks to everybody who copies OpenAI's chat completions, so one more of those is only an entry, with what it does differently in `http.dialect`. `http-llm.ts` holds what all of them share: where a key may go, errors without the key in them, and never asking twice. None of them can use ALM's tools yet, so their entries don't say `tools`.
-- **Names.** The API still says `anthropic`, `openai` and `google` for the tools that are `claude`, `codex` and `google` in the registry. There, `openai` and `anthropic` are the APIs that cost money. `src/providers/legacy.ts` is the only place that goes from one to the other. The API refuses a whole report over a name it doesn't know.
+- **An API over HTTP** is switched off until its calls go through the monthly cap: `metered/reserve` before each one and `metered/settle` after it, as `docs/protocol.md` says. `src/agents/ask.ts` already asks a metered one only once. `openai-compatible.ts` speaks to everybody who copies OpenAI's chat completions, so one more of those is only an entry, with what it does differently in `http.dialect`. `http-llm.ts` holds what all of them share: where a key may go, errors without the key in them, and never asking twice. None of them can use ALM's tools yet, so their entries don't say `tools`.
+- **Names.** In the settings, on drafts and in the worker's report, `anthropic` and `openai` are the tools that are `claude` and `codex` in the registry. The APIs that cost money are `anthropic` and `openai` in the registry, and `anthropic-api` and `openai-api` there. `src/providers/legacy.ts` is the only place that goes from one to the other. `docs/protocol.md` has the table.
 
 `src/providers` also holds everybody who can be paid. `provider.ts` is the one interface: quote, submit, poll, fetch, cancel. `jobs/quote.ts` and `jobs/generate.ts` know nothing about any of them. `test/providers.test.ts` makes every adapter keep the same promises.
 

@@ -29,7 +29,7 @@ export class FakeStudio {
   readonly memos = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly requests: string[] = [];
   /** What he set for every film, and what the worker said about the models. */
-  settings: SettingsResponse = { settings: settings.parse({}), models: [], chatgpt: null };
+  settings: SettingsResponse = { settings: settings.parse({}), models: [], chatgpt: null, allowances: {} };
   /** What works on its computer. Nothing is here yet, and nobody has chosen. */
   tools: ToolsState = { platform: "mac-arm64", decided: false, selection: { tts: "recommended", stt: "recommended" }, entries: TOOLS, wanted: [] };
   /** The release it runs. */

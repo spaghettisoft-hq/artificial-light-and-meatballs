@@ -7,7 +7,8 @@ import { shotTitle, type Take, takeInFilm } from "../production/read";
 import { pickTake } from "../production/shots";
 import { providerName } from "../production/standing";
 import { countOf } from "../production/booking";
-import { credits } from "../protocol";
+import { priceAt } from "../protocol";
+import { PROVIDERS } from "../protocol/providers";
 import { go, pageHref, projectHref } from "../shell/router";
 import { same, useEntity, useSelect, useStore } from "../store";
 import { Button } from "../ui";
@@ -86,7 +87,7 @@ function CostQuote({ quoteId, summary }: CardProps<"CostQuote">) {
       {saidByPrice(summary) && <p>{saidByPrice(summary)}</p>}
       {centicredits !== undefined && (
         <p className="genui-price">
-          <strong className="data">{isCap && "At most "}{credits(centicredits)}</strong> <span>to {providerName(provider)}</span>
+          <strong className="data">{isCap && "At most "}{priceAt(provider, centicredits)}</strong> <span>to {providerName(provider)}</span>
         </p>
       )}
       {(why || centicredits === undefined) && <Gone>{why ?? "Asking for the price"}</Gone>}
@@ -154,14 +155,9 @@ function CharacterCard({ castId, note }: CardProps<"CharacterCard">) {
   );
 }
 
-/** The ones ALM can work with. A name that isn't here is somebody else's, and gets no button. */
-const PROVIDERS: Readonly<Record<string, string>> = {
-  codex: "Codex", claude: "Claude", google: "Gemini", openai: "OpenAI API", anthropic: "Anthropic API", "gemini-api": "Gemini API", openrouter: "OpenRouter",
-  xai: "Grok", ollama: "Ollama", lmstudio: "LM Studio", higgsfield: "Higgsfield", fal: "fal.ai", elevenlabs: "ElevenLabs",
-};
-
 function ConnectProvider({ providerId, reason }: CardProps<"ConnectProvider">) {
-  const name = Object.hasOwn(PROVIDERS, providerId) ? PROVIDERS[providerId] : undefined;
+  // A name that isn't in the registry is somebody else's, and gets no button.
+  const name = PROVIDERS.get(providerId)?.label;
   if (!name) return <Frame label="Provider"><Gone>ALM doesn’t know that provider.</Gone></Frame>;
   return (
     <Frame label="Provider" title={`Connect ${name}`}>

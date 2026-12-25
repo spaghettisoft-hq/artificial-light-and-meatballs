@@ -7,9 +7,10 @@ use serde_with::skip_serializing_none;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::data::library::{Feeling, View};
+use crate::data::library::{Feeling, View, Voice, VoiceEngine};
 use crate::data::spending::Paid;
 use crate::newer::read_strictly;
+use crate::providers::{self, Capability};
 use crate::{Fields, Refusal};
 
 /// How many times a job may start before it counts as failed.
@@ -134,8 +135,19 @@ const LONGEST_SAMPLE: usize = 300;
 const LONGEST_IN_PROJECT: usize = 2000;
 
 /// A `voice` job without a beat is a sample to hear before picking a voice, or words a project's
-/// film finds by what they say.
+/// film finds by what they say. Being on this machine makes nobody a voice, so whoever says it has to be able to.
 pub fn check_voice(input: &Fields, in_project: bool) -> Result<(), Refusal> {
+    let voice = input.get("voice").cloned().map(serde_json::from_value);
+    if let Some(Ok(Voice {
+        engine: VoiceEngine::Provider(who),
+        ..
+    })) = voice
+        && !providers::has_capability(&who, Capability::Tts)
+    {
+        let who = providers::label_of(&who);
+        let why = format!("{who} can't speak. Pick a voice from somebody who can.");
+        return Err(Refusal::invalid(why));
+    }
     if input.contains_key("beatId") {
         return Ok(());
     }

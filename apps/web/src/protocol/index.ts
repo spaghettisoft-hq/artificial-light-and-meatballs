@@ -1,5 +1,5 @@
 export * from "./entity";
-export { CREDIT, credits } from "./credits";
+export { CREDIT, credits, priceAt } from "./credits";
 export { recipe } from "./kinds";
 export { compareRank, rankBetween, ranksBetween } from "./rank";
 export { idFrom, newId } from "./uuid";

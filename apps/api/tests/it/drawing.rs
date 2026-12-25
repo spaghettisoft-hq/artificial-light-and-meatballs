@@ -89,7 +89,9 @@ async fn nothing_that_costs_credits_starts_as_a_free_drawing() {
     let shot = alm.shot(story).await;
     let mut priced = recipe("codex", &[]);
     priced["costCenticredits"] = json!(75);
-    for recipe in [recipe("higgsfield", &[]), priced] {
+    // Neither a provider that sells drawings nor one that nobody knows, and none that can't draw.
+    let others = ["higgsfield", "fal", "openai", "ollama", "nobody"].map(|who| recipe(who, &[]));
+    for recipe in others.into_iter().chain([priced]) {
         let (drawing, _, answer) = ask(&alm, story.project, shot, recipe).await;
         assert_eq!(refusal(answer).await.0, "needs_approval");
         assert!(alm.read(story.project, drawing.take).await.is_none());

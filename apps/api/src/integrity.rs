@@ -8,6 +8,7 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, SqliteConnection};
 
 use crate::db::{KnownDamage, PATIENCE};
+use crate::metered;
 
 const CORRUPT: i32 = 11;
 const NOT_A_DATABASE: i32 = 26;
@@ -30,6 +31,8 @@ pub(crate) fn code(error: &sqlx::Error) -> Option<i32> {
 pub(crate) struct Place {
     pub(crate) epoch: i64,
     pub(crate) seq: i64,
+    /// Changes to monthly caps and to the calls under them, which are no changes of the history.
+    pub(crate) metered_seq: i64,
     /// Its newest migration.
     pub(crate) schema: i64,
 }
@@ -156,7 +159,17 @@ async fn look_in(db: &mut SqliteConnection, depth: Depth) -> Result<Found, sqlx:
     } else {
         0
     };
-    Ok(Found::Whole(Place { epoch, seq, schema }))
+    let metered_seq = if has_table(db, "metered_progress").await? {
+        metered::progress(&mut *db).await?
+    } else {
+        0
+    };
+    Ok(Found::Whole(Place {
+        epoch,
+        seq,
+        metered_seq,
+        schema,
+    }))
 }
 
 async fn has_table(db: &mut SqliteConnection, name: &str) -> Result<bool, sqlx::Error> {

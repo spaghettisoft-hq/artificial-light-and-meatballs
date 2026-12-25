@@ -1,6 +1,7 @@
 import { startWork } from "../crew/jobs";
 import { type EntityOf, newId } from "../protocol";
-import { settingsIn, type Vendor } from "../protocol/settings";
+import { vendorName } from "../protocol/providers";
+import { settingsIn, type Vendor, VENDORS } from "../protocol/settings";
 import type { Store } from "../store";
 import { ideaMark } from "./idea-mark";
 
@@ -8,16 +9,18 @@ export type Pitch = EntityOf<"pitch">;
 export type Line = Pitch["data"]["lines"][number];
 
 /** Each vendor keeps its place on the table, so a card never moves when another arrives. */
-const SEATS = ["anthropic", "openai", "google"];
-export const writerNames: Readonly<Record<Vendor, string>> = { anthropic: "Claude", openai: "GPT", google: "Gemini" };
+const SEATS: readonly Vendor[] = VENDORS;
 
-export const writerName = ({ data: { writer } }: Pitch): string => (writer.vendor in writerNames ? writerNames[writer.vendor as Vendor] : writer.vendor);
+export const writerName = ({ data: { writer } }: Pitch): string => vendorName(writer.vendor);
 
 /** The one script made from the takes of a round, and not somebody's take. */
 export const isScript = ({ data }: Pitch): boolean => data.madeFrom !== undefined;
 
 export function roundOf(pitches: readonly Pitch[], round: number): Pitch[] {
-  const seat = ({ data }: Pitch): number => SEATS.indexOf(data.writer.vendor);
+  const seat = ({ data }: Pitch): number => {
+    const place = SEATS.indexOf(data.writer.vendor);
+    return place < 0 ? SEATS.length : place;
+  };
   return pitches.filter((one) => one.data.round === round && !isScript(one)).sort((a, b) => seat(a) - seat(b));
 }
 

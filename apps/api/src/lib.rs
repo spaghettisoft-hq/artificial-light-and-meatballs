@@ -20,10 +20,12 @@ mod looks;
 mod making;
 mod mcp;
 mod media;
+mod metered;
 mod policy;
 pub mod port;
 mod recovery;
 mod search;
+pub mod secrets;
 mod server;
 mod session;
 mod settings;
@@ -47,13 +49,14 @@ use time::OffsetDateTime;
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 use tokio::time::timeout;
 
-use backup::Backups;
+use backup::{Backup, Backups};
 use clock::Clock;
 use config::Config;
 use db::Db;
 use hold::Hold;
 use media::files::Files;
 use recovery::Lock;
+use secrets::Secrets;
 use session::Session;
 use tools::ToolsManager;
 
@@ -81,17 +84,31 @@ struct App {
     settings_changed: watch::Sender<()>,
     /// The programs and models on this computer. It has a word of its own for event streams.
     tools: ToolsManager,
+    /// A monthly cap or a call under one changed, so a backup is due sooner.
+    metered_changed: watch::Sender<()>,
     /// What Splicey is saying right now.
     said: broadcast::Sender<Said>,
     /// Splicey asked the page something, or the page took it or answered.
     asked: watch::Sender<()>,
     session: Session,
+    secrets: Arc<Secrets>,
     /// True once the server is on its way out. Whatever would wait for news ends then.
     stopping: watch::Sender<bool>,
 }
 
 /// How often ALM makes a backup while something changes.
 const BACKUP_EVERY: Duration = Duration::from_mins(15);
+/// The same after a change to a monthly cap or a call under one. A file from before a cap was taken away is noticed only
+/// next to a backup from after it, and nobody can write such a change again from memory.
+const METERED_BACKUP_EVERY: Duration = Duration::from_mins(1);
+
+/// The last backup, or the last try at one.
+#[derive(Debug, Clone, Copy)]
+struct LastBackup {
+    /// The change and the metered change that it ends with. `None` when it failed.
+    ends: Option<(i64, i64)>,
+    at: OffsetDateTime,
+}
 
 /// A studio that has its data folder to itself.
 ///
@@ -101,8 +118,7 @@ const BACKUP_EVERY: Duration = Duration::from_mins(15);
 pub struct Studio {
     app: Arc<App>,
     backups: Backups,
-    /// The change that the last backup ends with, and when it was made.
-    last: Mutex<Option<(i64, OffsetDateTime)>>,
+    last: Mutex<Option<LastBackup>>,
     hold: Hold,
 }
 
@@ -165,6 +181,11 @@ impl Studio {
         self.app.session.owner()
     }
 
+    /// The API keys, for whoever starts the worker. No address of the server gives one out.
+    pub fn secrets(&self) -> Arc<Secrets> {
+        Arc::clone(&self.app.secrets)
+    }
+
     /// Does what is due by the clock: takes jobs back from lost workers, ends approvals and makes a backup.
     pub async fn tick(&self) -> Result<(), Fatal> {
         jobs::look_after(&self.app).await?;
@@ -185,24 +206,45 @@ impl Studio {
         self.hold.let_go().await;
     }
 
+    /// The last change, and the last metered one.
+    async fn made(&self) -> Result<(i64, i64), sqlx::Error> {
+        // One moment for both.
+        let mut tx = self.app.db.reader.begin().await?;
+        Ok((
+            store::head(&mut tx).await?,
+            metered::progress(&mut tx).await?,
+        ))
+    }
+
     /// Makes a backup right after the start, and then whenever something changed and it has been a while.
     /// Not when ALM quits, which has to be quick.
     async fn back_up(&self) -> Result<(), Fatal> {
         let mut last = self.last.lock().await;
         let now = self.app.clock.now();
-        let made = store::head(&mut *self.app.db.reader.acquire().await?).await;
+        let made = self.made().await;
         let made = made.inspect_err(|error| self.app.db.note(error))?;
-        // A clock that was put back must not keep the next one away.
-        let is_recent = |at| at <= now && now - at < BACKUP_EVERY;
-        let is_kept = last.is_some_and(|(seq, at)| seq == made || is_recent(at));
+        let is_kept = last.is_some_and(|LastBackup { ends, at }| {
+            let every = match ends {
+                Some((_, metered)) if metered != made.1 => METERED_BACKUP_EVERY,
+                _ => BACKUP_EVERY,
+            };
+            // A clock that was put back must not keep the next one away.
+            ends == Some(made) || (at <= now && now - at < every)
+        });
         if is_kept || self.app.db.is_damaged() {
             return Ok(());
         }
         // One that fails is tried again only after as long, and then also if nothing has changed.
-        *last = Some((-1, now));
+        *last = Some(LastBackup {
+            ends: None,
+            at: now,
+        });
         match self.backups.take(now, false).await {
-            Ok(backup) => {
-                *last = Some((backup.manifest.seq, now));
+            Ok(Backup { manifest, .. }) => {
+                *last = Some(LastBackup {
+                    ends: Some((manifest.seq, manifest.metered_seq)),
+                    at: now,
+                });
                 Ok(())
             }
             Err(error) => {
@@ -217,6 +259,10 @@ impl Studio {
 
 /// Makes backups until the server stops.
 async fn keep_backing_up(studio: Weak<Studio>) {
+    let metered = studio
+        .upgrade()
+        .map(|open| open.app.metered_changed.subscribe());
+    let Some(mut metered) = metered else { return };
     while let Some(open) = studio.upgrade().filter(|open| !open.app.is_stopping()) {
         let made = open.back_up().await;
         if let Err(error) = made
@@ -226,7 +272,10 @@ async fn keep_backing_up(studio: Weak<Studio>) {
         }
         let app = Arc::downgrade(&open.app);
         drop(open);
-        pause(&app, Duration::from_secs(20)).await;
+        tokio::select! {
+            () = pause(&app, Duration::from_secs(20)) => {}
+            Ok(()) = metered.changed() => {}
+        }
     }
 }
 
@@ -250,6 +299,7 @@ impl App {
     fn new(config: Config, db: Db, clock: Clock, session: Session) -> Result<Self, Fatal> {
         let files = Files::open(&config.media_dir)?;
         Ok(Self {
+            secrets: Arc::new(Secrets::new(config.secrets.clone())),
             memos: files.memos(&config.media_dir)?,
             files,
             tools: ToolsManager::new(config.tools_dir.clone())?,
@@ -259,6 +309,7 @@ impl App {
             changed: Notify::new(),
             job_queued: Notify::new(),
             settings_changed: watch::Sender::new(()),
+            metered_changed: watch::Sender::new(()),
             said: broadcast::Sender::new(64),
             asked: watch::Sender::new(()),
             session,
@@ -296,6 +347,18 @@ fn router(app: &Arc<App>) -> Router {
         .route("/approvals/{id}/jobs", post(spending::more))
         .route("/approvals/{id}/decide", post(spending::decide))
         .route("/providers/{provider}/resume", post(spending::resume))
+        .route("/providers/caps", get(metered::read))
+        .route("/providers/{provider}/cap", put(metered::set_cap))
+        .route(
+            "/providers/{provider}/metered/reserve",
+            post(metered::reserve),
+        )
+        .route(
+            "/providers/{provider}/metered/settle",
+            post(metered::settle),
+        )
+        .route("/secrets", get(secrets::read))
+        .route("/secrets/{slot}", put(secrets::put).delete(secrets::remove))
         .route("/exports/check", post(policy::check_export))
         .route("/recovery", get(recovery::read))
         .route("/recovery/acknowledge", post(recovery::acknowledge))

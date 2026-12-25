@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::project::Workspace;
 use super::{Kind, Refs};
+use crate::providers::{self, Capability};
 use crate::{Author, Fields, Refusal};
 
 #[skip_serializing_none]
@@ -334,12 +335,55 @@ pub struct Voice {
     pub speed: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Who speaks. A name that nobody here knows may be from a newer release, so it can be read. `rules` has who may
+/// be chosen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
 pub enum VoiceEngine {
     /// A speech model on our own machine.
     Scratch,
-    Elevenlabs,
+    /// An id in the registry, such as `elevenlabs`.
+    Provider(String),
+}
+
+const SCRATCH: &str = "scratch";
+
+impl From<String> for VoiceEngine {
+    fn from(name: String) -> Self {
+        if name == SCRATCH {
+            Self::Scratch
+        } else {
+            Self::Provider(name)
+        }
+    }
+}
+
+impl From<VoiceEngine> for String {
+    fn from(engine: VoiceEngine) -> Self {
+        match engine {
+            VoiceEngine::Scratch => SCRATCH.to_owned(),
+            VoiceEngine::Provider(id) => id,
+        }
+    }
+}
+
+impl VoiceEngine {
+    /// Whether a line costs something. Somebody unknown does.
+    pub fn is_paid(&self) -> bool {
+        match self {
+            Self::Scratch => false,
+            Self::Provider(id) => {
+                !providers::billing_of(id).is_some_and(|billing| billing.kind.is_free())
+            }
+        }
+    }
+
+    pub fn can_speak(&self) -> bool {
+        match self {
+            Self::Scratch => true,
+            Self::Provider(id) => providers::has_capability(id, Capability::Tts),
+        }
+    }
 }
 
 /// Whether we may show this person.
