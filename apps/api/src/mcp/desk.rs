@@ -227,6 +227,7 @@ pub(super) fn explain(error: &ApiError) -> String {
         ApiError::Offset(_)
         | ApiError::LeaseLost
         | ApiError::TooLate
+        | ApiError::UnknownTool(_)
         | ApiError::Unanswered(_)
         | ApiError::Unauthorized
         | ApiError::OtherEpoch

@@ -11,6 +11,7 @@ import {
   type Recovery,
 } from "../protocol";
 import { type Settings, type SettingsResponse, settings } from "../protocol/settings";
+import type { ToolEntry, ToolsChoice, ToolsOrder, ToolsState } from "../protocol/tools";
 import { same } from "../store/same";
 
 type Fields = Record<string, unknown>;
@@ -29,6 +30,8 @@ export class FakeStudio {
   readonly requests: string[] = [];
   /** What he set for every film, and what the worker said about the models. */
   settings: SettingsResponse = { settings: settings.parse({}), models: [], chatgpt: null };
+  /** What works on its computer. Nothing is here yet, and nobody has chosen. */
+  tools: ToolsState = { platform: "mac-arm64", decided: false, selection: { tts: "recommended", stt: "recommended" }, entries: TOOLS, wanted: [] };
   /** The release it runs. */
   revision = newId();
   seq = 0;
@@ -70,6 +73,7 @@ export class FakeStudio {
     if (route === "GET sync") return json(this.sync(url.searchParams));
     if (route === "GET settings") return json(this.settings);
     if (route === "PATCH settings") return this.set((await request.json()) as Partial<Settings>);
+    if (route === "GET tools") return json(this.tools);
     if (route === "GET events") return this.follow(request);
     if (route === "GET entities" && action === "history") {
       const until = url.searchParams.get("until");
@@ -87,6 +91,10 @@ export class FakeStudio {
       if (this.isMute) throw new TypeError("The line went dead.");
       return answer;
     }
+    if (route === "POST tools" && author.type !== "owner") return refuse(403, "forbidden", "Only the director does this, in ALM itself.");
+    if (route === "POST tools" && id === "choice") return this.chooseTools(body as ToolsChoice);
+    if (route === "POST tools" && id === "install") return this.installTools(body as ToolsOrder);
+    if (route === "POST tools" && id === "cancel") return this.setTools({ wanted: this.tools.wanted.filter((each) => body.id !== undefined && each !== body.id) });
     if (route === "POST uploads") return this.startUpload(body);
     if (route === "POST jobs") return this.createJob(body);
     return refuse(404, "not_found", "There is nothing here.");
@@ -155,6 +163,34 @@ export class FakeStudio {
     this.settings = { ...this.settings, ...more, settings: { ...this.settings.settings, ...change } };
     for (const send of [...this.streams.keys()]) send("event: settings\ndata: {}\n\n");
     return json(this.settings);
+  }
+
+  /** The worker or another page changed something about the tools. An entry that is wanted waits, unless `entries` says more. */
+  setTools(change: Partial<ToolsState>): Response {
+    const { wanted } = { ...this.tools, ...change };
+    const entries = (change.entries ?? this.tools.entries).map((entry): ToolEntry => {
+      if (entry.installed) return entry;
+      if (!wanted.includes(entry.id)) return entry.status === "error" ? entry : { ...entry, status: "idle" };
+      return entry.status === "downloading" ? entry : { ...entry, status: "queued" };
+    });
+    this.tools = { ...this.tools, ...change, entries };
+    for (const send of [...this.streams.keys()]) send("event: tools\ndata: {}\n\n");
+    return json(this.tools);
+  }
+
+  private chooseTools(choice: ToolsChoice): Response {
+    const both = "preset" in choice ? (choice.preset === "skip" ? "none" : "recommended") : undefined;
+    const selection = both ? { tts: both, stt: both } : { ...this.tools.selection, ...choice };
+    const isKnown = (kind: string, id: string) => ["recommended", "none"].includes(id) || this.tools.entries.some((entry) => entry.kind === kind && entry.id === id);
+    if (!isKnown("tts", selection.tts) || !isKnown("stt", selection.stt)) return refuse(400, "unknown_tool", "This computer has nothing called that.");
+    return this.setTools({ decided: true, selection });
+  }
+
+  private installTools(order: ToolsOrder): Response {
+    const { entries, wanted } = this.tools;
+    const ids = "ids" in order ? order.ids : entries.filter(({ recommended, kind }) => recommended && (kind !== "stt" || order.includeDictation)).map(({ id }) => id);
+    const all = ids.flatMap((id) => [...(entries.find((entry) => entry.id === id)?.requires ?? []), id]);
+    return this.setTools({ wanted: [...new Set([...wanted, ...all])].filter((id) => !entries.some((entry) => entry.id === id && entry.installed)) });
   }
 
   private follow(request: Request): Response {
@@ -431,6 +467,17 @@ export class FakeStudio {
     return new Response(file.body, { headers: { "Content-Type": file.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
   }
 }
+
+const tool = (id: string, kind: ToolEntry["kind"], name: string, sizeBytes: number, license: string, more: Partial<ToolEntry> = {}): ToolEntry =>
+  ({ id, kind, version: "1", name, description: `What ${name} does.`, recommended: false, requires: [], sizeBytes, license: { name: license, url: `https://example.com/${id}` }, custom: false, installed: false, status: "idle", ...more }) as ToolEntry;
+const TOOLS: ToolEntry[] = [
+  tool("ffmpeg", "tool", "FFmpeg", 57_000_000, "GPL-3.0-or-later", { recommended: true }),
+  tool("kokoro-82m", "tts", "Kokoro", 333_000_000, "Apache-2.0", { recommended: true, requires: ["espeak-phonemizer"] }),
+  tool("espeak-phonemizer", "phonemes", "eSpeak NG phonemizer", 1_400_000, "GPL-3.0-or-later"),
+  tool("piper-onnx", "tts", "Piper", 77_000_000, "CC BY 4.0", { requires: ["espeak-phonemizer"], attribution: "Piper voice by the University of Edinburgh." }),
+  tool("parakeet-tdt-0.6b", "stt", "Parakeet", 669_000_000, "CC BY 4.0", { recommended: true }),
+  tool("my-ear", "stt", "My own ear", 0, "Unknown", { custom: true, license: { name: "Unknown" } }),
+];
 
 const now = () => new Date().toISOString();
 

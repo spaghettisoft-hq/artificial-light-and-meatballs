@@ -684,6 +684,18 @@ describe("a new voice in scenes he called Ready", () => {
     expect(jobs("voice").filter(({ data }) => data.status === "queued")).toEqual([]);
   });
 
+  it("asks for no voice when local ones are turned off, and says why the scene stays as it was", async () => {
+    await another();
+    film.studio.setTools({ decided: true, selection: { tts: "none", stt: "none" } });
+    await vi.waitFor(() => expect(store.tools.speaks).toBe(false));
+    press();
+    await vi.waitFor(() => expect(noteOn("s2").answers?.[0]?.told).toMatch(/^Voices are turned off on this computer/));
+    expect(noteOn("s2").answers?.[0]?.isChangingThere).toBeUndefined();
+    expect(now()).toEqual(["ready", "first"]);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(jobs("voice").filter(({ data }) => data.status === "queued")).toEqual([]);
+  });
+
   it("goes on after the page was gone", async () => {
     await another();
     press();

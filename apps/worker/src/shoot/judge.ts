@@ -111,21 +111,23 @@ async function develop({ files, listener, signal }: JobContext, film: Snapshot, 
   await mkdir(own, { recursive: true });
   const count = Math.min(FRAMES, frames);
   const wanted = Array.from({ length: count }, (_, index) => Math.round((index * (frames - 1)) / Math.max(1, count - 1)));
-  const [sheets, heard] = await Promise.all([makeSheets({ video, frames: wanted, fps, folder: own, signal }), hear()]);
+  const heard = asset?.derived.sound ? hearTake({ listener, signal }, id, video) : undefined;
+  const [sheets, words] = await Promise.all([makeSheets({ video, frames: wanted, fps, folder: own, signal }), heard]);
   if (!sheets[0]) throw new Error("A take has no frames.");
-  return { sheet: sheets[0], heard };
+  return { sheet: sheets[0], heard: words };
+}
 
-  /** Nothing is known about a take without sound, or when this Mac can't listen. */
-  async function hear(): Promise<string | undefined> {
-    if (!asset?.derived.sound) return undefined;
-    try {
-      const sound = await ffmpeg(["-i", video, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], { signal });
-      return (await listener.hear(sound, signal)).trim();
-    } catch (error) {
-      signal.throwIfAborted();
-      log("could not listen to a take", { take: id, error: detail(error) });
-      return undefined;
-    }
+/** What is said in a clip. Nothing is known when this computer can't listen, because dictation is turned off or not installed. */
+export async function hearTake({ listener, signal }: Pick<JobContext, "listener" | "signal">, take: string, video: string): Promise<string | undefined> {
+  try {
+    // First of all, so that nobody takes the sound out of a clip for nothing.
+    if ((await listener.status()).state !== "ready") return undefined;
+    const sound = await ffmpeg(["-i", video, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], { signal });
+    return (await listener.hear(sound, signal)).trim();
+  } catch (error) {
+    signal.throwIfAborted();
+    log("this computer could not listen to a take", { take, error: detail(error) });
+    return undefined;
   }
 }
 

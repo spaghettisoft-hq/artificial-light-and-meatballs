@@ -57,6 +57,8 @@ export class VoiceKeeper {
     this.readLines();
     // Offline there is nobody to ask. The store calls again when the studio is back.
     if (this.store.status !== "live" || this.lines.length === 0) return;
+    // Nor is there when local voices are turned off. The film plays without them.
+    if (!this.store.tools.speaks) return;
     clearTimeout(this.timer);
     const here = this.focus.beatId();
     const typing = this.focus.typing();

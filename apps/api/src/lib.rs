@@ -32,6 +32,7 @@ mod spending;
 mod splicey;
 mod store;
 mod sync;
+mod tools;
 mod web;
 
 use std::future::ready;
@@ -54,6 +55,7 @@ use hold::Hold;
 use media::files::Files;
 use recovery::Lock;
 use session::Session;
+use tools::ToolsManager;
 
 pub use server::{Server, StartError};
 pub use session::COOKIE;
@@ -77,6 +79,8 @@ struct App {
     job_queued: Notify,
     /// Tells event streams that the settings or the worker's models are others now.
     settings_changed: watch::Sender<()>,
+    /// The programs and models on this computer. It has a word of its own for event streams.
+    tools: ToolsManager,
     /// What Splicey is saying right now.
     said: broadcast::Sender<Said>,
     /// Splicey asked the page something, or the page took it or answered.
@@ -248,6 +252,7 @@ impl App {
         Ok(Self {
             memos: files.memos(&config.media_dir)?,
             files,
+            tools: ToolsManager::new(config.tools_dir.clone())?,
             config,
             db,
             clock,
@@ -296,6 +301,11 @@ fn router(app: &Arc<App>) -> Router {
         .route("/recovery/acknowledge", post(recovery::acknowledge))
         .route("/search", get(search::search))
         .route("/settings", get(settings::read).patch(settings::change))
+        .route("/tools", get(tools::read))
+        .route("/tools/choice", post(tools::choose))
+        .route("/tools/install", post(tools::install))
+        .route("/tools/cancel", post(tools::cancel))
+        .route("/tools/progress", post(tools::progress))
         .route("/worker/status", put(settings::report))
         .route("/worker/claim", post(jobs::claim))
         .route("/worker/jobs/{id}", post(jobs::report))

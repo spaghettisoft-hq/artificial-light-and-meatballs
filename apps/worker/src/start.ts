@@ -16,6 +16,7 @@ import { connect, type Providers } from "./providers/index.ts";
 import { Runner } from "./runner.ts";
 import { sessionIn } from "./session.ts";
 import { reportStandings } from "./standing-report.ts";
+import { installWanted } from "./tools-installer.ts";
 
 const TRIM_MS = 600_000;
 
@@ -70,11 +71,14 @@ export async function main(providers?: Providers, told?: AbortSignal): Promise<v
 
   const { signal } = stopping;
   const worker = await startWorker(config, jobs, providers, signal);
+  let installing: Promise<void> | undefined;
   if (!signal.aborted) {
-    reportStandings({ http: new Http(sessionIn(config.sessionFile), config.name), workDir: config.workDir, drawUntil: config.drawUntil, signal });
+    const http = new Http(sessionIn(config.sessionFile), config.name);
+    reportStandings({ http, workDir: config.workDir, drawUntil: config.drawUntil, signal });
+    installing = installWanted({ http, signal });
     await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   }
-  await worker.stop();
+  await Promise.all([worker.stop(), installing]);
   log("stopped");
   process.exit(0);
 }

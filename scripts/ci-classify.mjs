@@ -17,6 +17,7 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  *
  * - The worker runs `apps/web/src/film` as it is, and its tests start the real API.
  * - The web app's tests and types read `apps/worker` and `engines`.
+ * - The server has `engines/tools/catalog.json` built in, and the Mac app has the server.
  * - `providers/` is the list of providers. The core, the server, the web app and the worker all read it.
  * - The Mac app has the server and the built web app in it, and the icon in `brand/icons`.
  */
@@ -27,6 +28,7 @@ const RULES = [
   [/^crates\//, ["core", "server", "worker", "desktop"]],
   [/^apps\/api\//, ["server", "worker", "desktop"]],
   [/^apps\/web\//, ["web", "worker", "desktop"]],
+  [/^engines\/tools\/catalog\.json$/, ["core", "server", "desktop", "worker", "web"]],
   [/^(?:apps\/worker|engines)\//, ["worker", "web"]],
   [/^agents\//, ["worker"]],
   [/^providers\//, ["core", "server", "web", "worker"]],
