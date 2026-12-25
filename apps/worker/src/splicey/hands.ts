@@ -8,7 +8,7 @@ import { type Ask, askAnswer, type AskAnswer } from "../../../web/src/protocol/s
 import { scenesOf, timesOf } from "../../../web/src/story/read.ts";
 import { Refused } from "../http.ts";
 import type { JobContext } from "../job.ts";
-import { Screen } from "./screen.ts";
+import { controlsInWords, Screen } from "./screen.ts";
 import type { Studio } from "./studio.ts";
 import type { Result, Tool } from "./tools.ts";
 
@@ -47,6 +47,8 @@ const shapes = {
     z.object({ type: z.literal("price"), input: z.object({ shotIds: z.array(text).check(z.minLength(1)) }) }),
   ]),
   press: z.object({ name: text, price: maybe(z.number()), text: maybe(text), pictures: maybe(z.array(text)) }),
+  snapshot: z.object({}),
+  act: z.object({ ref: text, action: z.enum(["press", "setValue", "setOpen"]), value: maybe(z.union([z.string(), z.number(), z.boolean()])) }),
   go_to: z.object({ page: text }),
   undo: z.object({ changeId: maybe(text) }),
 } as const satisfies Record<Tool, z.ZodMiniType>;
@@ -331,6 +333,15 @@ export class Hands {
     return this.askPage({ do: "press", name: thing.name, ...(price !== undefined && { centicredits: Math.round(price * CREDIT) }), ...more });
   }
 
+  private snapshot(): Promise<string> {
+    return this.askPage({ do: "snapshot" });
+  }
+
+  /** The page decides whether this is safe. It sees the control as it is now. */
+  private act({ ref, action, value }: z.infer<typeof shapes.act>): Promise<string> {
+    return this.askPage({ do: "act", ref: ref.trim().replace(/^\[|\]$/g, ""), action, ...(value !== undefined && { value }) });
+  }
+
   private go_to({ page }: z.infer<typeof shapes.go_to>): Promise<string> {
     // A path has short names inside it.
     const whole = page.replace(/[a-z]+\d+/g, (word) => this.studio.names.idOf(word) ?? word);
@@ -360,7 +371,7 @@ export class Hands {
       this.studio.sawOn(answer.map);
     }
     const price = answer.centicredits === undefined ? "" : credits(answer.centicredits);
-    const said = [answer.says, price && !answer.says.includes(price) && `It costs ${price}.`, answer.map && `\n\n${this.screen?.describe()}`].filter(Boolean).join(" ");
+    const said = [answer.says, price && !answer.says.includes(price) && `It costs ${price}.`, answer.map && `\n\n${this.screen?.describe()}`, answer.controls && `\n${controlsInWords(answer.controls, answer.hasMore)}`].filter(Boolean).join(" ");
     if (!answer.isDone) throw new No(said);
     return said;
   }

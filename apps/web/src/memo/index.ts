@@ -97,7 +97,7 @@ const talkingNow = (box: string): Talking => open?.talking(box) ?? (isOpening ? 
 export const useTalking = (box: string): Talking => useSyncExternalStore(subscribe, () => talkingNow(box));
 /** The same for something that goes on without a page. `listener` runs many times a second while he talks. */
 export const onTalking = subscribe;
-export { openBox } from "./landing";
+export { landings, openBox } from "./landing";
 export { type OpenField, openField, stopWaiting } from "./fields";
 export { talkingNow };
 

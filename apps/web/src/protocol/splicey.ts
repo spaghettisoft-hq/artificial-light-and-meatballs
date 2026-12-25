@@ -113,6 +113,34 @@ export const spliceyAnswer = z.object({
 });
 export type SpliceyAnswer = z.infer<typeof spliceyAnswer>;
 
+const uiValue = z.union([z.string(), z.number(), z.boolean()]);
+
+/** One of the page's own controls that can be used now, as the UI SDK has it. What is behind an open sheet, or hidden, isn't one. */
+export const uiControl = z.object({
+  /** What `act` takes. It stays the same for as long as the control is on the page. */
+  ref: text,
+  /** `button`, `slider`, `segmented-control`, `textarea`, `input`, `dialog`, `popover`, `menu`. */
+  is: text,
+  label: maybe(text),
+  /** Other words around it, when it takes them to tell it from another one. */
+  around: maybe(text),
+  value: maybe(uiValue),
+  min: maybe(z.number()),
+  max: maybe(z.number()),
+  step: maybe(z.number()),
+  /** What it can be set to. */
+  items: maybe(z.array(z.object({ value: text, label: text }))),
+  /** What an open surface says, and the buttons on it. */
+  text: maybe(text),
+  buttons: maybe(z.array(text)),
+  isOff: maybe(z.boolean()),
+  /** What it does, when it costs something or can't be undone. `act` never touches it. */
+  onlyDirector: maybe(text),
+  /** What `act` can do with it. */
+  actions: z.array(z.enum(["press", "setValue", "setOpen"])),
+});
+export type UiControl = z.infer<typeof uiControl>;
+
 /** What only the director's page can do, as the director. */
 export const ask = z.discriminatedUnion("do", [
   z.object({
@@ -130,6 +158,17 @@ export const ask = z.discriminatedUnion("do", [
   z.object({ do: z.literal("price"), shotIds: z.array(text) }),
   /** New versions of somebody the director said yes to before. */
   z.object({ do: z.literal("again"), characterId: text, change: maybe(text), pictures: maybe(z.array(text)) }),
+  /** The controls that can be used now. It changes nothing. */
+  z.object({ do: z.literal("snapshot") }),
+  /** Uses one control. Never one that costs or that can't be undone, whatever the director said. Those go through `press`. */
+  z.object({
+    do: z.literal("act"),
+    /** From a `snapshot`. */
+    ref: text,
+    action: z.enum(["press", "setValue", "setOpen"]),
+    /** The new value, whether it is open, or the words of the button to press on a surface. */
+    value: maybe(uiValue),
+  }),
 ]);
 export type Ask = z.infer<typeof ask>;
 
@@ -145,5 +184,9 @@ export const askAnswer = z.object({
   centicredits: maybe(z.number()),
   /** The screen afterwards, when it isn't the same any more. */
   map: maybe(screenMap),
+  /** For a `snapshot`, which has no `map`: the controls, in the order of the page. At most 100, and at most 40 KB. */
+  controls: maybe(z.array(uiControl)),
+  /** The page has more of them than fit. */
+  hasMore: maybe(z.boolean()),
 });
 export type AskAnswer = z.infer<typeof askAnswer>;

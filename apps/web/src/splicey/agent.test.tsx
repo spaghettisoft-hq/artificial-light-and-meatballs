@@ -22,7 +22,7 @@ beforeAll(() => {
   startUiAgent();
 });
 
-const named = (label: string) => captureUiSnapshot().find((one) => one.label === label && !one.offPage);
+const named = (label: string) => captureUiSnapshot().controls.find((one) => one.label === label && !one.offPage);
 const press = (ref: string) => executeUiAction({ ref, action: "press" });
 
 describe("what an agent sees", () => {
@@ -45,7 +45,7 @@ describe("what an agent sees", () => {
     expect(named("View")).toMatchObject({ component: "segmented-control", value: "board", items: options, actions: ["setValue"] });
     expect(named("Title")).toMatchObject({ component: "textarea", value: "Whistle-Stop", actions: ["setValue"] });
     expect(named("Shoot")).toMatchObject({ component: "button", confirm: "Sends 4 shots off" });
-    expect(captureUiSnapshot().some(({ label }) => label?.startsWith("Play"))).toBe(true);
+    expect(captureUiSnapshot().controls.some(({ label }) => label?.startsWith("Play"))).toBe(true);
   });
 
   it("sees only the sheet while one is open", async () => {
@@ -161,11 +161,11 @@ describe("what an agent may do", () => {
     const onSelect = vi.fn(() => pressingNow()?.limit);
     render(<MenuButton label="More" icon={<Star />} items={[{ id: "copy", label: "Duplicate", onSelect }]} />);
     expect((await press("More")).isDone).toBe(true);
-    const menu = captureUiSnapshot().find(({ component }) => component === "menu");
+    const menu = captureUiSnapshot().controls.find(({ component }) => component === "menu");
     expect(menu).toMatchObject({ label: "More", open: true, buttons: ["Duplicate"] });
     expect((await executeUiAction({ ref: menu?.ref ?? "", action: "press", args: ["Duplicate"] })).isDone).toBe(true);
     expect(onSelect).toHaveReturnedWith(0);
-    expect(captureUiSnapshot().some(({ component, offPage }) => component === "menu" && !offPage)).toBe(false);
+    expect(captureUiSnapshot().controls.some(({ component, offPage }) => component === "menu" && !offPage)).toBe(false);
   });
 
   it("moves a slider and a choice, within what they take", async () => {
