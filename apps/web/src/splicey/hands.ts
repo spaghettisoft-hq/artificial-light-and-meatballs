@@ -4,13 +4,16 @@ import { comingFor, type Person } from "../casting/people";
 import type { Wish } from "../cards/note";
 import { isGoing, workOf } from "../crew/jobs";
 import { carry } from "../media";
+import { landings, listening } from "../memo";
 import { Booking } from "../production/booking";
 import { credits } from "../protocol/credits";
 import type { Ask, AskAnswer, AskEvent } from "../protocol/splicey";
 import { commandsNow, isKeyboardHeld, runCommand } from "../shell/commands";
 import { go, here } from "../shell/router";
 import type { Store } from "../store";
-import { pressAs } from "../ui/pressing";
+import { pressAs, pressingNow } from "../ui/pressing";
+import { elementAt, executeUiAction, isDirectorTyping, type UiAnswer } from "./agent";
+import { controlsNow } from "./controls";
 import { tryLook } from "./map";
 import type { Seen } from "./map/look";
 import { type Known, mayPress } from "./price";
@@ -37,11 +40,13 @@ const PRICE_MS = 45_000;
 const TRIES = 4;
 /** Longer than the studio takes to say yes or no. */
 const TAKEN_MS = 8_000;
+/** What the director does with their own hands. */
+const TOUCHES = ["pointerdown", "keydown", "input", "drop"] as const;
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const no = (says: string): AskAnswer => ({ isDone: false, says });
 
-/** What only the director's page can do for Splicey: press, go somewhere, ask for a price, make somebody again. One thing at a time, and each once. */
+/** What only the director's page can do for Splicey: press, use a control, go somewhere, ask for a price, make somebody again. One thing at a time, and each once. */
 export class Hands {
   private readonly known = new Set<string>();
   /** The changes that the press under way made. */
@@ -79,7 +84,7 @@ export class Hands {
     });
     this.host.did(jobId, this.made);
     const news = this.store.notice?.id !== notice ? this.store.notice?.text : undefined;
-    const map = ask.do === "price" ? undefined : tryLook(this.store)?.map;
+    const map = ask.do === "price" || ask.do === "snapshot" ? undefined : tryLook(this.store)?.map;
     await this.tell(id, { ...answer, says: news ? `${answer.says} ALM says: ${news}` : answer.says, ...(map && { map }) }, told.words);
   }
 
@@ -100,7 +105,27 @@ export class Hands {
     if (isKeyboardHeld()) return no("The director is showing something to other people right now, so nothing on the page is touched.");
     if (ask.do === "goTo") return this.goTo(ask.page);
     if (ask.do === "again") return this.again(ask);
+    if (ask.do === "snapshot") return this.snapshot();
+    if (ask.do === "act") return this.use(ask, told);
     return this.press(ask, told);
+  }
+
+  private snapshot(): AskAnswer {
+    const { controls, hasMore } = controlsNow();
+    return { isDone: true, says: controls.length === 0 ? "Nothing here can be used with `act` now." : "These can be used now.", controls, ...(hasMore && { hasMore }) };
+  }
+
+  /** Through the UI SDK, which knows sliders and choices. What costs or can't be undone never goes this way, whatever the director said. */
+  private async use({ ref, action, value }: Extract<Ask, { do: "act" }>, { words }: Told): Promise<AskAnswer> {
+    if (action !== "press" && value === undefined) return no(`Say in \`value\` what to set it to. ${action === "setOpen" ? "It is true or false." : ""}`.trim());
+    const element = elementAt(ref);
+    const name = element && [...(tryLook(this.store)?.seen.values() ?? [])].find((seen) => seen.element === element || seen.press === element)?.thing.name;
+    if (name !== undefined) {
+      this.host.point(name);
+      await wait(POINT_MS);
+      this.host.point(undefined);
+    }
+    return this.follow(() => executeUiAction({ ref, action, ...(value !== undefined && { args: [value] }) }, words));
   }
 
   private async press({ name, centicredits, text, pictures = [] }: Extract<Ask, { do: "press" }>, { words, known }: Told): Promise<AskAnswer> {
@@ -168,22 +193,76 @@ export class Hands {
    * Does it, and waits until the page has come to rest. Only what changes in that very moment belongs to it. The director
    * may be writing somewhere at the same time, and his words are not taken back with it.
    */
-  private async run(act: () => void): Promise<void> {
+  private run(act: () => void): Promise<void> {
     const { store } = this;
+    return this.settled(() => {
+      store.endBurst();
+      const before = new Set(store.steps.map(({ changeId }) => changeId));
+      act();
+      store.endBurst();
+      this.made.push(...store.steps.filter(({ changeId, mine }) => mine && !before.has(changeId)).map(({ changeId }) => changeId));
+    });
+  }
+
+  /**
+   * The same for what begins a moment later and may go on in an effect or after a wait, as with the UI SDK. A change
+   * belongs to it when it is made while a press from code runs. A later one does too, unless the director has touched the
+   * page since, is typing or is talking, or words they said before have come in. Then it may be theirs, and Cmd+Z alone
+   * takes it back. When it was refused there is nothing to wait for, and only what a press made is its own.
+   */
+  private async follow(act: () => Promise<UiAnswer>): Promise<UiAnswer> {
+    const { store } = this;
+    store.endBurst();
+    const known = new Set(store.steps.map(({ changeId }) => changeId));
+    const landed = landings();
+    const made: { changeId: string; isPressed: boolean }[] = [];
+    let isDone = false;
+    let isTouched = false;
+    const touch = (event: Event) => {
+      if (event.isTrusted) isTouched = true;
+    };
+    const collect = (isPressed: boolean, isOurs: boolean) => {
+      const found = store.steps.filter(({ changeId, mine }) => mine && !known.has(changeId)).map(({ changeId }) => changeId);
+      if (found.length === 0) return;
+      for (const changeId of found) known.add(changeId);
+      if (!isOurs) return;
+      made.push(...found.map((changeId) => ({ changeId, isPressed })));
+      // Whatever the director types next is a step of its own.
+      store.endBurst();
+    };
+    const isTheirs = () => isTouched || isDirectorTyping() || listening() !== undefined || landings() !== landed;
+    // The store tells of a change right before it becomes a step.
+    const stop = store.subscribe(() => {
+      const isPressed = pressingNow() !== undefined;
+      const isOurs = isPressed || !isTheirs();
+      queueMicrotask(() => collect(isPressed, isOurs));
+    });
+    for (const type of TOUCHES) window.addEventListener(type, touch, true);
+    try {
+      const answer = await this.settled(act, (done) => done.isDone);
+      ({ isDone } = answer);
+      return answer;
+    } finally {
+      stop();
+      for (const type of TOUCHES) window.removeEventListener(type, touch, true);
+      this.made.push(...made.filter(({ isPressed }) => isDone || isPressed).map(({ changeId }) => changeId));
+    }
+  }
+
+  /** Does it, and waits until nothing moves on the page any more, unless nothing was done. */
+  private async settled<T>(act: () => T | Promise<T>, isWorthWaiting: (done: T) => boolean = () => true): Promise<T> {
     let last = performance.now();
     const observer = new MutationObserver((changes) => {
       if (changes.some(({ target }) => !(target instanceof Element ? target : target.parentElement)?.closest(".splicey"))) last = performance.now();
     });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-    const since = last;
-    store.endBurst();
-    const before = new Set(store.steps.map(({ changeId }) => changeId));
     try {
-      act();
-      store.endBurst();
-      this.made.push(...store.steps.filter(({ changeId, mine }) => mine && !before.has(changeId)).map(({ changeId }) => changeId));
+      const done = await act();
+      if (!isWorthWaiting(done)) return done;
+      const since = performance.now();
       do await wait(50);
       while (performance.now() - last < QUIET_MS && performance.now() - since < SETTLE_MS);
+      return done;
     } finally {
       observer.disconnect();
     }

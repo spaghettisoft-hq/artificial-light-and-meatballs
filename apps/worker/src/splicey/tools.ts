@@ -51,6 +51,20 @@ export const TOOLS = [
     inputSchema: shape({ name: words("Its name in square brackets."), price: { type: "number", description: "In credits, for a button that costs." }, text: words("Words to type there."), pictures: list("Names of pictures to drop there.") }, ["name"]),
   },
   {
+    name: "snapshot",
+    description: "Lists the page's own controls that can be used now, with what each is set to: buttons, sliders, choices, fields, menus and sheets. Each has a ref such as c12 for `act`. The list of their screen says what things mean, and this one what can be set. While a sheet is open it has only what is on the sheet.",
+    inputSchema: shape({}),
+  },
+  {
+    name: "act",
+    description: "Uses one control from `snapshot`: moves a slider, picks a choice, opens or closes something, or presses a button that is safe. It is for what is free and can be undone, and the director takes it back with Undo. It never spends: whatever costs, can't be undone or is marked as only the director's is refused, even after a yes. For what costs, show a CostQuote card or say the price, ask the director, and then use `press` with the price. It changes nothing while the director is typing.",
+    inputSchema: shape({
+      ref: words("From `snapshot`, such as c12."),
+      action: { type: "string", enum: ["press", "setValue", "setOpen"], description: "One that the control has." },
+      value: { type: ["string", "number", "boolean"], description: "For setValue the new value, for setOpen true or false. For press only on a menu or a sheet: the words on the button." },
+    }, ["ref", "action"]),
+  },
+  {
     name: "go_to",
     description: "Opens another page on the director's screen, and tells you what is on it then. Pages: / (home), /cast (everybody), /cast/<person>, /library, /queue, /products/<kit>, and for a film /p/<film>/write, /p/<film>/board (the storyboard, with ?scene=<scene>&open=scene for one), /p/<film>/production, /p/<film>/cut and /p/<film>/review.",
     inputSchema: shape({ page: words("The path.") }, ["page"]),

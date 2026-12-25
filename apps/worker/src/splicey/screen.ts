@@ -1,5 +1,5 @@
 import { credits } from "../../../web/src/protocol/index.ts";
-import type { Marked, ScreenMap, Thing } from "../../../web/src/protocol/splicey.ts";
+import type { Marked, ScreenMap, Thing, UiControl } from "../../../web/src/protocol/splicey.ts";
 import type { Names } from "./names.ts";
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
@@ -71,4 +71,17 @@ export function brought(all: readonly { id: string; isSeen: boolean }[], names: 
     seen.length > 0 && `They put ${seen.length === 1 ? "a picture" : `${seen.length} pictures`} with it, and you see ${seen.length === 1 ? "it" : "them"} here: ${seen.join(", ")}`,
     unseen.length > 0 && `They put ${unseen.join(", ")} with it, and you can't see that: it is blocked, private or can't be opened. Say so when it matters.`,
   ].filter(Boolean).join("\n");
+}
+
+/** The page's controls, one on each line, with what `act` can do. */
+export function controlsInWords(controls: readonly UiControl[], hasMore = false): string {
+  const lines = controls.map((one) => `[${one.ref}] ${[
+    one.is, one.label && `“${one.label}”`, one.around && `in ${one.around}`,
+    one.value !== undefined && `now ${JSON.stringify(one.value)}`,
+    one.min !== undefined && one.max !== undefined && `from ${one.min} to ${one.max}${one.step === undefined ? "" : ` in steps of ${one.step}`}`,
+    one.items && `can be ${one.items.map(({ value, label }) => (value === label ? JSON.stringify(value) : `${JSON.stringify(value)} (${label})`)).join(", ")}`,
+    one.text && `says “${one.text}”`, one.buttons && `buttons: ${one.buttons.map((each) => `“${each}”`).join(", ")}`,
+    one.isOff && "off now", one.onlyDirector !== undefined && `not with act: ${one.onlyDirector}`, one.actions.length > 0 && `act: ${one.actions.join(", ")}`,
+  ].filter(Boolean).join(" · ")}`);
+  return [...lines, ...(hasMore ? ["The page has more than these."] : [])].join("\n");
 }

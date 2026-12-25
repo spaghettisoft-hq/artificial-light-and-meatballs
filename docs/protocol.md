@@ -349,7 +349,7 @@ One assistant over the whole app. The shapes are in `apps/web/src/protocol/splic
 
 **Undo.** `POST /api/jobs/{id}/undo` `{ id: <new change id>, changeIds }` takes back a whole turn, the newest change first, all of it or nothing, with a 409 like `revert`. That is what Splicey changed, which the server knows by the lease, and the page's own steps for them, which are in `changeIds`. They can be mixed up, such as a scene that the page unlocked before they changed a line in it. The `changeIds` in the result say what they changed, so Undo and Cmd+Z know that there is something, also after a reload. Pictures that were made stay, as something to choose from.
 
-**Asking the page.** Some things only the director's page can do, as the director: press a button, go to a page, ask for a price, make somebody again.
+**Asking the page.** Some things only the director's page can do, as the director: press a button, use a control, go to a page, ask for a price, make somebody again.
 
 1. The worker sends `POST /api/worker/jobs/{id}/ask` `{ lease, id, ask }`. It waits up to 25 seconds and returns `{ answer }`, or 204 for "not yet". Sending the same `id` again goes on waiting and asks nothing twice.
 2. The server sends an `ask` event with the data `AskEvent`, once more on each new connection while it is open. It has no `id` of its own in the stream.
@@ -358,6 +358,15 @@ One assistant over the whole app. The shapes are in `apps/web/src/protocol/splic
 5. When nobody took it, the worker's call gets 408 `nobody_there`: nothing was done. When it was taken and no answer came, it gets 408 `unclear`: it may have been done, and Splicey looks before they try again. They never repeat an unclear one that costs.
 
 `take` and `answer` are the director's and get 403 from agents, like `decide`. `ask` and `answer` are at most 64 KB each. The server doesn't read them.
+
+**The page's controls.** Two asks go through the UI SDK, which knows what a slider or a choice can be set to.
+
+- `{ do: "snapshot" }` answers with `controls`, a list of `UiControl`, and `hasMore` when they don't all fit. It has no `map` and changes nothing. What is hidden or behind an open sheet isn't in it, and neither is Splicey.
+- `{ do: "act", ref, action, value? }` uses one of them: `press`, `setValue` or `setOpen`. The answer has the `map`, as after a press.
+
+`act` always has a limit of 0 credits, and there is no price it can be given. The page refuses it, whatever the director said, for anything that costs, is `isFinal` or has `data-agent-confirm`, for anything behind a sheet, and for `setValue` while the director is typing. What it changed goes with the turn's Undo and with Cmd+Z, as after a press. So does what follows a moment later, unless the director touched the page meanwhile, or words they said came in: then it may be theirs, and only Cmd+Z takes it back. A refused `act` puts nothing in the turn's Undo but what a press had changed already. The page is never handed to the browser's own agent.
+
+**Cards.** A `reply` can have cards in it, as `apps/web/src/genui/catalog.ts` describes them. They name things by id only. The worker turns the short names in their `…Id` and `…Ids` props into ids before the reply leaves, and touches no other JSON or words.
 
 **Money.** The page decides this in code, whatever Splicey says. It presses something with a price only when all of this holds, and otherwise answers with the reason and the right price:
 

@@ -14,9 +14,9 @@ export const pressingNow = (): Pressing | undefined => now;
  * For a press from code that may cost nothing, where whoever presses can't run it inside of `pressAs`. Call it from a
  * listener that hears the click first. It lasts until the press itself is over. A press that already has a limit keeps it.
  */
-export function pressForNothing(): void {
+export function pressForNothing(words = ""): void {
   if (now) return;
-  const nothing: Pressing = { limit: 0, words: "" };
+  const nothing: Pressing = { limit: 0, words };
   now = nothing;
   queueMicrotask(() => {
     if (now === nothing) now = undefined;

@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
+import { genuiPrompt } from "../../../web/src/genui/catalog.ts";
 import { parseEntities, syncResponse } from "../../../web/src/protocol/index.ts";
 import { spliceyAnswer, type SpliceyAnswer, type SpliceyContext } from "../../../web/src/protocol/splicey.ts";
 import { MODELS } from "../agents/models.ts";
@@ -10,7 +11,7 @@ import { Overtaken } from "../agents/types.ts";
 import type { JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
 import type { Session } from "../providers/types.ts";
-import { forThePage, shownOf } from "./answer.ts";
+import { forThePage, shownOf, withIds } from "./answer.ts";
 import { SpliceyDesk } from "./desk.ts";
 import { Hands, SPLICEY } from "./hands.ts";
 import { brought, Screen } from "./screen.ts";
@@ -32,10 +33,15 @@ const CUT_OFF: SpliceyAnswer = { reply: "The Mac stopped while I was at this, so
 
 /** What he is doing while he says nothing. */
 const DOING: Readonly<Record<string, string>> = {
-  find: "Looking for it", read: "Reading", look: "Looking at the picture", change: "Changing it", start_job: "Getting it made", press: "Pressing it", go_to: "Going there", undo: "Taking it back",
+  find: "Looking for it", read: "Reading", look: "Looking at the picture", change: "Changing it", start_job: "Getting it made", press: "Pressing it", snapshot: "Looking at the page", act: "Changing it", go_to: "Going there", undo: "Taking it back",
 };
 
 type Mind = { session: Session; desk: SpliceyDesk; studio: Studio; folder: string; /** What he changed, for `undo`. */ changes: string[]; turns: number; /** He has not heard of the turns before he was opened. */ isNew: boolean; hasSaidHello: boolean };
+
+/** Who he is, and what he can put in an answer besides words. */
+export const roleOfSplicey = async (): Promise<string> => page(await readRole("splicey"), part("Cards", [genuiPrompt(), CARD_NAMES]));
+
+const CARD_NAMES = "In a card too, an id is the short name you know, such as `person2` or `take4`. What is on a card doesn't count towards your 60 words.";
 
 /** The one conversation the director has with Splicey, over the whole studio. */
 export class Splicey {
@@ -70,9 +76,11 @@ export class Splicey {
     const voice = new Voice(ctx);
     let blocks: readonly string[] = [];
     let hands: Hands | undefined;
+    let reply = (): string => shownOf(blocks);
     try {
       const mind = await this.open(ctx);
       const { studio, desk } = mind;
+      reply = () => withIds(shownOf(blocks), studio.names);
       const { map, marks, pictures = [] } = context;
       await studio.refresh(signal, map?.projectId);
       // His screen is from before, and nobody knows how far this got. Doing it all again could cut a second line, or buy twice.
@@ -82,7 +90,7 @@ export class Splicey {
       hands = new Hands(studio, ctx, signal, screen, mind.changes, pictures);
       const put = await Promise.all(pictures.map(async (id) => ({ id, image: await hands?.brought(id) })));
       const images = put.flatMap(({ image }) => image ?? []);
-      const before = mind.isNew ? await this.earlier(ctx) : "";
+      const before = mind.isNew ? studio.names.short(await this.earlier(ctx)) : "";
       const words = page(before, screen?.describe(marks) ?? "", brought(put.map(({ id, image }) => ({ id, isSeen: image !== undefined })), studio.names), part("The director says", prompt));
       const mine = hands;
       await mind.session.ask("turn", words, signal, {
@@ -93,16 +101,16 @@ export class Splicey {
         },
         onText: (all) => {
           blocks = [...all];
-          voice.say(shownOf(all));
+          voice.say(withIds(shownOf(all), studio.names));
         },
       });
       mind.isNew = false;
       mind.turns += 1;
-      return { reply: shownOf(blocks), ...forThePage(blocks.at(-1) ?? "", studio.names, hands.screen), changeIds: hands.changeIds };
+      return { reply: reply(), ...forThePage(blocks.at(-1) ?? "", studio.names, hands.screen), changeIds: hands.changeIds };
     } catch (error) {
       ctx.signal.throwIfAborted();
       if (!turn.signal.aborted && !(error instanceof Overtaken)) throw error;
-      return { reply: shownOf(blocks), offers: [], about: [], changeIds: hands?.changeIds ?? [], isCutShort: true };
+      return { reply: reply(), offers: [], about: [], changeIds: hands?.changeIds ?? [], isCutShort: true };
     } finally {
       voice.stop();
       turn.abort(new Overtaken("That turn is over."));
@@ -139,7 +147,7 @@ export class Splicey {
     try {
       desk = await SpliceyDesk.open();
       const studio = new Studio(ctx.http.signedBy(SPLICEY));
-      const session = await openSession(MODELS.splicey, { role: await readRole("splicey"), folder, tools: desk.url });
+      const session = await openSession(MODELS.splicey, { role: await roleOfSplicey(), folder, tools: desk.url });
       return { session, desk, studio, folder, changes: [], turns: 0, isNew: true, hasSaidHello: false };
     } catch (error) {
       // Nobody else knows of these two yet.

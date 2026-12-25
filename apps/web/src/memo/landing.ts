@@ -33,18 +33,24 @@ function write(landed: Landed): boolean {
 
 /** Puts words into a field. True once they are saved. */
 type Put = (words: Words) => boolean;
+let count = 0;
+/** How often words he said have gone to a field on this page. When it is more than before, a change since then may be his. */
+export const landings = (): number => count;
 let boxes: readonly { name: string; put: Put }[] = [];
 
 /** A field he can talk to is on screen. Whatever he said to it before goes in at once. */
 export function openBox(name: string, put: Put): () => void {
-  const box = { name, put };
+  const box = { name, put: (words: Words) => {
+    count += 1;
+    return put(words);
+  } };
   boxes = [...boxes, box];
   const landed = read();
   const { [name]: words, ...waiting } = landed.waiting;
   // Kept for the next time when the field couldn't save them.
-  if (words && put({ id: `before:${name}`, text: words, from: 0, to: 0 })) write({ ...landed, waiting });
+  if (words && box.put({ id: `before:${name}`, text: words, from: 0, to: 0 })) write({ ...landed, waiting });
   for (const each of landed.later[name] ?? []) {
-    if (!put(each)) break;
+    if (!box.put(each)) break;
     const now = read();
     const { [name]: all = [], ...others } = now.later;
     const left = all.filter(({ id }) => id !== each.id);
