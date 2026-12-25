@@ -17,8 +17,8 @@ const ALL = [...SCOPES];
 describe("a changed path", () => {
   const cases = [
     [[], "docs/protocol.md", "README.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/lockup.svg", ".gitignore"],
-    [["core", "server", "worker"], "crates/core/src/lib.rs"],
-    [["server", "worker"], "apps/api/src/main.rs", "apps/api/migrations/0001_foundation.sql"],
+    [["core", "server", "worker", "desktop"], "crates/core/src/lib.rs", "crates/protocol/src/lib.rs"],
+    [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql"],
     [["web", "worker", "desktop"], "apps/web/src/main.tsx", "apps/web/README.md"],
     [["web", "worker"], "apps/worker/src/main.ts", "engines/tool.ts"],
     [["worker"], "agents/writer.md"],
@@ -68,6 +68,17 @@ describe("the workflow", () => {
     const steps = workflow.split(/^      - /m).filter((step) => step.includes("actions/cache/save@"));
     assert.ok(steps.length > 0);
     for (const step of steps) assert.match(step, /^if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  });
+
+  it("builds the web app before anything compiles the Mac app, which carries it", () => {
+    const steps = workflow.slice(workflow.indexOf("\n  macos:\n"), workflow.indexOf("\n  ci-merge-gate:\n")).split(/^      - /m);
+    const compiles = steps.findIndex((step) => step.includes("working-directory: apps/desktop/src-tauri"));
+    const needs = ["--prefix apps/web ci", "--prefix apps/worker ci", "--prefix apps/web run build"].map((run) => steps.findIndex((step) => step.includes(run)));
+    assert.deepEqual(needs, [...needs].sort((one, other) => one - other));
+    for (const at of needs) {
+      assert.ok(at > 0 && at < compiles);
+      assert.doesNotMatch(steps[at], /^\s*if:/m, "a pull request needs it too");
+    }
   });
 
   it("asks for one Mac at most, because GitHub cancels jobs that wait too long for the next", () => {

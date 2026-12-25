@@ -12,6 +12,7 @@ use crate::clock::Clock;
 use crate::config::Config;
 use crate::db::Db;
 use crate::recovery::{Lock, Looked, look_over};
+use crate::session::Session;
 use crate::{App, Fatal, spending};
 
 const USAGE: &str = "usage: alm-api grant --credits <whole number> --provider <name> \
@@ -78,9 +79,12 @@ impl Grant {
             .into());
         }
         let db = Db::open(&config.data_dir).await?;
-        let app = App::new(config, db, Clock::default())?;
+        // Nobody talks to this one, so its secrets stay in here.
+        let app = App::new(config, db, Clock::default(), Session::closed()?)?;
         let budget = (self.provider.as_str(), self.cap_centicredits);
-        let id = spending::record_grant(&app, budget, &self.note, self.expires_at).await?;
+        let recorded = spending::record_grant(&app, budget, &self.note, self.expires_at).await;
+        app.db.close().await;
+        let id = recorded?;
         Ok(format!(
             "recorded approval {id}: up to {} on {} until {}",
             credits(self.cap_centicredits),

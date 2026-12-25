@@ -26,6 +26,7 @@ use crate::config::{Config, Fuse};
 use crate::db::{At, BESIDE, Db, FILE, Id, PATIENCE, SUSPECT};
 use crate::error::{ApiError, Body};
 use crate::integrity::{self, Depth, Found, Place};
+use crate::session::Session;
 use crate::{App, Fatal, Shared, spending};
 
 const LOCK: &str = "studio.lock";
@@ -41,7 +42,16 @@ const DONE: &str = "done";
 /// of it when the program ends, however it ends.
 #[derive(Debug)]
 pub(crate) struct Lock {
-    _file: fs::File,
+    file: fs::File,
+}
+
+impl Drop for Lock {
+    /// Closing the file isn't enough at once. A program that is being started has a copy of it for a moment.
+    fn drop(&mut self) {
+        if let Err(error) = self.file.unlock() {
+            tracing::warn!("the studio may stay locked for a moment: {error}");
+        }
+    }
 }
 
 impl Lock {
@@ -66,11 +76,30 @@ impl Lock {
         let options = options.create(true).truncate(false).write(true);
         let file = options.open(folder.join(LOCK))?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Self { _file: file })),
+            Ok(()) => Ok(Some(Self { file })),
             Err(fs::TryLockError::WouldBlock) => Ok(None),
             Err(fs::TryLockError::Error(error)) => Err(error),
         }
     }
+}
+
+/// Another program has the data folder.
+#[derive(Debug, thiserror::Error)]
+#[error("ALM is running already with this data folder")]
+pub(crate) struct Taken;
+
+/// The database can't be used, and no backup can take its place.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the database in {} can't be used ({why}), and there is no whole backup to come back from in {}. Nothing \
+     was changed",
+    .folder.display(),
+    .backups.display()
+)]
+pub(crate) struct NoWayBack {
+    folder: PathBuf,
+    why: String,
+    backups: PathBuf,
 }
 
 /// What the database in a data folder is, before anybody opens it.
@@ -184,12 +213,11 @@ impl Desk<'_> {
     async fn recover(&self, why: &str) -> Result<(), Fatal> {
         let folder = &self.config.data_dir;
         let Some(backup) = self.backups.newest_whole().await? else {
-            let (place, backups) = (folder.display(), self.backups.folder());
-            let backups = backups.display();
-            return Err(format!(
-                "the database in {place} can't be used ({why}), and there is no whole backup to come back \
-                 from in {backups}. Nothing was changed"
-            )
+            return Err(NoWayBack {
+                folder: folder.clone(),
+                why: why.to_owned(),
+                backups: self.backups.folder(),
+            }
             .into());
         };
         tracing::error!("{why}, so ALM comes back from {}", backup.name());
@@ -297,7 +325,9 @@ impl Desk<'_> {
         let (damaged, epoch) = (case.folder.join(FILE), case.about.epoch);
         let salvaged = salvage::run(&damaged, &scratch, db, backup, epoch).await?;
         self.fuse().burn()?;
-        let app = App::new(self.config.clone(), db.clone(), self.clock.clone())?;
+        // Nobody talks to this one.
+        let session = Session::closed()?;
+        let app = App::new(self.config.clone(), db.clone(), self.clock.clone(), session)?;
         spending::freeze(&app).await?;
         let mut tx = db.begin().await?;
         take_jobs_back(&mut tx).await?;

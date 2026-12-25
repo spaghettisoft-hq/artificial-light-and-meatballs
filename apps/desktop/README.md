@@ -1,21 +1,32 @@
 # ALM for the desktop
 
-One window on the studio, with the parts of an app a web page cannot be. Mac is the finished one. The code for Windows and Linux compiles, and nobody has run it yet. Web changes reach it without a release, because it loads the site.
+The whole studio in one app: its server, its database, one window on it, and the parts of an app a web page cannot be. Only the worker is still a program of its own. Mac is the finished one. The code for Windows and Linux compiles, and nobody has run it yet.
 
 ## How it works
 
 | File in `src-tauri/src` | What it does |
 | --- | --- |
-| `place.rs` | The one pinned address, what opens in the browser instead, and where `alm://` leads. |
-| `studio.rs` | Opens the page at once, and swaps in the offline page only if `/api/health` stays silent. |
+| `studio.rs` | Starts `apps/api` in this process, gives the window its cookie, and opens the page. If the server can't start, the offline page says why. |
+| `place.rs` | The address of that server, what opens in the browser instead, and where `alm://` leads. |
+| `home.rs` | The folder with the director's films. |
 | `window.rs`, `memory.rs` | The window, and its place, zoom and color between launches. |
-| `quit.rs` | Hides the window, and ends the app once the page has seen the last key and written it. |
+| `quit.rs` | Hides the window, and ends the server and the app once the page has seen the last key and written it. |
 | `updates.rs` | Looks a second after launch, every 5 minutes, on coming back to the window and from the menu. |
 | `downloads.rs` | Files land in Downloads under their own name and are shown in the file manager. |
 | `os.rs` | What each system does its own way: questions, opening and showing files, one copy at a time, starting again. |
 | `os/mac.rs` | The only `unsafe` code in a release. Takes Tauri's bridge out of the page, and moves the window. |
 | `os/windows.rs`, `os/linux.rs`, `os/shared.rs` | Windows, Linux, and what those two do the same way. |
 | `drive.rs` | Mac test builds only. Presses keys and clicks in the real app over a socket. |
+
+**The films are in the system's folder for app data,** under `spaghettisoft/alm`: `~/Library/Application Support` on a Mac, `%LOCALAPPDATA%` on Windows and `~/.local/share` on Linux. `data` has `studio.db` with its `backups`, `port` and `session.json`, and `media` the files. A build with `--features drive` never uses that folder. It has one of its own, or the one that `ALM_DATA_DIR` names.
+
+**The port stays the same for good.** The page keeps edits that are not saved yet in WebKit's storage, which belongs to the address with its port. The first start picks a free port and writes it to `data/port`. If another program has it later, the app asks: *Try again*, or *Open without the edits waiting on this computer*. It never takes another port by itself.
+
+**The window has the director's key, and nobody else gets it.** It is a cookie that no script can read, new at each start, and the app sets it before the first page. *Open in Browser* makes a link that works once, for 30 seconds. Agents and the worker have another secret, in `data/session.json`. "Requests" in [the contract](../../docs/protocol.md#requests) has the rules.
+
+**A damaged database is no reason to stay closed.** At each start the server looks it over, and comes back from its last whole backup by itself. The page then says what happened, and no money goes out until the director has seen it. Only when there is no backup to come back from does the offline page say so, and nothing is touched. "Coming back from a backup" in [the contract](../../docs/protocol.md#coming-back-from-a-backup) has the rest.
+
+**Quitting takes the server along.** The page writes the last words first. Then event streams and waiting workers end at once, other requests get a second, and the database goes back into its one file. A backup that isn't done is given up, and the next start makes one. An update does the same before it starts the new version.
 
 **The page cannot reach native code.** No permission is granted, and there are no commands to call. The test `the_page_may_call_nothing` keeps it so. On a Mac, Tauri's scripts and message channel are also removed before anything loads. Windows and Linux have only the first lock, so a Tauri plugin that puts a script in the page does not belong here. The app talks to the page, never the other way. It asks two things: how the page looks, and whether the spot under the pointer may move the window.
 
@@ -42,10 +53,11 @@ macOS brings a link to the copy that runs. On Windows and Linux it starts a seco
 
 ```sh
 npm ci --prefix apps/web && npm ci --prefix apps/desktop
+npm --prefix apps/web run build
 npm --prefix apps/desktop run tauri build
 ```
 
-The app opens `http://127.0.0.1:4300`. Set `ALM_DESKTOP_ORIGIN` while building to pin a copy to another studio, which needs HTTPS unless it is on this machine. The app is signed ad hoc, not by Apple, so macOS blocks a copy downloaded by a browser.
+The app carries the built web app from `apps/web/dist`, so every build of it needs that folder, and so do its lints and tests. The app is signed ad hoc, not by Apple, so macOS blocks a copy downloaded by a browser.
 
 The file is `Artificial Light and Meatballs.app`. The app calls itself ALM in the menu bar.
 
@@ -54,7 +66,7 @@ The file is `Artificial Light and Meatballs.app`. The app calls itself ALM in th
 ```sh
 mise run check-desktop                             # lints and unit tests
 npm --prefix apps/web run build
-node apps/desktop/scripts/verify.mjs --shots .run/shots   # the real app, about 10 minutes
+node apps/desktop/scripts/verify.mjs --shots .run/shots   # the real app, about 10 minutes. Needs FFmpeg
 ```
 
-`verify.mjs` builds two test copies the first time and keeps them in `.run/desktop-verify`. Delete that folder after changing the Rust code.
+`verify.mjs` builds two test copies the first time and keeps them in `.run/desktop-verify`. Delete that folder after changing the Rust code or the web app. It needs nothing else to run, and stays away from your own films.

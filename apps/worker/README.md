@@ -3,7 +3,7 @@
 Claims jobs from the ALM API and does the heavy work: small copies of media, scratch voices, renders, paid takes, and everything the writers, the crew and the screening panel do. It only calls out, and keeps nothing that can't be made again.
 
 ```sh
-node apps/worker/src/main.ts                              # against ALM_API, http://127.0.0.1:4300 by default
+node apps/worker/src/main.ts                              # for the ALM app that is open on this computer
 node scripts/dev-stack.mjs --worker apps/worker/src/main.ts   # with everything else, throwaway
 npm --prefix apps/worker test
 ```
@@ -12,7 +12,7 @@ There is no build while you work on it. Node 24 runs the TypeScript, and `src/re
 
 | Setting | Meaning |
 | --- | --- |
-| `ALM_API` | The API. |
+| `ALM_SESSION_FILE` | The `session.json` of the running server, which says where it is and lets the worker in as an agent. The desktop app's by default, or the one in `ALM_DATA_DIR`. The worker reads it before each request, so ALM may start again at any time, and jobs go on. |
 | `ALM_WORKER_NAME` | How its changes are signed. The machine's name by default. |
 | `ALM_WORK_DIR` | Cache and files in progress. `work` in ALM's folder by default. |
 | `ALM_CONCURRENCY` | Slots by job type, such as `derive=2,voice=1`. 0 turns a type off. |

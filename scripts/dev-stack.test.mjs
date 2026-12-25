@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,15 @@ test("two stacks run at once and each cleans up only itself", async (t) => {
   for (const pid of Object.values(first.pids)) assert.equal(isRunning(pid), false);
   for (const folder of [first.dataDir, first.mediaDir]) assert.equal(existsSync(folder), false);
   assert.deepEqual(await titles(second), ["Nine O’Clock Noodles", "The Last Fork"]);
+
+  // The server itself wants to know who asks. Only the stack's own address answers for the director.
+  const asked = (origin, headers) => fetch(`${origin}/api/settings`, { headers }).then(({ status }) => status);
+  const { origin, agent } = JSON.parse(readFileSync(second.sessionFile, "utf8"));
+  assert.equal(origin, second.direct);
+  assert.deepEqual([await asked(second.direct), await asked(second.api)], [401, 200]);
+  assert.deepEqual([await asked(second.direct, { authorization: `Bearer ${agent}` }), await asked(second.api, { authorization: "Bearer no" })], [200, 401]);
+  const tools = (at, headers) => fetch(`${at}/mcp`, { method: "POST", headers, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }).then(({ status }) => status);
+  assert.deepEqual([await tools(second.direct), await tools(second.api), await tools(second.api, { origin: "https://example.com" })], [401, 200, 403]);
 
   assert.equal(await second.stop(), 0);
   for (const pid of Object.values(second.pids)) assert.equal(isRunning(pid), false);

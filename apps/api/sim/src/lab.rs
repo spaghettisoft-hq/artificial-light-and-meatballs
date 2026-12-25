@@ -5,13 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use alm_api::Studio;
 use alm_api::clock::Clock;
-use alm_api::config::{Bind, Config, Fuse};
+use alm_api::config::{Config, Fuse};
+use alm_api::{COOKIE, Studio};
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
@@ -129,6 +130,8 @@ pub struct Lab {
     // The order matters. What uses the runtime goes first.
     eyes: Option<SqliteConnection>,
     studio: Option<Studio>,
+    /// What agents and workers found in this start's `session.json`.
+    agents_secret: String,
     pub rt: Runtime,
     root: TempDir,
     runs: u32,
@@ -159,19 +162,11 @@ pub fn hold(is_so: bool, promise: &str, why: impl FnOnce() -> String) -> Result<
 }
 
 fn config(data: &Path, fuse: Fuse) -> Config {
-    Config {
-        bind: Bind::Tcp(([127, 0, 0, 1], 0).into()),
-        data_dir: data.to_owned(),
-        media_dir: data.with_file_name("media"),
-        web_dir: None,
-        login: None,
-        media_cap_bytes: 1 << 30,
-        agent_addresses: Vec::new(),
-        claim_wait: Duration::ZERO,
-        sync_pause: None,
-        fuse,
-        revision: "sim".to_owned(),
-    }
+    let mut config = Config::new(data.to_owned(), data.with_file_name("media"));
+    config.claim_wait = Duration::ZERO;
+    config.fuse = fuse;
+    "sim".clone_into(&mut config.revision);
+    config
 }
 
 /// Every trial starts from a copy of the same studio, because making one takes a while.
@@ -199,6 +194,7 @@ impl Lab {
         Ok(Self {
             eyes: None,
             studio: None,
+            agents_secret: String::new(),
             rt: tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?,
@@ -232,8 +228,12 @@ impl Lab {
     }
 
     fn start(&mut self, fuse: Fuse) -> Result<(), Broken> {
-        let opened = Studio::open(config(&self.data(), fuse), self.clock.clone());
+        let config = config(&self.data(), fuse);
+        let opened = Studio::open(config, "http://127.0.0.1", self.clock.clone());
         let studio = self.rt.block_on(opened)?;
+        let session: Value = serde_json::from_slice(&fs::read(self.data().join("session.json"))?)?;
+        let secret = session["agent"].as_str().ok_or("agents can't get in")?;
+        secret.clone_into(&mut self.agents_secret);
         self.studio = Some(studio);
         self.eyes = Some(
             self.rt
@@ -294,10 +294,12 @@ impl Lab {
         })
     }
 
+    /// The director does it, in ALM's own window.
     pub fn post(&self, path: &str, body: &Value) -> Result<(StatusCode, Value), Broken> {
         self.send("POST", path, None, body)
     }
 
+    /// An agent or a worker does it, with the secret that they have.
     pub fn post_as(
         &self,
         agent: &str,
@@ -321,9 +323,12 @@ impl Lab {
             .header("Host", "127.0.0.1")
             .header("X-ALM", "1")
             .header("Content-Type", "application/json");
-        if let Some(agent) = agent {
-            request = request.header("X-ALM-Agent", agent);
-        }
+        request = match agent {
+            Some(agent) => request
+                .header("Authorization", format!("Bearer {}", self.agents_secret))
+                .header("X-ALM-Agent", agent),
+            None => request.header("Cookie", format!("{COOKIE}={}", studio.owner_token())),
+        };
         let request = request.body(Body::from(body.to_string()))?;
         self.rt.block_on(async {
             let response = studio.router().oneshot(request).await?;

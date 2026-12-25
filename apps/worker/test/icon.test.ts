@@ -206,12 +206,12 @@ describe("what it must never reach", () => {
 
 describe("the job", async () => {
   const studio = await openStudio();
-  const { http, library, files, create, patch } = studio;
+  const { api, http, library, files, create, patch } = studio;
   const kit = (more: Partial<DataOf<"brand">> = {}): DataOf<"brand"> => ({ name: "Radio", version: 1, logoAssetIds: [], colors: [], fonts: [], voice: "", claims: [], bannedWords: [], endCards: [], sonicAssetIds: [], ...more });
   /** The studio knows a search from the moment he asked. This worker's own try at it fails, because these sites are on this machine. */
   async function ask(brandId: string, url: string): Promise<string> {
     const id = newId();
-    const response = await fetch(`${http.origin}/api/jobs`, { method: "POST", headers: { "x-alm": "1", "content-type": "application/json" }, body: JSON.stringify({ id, type: "icon", projectId: null, input: { brandId, url } }) });
+    const response = await fetch(`${api}/api/jobs`, { method: "POST", headers: { "x-alm": "1", "content-type": "application/json" }, body: JSON.stringify({ id, type: "icon", projectId: null, input: { brandId, url } }) });
     assert(response.ok, await response.text());
     return id;
   }
@@ -297,7 +297,7 @@ describe("the job", async () => {
 
   it("runs in the worker, which refuses this machine", async () => {
     const { id } = await create("brand", kit(), newId(), null);
-    const done = await studio.asOwner("icon", { brandId: id, url: http.origin });
+    const done = await studio.asOwner("icon", { brandId: id, url: api });
     assert.equal(done.status, "failed");
     assert.match(done.error ?? "", /couldn't read 127\.0\.0\.1/);
   });

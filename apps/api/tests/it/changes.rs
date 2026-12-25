@@ -1,11 +1,11 @@
 use alm_api::db::Id;
 use alm_protocol::Entities;
-use reqwest::{Method, StatusCode};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::harness::{
-    Alm, beat_data, conflicts, create, delete, note_data, ok, patch, refusal, scene_data,
+    Alm, beat_data, conflicts, create, delete, note_data, ok, patch, refusal, scene_data, stranger,
 };
 
 #[sqlx::test]
@@ -726,67 +726,13 @@ async fn bad_requests_get_plain_answers() {
 }
 
 #[sqlx::test]
-async fn only_owner_gets_in_and_agents_sign_their_work() {
-    let alm = Alm::start_with(|config| {
-        config.login = Some("director@example.com".to_owned());
-    })
-    .await;
-    let health = alm
-        .http
-        .get(format!("{}/api/health", alm.origin))
-        .send()
-        .await
-        .unwrap();
+async fn health_says_which_release_runs() {
+    let alm = Alm::start().await;
+    let health = stranger().get(format!("{}/api/health", alm.origin));
     assert_eq!(
-        health.json::<Value>().await.unwrap(),
+        ok::<Value>(health.send().await.unwrap()).await,
         json!({ "ok": true, "revision": "test" })
     );
-
-    let id = Uuid::now_v7();
-    let ops = [create(
-        "brand",
-        id,
-        None,
-        json!({
-            "name": "Whistle-Stop", "version": 1, "logoAssetIds": [], "colors": [], "fonts": [], "voice": "",
-            "claims": [], "bannedWords": [], "endCards": [], "sonicAssetIds": []
-        }),
-    )];
-    let change = json!({ "id": Uuid::now_v7(), "label": "Brand", "ops": ops });
-    let send = |headers: Vec<(&'static str, &'static str)>| {
-        let request = alm
-            .http
-            .post(format!("{}/api/changes", alm.origin))
-            .json(&change);
-        headers
-            .into_iter()
-            .fold(request, |request, (name, value)| {
-                request.header(name, value)
-            })
-            .send()
-    };
-    let owner = ("X-ALM-User", "director@example.com");
-    for refused in [
-        vec![("X-ALM", "1")],
-        vec![owner],
-        vec![("X-ALM", "1"), ("X-ALM-User", "someone@example.com")],
-    ] {
-        assert_eq!(send(refused).await.unwrap().status(), StatusCode::FORBIDDEN);
-    }
-    let done = send(vec![owner, ("X-ALM", "1"), ("X-ALM-Agent", "writer")])
-        .await
-        .unwrap();
-    let done: Value = ok(done).await;
-    assert_eq!(
-        done["entities"][0]["updatedBy"],
-        json!({ "type": "agent", "name": "writer" })
-    );
-    let read = alm
-        .request(Method::GET, "/api/sync?scope=studio")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(read.status(), StatusCode::FORBIDDEN);
 }
 
 fn brand(version: u32, extra: Value) -> Value {

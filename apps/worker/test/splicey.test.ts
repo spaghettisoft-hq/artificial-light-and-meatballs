@@ -11,7 +11,7 @@ import { Names } from "../src/splicey/names.ts";
 import { Screen } from "../src/splicey/screen.ts";
 import { Splicey } from "../src/splicey/splicey.ts";
 import { fakeAgents } from "./fake-agents.ts";
-import { until } from "./fake-api.ts";
+import { signedFor, until } from "./fake-api.ts";
 import { openStudio } from "./studio.ts";
 
 const { api, at, files, library, projectId, create, patch } = await openStudio(undefined, "derive=0");
@@ -27,7 +27,7 @@ let page: (ask: Ask) => AskAnswer | Refused = () => ({ isDone: true, says: "Pres
 /** The API, with a page that this test plays. */
 class Played extends Http {
   override signedBy(name: string, lease?: string): Http {
-    return new Played(api, name, lease);
+    return new Played(signedFor(api), name, lease);
   }
   override async send(path: string, call: Call = {}): Promise<Response> {
     if (!path.endsWith("/said")) return super.send(path, call);
@@ -50,7 +50,7 @@ class Played extends Http {
     return take(Response.json({ answer: askAnswer.parse(answer) }));
   }
 }
-const http = new Played(api, "test");
+const http = new Played(signedFor(api), "test");
 const splicey = new Splicey(at("splicey"));
 const context = (signal = new AbortController().signal) => ({ http, files, library, jobId: newId(), lease: "", projectId: null, signal }) as unknown as JobContext;
 const box: Thing["box"] = [0, 0, 10, 10];

@@ -1,5 +1,7 @@
 //! What travels between the API, the web app and the worker. `docs/protocol.md` is the contract.
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeSet;
 
 use alm_core::data::Kind;

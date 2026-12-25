@@ -20,8 +20,8 @@ use tokio::task::spawn_blocking;
 
 use crate::Fatal;
 use crate::config::Fuse;
-use crate::db::{FILE, PATIENCE};
-use crate::integrity::{self, Depth, Found};
+use crate::db::{self, FILE, PATIENCE};
+use crate::integrity::{self, Depth, Found, Halt};
 use crate::media::files::hash;
 
 const FOLDER: &str = "backups";
@@ -103,6 +103,7 @@ pub(crate) struct Backups {
     data: PathBuf,
     revision: String,
     fuse: Fuse,
+    halt: Halt,
 }
 
 impl Backups {
@@ -111,7 +112,22 @@ impl Backups {
             data: data.to_owned(),
             revision: revision.to_owned(),
             fuse,
+            halt: Halt::default(),
         }
+    }
+
+    /// Gives up the one that is being made, and any after it. It is as if the program had died: what is there
+    /// doesn't count, and the next one clears it away.
+    pub(crate) fn call_off(&self) {
+        self.halt.call();
+    }
+
+    /// Between two steps of making one.
+    fn go_on(&self) -> Result<(), &'static str> {
+        if self.halt.is_called() {
+            return Err("the server is stopping");
+        }
+        self.fuse.burn()
     }
 
     pub(crate) fn folder(&self) -> PathBuf {
@@ -135,15 +151,18 @@ impl Backups {
             .filename(self.data.join(FILE))
             .busy_timeout(PATIENCE);
         let mut db = options.connect().await?;
+        // Copying may be what finds the damage, and this can be the only connection.
+        db::set_checkpoint_on_close(&mut db, false).await?;
+        self.halt.reach(&mut db).await?;
         let copied = sqlx::query("vacuum into $1")
             .bind(into)
             .execute(&mut db)
             .await;
         db.close().await?;
         copied?;
-        self.fuse.burn()?;
+        self.go_on()?;
 
-        let place = match integrity::check(&copy, Depth::Full).await? {
+        let place = match integrity::check_unless(&copy, Depth::Full, &self.halt).await? {
             Found::Whole(place) => place,
             Found::Empty => return Err("the backup has no studio in it".into()),
             Found::Damaged(why) => return Err(format!("the backup isn't whole: {why}").into()),
@@ -164,8 +183,11 @@ impl Backups {
             backups.keep(&copy, manifest)
         })
         .await??;
-        let backups = self.clone();
-        spawn_blocking(move || backups.clear_out(now)).await??;
+        // It counts already, and the next one clears out too.
+        if !self.halt.is_called() {
+            let backups = self.clone();
+            spawn_blocking(move || backups.clear_out(now)).await??;
+        }
         Ok(backup)
     }
 
@@ -173,7 +195,7 @@ impl Backups {
     fn keep(&self, copy: &Path, manifest: Manifest) -> Result<Backup, Fatal> {
         let folder = self.folder();
         sync(copy)?;
-        self.fuse.burn()?;
+        self.go_on()?;
         let mut at = manifest.at;
         let file = loop {
             let name = format!("studio-{}-s{}.db", stamp(at), manifest.seq);
@@ -187,7 +209,7 @@ impl Backups {
         let backup = Backup { file, manifest };
         let text = serde_json::to_vec_pretty(&backup.manifest)?;
         write_whole(&backup.manifest_file(), &text)?;
-        self.fuse.burn()?;
+        self.go_on()?;
         fs::rename(copy, &backup.file)?;
         sync_folder(&folder)?;
         self.fuse.burn()?;

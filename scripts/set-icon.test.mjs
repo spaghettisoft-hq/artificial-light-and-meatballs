@@ -11,14 +11,14 @@ import { setIcon } from "./set-icon.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "alm-icon-"));
 const stack = spawn(process.execPath, [fileURLToPath(new URL("dev-stack.mjs", import.meta.url)), "--json", "--web", "none", "--no-seed"], { stdio: ["ignore", "pipe", "ignore"] });
-const { api } = JSON.parse(await new Promise((done) => createInterface({ input: stack.stdout }).once("line", done)));
+const { sessionFile } = JSON.parse(await new Promise((done) => createInterface({ input: stack.stdout }).once("line", done)));
 after(async () => {
   stack.kill("SIGTERM");
   await new Promise((done) => stack.once("exit", done));
   rmSync(folder, { recursive: true, force: true });
 });
 
-const studio = new Studio(api);
+const studio = await Studio.in(sessionFile);
 const draw = (name, color) => {
   const path = join(folder, name);
   writeFileSync(path, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${color}"/></svg>`);

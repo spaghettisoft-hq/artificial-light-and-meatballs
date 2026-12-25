@@ -15,7 +15,7 @@ import { Library, patchOf } from "../src/library.ts";
 import type { Providers } from "../src/providers/index.ts";
 import { startWorker } from "../src/start.ts";
 import { noRealAgents } from "./fake-agents.ts";
-import { until } from "./fake-api.ts";
+import { signedFor, until } from "./fake-api.ts";
 import { quietly } from "./quiet.ts";
 
 /**
@@ -30,11 +30,11 @@ export async function openStudio(providers?: Providers, slots = "") {
 
   const script = fileURLToPath(new URL("../../../scripts/dev-stack.mjs", import.meta.url));
   const stack = spawn(process.execPath, [script, "--json", "--web", "none", "--no-seed"], { stdio: ["ignore", "pipe", quietly] });
-  const { api } = await new Promise<{ api: string }>((resolve, reject) => {
+  const { api, sessionFile } = await new Promise<{ api: string; sessionFile: string }>((resolve, reject) => {
     stack.stdout?.once("data", (line: Buffer) => resolve(JSON.parse(line.toString())));
     stack.once("exit", () => reject(new Error("The dev stack didn't start.")));
   });
-  const worker = await startWorker(readConfig({ ALM_API: api, ALM_WORK_DIR: at("work"), ALM_WORKER_NAME: "test-worker", ALM_CONCURRENCY: slots }), undefined, providers);
+  const worker = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: at("work"), ALM_WORKER_NAME: "test-worker", ALM_CONCURRENCY: slots }), undefined, providers);
   after(async () => {
     await worker.stop();
     const gone = new Promise((resolve) => stack.once("exit", resolve));
@@ -43,7 +43,7 @@ export async function openStudio(providers?: Providers, slots = "") {
     await rm(folder, { recursive: true, force: true });
   });
 
-  const http = new Http(api, "tester");
+  const http = new Http(signedFor(api), "tester");
   const library = new Library(http);
   const files = new Files(http, new FileCache(at("mine")));
   const projectId = newId();
@@ -107,5 +107,5 @@ export async function openStudio(providers?: Providers, slots = "") {
   }
 
   await create("project", { type: "commercial", title: "The Long Boil", stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false }, projectId);
-  return { api, worker, at, folder, http, library, files, projectId, change, patch, create, upload, derived, ask, asOwner, run };
+  return { api, sessionFile, worker, at, folder, http, library, files, projectId, change, patch, create, upload, derived, ask, asOwner, run };
 }

@@ -1,21 +1,29 @@
 // Talks to a running studio through its public API, for the scripts here.
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 
 const PART = 8 * 1024 * 1024;
 
 export class Studio {
-  constructor(origin, agent = "Import") {
+  /** Without a secret, `origin` has to be a throwaway stack that signs in by itself. */
+  constructor(origin, { agent = "Import", secret } = {}) {
     this.origin = origin;
     this.agent = agent;
+    this.secret = secret;
+  }
+
+  /** The running studio that keeps this `session.json`. */
+  static async in(sessionFile) {
+    const { origin, agent: secret } = JSON.parse(await readFile(sessionFile, "utf8"));
+    return new Studio(origin, { secret });
   }
 
   async call(path, { method = "GET", body, headers = {} } = {}) {
     const raw = body instanceof Uint8Array;
     const response = await fetch(new URL(path, this.origin), {
       method,
-      headers: { "X-ALM": "1", "X-ALM-Agent": this.agent, ...(body && !raw && { "Content-Type": "application/json" }), ...headers },
+      headers: { "X-ALM": "1", "X-ALM-Agent": this.agent, ...(this.secret && { Authorization: `Bearer ${this.secret}` }), ...(body && !raw && { "Content-Type": "application/json" }), ...headers },
       ...(body && { body: raw ? body : JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${(await response.text()).slice(0, 400)}`);

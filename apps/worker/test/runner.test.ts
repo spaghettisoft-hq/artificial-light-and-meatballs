@@ -15,6 +15,7 @@ import { defineJob, type JobContext, JobError, type JobType, type Tools } from "
 import { transcribe } from "../src/jobs/transcribe.ts";
 import { voice } from "../src/jobs/voice.ts";
 import { rotate } from "../src/log.ts";
+import { sessionIn } from "../src/session.ts";
 import { startWorker, type Worker } from "../src/start.ts";
 import { fakeApi, until } from "./fake-api.ts";
 import "./quiet.ts";
@@ -33,7 +34,7 @@ function jobType(type: string, slots: number, run: (ctx: JobContext, input: { n?
 }
 
 async function start(types: JobType[], env: Record<string, string> = {}): Promise<Worker> {
-  worker = await startWorker(readConfig({ ALM_API: api.url, ALM_WORK_DIR: workDir, ALM_DRAIN_SECONDS: "1", ...env }), types);
+  worker = await startWorker(readConfig({ ALM_SESSION_FILE: api.sessionFile, ALM_WORK_DIR: workDir, ALM_DRAIN_SECONDS: "1", ...env }), types);
   return worker;
 }
 const reportsOf = (id: string) => api.reports.filter((report) => report.id === id);
@@ -240,6 +241,46 @@ it("lets jobs finish when it stops, and drops those that take too long", async (
   assert.equal(reportsOf(endless).filter(({ status }) => status !== "running").length, 0);
 });
 
+it("goes on with its work when the server starts again with another secret", async () => {
+  let runs = 0;
+  let wasStopped = false;
+  let begun = false;
+  await start([jobType("steady", 1, async ({ signal, confirm, progress }) => {
+    runs++;
+    signal.addEventListener("abort", () => (wasStopped = true));
+    begun = true;
+    // More news than the worker may send, so it keeps asking.
+    const news = setInterval(() => progress(undefined, String(performance.now())), 100);
+    try {
+      await until(() => api.turnedAway() > 1, "the server to turn the worker away");
+      // This is what a job does before each write. It waits, and doesn't give up.
+      await confirm();
+    } finally {
+      clearInterval(news);
+    }
+    return { runs };
+  })]);
+  const id = api.add("steady");
+  await until(() => begun, "the job to begin");
+  api.changeSecret();
+  // The old file is still there for a moment, and then half of a new one.
+  await until(() => api.turnedAway() > 3, "a few tries with the old secret");
+  await writeFile(api.sessionFile, "{");
+  await sleep(300);
+  assert.equal(reportsOf(id).filter(({ status }) => status !== "running").length, 0);
+  api.tellSession();
+  assert.equal((await ended(id)).status, "succeeded");
+  assert.deepEqual([runs, wasStopped], [1, false]);
+});
+
+it("gives its secret to nobody but this machine", async () => {
+  const path = join(workDir, "elsewhere.json");
+  for (const origin of ["https://alm.example", "http://127.0.0.1.alm.example:80", "http://127.0.0.1:80@alm.example", "http://10.0.0.2:4300"]) {
+    await writeFile(path, JSON.stringify({ origin, pid: 1, agent: "x" }));
+    await assert.rejects(sessionIn(path)(), origin);
+  }
+});
+
 it("clears what a crash left behind", async () => {
   const old = join(workDir, "jobs", "999999-abc");
   await mkdir(old, { recursive: true });
@@ -249,11 +290,13 @@ it("clears what a crash left behind", async () => {
 });
 
 it("reads its settings, and refuses ones that make no sense", () => {
-  const config = readConfig({ ALM_API: "https://alm.example/", ALM_CONCURRENCY: "derive=2,render=0" });
-  assert.equal(config.api, "https://alm.example");
+  const config = readConfig({ ALM_SESSION_FILE: "/studio/session.json", ALM_CONCURRENCY: "derive=2,render=0" });
+  assert.equal(config.sessionFile, "/studio/session.json");
   assert.deepEqual([...config.slots], [["derive", 2], ["render", 0]]);
   assert.throws(() => readConfig({ ALM_CONCURRENCY: "derive:2" }), /ALM_CONCURRENCY/);
-  assert.throws(() => readConfig({ ALM_API: "nowhere" }), /ALM_API/);
+  // The desktop app's own, unless a setting moves the folder it is in.
+  assert.match(readConfig({}).sessionFile, /spaghettisoft.alm.data.session\.json$/);
+  assert.equal(readConfig({ ALM_DATA_DIR: "/elsewhere" }).sessionFile, join("/elsewhere", "session.json"));
   assert.equal(readConfig({ ALM_WORK_DIR: "/elsewhere" }).workDir, resolve("/elsewhere"));
   assert.match(readConfig({}).workDir, /spaghettisoft.alm.work$/);
 });

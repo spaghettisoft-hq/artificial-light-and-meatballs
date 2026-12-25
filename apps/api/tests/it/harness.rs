@@ -1,11 +1,13 @@
-use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use alm_api::clock::Clock;
-use alm_api::config::{Bind, Config, Fuse};
+use alm_api::config::Config;
 use alm_api::db::{Db, Id};
+use alm_api::{COOKIE, Server};
 use alm_protocol::{Entities, Entity};
+use reqwest::header::{self, HeaderMap};
+use reqwest::redirect::Policy;
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -13,10 +15,25 @@ use uuid::Uuid;
 
 /// A running server with its own database and media folder.
 pub(crate) struct Alm {
+    /// The director's browser. Every request has their cookie.
     pub(crate) http: reqwest::Client,
     pub(crate) origin: String,
     pub(crate) db: Db,
+    pub(crate) server: Server,
     pub(crate) folder: TempDir,
+}
+
+/// Bare requests, with no secret and no redirect followed.
+pub(crate) fn stranger() -> reqwest::Client {
+    client(HeaderMap::new())
+}
+
+fn client(headers: HeaderMap) -> reqwest::Client {
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .redirect(Policy::none())
+        .build()
+        .unwrap()
 }
 
 impl Alm {
@@ -30,25 +47,53 @@ impl Alm {
 
     /// The same with a clock that the test may set by hand.
     pub(crate) async fn start_at(clock: Clock, adjust: impl FnOnce(&mut Config)) -> Self {
-        let folder = tempfile::tempdir().unwrap();
-        let mut config = config_in(folder.path());
-        adjust(&mut config);
-        let db = Db::open(&config.data_dir).await.unwrap();
-        let router = alm_api::router(config, db.clone(), clock).unwrap();
-        Self::serve(folder, db, router).await
+        Self::start_in(tempfile::tempdir().unwrap(), clock, adjust).await
     }
 
-    /// Listens with a router that is there already.
-    pub(crate) async fn serve(folder: TempDir, db: Db, router: axum::Router) -> Self {
+    /// In a folder where something may be already.
+    pub(crate) async fn start_in(
+        folder: TempDir,
+        clock: Clock,
+        adjust: impl FnOnce(&mut Config),
+    ) -> Self {
+        let mut config = config_in(folder.path());
+        adjust(&mut config);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(axum::serve(listener, router).into_future());
+        let server = Server::start_at(config, listener, clock).await.unwrap();
+        let db = server.db().clone();
+        Self::with(folder, db, server)
+    }
+
+    /// Somebody in front of a server that is there already.
+    pub(crate) fn with(folder: TempDir, db: Db, server: Server) -> Self {
+        let cookie = format!("{COOKIE}={}", server.owner_token());
+        let headers = HeaderMap::from_iter([(header::COOKIE, cookie.parse().unwrap())]);
         Self {
-            http: reqwest::Client::new(),
-            origin,
+            http: client(headers),
+            origin: server.origin().to_owned(),
             db,
+            server,
             folder,
         }
+    }
+
+    pub(crate) fn session_file(&self) -> PathBuf {
+        self.folder.path().join("data/session.json")
+    }
+
+    /// The secret that agents and the worker have.
+    pub(crate) fn agent_token(&self) -> String {
+        let file = std::fs::read(self.session_file()).unwrap();
+        let file: Value = serde_json::from_slice(&file).unwrap();
+        file["agent"].as_str().unwrap().to_owned()
+    }
+
+    /// The same from a program that has only the agents' secret.
+    pub(crate) fn as_agent(&self, method: Method, path: &str) -> RequestBuilder {
+        stranger()
+            .request(method, format!("{}{path}", self.origin))
+            .bearer_auth(self.agent_token())
+            .header("X-ALM", "1")
     }
 
     pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
@@ -165,20 +210,12 @@ impl Alm {
 }
 
 pub(crate) fn config_in(folder: &Path) -> Config {
-    Config {
-        bind: Bind::Tcp(SocketAddr::from(([127, 0, 0, 1], 0))),
-        data_dir: folder.join("data"),
-        media_dir: folder.join("media"),
-        web_dir: None,
-        login: None,
-        agent_addresses: Vec::new(),
-        media_cap_bytes: 64 * 1024 * 1024,
-        // One look is enough, because a test asks after it queued something.
-        claim_wait: Duration::from_millis(100),
-        sync_pause: None,
-        fuse: Fuse::default(),
-        revision: "test".to_owned(),
-    }
+    let mut config = Config::new(folder.join("data"), folder.join("media"));
+    config.media_cap_bytes = 64 * 1024 * 1024;
+    // One look is enough, because a test asks after it queued something.
+    config.claim_wait = Duration::from_millis(100);
+    "test".clone_into(&mut config.revision);
+    config
 }
 
 #[derive(Debug, Clone, Copy)]

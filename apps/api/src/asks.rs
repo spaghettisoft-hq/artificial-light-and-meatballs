@@ -1,6 +1,7 @@
 //! Splicey asks the director's page to do what only the director can. The page presses it as the director, so no agent ever gets
 //! that right. It takes a question before it does anything, so what was too late was never done.
 
+use std::pin::pin;
 use std::time::Duration;
 
 use alm_core::job::SpliceyInput;
@@ -43,6 +44,7 @@ pub(crate) async fn ask(
         app.asked.send_replace(());
     }
     let end = Instant::now() + app.config.claim_wait;
+    let mut stopped = pin!(app.stopped());
     loop {
         asked.mark_unchanged();
         let state = Question::load(&app, &request).await?;
@@ -67,8 +69,11 @@ pub(crate) async fn ask(
         // A stopped turn wakes nobody here, so it looks again now and then.
         let left = left.unsigned_abs().min(Duration::from_secs(1));
         let until = end.min(Instant::now() + left);
-        // Either way the next look says what to do.
-        drop(tokio::time::timeout_at(until, asked.changed()).await);
+        tokio::select! {
+            () = &mut stopped => return Ok(StatusCode::NO_CONTENT.into_response()),
+            // Either way the next look says what to do.
+            _ = tokio::time::timeout_at(until, asked.changed()) => {}
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 [graph]
-# The server's Linux build. On a Mac the importer also links the system's TLS.
+# The server's Linux build.
 targets = ["x86_64-unknown-linux-gnu"]
 
 [advisories]

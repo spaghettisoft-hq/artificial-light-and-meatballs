@@ -1,5 +1,4 @@
 use std::future::ready;
-use std::net::IpAddr;
 
 use alm_core::Author;
 use alm_core::author::AuthorType;
@@ -15,12 +14,11 @@ use axum::response::Response;
 use serde_json::Value;
 
 use crate::Shared;
-use crate::config::Config;
 use crate::error::{ApiError, Damaged};
+use crate::session::Who;
 
 /// A page on another site can point its own name at this machine, and the browser then lets it read
-/// every answer. Its requests still say that name, so only the names of this machine get in. A
-/// proxy in front has to call the server by one of them.
+/// every answer. Its requests still say that name, so only the names of this machine get in.
 pub(crate) async fn check_host(request: Request, next: Next) -> Result<Response, ApiError> {
     let mut hosts = request.headers().get_all(header::HOST).iter();
     let host = match (hosts.next(), hosts.next()) {
@@ -44,26 +42,28 @@ fn is_this_machine(host: &str) -> bool {
     })
 }
 
-/// With a login set, a proxy in front vouches for who is calling. A page on another site can't add
-/// `X-ALM`, so it can't write.
+/// Lets in whoever has one of this start's secrets, and says who that is.
+///
+/// Another program's page on this machine counts as the same site, whatever its port, so its requests
+/// bring the director's cookie along. It can't add `X-ALM`, so it can't write.
 pub(crate) async fn check(
     State(app): Shared,
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
     let headers = request.headers();
-    if app.config.login.is_some() && text(headers, "x-alm-user") != app.config.login.as_deref() {
-        return Err(ApiError::Forbidden("ALM only opens for its owner's login."));
+    let is_mcp = request.uri().path() == "/mcp";
+    // An MCP client is never a web page, and a browser always says which page a request came from.
+    if is_mcp && headers.contains_key(header::ORIGIN) {
+        return Err(ApiError::Forbidden(
+            "Web pages can't use ALM's agent tools.",
+        ));
     }
-    if request.uri().path() == "/mcp" {
-        // MCP clients can't all add a header. None of them is a web page, and a browser always
-        // says which page a request came from.
-        if headers.contains_key("origin") {
-            return Err(ApiError::Forbidden(
-                "Web pages can't use ALM's agent tools.",
-            ));
-        }
-    } else if !request.method().is_safe() && text(headers, "x-alm") != Some("1") {
+    let who = app.session.who(headers);
+    let who = who.filter(|who| !is_mcp || *who == Who::Agent);
+    let who = who.ok_or(ApiError::Unauthorized)?;
+    let has_mark = headers.get("x-alm").is_some_and(|mark| mark == "1");
+    if !is_mcp && !request.method().is_safe() && !has_mark {
         return Err(ApiError::Forbidden("Writes need the X-ALM header."));
     }
     if !request.method().is_safe() {
@@ -75,11 +75,14 @@ pub(crate) async fn check(
             return Err(ApiError::OtherEpoch);
         }
     }
-    let author = match headers.get("x-alm-agent") {
-        Some(name) => Author::agent(name.to_str().unwrap_or("An agent")),
-        None => Author::owner(),
+    let name = headers.get("x-alm-agent");
+    let name = name.map(|name| name.to_str().unwrap_or(UNNAMED));
+    let by_hand = who == Who::Owner && name.is_none();
+    let author = if by_hand {
+        Author::owner()
+    } else {
+        Author::agent(name.unwrap_or(UNNAMED))
     };
-    let by_hand = !headers.contains_key("x-alm-agent") && !from_agent_machine(&app.config, headers);
     request.extensions_mut().insert(author);
     if by_hand {
         request.extensions_mut().insert(ByHand);
@@ -95,11 +98,14 @@ pub(crate) async fn check(
 const EPOCH: &str = "x-alm-epoch";
 
 pub(crate) fn epoch_in(headers: &HeaderMap) -> Option<i64> {
-    text(headers, EPOCH)?.parse().ok()
+    headers.get(EPOCH)?.to_str().ok()?.parse().ok()
 }
 
-/// The director is asking, as far as ALM can tell. A handler that takes this can't be used by an
-/// agent.
+/// What an agent is called that doesn't say.
+pub(crate) const UNNAMED: &str = "An agent";
+
+/// The director is asking: with their own secret, and no agent's name. A handler that takes this can't
+/// be used by an agent.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ByHand;
 
@@ -116,7 +122,7 @@ impl<S: Sync> FromRequestParts<S> for ByHand {
                 .get::<Self>()
                 .copied()
                 .ok_or(ApiError::Forbidden(
-                    "Only the director does this, in ALM on one of their own devices.",
+                    "Only the director does this, in ALM itself.",
                 )),
         )
     }
@@ -139,24 +145,6 @@ pub(crate) fn check_read<'a>(
 ) -> Result<(), ApiError> {
     let is_open = entities.into_iter().all(|entity| may_read(author, entity));
     is_open.then_some(()).ok_or(ApiError::NotFound)
-}
-
-/// The proxy in front has to replace whatever `X-Forwarded-For` a client sends with the address it
-/// really called from. A request without one never came through it, so it can't be trusted either.
-fn from_agent_machine(config: &Config, headers: &HeaderMap) -> bool {
-    if config.agent_addresses.is_empty() {
-        return false;
-    }
-    let mut addresses = headers.get_all("x-forwarded-for").iter();
-    let address = match (addresses.next(), addresses.next()) {
-        (Some(address), None) => address.to_str().ok().and_then(|text| text.parse().ok()),
-        _ => None,
-    };
-    address.is_none_or(|address: IpAddr| config.agent_addresses.contains(&address.to_canonical()))
-}
-
-fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers.get(name)?.to_str().ok()
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ import { Library } from "./library.ts";
 import { capLog, detail, log } from "./log.ts";
 import { connect, type Providers } from "./providers/index.ts";
 import { Runner } from "./runner.ts";
+import { sessionIn } from "./session.ts";
 import { reportStandings } from "./standing-report.ts";
 
 const TRIM_MS = 600_000;
@@ -22,7 +23,7 @@ export type Worker = { stop: () => Promise<void> };
 
 /** Once `told` aborts it takes no job, also when that happens before it is up. Whoever started it still has to stop it. */
 export async function startWorker(config: Config, types: readonly JobType[] = jobs, providers: Providers = connect(config), told?: AbortSignal): Promise<Worker> {
-  const http = new Http(config.api, config.name);
+  const http = new Http(sessionIn(config.sessionFile), config.name);
   const downloads = new FileCache(join(config.workDir, "downloads"));
   const sections = new FileCache(join(config.workDir, "sections"));
   const speaker = new Speaker();
@@ -55,7 +56,7 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
 export async function main(providers?: Providers, told?: AbortSignal): Promise<void> {
   capLog(process.env.ALM_CRASH_LOG);
   const config = readConfig(process.env);
-  log("starting", { api: config.api, name: config.name, workDir: config.workDir });
+  log("starting", { session: config.sessionFile, name: config.name, workDir: config.workDir });
   const stopping = new AbortController();
   const stop = (signal: string): void => {
     if (stopping.signal.aborted) process.exit(1);
@@ -70,7 +71,7 @@ export async function main(providers?: Providers, told?: AbortSignal): Promise<v
   const { signal } = stopping;
   const worker = await startWorker(config, jobs, providers, signal);
   if (!signal.aborted) {
-    reportStandings({ http: new Http(config.api, config.name), workDir: config.workDir, drawUntil: config.drawUntil, signal });
+    reportStandings({ http: new Http(sessionIn(config.sessionFile), config.name), workDir: config.workDir, drawUntil: config.drawUntil, signal });
     await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   }
   await worker.stop();

@@ -16,6 +16,9 @@ alm-protocol = { path = "crates/protocol" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "macros", "query", "tokio"] }
 bytes = "1.12.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = { version = "0.4.4", features = ["std"] }
+# The one that SQLx has, for the one setting it has no call for. The two have to be the same version.
+libsqlite3-sys = { version = "0.40.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream"] }
 rmcp = { version = "3.16.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
@@ -27,6 +30,7 @@ sha2 = "0.11.2"
 # Without `time` and `uuid` on purpose. SQLite has neither type, and SQLx would store them in ways of its own.
 # `apps/api/src/db.rs` says how ALM stores them, and binding one without it doesn't compile.
 sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
+subtle = { version = "2.6.1", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 time = { version = "0.3.55", default-features = false, features = ["std", "serde", "formatting", "parsing"] }
@@ -39,7 +43,8 @@ unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["serde", "v5", "v7"] }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `apps/api/src/db.rs` has the only exception. The other crates forbid it themselves.
+unsafe_code = "deny"
 non_ascii_idents = "forbid"
 macro_use_extern_crate = "warn"
 meta_variable_misuse = "warn"

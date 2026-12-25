@@ -1,11 +1,11 @@
 import { availableParallelism, homedir, hostname } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import * as z from "zod/mini";
 import { appPaths } from "../../../engines/paths.ts";
 
 export type Config = {
-  /** `ALM_API`: where the API is, such as `http://127.0.0.1:4300`. */
-  api: string;
+  /** `ALM_SESSION_FILE`: the running server's `session.json`, which says where it is and lets the worker in. */
+  sessionFile: string;
   /** `ALM_WORKER_NAME`: how changes are signed. */
   name: string;
   /** `ALM_WORK_DIR`: the cache and files in progress. All of it can be deleted while stopped. */
@@ -28,7 +28,7 @@ const number = (fallback: number) =>
   z.pipe(z._default(z.string().check(z.regex(/^\d+(\.\d+)?$/)), String(fallback)), z.transform(Number));
 
 const environment = z.object({
-  ALM_API: z._default(z.url(), "http://127.0.0.1:4300"),
+  ALM_SESSION_FILE: z.optional(z.string().check(z.minLength(1))),
   ALM_WORKER_NAME: z._default(z.string().check(z.minLength(1)), hostname().split(".")[0] ?? "worker"),
   ALM_WORK_DIR: z.optional(z.string().check(z.minLength(1))),
   ALM_CONCURRENCY: z._default(z.string().check(z.regex(/^$|^[a-z]+=\d+(,[a-z]+=\d+)*$/)), ""),
@@ -47,10 +47,11 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
   }
   const values = read.data;
   const slots = values.ALM_CONCURRENCY.split(",").filter(Boolean).map((part) => part.split("="));
+  const paths = appPaths({ env, platform: process.platform, home: homedir() });
   return {
-    api: values.ALM_API.replace(/\/+$/, ""),
+    sessionFile: values.ALM_SESSION_FILE ?? join(paths.data, "session.json"),
     name: values.ALM_WORKER_NAME,
-    workDir: resolve(appPaths({ env, platform: process.platform, home: homedir() }).work),
+    workDir: resolve(paths.work),
     slots: new Map(slots.map(([type = "", count]) => [type, Number(count)])),
     cacheBytes: values.ALM_CACHE_GB * 1e9,
     drainMs: values.ALM_DRAIN_SECONDS * 1000,

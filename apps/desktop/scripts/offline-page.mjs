@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Makes the page the Mac app shows when the studio does not answer, from the web app's own art,
-// tokens and fonts. The app carries it, so it needs nothing from the network and runs no code
-// except the line that picks the theme.
+// Makes the page the desktop app shows when its server can't start, from the web app's own art, tokens
+// and fonts. The app carries it, so it needs nothing from the server, and runs no code except the lines
+// that pick the theme and say why.
 //
 //   npm --prefix apps/desktop run offline
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -39,12 +39,17 @@ try {
 ${css}
 body { --shell-drag: move; display: grid; place-content: center; justify-items: center; cursor: default; user-select: none; }
 h1 { margin-top: 36px; font: 620 var(--alm-text-display) / 1.15 var(--alm-font-display); letter-spacing: -0.03em; }
-p { margin-top: 12px; color: var(--alm-text-secondary); font: 440 var(--alm-text-lead) / 1.5 var(--alm-font-display); }
+p { margin-top: 12px; max-width: 34em; text-align: center; text-wrap: balance; overflow-wrap: anywhere; color: var(--alm-text-secondary); font: 440 var(--alm-text-lead) / 1.5 var(--alm-font-display); }
 </style>
 <body>
 ${renderToStaticMarkup(createElement(Offline, { size: 340 }))}
 <h1>The studio is unplugged.</h1>
-<p>Start the ALM server on this machine. ALM opens by itself when it answers.</p>
+<p id="why">ALM could not start.</p>
+<p>Choose Reload in the View menu to try again.</p>
+<script>
+  const why = new URLSearchParams(location.search).get("why");
+  if (why) document.getElementById("why").textContent = why;
+</script>
 </body>
 </html>
 `);

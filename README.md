@@ -26,12 +26,12 @@ It uses the subscriptions and accounts you already have. Your projects and media
 | | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | **Core and web app** | Built and tested | Built and tested | Built and tested |
-| **Server** (with its own SQLite database) | Works | Built and tested | M2 |
+| **Server** (with its own SQLite database) | Works, and is part of the desktop app | Built and tested | M2 |
 | **Worker** (voices, drawings, renders) | Built and tested | Partly works, M2 finishes it | M2 |
 | **Desktop app** | Apple silicon, from source | M2 | M2 |
 | **One app with nothing else to install** | M1 to M2 | M1 to M2 | M1 to M2 |
 
-"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. The database is a SQLite file that the server makes itself, so there is none to install. M2 brings the desktop app to Windows and Linux.
+"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. The desktop app has the server in it, and the server makes its own SQLite file, so there is neither a server nor a database to install. M2 brings the desktop app to Windows and Linux.
 
 ## Try it
 

@@ -43,7 +43,7 @@ const server = createServer((request, response) => {
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 after(() => server.close());
 
-const open = () => new Library(new Http(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "mini"));
+const open = () => new Library(new Http(async () => ({ origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }), "mini"));
 const titles = async (library: Library) => (await library.project(FILM)).flatMap((one) => ("title" in one.data ? [`${one.id} ${one.data.title}`] : [])).sort();
 
 beforeEach(() => {

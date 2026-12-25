@@ -12,7 +12,7 @@ Each runs with one seed that never changes and one that is new every time, and p
 
 | Simulation | What is real | What happens |
 | --- | --- | --- |
-| `recovery`, `spending`, `leases` in `apps/api/sim` | The whole server without a socket, SQLite and the files | Typing, buying, two workers and an agent. The server is killed, also halfway through a backup or a recovery, and its file is cut short, written over or gone |
+| `recovery`, `spending`, `leases` in `apps/api/sim` | The whole server without a socket, SQLite, the files and the two secrets of each start | Typing, buying, two workers and an agent. The server is killed, also halfway through a backup or a recovery, and its file is cut short, written over or gone |
 | `outbox` in `apps/web/src/store/outbox.tear.ts` | The store, its outbox and merges, IndexedDB and the journal, on two devices | Typing, cutting, undoing and deleting lines that somebody else writes in. Lines go dead, answers get lost, the disk stalls, pages die and the studio comes back from an old backup |
 
 Only the paid provider and, for the web app, the studio are stand-ins. Both remember what they were told, so the code is held against that.

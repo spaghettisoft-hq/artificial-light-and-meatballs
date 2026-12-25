@@ -1,8 +1,8 @@
-// A copy of the Mac app for tests: its own name and data, a studio and a feed on this machine, a
-// throwaway signing key, and the socket that lets a test press keys. See src-tauri/src/drive.rs.
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, request } from "node:http";
+// A copy of the Mac app for tests: its own name and films, a feed on this machine, a throwaway signing
+// key, and the socket that lets a test press keys. See src-tauri/src/drive.rs.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -12,11 +12,22 @@ import { fileURLToPath } from "node:url";
 export const desktop = fileURLToPath(new URL("..", import.meta.url));
 export const IDENTIFIER = "com.spaghettisoft.alm.test";
 export const NAME = "ALM Test";
-export const STUDIO = "http://127.0.0.1:47310";
 export const FEED = "http://127.0.0.1:47311";
 const library = join(homedir(), "Library");
 const configIn = (home) => join(home, "Library/Application Support", IDENTIFIER);
 const config = configIn(homedir());
+/** Where a test build keeps its films. See src-tauri/src/home.rs. */
+export const filmsIn = (home = homedir()) => join(configIn(home), "alm");
+/** All that the test app keeps anywhere. */
+export const KEPT = [
+  config,
+  join(library, "WebKit", IDENTIFIER),
+  join(library, "Caches", IDENTIFIER),
+  join(library, "HTTPStorages", IDENTIFIER),
+  join(library, "HTTPStorages", `${IDENTIFIER}.binarycookies`),
+  join(library, "Preferences", `${IDENTIFIER}.plist`),
+  join(library, "Saved Application State", `${IDENTIFIER}.savedState`),
+];
 const LSREGISTER =
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
@@ -54,13 +65,13 @@ export function build(folder, version) {
       env: {
         CARGO_BUILD_JOBS: "4",
         ...process.env,
-        ALM_DESKTOP_ORIGIN: STUDIO,
       },
     });
   } finally {
     rmSync(plist);
   }
-  renameSync(join(desktop, "src-tauri/target/release/bundle/macos", `${NAME}.app`), made.app);
+  const target = process.env.CARGO_TARGET_DIR ?? join(desktop, "src-tauri/target");
+  execFileSync("/usr/bin/ditto", [join(target, "release/bundle/macos", `${NAME}.app`), made.app]);
   // The folder in the archive has the release's name, and the installed app another, as after a rename.
   execFileSync("/usr/bin/tar", ["-C", out, "-czf", made.archive, "-s", `/^${NAME}\\.app/Artificial Light and Meatballs.app/`, `${NAME}.app`], { env: { COPYFILE_DISABLE: "1" } });
   execFileSync(tauri, ["signer", "sign", "--app-version", version, "--private-key-path", key, "--password", "", made.archive], { stdio: "ignore" });
@@ -90,13 +101,14 @@ export const gone = () => until("the app to quit", () => running().length === 0)
 
 /**
  * Opens the app as Finder would, with a link when there is one. `home` moves its Downloads, which
- * macOS guards with a question that nobody may be there to answer.
+ * macOS guards with a question that nobody may be there to answer. `log` gets all that it prints.
  */
-export function launch(app, links = [], home) {
+export function launch(app, links = [], { home, log } = {}) {
+  const more = [...(home ? ["--env", `HOME=${home}`] : []), ...(log ? ["--stdout", log, "--stderr", log] : [])];
   // For a moment after a quit, macOS answers that the app is still closing.
   return until("macOS to open the app", () => {
     try {
-      execFileSync("/usr/bin/open", [...(home ? ["--env", `HOME=${home}`] : []), "-a", app, ...links], { stdio: "ignore" });
+      execFileSync("/usr/bin/open", [...more, "-a", app, ...links], { stdio: "ignore" });
       return true;
     } catch {
       return false;
@@ -148,50 +160,29 @@ export function forget(...apps) {
       // It was never registered.
     }
   }
-  for (const path of [
-    config,
-    join(library, "WebKit", IDENTIFIER),
-    join(library, "Caches", IDENTIFIER),
-    join(library, "HTTPStorages", IDENTIFIER),
-    join(library, "HTTPStorages", `${IDENTIFIER}.binarycookies`),
-    join(library, "Preferences", `${IDENTIFIER}.plist`),
-    join(library, "Saved Application State", `${IDENTIFIER}.savedState`),
-  ]) {
+  for (const path of KEPT) {
     rmSync(path, { recursive: true, force: true });
   }
 }
 
-/** Runs a script that prints one line of JSON once it is ready, such as dev-stack. */
-export function startStack(args) {
-  const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "ignore"] });
-  const ready = new Promise((done, fail) => {
-    createInterface({ input: child.stdout }).once("line", (line) => done(JSON.parse(line)));
-    child.once("exit", () => fail(new Error("The studio did not start")));
-  });
-  return { ready, stop: () => new Promise((done) => child.once("exit", done).kill("SIGTERM")) };
+/** What the running app wrote down for agents: where it is, and their secret. */
+export function session(home) {
+  return JSON.parse(readFileSync(join(filmsIn(home), "data/session.json"), "utf8"));
 }
 
-/** The address the test app is pinned to. It passes everything to the stack, until it is told to go away. */
-export function startStudio(target) {
-  const rules = { refuse: () => false, hold: () => null };
-  const server = createServer((from, to) => {
-    if (rules.refuse(from)) return to.writeHead(503).end();
-    const onward = request(new URL(from.url, target), { method: from.method, headers: from.headers }, (answer) => {
-      to.writeHead(answer.statusCode, answer.headers);
-      to.flushHeaders();
-      // A held answer has begun, and its contents wait.
-      Promise.resolve(rules.hold(from)).then(() => answer.pipe(to));
-    });
-    onward.on("error", () => to.destroy());
-    to.on("close", () => onward.destroy());
-    from.pipe(onward);
+/** Whether anything answers at a port of this machine. */
+export function answers(port) {
+  return new Promise((done) => {
+    const trying = createConnection(Number(port), "127.0.0.1");
+    trying.once("connect", () => (trying.destroy(), done(true))).once("error", () => done(false));
   });
-  const { port, hostname } = new URL(STUDIO);
-  return {
-    rules,
-    up: () => new Promise((done) => server.listen(Number(port), hostname, done)),
-    down: () => new Promise((done) => (server.close(done), server.closeAllConnections())),
-  };
+}
+
+/** Another program that has a port. */
+export async function squat(port) {
+  const server = createServer((_from, to) => to.end("Not ALM"));
+  await new Promise((done, fail) => server.once("error", fail).listen(Number(port), "127.0.0.1", done));
+  return () => new Promise((done) => (server.close(done), server.closeAllConnections()));
 }
 
 /** An update feed. `files` can change while it runs. */

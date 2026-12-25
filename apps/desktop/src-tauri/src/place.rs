@@ -2,12 +2,6 @@
 
 use tauri::Url;
 
-/// The studio this build opens. Set `ALM_DESKTOP_ORIGIN` when building a copy for a test.
-const ORIGIN: &str = match option_env!("ALM_DESKTOP_ORIGIN") {
-    Some(origin) => origin,
-    None => "http://127.0.0.1:4300",
-};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Goes {
     /// Opens in the window.
@@ -17,76 +11,90 @@ pub(crate) enum Goes {
     Nowhere,
 }
 
+/// The one address of the server in this app.
 #[derive(Debug, Clone)]
 pub(crate) struct Site {
     home: Url,
 }
 
 impl Site {
-    pub(crate) fn pinned() -> Result<Self, String> {
-        Self::new(ORIGIN)
-    }
-
-    fn new(origin: &str) -> Result<Self, String> {
+    pub(crate) fn new(origin: &str) -> Result<Self, String> {
         let home = Url::parse(origin).map_err(|error| format!("{origin}: {error}"))?;
-        let local = matches!(home.host_str(), Some("127.0.0.1" | "localhost"));
-        if home.origin().ascii_serialization() != origin || !(home.scheme() == "https" || local) {
-            return Err(format!("{origin} is not a plain https origin"));
+        let is_here = home.scheme() == "http" && home.host_str() == Some("127.0.0.1");
+        if !is_here || home.origin().ascii_serialization() != origin {
+            return Err(format!("{origin} is not an address of this machine"));
         }
         Ok(Self { home })
     }
 
-    pub(crate) fn home(&self) -> Url {
-        self.home.clone()
-    }
-
-    pub(crate) fn health(&self) -> Url {
-        let mut url = self.home.clone();
-        url.set_path("/api/health");
-        url
+    /// The page at `path`, which may have a query.
+    pub(crate) fn page(&self, path: &str) -> Url {
+        let (path, query) = match path.split_once('?') {
+            Some((path, query)) => (path, Some(query)),
+            None => (path, None),
+        };
+        // Setting the path, and never joining it, keeps "//elsewhere" on this origin.
+        let mut page = self.home.clone();
+        page.set_path(path);
+        page.set_query(query);
+        page
     }
 
     pub(crate) fn owns(&self, url: &Url) -> bool {
         url.origin() == self.home.origin() && url.username().is_empty() && url.password().is_none()
     }
+}
 
-    /// What happens when the page, or a link in it, goes to `url`.
-    pub(crate) fn decide(&self, url: &Url) -> Goes {
-        if self.owns(url) || url.as_str() == "about:blank" || is_offline_page(url, cfg!(windows)) {
-            return Goes::Here;
-        }
-        match url.scheme() {
-            "http" | "https" | "mailto" => Goes::Browser,
-            _ => Goes::Nowhere,
-        }
+/// What happens when the page, or a link in it, goes to `url`. Until the server is up nothing is ours
+/// but an empty page and the offline one.
+pub(crate) fn decide(site: Option<&Site>, url: &Url) -> Goes {
+    if site.is_some_and(|site| site.owns(url))
+        || url.as_str() == "about:blank"
+        || is_offline_page(url, cfg!(windows))
+    {
+        return Goes::Here;
     }
-
-    /// The page behind `alm://project/<id>/scene/<id>?t=<seconds>` or `alm://open/<any path>`.
-    /// The web app reads both, so this only swaps the scheme for the studio's address.
-    pub(crate) fn page_for(&self, link: &Url) -> Option<Url> {
-        if link.scheme() != "alm" {
-            return None;
-        }
-        let path = match link.host_str()? {
-            "project" if link.path().len() > 1 => format!("/project{}", link.path()),
-            "open" => link.path().to_owned(),
-            _ => return None,
-        };
-        if ["/api", "/media"].iter().any(|part| path.starts_with(part)) {
-            return None;
-        }
-        // Setting the path, and never joining it, keeps "//elsewhere" on this origin.
-        let mut page = self.home.clone();
-        page.set_path(&path);
-        page.set_query(link.query());
-        Some(page)
+    match url.scheme() {
+        "http" | "https" | "mailto" => Goes::Browser,
+        _ => Goes::Nowhere,
     }
 }
 
-/// The page inside the app, for when the studio does not answer.
-pub(crate) fn offline_page(theme: &str) -> Result<Url, String> {
+/// The path behind `alm://project/<id>/scene/<id>?t=<seconds>` or `alm://open/<any path>`. The web app
+/// reads both, so this only takes the scheme off.
+pub(crate) fn path_for(link: &Url) -> Option<String> {
+    if link.scheme() != "alm" {
+        return None;
+    }
+    let path = match link.host_str()? {
+        "project" if link.path().len() > 1 => format!("/project{}", link.path()),
+        "open" if link.path().is_empty() => "/".to_owned(),
+        "open" => link.path().to_owned(),
+        _ => return None,
+    };
+    if ["/api", "/media", "/mcp", "/enter"]
+        .iter()
+        .any(|part| path.starts_with(part))
+    {
+        return None;
+    }
+    Some(with_query(&path, link.query()))
+}
+
+/// Everything in an address after the machine.
+pub(crate) fn path_of(url: &Url) -> String {
+    with_query(url.path(), url.query())
+}
+
+fn with_query(path: &str, query: Option<&str>) -> String {
+    query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"))
+}
+
+/// The page inside the app, for when the server can't start. It says `why`.
+pub(crate) fn offline_page(theme: &str, why: &str) -> Result<Url, String> {
     let page = format!("{}/index.html", offline_origin(cfg!(windows)));
-    Url::parse_with_params(&page, [("theme", theme)]).map_err(|error| error.to_string())
+    Url::parse_with_params(&page, [("theme", theme), ("why", why)])
+        .map_err(|error| error.to_string())
 }
 
 /// `WebView2` cannot open a scheme of our own, so on Windows Tauri answers for this host instead.
@@ -113,22 +121,24 @@ fn is_offline_page(url: &Url, windows: bool) -> bool {
 mod tests {
     use super::*;
 
-    const STUDIO: &str = "https://studio.example";
+    const STUDIO: &str = "http://127.0.0.1:4300";
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
     }
 
     #[test]
-    fn a_build_is_pinned_to_one_plain_origin() {
+    fn the_studio_is_on_this_machine_and_nowhere_else() {
         assert!(Site::new(STUDIO).is_ok());
-        assert!(Site::new("http://127.0.0.1:4300").is_ok());
         for bad in [
+            "https://127.0.0.1:4300",
             "http://studio.example",
-            "https://studio.example/",
-            "https://studio.example/p/1",
-            "https://someone@studio.example",
-            "file:///etc",
+            // The cookie is for the number.
+            "http://localhost:4300",
+            "http://127.0.0.1:4300/",
+            "http://127.0.0.1:4300/p/1",
+            "http://someone@127.0.0.1:4300",
+            "unix:/run/alm.sock",
             "",
         ] {
             assert!(Site::new(bad).is_err(), "{bad}");
@@ -139,14 +149,14 @@ mod tests {
     fn only_the_studio_opens_in_the_window() {
         let site = Site::new(STUDIO).unwrap();
         for (address, goes) in [
-            ("https://studio.example/p/1?f=3", Goes::Here),
+            ("http://127.0.0.1:4300/p/1?f=3", Goes::Here),
             ("about:blank", Goes::Here),
             ("tauri://localhost/index.html?theme=studio-dark", Goes::Here),
             // Something else on the same machine.
-            ("https://studio.example:4398/", Goes::Browser),
-            ("http://studio.example/", Goes::Browser),
-            ("https://studio.example.evil.test/", Goes::Browser),
-            ("https://x@studio.example/", Goes::Browser),
+            ("http://127.0.0.1:4398/", Goes::Browser),
+            ("https://127.0.0.1:4300/", Goes::Browser),
+            ("http://127.0.0.1.evil.test:4300/", Goes::Browser),
+            ("http://x@127.0.0.1:4300/", Goes::Browser),
             ("mailto:someone@example.com", Goes::Browser),
             ("file:///etc/passwd", Goes::Nowhere),
             ("ipc://localhost/plugin", Goes::Nowhere),
@@ -154,15 +164,20 @@ mod tests {
             ("ssh://studio.example", Goes::Nowhere),
             ("alm://open/", Goes::Nowhere),
         ] {
-            assert_eq!(site.decide(&url(address)), goes, "{address}");
+            assert_eq!(decide(Some(&site), &url(address)), goes, "{address}");
         }
+        assert_eq!(decide(None, &url("about:blank")), Goes::Here);
+        assert_ne!(decide(None, &url(STUDIO)), Goes::Here);
     }
 
     #[test]
     fn each_system_has_its_own_offline_page() {
-        let page = offline_page("studio-dark").unwrap();
+        let page = offline_page("studio-dark", "The disk is full & done.").unwrap();
         assert!(is_offline_page(&page, cfg!(windows)));
-        assert_eq!(page.query(), Some("theme=studio-dark"));
+        assert_eq!(
+            page.query(),
+            Some("theme=studio-dark&why=The+disk+is+full+%26+done.")
+        );
         for (address, windows, elsewhere) in [
             ("tauri://localhost/index.html", true, true),
             ("http://tauri.localhost/index.html", true, false),
@@ -183,7 +198,7 @@ mod tests {
     #[test]
     fn links_from_other_apps_stay_in_the_studio() {
         let site = Site::new(STUDIO).unwrap();
-        for (link, page) in [
+        for (link, path) in [
             (
                 "alm://project/p1/scene/s1?t=2.5",
                 Some("/project/p1/scene/s1?t=2.5"),
@@ -198,16 +213,17 @@ mod tests {
             ("alm://open//evil.test/x", Some("//evil.test/x")),
             ("alm://project/", None),
             ("alm://open/api/changes", None),
+            ("alm://open/enter?ticket=1", None),
             ("alm://delete/p1", None),
             ("https://evil.test/", None),
         ] {
-            let found = site.page_for(&url(link));
-            assert_eq!(
-                found.as_ref().map(ToString::to_string),
-                page.map(|path| format!("{STUDIO}{path}")),
-                "{link}"
-            );
-            assert!(found.is_none_or(|page| site.owns(&page)), "{link}");
+            let found = path_for(&url(link));
+            assert_eq!(found.as_deref(), path, "{link}");
+            let Some(path) = path else { continue };
+            let page = site.page(path);
+            assert_eq!(page.as_str(), format!("{STUDIO}{path}"), "{link}");
+            assert!(site.owns(&page), "{link}");
+            assert_eq!(path_of(&page), path);
         }
     }
 }

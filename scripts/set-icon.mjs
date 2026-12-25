@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Gives a product a picture file as its icon, and makes the product when there is none by that name.
 //
-//   node scripts/set-icon.mjs --to <origin> [--private] "<product>" <picture>
+//   node scripts/set-icon.mjs --session <session.json> [--private] "<product>" <picture>
 //
 // Run it as often as you like. The same picture again changes nothing, and another one takes its place.
 // Undo in ALM brings the last one back. The picture is only a label: its rights stay unknown, so no
@@ -43,9 +43,10 @@ export async function setIcon(studio, name, path, { isPrivate = false } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { to: { type: "string" }, private: { type: "boolean", default: false } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { session: { type: "string" }, private: { type: "boolean", default: false } } });
   const [name, path] = positionals;
-  if (!values.to || !name || !path || positionals.length > 2) throw new Error('Use it as: node scripts/set-icon.mjs --to <origin> [--private] "<product>" <picture>');
-  const { id, made, changed } = await setIcon(new Studio(values.to), name, path, { isPrivate: values.private });
-  console.log(`${name}: ${made ? "new product, " : ""}${changed ? "icon set" : "already has this icon"}. ${new URL(`/products/${id}`, values.to)}`);
+  if (!values.session || !name || !path || positionals.length > 2) throw new Error('Use it as: node scripts/set-icon.mjs --session <session.json> [--private] "<product>" <picture>');
+  const studio = await Studio.in(values.session);
+  const { id, made, changed } = await setIcon(studio, name, path, { isPrivate: values.private });
+  console.log(`${name}: ${made ? "new product, " : ""}${changed ? "icon set" : "already has this icon"}. ${new URL(`/products/${id}`, studio.origin)}`);
 }

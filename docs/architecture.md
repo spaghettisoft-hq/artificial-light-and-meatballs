@@ -1,10 +1,11 @@
 # Architecture
 
-`docs/protocol.md` is the exact contract. This is the map of what is here today, on the way to M1. [The build plan](build-plan.md) has where it goes: one desktop app with the server, its database and the worker inside.
+`docs/protocol.md` is the exact contract. This is the map of what is here today. [The build plan](build-plan.md) has where it goes: one desktop app with the worker inside too.
 
 ```mermaid
 flowchart LR
-  Desktop["Desktop<br/>Tauri window"] --> Web
+  Desktop["Desktop app<br/>Tauri window"] --> Web
+  Desktop -->|"starts and stops, in its own process"| API
   Web["Web app<br/>React, IndexedDB outbox"] <-->|"HTTP and server-sent events"| API
   API["API<br/>Rust, Axum"] --> DB[("SQLite<br/>studio.db")]
   API --> Media[("Media folder<br/>named by SHA-256")]
@@ -16,10 +17,10 @@ flowchart LR
 
 | Part | Where | What it is |
 | --- | --- | --- |
-| API | `apps/api` | Rust, Axum and SQLx, with SQLite built in. Rules, storage, media, MCP at `/mcp` |
+| API | `apps/api` | Rust, Axum and SQLx, with SQLite built in. Rules, storage, media, MCP at `/mcp`. A library for the desktop app, and the program `alm-api` for development |
 | Web | `apps/web` | React and TypeScript. Works offline from its own copy and syncs behind |
 | Worker | `apps/worker` | Node 24. Claims jobs from the API, calls models and providers, renders |
-| Desktop | `apps/desktop` | A Tauri shell with one window on the web app. macOS only until M2 |
+| Desktop | `apps/desktop` | A Tauri app with the API inside and one window on the web app. macOS only until M2 |
 | Domain | `crates/core`, `crates/protocol` | Types, rules and state machines with no IO, and the wire types |
 | Engines | `engines` | Media, voices and cuts, as plain functions over files |
 | Prompts | `agents` | What the writers, the crew and the panel are told |
@@ -28,9 +29,10 @@ flowchart LR
 
 - **One store.** Everything the director can edit is an entity in one table. A change is atomic, has a history and can be undone, whoever made it.
 - **One database file.** `ALM_DATA_DIR` has `studio.db`, in WAL mode. One connection writes, so changes commit one after the other, and a commit is on the disk before anybody hears of it. Four others only read, and wait for nobody. `apps/api/src/db.rs` has that and how ids, times and JSON are stored.
-- **It comes back.** One server at a time holds `studio.lock`. At each start, and every 15 minutes while something changes, it copies the database with `VACUUM INTO`, reads the copy through, writes its manifest and only then gives the copy its name, which is what makes a backup count. A database in `backups/` whose manifest is gone or can't be read is never deleted. Before it opens the database it looks it over: SQLite's own check, history without gaps, and every entity as its last change left it. A damaged one moves to `quarantine/` and is never touched again. A backup counts only after all of it was read again, whatever its manifest says. The newest whole one is completed with what can still be read, up to the first change that isn't there with everything it wrote, gets money frozen in it, and takes its place in one step. A full disk or a missing right never leads there. When there is no database but anything at all in `backups/`, ALM never starts an empty studio. `apps/api/src/backup.rs` and `recovery.rs` have it, and [the protocol](protocol.md#coming-back-from-a-backup) what clients see.
+- **It comes back.** One server at a time holds `studio.lock`, and so does each request, so another server gets it only once the last request is over. Until a server has it, it leaves the database, `session.json` and the Unix socket alone. SQLite never writes the `-wal` file into the database by itself at the end: only a clean end does that, and never with a damaged one. At each start, and every 15 minutes while something changes, it copies the database with `VACUUM INTO`, reads the copy through, writes its manifest and only then gives the copy its name, which is what makes a backup count. A database in `backups/` whose manifest is gone or can't be read is never deleted. Before it opens the database it looks it over: SQLite's own check, history without gaps, and every entity as its last change left it. A damaged one moves to `quarantine/` and is never touched again. A backup counts only after all of it was read again, whatever its manifest says. The newest whole one is completed with what can still be read, up to the first change that isn't there with everything it wrote, gets money frozen in it, and takes its place in one step. A full disk or a missing right never leads there. When there is no database but anything at all in `backups/`, ALM never starts an empty studio. `apps/api/src/backup.rs` and `recovery.rs` have it, and [the protocol](protocol.md#coming-back-from-a-backup) what clients see.
 - **One clock.** Every deadline goes by the `Clock` in the API, which a test can set.
 - **One film.** `apps/web/src/film` turns a project into a timeline. The player and the render worker run the same code, so what plays is what gets rendered.
 - **Jobs are leased.** A worker that dies loses its lease, and the job runs again. Paid jobs are the exception: when nobody knows whether one went through, it stays `unknown` until the director decides.
 - **Money has one door.** Only the API records an approval, and no agent can make one.
 - **It stays on this machine.** The API binds to loopback or a Unix socket, and answers only when `Host` names this machine.
+- **It knows who asks.** Each start makes one secret for the director and one for agents, and an agent's never counts as the director's. `apps/api/src/session.rs` has both.

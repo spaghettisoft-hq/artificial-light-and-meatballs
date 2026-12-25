@@ -4,7 +4,9 @@
 //   node scripts/dev-stack.mjs [--json] [--web dev|built|none] [--worker <file>] [--no-seed]
 //
 // With --json it prints one line when everything is up:
-//   { "url", "api", "dataDir", "mediaDir", "pids": { "api", "web"?, "worker"? } }
+//   { "url", "api", "direct", "sessionFile", "dataDir", "mediaDir", "pids": { "api", "web"?, "worker"? } }
+// `url` and `api` sign in for whoever calls them, see signing-proxy.mjs. `direct` is the server itself. It
+// takes only a secret of its own, and the one for agents is in `sessionFile`.
 // SIGTERM or Ctrl-C stops what this script started, and nothing else. Every port and folder is
 // its own, so any number of stacks can run at once.
 import { execFileSync, spawn } from "node:child_process";
@@ -14,6 +16,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { startSigningProxy } from "./signing-proxy.mjs";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const { values: options } = parseArgs({
@@ -68,19 +71,19 @@ function start(name, command, args, env = {}) {
     stop(1);
   });
   const lines = [child.stdout, child.stderr].map((input) => createInterface({ input }));
-  for (const reader of lines) reader.on("line", (line) => console.error(`${name}: ${line}`));
-  /** Waits for the address a child prints once it listens. */
-  const address = () =>
+  for (const reader of lines) reader.on("line", (line) => console.error(`${name}: ${line.replace(/ticket=\w+/, "ticket=…")}`));
+  /** Waits for something a child prints once it is up. */
+  const says = (what) =>
     new Promise((resolve) => {
       for (const reader of lines) {
         reader.on("line", (line) => {
           // Vite colors its address.
-          const found = /http:\/\/(?:127\.0\.0\.1|localhost):\d+/.exec(line.replace(/\x1b\[[\d;]*m/g, ""));
+          const found = what.exec(line.replace(/\x1b\[[\d;]*m/g, ""));
           if (found) resolve(found[0]);
         });
       }
     });
-  return { pid: child.pid, address };
+  return { pid: child.pid, says };
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop(0));
@@ -105,25 +108,31 @@ try {
     ALM_MEDIA_DIR: mediaDir,
     ALM_WEB_DIR: options.web === "built" ? join(repo, "apps/web/dist") : "",
   });
+  const door = await api.says(/http:\/\/\S+\/enter\?\S+/);
+  const sessionFile = join(dataDir, "session.json");
+  const proxy = await startSigningProxy(door, sessionFile);
+  cleanups.push(proxy.stop);
   const stack = {
-    url: await api.address(),
+    url: proxy.url,
+    api: proxy.url,
+    direct: new URL(door).origin,
+    sessionFile,
     dataDir,
     mediaDir,
     pids: { api: api.pid },
   };
-  stack.api = stack.url;
 
   if (!options["no-seed"]) {
     for (const name of ["last-fork", "nine-oclock"]) {
       const file = join(repo, "seed/demo", `${name}.storyboard.json`);
-      execFileSync(binary, ["import-storyboard", file, "--to", stack.api], { stdio: ["ignore", 2, 2] });
+      execFileSync(binary, ["import-storyboard", file, "--session", sessionFile], { stdio: ["ignore", 2, 2] });
     }
   }
   if (options.worker) {
     // A script runs on this same Node, and anything else runs as it is.
     const isScript = /\.[cm]?[jt]s$/.test(options.worker);
     const [command, args] = isScript ? [process.execPath, [options.worker]] : [options.worker, []];
-    const worker = start("worker", command, args, { ALM_API: stack.api });
+    const worker = start("worker", command, args, { ALM_SESSION_FILE: sessionFile });
     stack.pids.worker = worker.pid;
   }
   if (options.web === "dev") {
@@ -132,7 +141,7 @@ try {
     const args = [vite, join(repo, "apps/web"), "--host", "127.0.0.1", "--bypass-lock"];
     const web = start("web", process.execPath, args, { ALM_API: stack.api });
     stack.pids.web = web.pid;
-    stack.url = await web.address();
+    stack.url = await web.says(/http:\/\/(?:127\.0\.0\.1|localhost):\d+/);
   }
   console.log(options.json ? JSON.stringify(stack) : `\nALM is at ${stack.url}\n`);
 } catch (error) {

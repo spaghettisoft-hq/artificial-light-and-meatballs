@@ -20,10 +20,12 @@ run = [
 ]
 
 [tasks.check-desktop]
-description = "The Mac app: formatting, lints, tests and dependencies. Run it when you change apps/desktop"
+description = "The desktop app: formatting, lints, tests and dependencies. Run it when you change apps/desktop or apps/api"
 depends = ["web-packages"]
 dir = "apps/desktop/src-tauri"
 run = [
+	# The app carries both.
+	"npm --prefix ../../web run build",
 	"node ../scripts/offline-page.mjs",
 	"node --test ../scripts/check-update.test.mjs",
 	"cargo fmt --check",

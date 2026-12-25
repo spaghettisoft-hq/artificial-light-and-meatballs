@@ -228,7 +228,9 @@ pub(super) fn explain(error: &ApiError) -> String {
         | ApiError::LeaseLost
         | ApiError::TooLate
         | ApiError::Unanswered(_)
+        | ApiError::Unauthorized
         | ApiError::OtherEpoch
+        | ApiError::Stopping
         | ApiError::Damaged => error.to_string(),
         ApiError::Database(_) | ApiError::File(_) => {
             tracing::error!("{error}");

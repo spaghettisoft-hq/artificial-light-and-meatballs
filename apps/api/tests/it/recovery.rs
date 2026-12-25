@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use alm_api::Studio;
 use alm_api::clock::Clock;
 use alm_api::config::Fuse;
 use alm_api::db::Db;
 use alm_api::grant::Grant;
+use alm_api::{Server, Studio};
 use alm_protocol::{Entities, Synced};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -18,12 +19,16 @@ use sqlx::Connection;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use tempfile::TempDir;
 use time::OffsetDateTime;
+use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::events::Events;
 use crate::harness::{Alm, Story, beat_data, config_in, create, ok, patch, refusal};
 use crate::provider::{Dies, Mood, Provider, claim, report, work};
 use crate::spending::{ask, decide, item, jobs, quote};
+
+/// Nobody calls the ones that say this.
+const NOWHERE: &str = "http://127.0.0.1:0";
 
 const START: OffsetDateTime =
     OffsetDateTime::UNIX_EPOCH.saturating_add(time::Duration::days(20_000));
@@ -37,15 +42,16 @@ struct Machine {
 
 impl Machine {
     async fn start(folder: TempDir, clock: Clock) -> Self {
-        let studio = Studio::open(config_in(folder.path()), clock.clone())
-            .await
-            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let studio = Studio::open(config_in(folder.path()), &origin, clock.clone());
+        let studio = Arc::new(studio.await.unwrap());
+        let server = Server::only_serve(Arc::clone(&studio), listener).unwrap();
         // For looking at what is stored, as another process would.
         let db = Db::open(&folder.path().join("data")).await.unwrap();
-        let router = studio.router();
         Self {
-            alm: Alm::serve(folder, db, router).await,
-            studio: Arc::new(studio),
+            alm: Alm::with(folder, db, server),
+            studio,
             clock,
         }
     }
@@ -475,7 +481,7 @@ async fn a_file_that_may_not_be_read_or_a_full_disk_is_no_damage() {
     let mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
     mode(0o000);
     if fs::read(&file).is_err() {
-        let refused = Studio::open(config_in(folder.path()), clock.clone()).await;
+        let refused = Studio::open(config_in(folder.path()), NOWHERE, clock.clone()).await;
         let error = refused.unwrap_err().to_string();
         assert!(error.contains("unable to open"), "{error}");
         assert!(files(&folder.path().join("data/quarantine")).is_empty());
@@ -505,7 +511,7 @@ async fn without_a_whole_backup_nothing_is_touched() {
         fs::write(file, bytes).unwrap();
     }
     let before = database(&data);
-    let refused = Studio::open(config_in(folder.path()), clock).await;
+    let refused = Studio::open(config_in(folder.path()), NOWHERE, clock).await;
     let error = refused.unwrap_err().to_string();
     assert!(error.contains("no whole backup"), "{error}");
     assert_eq!(database(&data), before);
@@ -526,7 +532,7 @@ async fn a_crash_anywhere_in_a_recovery_only_starts_it_over() {
         copy_folder(damaged.path(), folder.path());
         let mut config = config_in(folder.path());
         config.fuse = Fuse::lit(steps);
-        let first = Studio::open(config.clone(), clock.clone()).await;
+        let first = Studio::open(config.clone(), NOWHERE, clock.clone()).await;
         assert_eq!(first.is_err(), config.fuse.is_out(), "{steps}");
         drop(first);
         // Whatever it had done by then, the next start ends with the same studio.
@@ -566,7 +572,9 @@ async fn a_crash_anywhere_in_a_backup_leaves_the_ones_before() {
         let data = folder.path().join("data");
         let mut config = config_in(folder.path());
         config.fuse = Fuse::lit(steps);
-        let studio = Studio::open(config.clone(), clock.clone()).await.unwrap();
+        let studio = Studio::open(config.clone(), NOWHERE, clock.clone())
+            .await
+            .unwrap();
         assert_eq!(studio.tick().await.is_err(), config.fuse.is_out());
         drop(studio);
         let made = backups(&data);
@@ -735,7 +743,7 @@ async fn an_earlier_recovery_is_not_forgotten() {
 async fn a_second_server_never_opens_the_same_studio() {
     let machine = Machine::new().await;
     let config = config_in(machine.alm.folder.path());
-    let second = Studio::open(config, Clock::default()).await;
+    let second = Studio::open(config, NOWHERE, Clock::default()).await;
     let error = second.unwrap_err().to_string();
     assert!(error.contains("running already"), "{error}");
 }
@@ -782,7 +790,7 @@ async fn a_second_recovery_never_takes_up_the_first() {
         copy_folder(damaged.path(), folder.path());
         let mut config = config_in(folder.path());
         config.fuse = Fuse::lit(steps);
-        let stopped = Studio::open(config, clock.clone()).await;
+        let stopped = Studio::open(config, NOWHERE, clock.clone()).await;
         assert!(stopped.is_err(), "it was never in its place");
         drop(stopped);
         if !folder.path().join("data/studio.db").exists() {
@@ -966,7 +974,7 @@ async fn a_studio_that_was_backed_up_is_never_taken_for_a_new_one() {
         let before = kept(&data);
         assert!(!before.is_empty());
         for _ in 0..2 {
-            let refused = Studio::open(config_in(folder.path()), clock.clone()).await;
+            let refused = Studio::open(config_in(folder.path()), NOWHERE, clock.clone()).await;
             let error = refused.unwrap_err().to_string();
             let backups = data.join("backups");
             assert!(error.contains("no whole backup"), "{way}: {error}");
@@ -981,7 +989,7 @@ async fn a_studio_that_was_backed_up_is_never_taken_for_a_new_one() {
     let backups = folder.path().join("data/backups");
     fs::create_dir_all(&backups).unwrap();
     fs::write(backups.join(".DS_Store"), "").unwrap();
-    Studio::open(config_in(folder.path()), Clock::by_hand(START))
+    Studio::open(config_in(folder.path()), NOWHERE, Clock::by_hand(START))
         .await
         .unwrap();
 }
@@ -1056,10 +1064,59 @@ async fn damage_that_only_the_backup_finds_stops_all_writing_too() {
     let (folder, clock) = machine.kill();
     let data = folder.path().join("data");
     meddle(&data, "update changes set label = 'Whole'").await;
-    let studio = Studio::open(config_in(folder.path()), clock).await.unwrap();
+    let studio = Studio::open(config_in(folder.path()), NOWHERE, clock)
+        .await
+        .unwrap();
     break_page_of(&data, "changes").await;
     assert!(!data.join("studio.suspect").exists());
     let error = studio.tick().await.unwrap_err().to_string();
     assert!(error.contains("malformed"), "{error}");
     assert!(data.join("studio.suspect").exists());
+}
+
+/// A large studio takes a while to copy. Quitting doesn't wait for that, and still leaves nothing behind that
+/// goes on in the folder.
+#[sqlx::test]
+async fn stopping_gives_up_a_backup_and_lets_go_of_the_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let data = folder.path().join("data");
+    let start = async || {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let from = Instant::now();
+        let server = Server::start(config_in(folder.path()), listener).await;
+        (server.unwrap(), from.elapsed())
+    };
+    let (first, _) = start().await;
+    let grow =
+        "with recursive some (n) as (select 1 union all select n + 1 from some where n < 400000)
+        insert into memos (id, bytes, started_at) select n || hex(randomblob(200)), 0, 0 from some";
+    sqlx::query(grow).execute(&first.db().writer).await.unwrap();
+    first.stop().await;
+    let before = backups(&data);
+
+    let (server, _) = start().await;
+    let copy = data.join("backups/unfinished.tmp");
+    let from = Instant::now();
+    while !copy.exists() {
+        assert!(from.elapsed() < Duration::from_secs(5), "it makes none");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let from = Instant::now();
+    server.stop().await;
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    assert!(copy.exists(), "it was done already, so this showed nothing");
+    assert_eq!(backups(&data), before);
+    assert!(!data.join("studio.db-wal").exists());
+
+    // The first one is still there, and holds on to nothing. This one makes the backup.
+    let (next, took) = start().await;
+    assert!(took < Duration::from_secs(4), "it waited: {took:?}");
+    let from = Instant::now();
+    while backups(&data).len() == before.len() {
+        assert!(from.elapsed() < Duration::from_secs(60), "it makes none");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    next.stop().await;
+    assert_eq!(files(&data.join("backups")).len(), 2 * (before.len() + 1));
 }

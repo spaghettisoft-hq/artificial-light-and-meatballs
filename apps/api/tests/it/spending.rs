@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use alm_api::clock::Clock;
-use alm_api::config::{Bind, Config, Fuse};
 use alm_api::db::Id;
 use alm_api::grant::Grant;
 use futures_util::future::join_all;
@@ -10,7 +9,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::harness::{Alm, Story, character_data, create, ok, patch, refusal};
+use crate::harness::{Alm, Story, character_data, config_in, create, ok, patch, refusal};
 use crate::media::{file, upload};
 use crate::provider::{Dies, Mood, Provider, claim, report, work};
 
@@ -186,12 +185,7 @@ async fn a_new_recipe_shares_the_cap_and_a_new_shot_needs_a_new_yes() {
 
 #[sqlx::test]
 async fn only_owner_decides() {
-    let alm = Alm::start_with(|config| {
-        config.agent_addresses = ["192.0.2.94", "2001:db8::5"]
-            .map(|address| address.parse().unwrap())
-            .to_vec();
-    })
-    .await;
+    let alm = Alm::start().await;
     let story = alm.story().await;
     let shot = alm.shot(story).await;
     let quote = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
@@ -199,35 +193,26 @@ async fn only_owner_decides() {
     let decision =
         json!({ "decision": "approved", "capCenticredits": 400, "words": "Yes, send them." });
     let decide = format!("/api/approvals/{approval}/decide");
-    let send = |path: String, body: Value, headers: Vec<(&'static str, &'static str)>| {
-        let mut request = alm.request(Method::POST, &path).json(&body);
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        async { request.send().await.unwrap().status() }
-    };
-    let owner = ("X-Forwarded-For", "192.0.2.6");
-    for headers in [
-        vec![("X-ALM-Agent", "scout"), owner],
-        vec![("X-Forwarded-For", "192.0.2.94")],
-        vec![("X-Forwarded-For", "2001:db8::5")],
-        vec![("X-Forwarded-For", "::ffff:192.0.2.94")],
-        // Not through the proxy, or not from it alone.
-        vec![],
-        vec![owner, owner],
-        vec![("X-Forwarded-For", "somewhere")],
+    for path in [
+        decide.clone(),
+        format!("/api/jobs/{approval}/settle"),
+        "/api/providers/fake/resume".to_owned(),
     ] {
-        for path in [
-            decide.clone(),
-            format!("/api/jobs/{approval}/settle"),
-            "/api/providers/fake/resume".to_owned(),
+        // An agent of the director's own page, one with a name, and one that keeps quiet about it.
+        for request in [
+            alm.request(Method::POST, &path)
+                .header("X-ALM-Agent", "scout"),
+            alm.as_agent(Method::POST, &path)
+                .header("X-ALM-Agent", "scout"),
+            alm.as_agent(Method::POST, &path),
         ] {
-            let status = send(path.clone(), decision.clone(), headers.clone()).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {headers:?}");
+            let refused = request.json(&decision).send().await.unwrap();
+            assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{path}");
         }
     }
     assert_eq!(alm.data(approval).await["status"], "requested");
-    assert_eq!(send(decide, decision, vec![owner]).await, StatusCode::OK);
+    let decided = alm.post(&decide, &decision).await;
+    assert_eq!(decided.status(), StatusCode::OK);
     assert_eq!(alm.data(approval).await["words"], "Yes, send them.");
     // Nor through the way everything else is edited, and not by undoing.
     let raise = json!([patch(approval, 2, json!({ "capCenticredits": 90_000 }))]);
@@ -408,19 +393,9 @@ async fn the_rules_are_checked_again_right_before_sending() {
 #[sqlx::test]
 async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen() {
     let alm = Alm::start().await;
-    let config = Config {
-        bind: Bind::Tcp(([127, 0, 0, 1], 0).into()),
-        data_dir: alm.folder.path().join("data"),
-        media_dir: alm.folder.path().join("media"),
-        web_dir: None,
-        login: None,
-        agent_addresses: Vec::new(),
-        media_cap_bytes: 1,
-        claim_wait: Duration::ZERO,
-        sync_pause: None,
-        fuse: Fuse::default(),
-        revision: "test".to_owned(),
-    };
+    alm.server.stop().await;
+    let folder = alm.folder;
+    let config = config_in(folder.path());
     let args = |credits: &str| {
         let line = format!(
             "--credits|{credits}|--provider|fake|--note|The director, by chat|--expires|2999-01-01"
@@ -432,6 +407,7 @@ async fn a_grant_is_a_budget_agents_can_use_and_nobody_can_widen() {
     // Running it twice by accident does not double the budget.
     assert!(grant.run(config).await.is_err());
 
+    let alm = Alm::start_in(folder, Clock::default(), |_| {}).await;
     let studio = alm.sync("scope=studio").await;
     let budget = studio
         .entities
