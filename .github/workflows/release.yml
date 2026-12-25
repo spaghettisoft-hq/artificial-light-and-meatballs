@@ -1,6 +1,7 @@
-# Builds the desktop app for every system, tries what each package carries, and publishes a release.
+# Builds the desktop app for every system, tries what each package carries, and leaves a draft of a release. Nobody gets it
+# before somebody has signed the Mac app and published it.
 #
-# | What starts it | Version | Who gets it |
+# | What starts it | Version | Who gets it then |
 # | --- | --- | --- |
 # | A tag `v1.2.3` on a commit of main | 1.2.3 | Stable, and Nightly when nothing newer is there |
 # | A tag `v1.2.3-beta.4` on a commit of main | 1.2.3-beta.4 | Nightly, in the same way. On GitHub it is a prerelease |
@@ -15,39 +16,45 @@
 # A nightly build is always of the newest commit of main. GitHub runs an old run again on its old commit, and that one would
 # get a version of today, so it is refused.
 #
-# A dry run does everything but publish, and signs its updates with a key that it throws away. It never gets any of the keys
-# below, so its packages for Mac and Windows are never signed for real.
+# | Job | What it does | What it could give away |
+# | --- | --- | --- |
+# | `build` | Runs everything from elsewhere: npm, Cargo, Tauri and the packages themselves | Nothing. It has no environment and no secret |
+# | `sign` | Signs the four updates on a machine of its own, with Node and `scripts/sign-update.mjs` alone. It installs nothing, and runs nothing that was built | The updater's key |
+# | `publish-stable` | Leaves a draft of a Stable or Beta release | The right to write releases |
+# | `publish-nightly` | Leaves a draft of a nightly build, unless its commit has one already | The right to write releases |
+#
+# No certificate of Apple's or Microsoft's is ever here. The app is only signed ad hoc for Macs, and not at all for Windows.
+# So on every channel somebody signs the Mac app on their own Mac:
+#
+#   doppler run -p alm -c prd -- node scripts/sign-mac-release.mjs v1.2.3
+#
+# That takes the draft, has Apple notarize the app and puts it back. With `--publish` it also publishes the release and tells
+# the copies on Nightly. It has to be a draft until then, because GitHub never lets a release change that is out. A run that
+# finds a draft of its tag stops, and nothing here ever publishes, changes or deletes one.
+#
+# A dry run does everything but publish, and signs its updates with a key that it throws away. It never gets the real one.
 #
 # Copies on Stable read `latest.json` of the newest release that is no prerelease. Copies on Nightly read `nightly.json` on
-# the branch `feeds`, which has nothing else but `nightly-commit.txt`. `scripts/nightly-feed.mjs` writes both, once the
+# the branch `feeds`, which has nothing else but `nightly-commit.txt`. `scripts/sign-mac-release.mjs` writes both, once the
 # release itself is out.
 #
 # The updater's key is needed for a release. `tauri signer generate` makes the pair, and losing the private one leaves
 # every installed copy unable to update.
 #
-#   variable ALM_UPDATER_PUBKEY                                     the public key, which goes into the app
-#   secret   TAURI_SIGNING_PRIVATE_KEY                              the private one
-#   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD                     its password
-#
-# Without these, Mac and Windows warn whoever opens the app, and the release says how to go on:
-#
-#   secret   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD          a Developer ID Application certificate, as base64
-#   secret   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID                who asks Apple to notarize the app
-#   secret   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID  who may sign with Azure Trusted Signing
-#   variable AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE
+#   variable ALM_UPDATER_PUBKEY                  the public key, which goes into the app
+#   secret   TAURI_SIGNING_PRIVATE_KEY           the private one
+#   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
 #
 # The environments on GitHub:
 #
-#   signing   has the secrets above. Allow only tags like `v*` and the branch `main`, which has to be protected. Nobody
-#             approves it, or the nightly builds would wait. In the repository's own secrets they work too, but then a
-#             branch that changes this file could take them.
-#   release   publishes Stable and Beta. Allow only tags like `v*`. A reviewer there has the last word on each release.
-#   nightly   publishes the nightly builds. Allow only the protected branch `main`, and no reviewer.
+#   signing   has the two secrets above, for the job `sign`. Allow only tags like `v*` and the branch `main`, which has to be
+#             protected. Nobody approves it, or the nightly builds would wait. In the repository's own secrets they work too,
+#             but then a branch that changes this file could take them.
+#   release   makes the drafts of Stable and Beta. Allow only tags like `v*`.
+#   nightly   makes the drafts of the nightly builds. Allow only the protected branch `main`, and no reviewer.
 #   dry-run   has nothing in it.
 #
 # ALM_UPDATER_PUBKEY is a variable of the repository, because the job that reads it is in no environment.
-#
-# The private keys only go to the step that packs, after everything from elsewhere has been compiled.
 name: Release
 
 on:
@@ -206,14 +213,14 @@ jobs:
           if [ "$IS_RELEASE" = true ]; then
             [ -n "$PUBKEY" ] || { echo "::error::ALM_UPDATER_PUBKEY is not set, so no installed copy could ever update."; exit 1; }
           else
-            npm --prefix apps/desktop ci --no-audit --no-fund
-            apps/desktop/node_modules/.bin/tauri signer generate --ci --password "" --write-keys "$RUNNER_TEMP/throwaway" > /dev/null
+            node scripts/sign-update.mjs --generate "$RUNNER_TEMP/throwaway"
             PUBKEY="$(cat "$RUNNER_TEMP/throwaway.pub")"
             echo "throwaway=$(cat "$RUNNER_TEMP/throwaway")" >> "$GITHUB_OUTPUT"
           fi
           echo "pubkey=$PUBKEY" >> "$GITHUB_OUTPUT"
 
-  # The Mac app is for Apple silicon only. docs/decisions.md says why.
+  # The Mac app is for Apple silicon only. docs/decisions.md says why. Everything from elsewhere runs in this job, so it gets no
+  # secret and no environment that has one.
   build:
     needs: check
     if: needs.check.outputs.should-build == 'true'
@@ -224,8 +231,6 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
-    # A dry run gets another one, which has no secrets. Each step below that takes one asks again what started this.
-    environment: ${{ needs.check.outputs.is-release == 'true' && 'signing' || 'dry-run' }}
     env:
       PRODUCT: Artificial Light and Meatballs
       VERSION: ${{ needs.check.outputs.version }}
@@ -266,22 +271,6 @@ jobs:
           echo "SETTINGS=--config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.release.conf.json --config src-tauri/tauri.key.conf.json" >> "$GITHUB_ENV"
 
       # ---- Windows ----
-      - name: Get what signs for Windows, when there is a certificate
-        if: runner.os == 'Windows' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main'))
-        env:
-          HAS_CERTIFICATE: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
-          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
-        run: |
-          [ "$HAS_CERTIFICATE" = true ] || { echo "Windows packages stay unsigned."; exit 0; }
-          cargo install artifact-signing-cli --version 0.12.0 --locked
-          # Tauri signs the app, its uninstaller and the installer with this, and the update after that.
-          jq --null-input '{ bundle: { windows: { signCommand: {
-            cmd: "artifact-signing-cli",
-            args: ["-e", env.ENDPOINT, "-a", env.ACCOUNT, "-c", env.PROFILE, "-d", env.PRODUCT, "%1"]
-          } } } }' > apps/desktop/src-tauri/tauri.sign.conf.json
-          echo "SETTINGS=$SETTINGS --config src-tauri/tauri.sign.conf.json" >> "$GITHUB_ENV"
       - name: Compile for Windows and Linux
         if: runner.os != 'macOS'
         run: |
@@ -291,20 +280,11 @@ jobs:
           npm run tauri build -- --ci --no-bundle $SETTINGS -- --locked
       - name: Pack for Windows
         if: runner.os == 'Windows'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          AZURE_CLIENT_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_CLIENT_SECRET || '' }}
-          AZURE_TENANT_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_TENANT_ID || '' }}
         run: |
           cd apps/desktop
           # shellcheck disable=SC2086
           npm run tauri bundle -- --ci $SETTINGS
-          from="src-tauri/target/release/bundle/nsis/${PRODUCT}_${VERSION}_x64-setup.exe"
-          to="../../out/alm_${VERSION}_windows_x86_64-setup.exe"
-          cp "$from" "$to"
-          cp "$from.sig" "$to.sig"
+          cp "src-tauri/target/release/bundle/nsis/${PRODUCT}_${VERSION}_x64-setup.exe" "../../out/alm_${VERSION}_windows_x86_64-setup.exe"
       - name: Install it on Windows and try it
         if: runner.os == 'Windows'
         shell: pwsh
@@ -328,53 +308,16 @@ jobs:
           cd apps/desktop
           # shellcheck disable=SC2086
           npm run tauri build -- --ci --no-bundle --target aarch64-apple-darwin $SETTINGS -- --locked
-      - name: Get the Mac's certificate ready, when there is one
-        if: runner.os == 'macOS' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main'))
-        env:
-          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          [ -n "$CERTIFICATE" ] || { echo "Mac packages are signed ad hoc, and not by Apple."; exit 0; }
-          keychain="$RUNNER_TEMP/alm.keychain-db"
-          password="$(openssl rand -hex 24)"
-          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" login.keychain-db
-          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)"
-          [ -n "$identity" ] || { echo "::error::APPLE_CERTIFICATE is not a Developer ID Application certificate."; exit 1; }
-          # Tauri takes this one instead of the ad hoc one in tauri.conf.json.
-          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Pack for Mac
         if: runner.os == 'macOS'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_TEAM_ID || '' }}
         run: |
-          # Tauri takes an empty one for an answer. And Apple only notarizes what is signed with its certificate.
-          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] || [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
-          # Tauri signs the app and nothing in its resources, and Apple wants every program in it signed.
-          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            while IFS= read -r -d '' file; do
-              if [[ "$(file --brief "$file")" == *Mach-O* ]]; then
-                codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "$APPLE_SIGNING_IDENTITY" "$file"
-              fi
-            done < <(find apps/desktop/src-tauri/staged -type f -print0)
-          fi
           # shellcheck disable=SC2086
           (cd apps/desktop && npm run tauri bundle -- --ci --target aarch64-apple-darwin --bundles app,dmg $SETTINGS)
           bundle="apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle"
           name="alm_${VERSION}_macos_aarch64"
-          cp "$bundle/macos/$PRODUCT.app.tar.gz" "out/$name.app.tar.gz"
-          cp "$bundle/macos/$PRODUCT.app.tar.gz.sig" "out/$name.app.tar.gz.sig"
           cp "$bundle/dmg/${PRODUCT}_${VERSION}_aarch64.dmg" "out/$name.dmg"
+          # Tauri only packs the update itself when it has the key to sign it with.
+          COPYFILE_DISABLE=1 tar -czf "out/$name.app.tar.gz" -C "$bundle/macos" "$PRODUCT.app"
       - name: Unpack the Mac app and try it
         if: runner.os == 'macOS'
         env:
@@ -391,18 +334,12 @@ jobs:
       # ---- Linux ----
       - name: Pack for Linux
         if: runner.os == 'Linux'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           cd apps/desktop
           # shellcheck disable=SC2086
           npm run tauri bundle -- --ci $SETTINGS
           for kind in AppImage deb; do
-            from="src-tauri/target/release/bundle/${kind,,}/${PRODUCT}_${VERSION}_amd64.$kind"
-            to="../../out/alm_${VERSION}_linux_x86_64.$kind"
-            cp "$from" "$to"
-            cp "$from.sig" "$to.sig"
+            cp "src-tauri/target/release/bundle/${kind,,}/${PRODUCT}_${VERSION}_amd64.$kind" "../../out/alm_${VERSION}_linux_x86_64.$kind"
           done
       - name: Unpack both Linux packages and try them
         if: runner.os == 'Linux'
@@ -427,11 +364,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  assemble:
+  # The only job with the updater's key. It installs no package and never runs what `build` made, so nothing from elsewhere is
+  # ever on the same machine as the key.
+  sign:
     needs: [check, build]
     if: needs.check.outputs.should-build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A dry run gets another one, which has no secrets. The step that takes them asks again what started this.
+    environment: ${{ needs.check.outputs.is-release == 'true' && 'signing' || 'dry-run' }}
     env:
       CHANNEL: ${{ needs.check.outputs.channel }}
       VERSION: ${{ needs.check.outputs.version }}
@@ -449,6 +390,14 @@ jobs:
           pattern: package-*
           path: packages
           merge-multiple: true
+      - name: Sign every update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          for file in windows_x86_64-setup.exe macos_aarch64.app.tar.gz linux_x86_64.AppImage linux_x86_64.deb; do
+            node scripts/sign-update.mjs "packages/alm_${VERSION}_$file" "$VERSION"
+          done
       - name: Write what installed copies read
         working-directory: packages
         run: |
@@ -539,9 +488,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Stable and Beta.
+  # Stable and Beta. It stops at a draft, and `scripts/sign-mac-release.mjs` does the rest on somebody's own Mac.
   publish-stable:
-    needs: [check, assemble]
+    needs: [check, sign]
     if: needs.check.outputs.should-build == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -555,51 +504,43 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.check.outputs.commit }}
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: release
-      - name: Publish it
+      - name: Leave a draft
         run: |
           tag="v$VERSION"
           (cd release/assets && sha256sum --check --strict SHA256SUMS)
           [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$COMMIT" ] || { echo "::error::$tag is another commit now."; exit 1; }
-          # Copies on Stable ask GitHub for the latest release, and a prerelease is never that.
+          # Whoever publishes the draft by hand gets a prerelease too. Copies on Stable ask GitHub for the latest release, and
+          # that is never one.
           case "$CHANNEL" in
-            stable) kind=--latest ;;
-            beta) kind=--prerelease ;;
-            *) echo "::error::This job publishes no $CHANNEL."; exit 1 ;;
+            stable) kind=() ;;
+            beta) kind=(--prerelease) ;;
+            *) echo "::error::This job makes no draft for $CHANNEL."; exit 1 ;;
           esac
-          draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)"
-          if [ "$draft" = false ]; then
-            # A release that is out never changes. When it is this very one, only the step after this one is left to do.
-            gh release download "$tag" --pattern SHA256SUMS --dir "$RUNNER_TEMP/out"
-            cmp "$RUNNER_TEMP/out/SHA256SUMS" release/assets/SHA256SUMS || { echo "::error::$tag is out already, with other files."; exit 1; }
-            exit 0
-          fi
-          # A draft is what an earlier try of this left behind.
-          if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi
-          # Nobody sees it before every file is there.
-          gh release create "$tag" --draft --verify-tag --title "ALM $VERSION" --notes-file release/notes.md release/assets/*
-          gh release edit "$tag" --draft=false "$kind"
-      - name: Tell copies on Nightly
-        env:
-          # Only for this step, and in no file.
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: credential.https://github.com.helper
-          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
-        run: node scripts/nightly-feed.mjs release/assets/latest.json "$COMMIT" "https://github.com/$GH_REPO.git"
+          # Every release with this tag. Without an answer nobody knows whether there is one, so then this fails.
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == "v\(env.VERSION)") | .draft')"
+          [[ "$drafts" != *false* ]] || { echo "::error::$tag is out already, and a release that is out never changes."; exit 1; }
+          # Somebody may have signed that one already, and nothing here can make it again.
+          [ -z "$drafts" ] || { echo "::error::A draft for $tag already exists. Delete it yourself if you mean to replace it, so a locally signed draft is never overwritten."; exit 1; }
+          gh release create "$tag" --draft --verify-tag "${kind[@]}" --title "ALM $VERSION" --notes-file release/notes.md release/assets/*
+          {
+            echo "## $tag is a draft, and nobody gets it yet"
+            echo
+            echo "On a Mac with the certificate, from a checkout of \`main\`, this signs the Mac app and has Apple notarize it:"
+            echo
+            echo '```sh'
+            echo "doppler run -p alm -c prd -- node scripts/sign-mac-release.mjs \"$tag\""
+            echo '```'
+            echo
+            echo "Then look at the draft. The script says how to publish it. With \`--publish\` it does that too, and tells the copies on Nightly."
+          } >> "$GITHUB_STEP_SUMMARY"
 
+  # It stops at a draft in the same way.
   publish-nightly:
-    needs: [check, assemble]
+    needs: [check, sign]
     if: >-
       needs.check.outputs.should-build == 'true' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'))
@@ -621,10 +562,6 @@ jobs:
           fetch-depth: 0
           ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
@@ -638,31 +575,35 @@ jobs:
             echo "::error::Copies on Nightly already have a newer commit than this one."
             exit 1
           fi
-      - name: Publish it
+      - name: Leave a draft
         run: |
           tag="v$VERSION"
           (cd release/assets && sha256sum --check --strict SHA256SUMS)
-          [ "$CHANNEL" = nightly ] || { echo "::error::This job publishes no $CHANNEL."; exit 1; }
+          [ "$CHANNEL" = nightly ] || { echo "::error::This job makes no draft for $CHANNEL."; exit 1; }
           # GitHub makes the tag when the release comes out, and would take one that is there already as it is.
           tagged="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")"
           [ -z "$tagged" ] || [ "$tagged" = "$COMMIT" ] || { echo "::error::$tag is another commit already."; exit 1; }
-          draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)"
-          if [ "$draft" = false ]; then
-            # A release that is out never changes. When it is this very one, only the step after this one is left to do.
-            gh release download "$tag" --pattern SHA256SUMS --dir "$RUNNER_TEMP/out"
-            cmp "$RUNNER_TEMP/out/SHA256SUMS" release/assets/SHA256SUMS || { echo "::error::$tag is out already, with other files."; exit 1; }
+          # Every release with this tag. Without an answer nobody knows whether there is one, so then this fails.
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == "v\(env.VERSION)") | .draft')"
+          [[ "$drafts" != *false* ]] || { echo "::error::$tag is already published."; exit 1; }
+          # Somebody may have signed that one already, and nothing here can make it again.
+          [ -z "$drafts" ] || { echo "::error::A draft for $tag already exists. Delete it yourself if you mean to replace it, so a locally signed draft is never overwritten."; exit 1; }
+          # The daily build only knows what is out, so it builds a commit again whose draft still waits for somebody.
+          existing="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft == true and .target_commitish == env.COMMIT and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}\\.[0-9]+$"))) | .tag_name')"
+          if [ -n "$existing" ]; then
+            echo "::notice::A nightly draft (${existing//$'\n'/, }) for this commit already exists, so no duplicate draft was created." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # A draft is what an earlier try of this left behind.
-          if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi
-          # Nobody sees it before every file is there.
           gh release create "$tag" --draft --prerelease --target "$COMMIT" --title "ALM $VERSION" --notes-file release/notes.md release/assets/*
-          gh release edit "$tag" --draft=false --prerelease
-          [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$COMMIT" ] || { echo "::error::$tag is not the commit that was built."; exit 1; }
-      - name: Tell copies on Nightly
-        env:
-          # Only for this step, and in no file.
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: credential.https://github.com.helper
-          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
-        run: node scripts/nightly-feed.mjs release/assets/latest.json "$COMMIT" "https://github.com/$GH_REPO.git"
+          {
+            echo "## $tag is a draft, and nobody gets it yet"
+            echo
+            echo "On a Mac with the certificate, from a checkout of \`main\`, this signs the Mac app, has Apple notarize it, publishes the release and tells the copies on Nightly:"
+            echo
+            echo '```sh'
+            echo "doppler run -p alm -c prd -- node scripts/sign-mac-release.mjs \"v$VERSION\" --publish"
+            echo '```'
+            echo
+            echo "Without \`--publish\` it stays a draft, to be looked at first."
+          } >> "$GITHUB_STEP_SUMMARY"

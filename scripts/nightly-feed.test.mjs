@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -103,21 +103,34 @@ describe("the release workflow", () => {
     return Object.keys(EVENTS).filter((name) => ask(EVENTS[name], { mode: EVENTS[name].mode }, needs, (text, start) => text.startsWith(start)));
   };
 
-  it("gives a secret only to a step that asks what started it", () => {
+  /** A job without its comments, because those may name anything. */
+  const codeOf = (name) => jobs[name].replace(/^ *#.*\n/gm, "");
+
+  it("gives the updater's key to one step, which asks what started it, and no other secret to anybody", () => {
     assert.deepEqual(trueFor(GUARD), ["tag", "scheduled", "nightly"]);
-    let secrets = 0;
-    for (const [name, job] of Object.entries(jobs)) {
-      const steps = job.split(/^ {6}- /m);
-      for (const step of steps) {
-        const isGuarded = step.match(/^ {8}if: (.*)$/m)?.[1].endsWith(` && ${GUARD}`);
-        for (const line of step.split("\n").filter((each) => /\bsecrets\.[A-Z]/.test(each))) {
-          secrets += 1;
-          assert.equal(name, "build");
-          assert.ok(isGuarded || line.includes(`\${{ ${GUARD} && secrets.`), line);
-        }
-      }
-    }
-    assert.equal(secrets, 15);
+    assert.deepEqual(Object.keys(jobs), ["check", "build", "sign", "publish-stable", "publish-nightly"]);
+    const code = workflow.replace(/^ *#.*\n/gm, "");
+    // In any spelling, such as `secrets['X']`, `toJSON(secrets)` or `secrets: inherit`.
+    assert.equal(code.match(/\bsecrets\b/gi).length, 2);
+    const step = jobs.sign.split(/^ {6}(?=- )/m).find((each) => each.startsWith("- name: Sign every update\n"));
+    assert.deepEqual(step.match(/^ {10}[A-Z_]+: .*$/gm), [
+      `          TAURI_SIGNING_PRIVATE_KEY: \${{ ${GUARD} && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}`,
+      `          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: \${{ ${GUARD} && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}`,
+    ]);
+    assert.doesNotMatch(code, /APPLE_|AZURE_/);
+  });
+
+  it("builds without any secret, and signs where nothing from elsewhere runs", () => {
+    assert.doesNotMatch(codeOf("build"), /secrets|environment:|TAURI_SIGNING|github\.token|\.sig\b/);
+    assert.match(jobs.sign, /^ {4}environment: \$\{\{ needs\.check\.outputs\.is-release == 'true' && 'signing' \|\| 'dry-run' \}\}$/m);
+    for (const name of Object.keys(jobs).filter((each) => each !== "build")) assert.doesNotMatch(codeOf(name), /\b(?:npm|npx|cargo|rustup|yarn|pnpm|node_modules|curl|wget|chmod)\b/, name);
+    // Only GitHub's own actions beside the key, each at one commit.
+    const actions = codeOf("sign").match(/uses: .*/g);
+    assert.deepEqual(actions.map((line) => /^uses: (actions\/[\w-]+)@[0-9a-f]{40} # v/.exec(line)?.[1]), ["actions/checkout", "actions/setup-node", "actions/download-artifact", "actions/upload-artifact"]);
+    const scripts = codeOf("sign").match(/\bnode \S+/g);
+    assert.deepEqual([...new Set(scripts)], ["node scripts/sign-update.mjs", "node apps/desktop/scripts/check-update.mjs", "node packaging/aur/render.mjs"]);
+    // Tauri would want the key itself.
+    assert.doesNotMatch(readFileSync(new URL("../apps/desktop/src-tauri/tauri.release.conf.json", import.meta.url), "utf8"), /createUpdaterArtifacts/);
   });
 
   it("publishes a tag in one job and a nightly build in the other, and nothing else", () => {
@@ -126,7 +139,22 @@ describe("the release workflow", () => {
     assert.deepEqual(trueFor(conditionOf(jobs["publish-nightly"]).trim().replaceAll("\n", " ")), ["scheduled", "nightly"]);
     assert.match(jobs["publish-stable"], /^ {4}environment: release$/m);
     assert.match(jobs["publish-nightly"], /^ {4}environment: nightly$/m);
-    assert.doesNotMatch(jobs["publish-nightly"], /--latest/);
+    assert.match(jobs["publish-stable"], /gh release create "\$tag" --draft --verify-tag /);
+    assert.match(jobs["publish-nightly"], /gh release create "\$tag" --draft --prerelease --target "\$COMMIT" /);
+    for (const name of ["publish-stable", "publish-nightly"]) {
+      // GitHub never lets a release change that is out, and the Mac app isn't signed yet.
+      assert.doesNotMatch(jobs[name], /--draft=|--latest|nightly-feed\.mjs|gh release edit/, name);
+      // Nor may it lose a draft that somebody has signed since.
+      assert.doesNotMatch(jobs[name], /\bdelete\b|--clobber|gh release upload|--method|-X\b/, name);
+      assert.equal(jobs[name].match(/gh release create/g).length, 1, name);
+      // A lookup that failed is no answer, and never the same as finding nothing.
+      const leave = scriptOf(name, "name: Leave a draft");
+      assert.doesNotMatch(leave, /\|\| *(?:true|:)|2> *\/dev\/null|set \+e|gh release view/, name);
+      assert.match(leave, /gh api --paginate "repos\/\$GH_REPO\/releases\?per_page=100"/, name);
+    }
+    // Nothing else in here does it either.
+    assert.doesNotMatch(workflow, /--draft=false|gh release (?:delete|edit|upload)|node scripts\/nightly-feed\.mjs/);
+    for (const name of ["publish-stable", "publish-nightly"]) assert.match(jobs[name], /^ {4}needs: \[check, sign\]$/m);
     assert.deepEqual(Object.keys(jobs).filter((name) => jobs[name].includes("contents: write")), ["publish-stable", "publish-nightly"]);
   });
 
@@ -253,7 +281,120 @@ esac
     assert.doesNotMatch(jobs.check, /if: steps\.channel/);
   });
 
-  it("publishes no nightly build that is older than what Nightly has", { skip: process.platform === "win32" }, (t) => {
+  it("leaves a draft of a Stable or Beta release, and never touches one that is there", { skip: process.platform === "win32" || spawnSync("jq", ["--version"]).status !== 0 }, (t) => {
+    const { folder, run } = repository(t);
+    const leave = scriptOf("publish-stable", "name: Leave a draft");
+    const asked = join(folder, "asked");
+    const programs = {
+      // The filter is real.
+      gh: `last() { for one; do :; done; printf '%s' "$one"; }
+case "$*" in
+  "api repos/o/r/commits/v1.2.3 --jq .sha") echo "$TAGGED" ;;
+  "api --paginate repos/o/r/releases?per_page=100 --jq "*) [ "$RELEASES" != broken ] && printf '%s' "$RELEASES" | jq --raw-output "$(last "$@")" ;;
+  "api "*) exit 1 ;;
+  *) echo "$*" >> "${asked}" ;;
+esac`,
+      sha256sum: '[ "$*" = "--check --strict SHA256SUMS" ]',
+    };
+    for (const [name, text] of Object.entries(programs)) writeFileSync(join(folder, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    mkdirSync(join(folder, "release/assets"), { recursive: true });
+    writeFileSync(join(folder, "release/assets/a.deb"), "");
+    const make = (channel, { releases = [], tagged = ONE } = {}) => {
+      writeFileSync(asked, "");
+      const { status, stdout } = run(leave, { PATH: `${folder}:${process.env.PATH}`, GH_REPO: "o/r", VERSION: "1.2.3", COMMIT: ONE, CHANNEL: channel, RELEASES: typeof releases === "string" ? releases : JSON.stringify(releases), TAGGED: tagged });
+      return [status, stdout, readFileSync(asked, "utf8")];
+    };
+    const created = (more) => `release create v1.2.3 --draft --verify-tag ${more}--title ALM 1.2.3 --notes-file release/notes.md release/assets/a.deb\n`;
+    const release = (draft, tag_name = "v1.2.3") => ({ draft, tag_name });
+    assert.deepEqual(make("stable"), [0, "", created("")]);
+    assert.deepEqual(make("stable", { releases: [release(false, "v1.2.2"), release(true, "v1.2.30"), release(true, "v1.2.3-beta.1")] }), [0, "", created("")]);
+    assert.deepEqual(make("beta"), [0, "", created("--prerelease ")]);
+    assert.match(readFileSync(join(folder, "summary"), "utf8"), /^doppler run -p alm -c prd -- node scripts\/sign-mac-release\.mjs "v1\.2\.3"$/m);
+    for (const [channel, options, why] of [
+      ["stable", { releases: [release(false, "v1.2.2"), release(true)] }, /^::error::A draft for v1\.2\.3 already exists\. Delete it yourself/],
+      ["beta", { releases: [release(true), release(true)] }, /^::error::A draft for v1\.2\.3 already exists/],
+      ["stable", { releases: [release(false)] }, /is out already/],
+      ["stable", { releases: [release(true), release(false)] }, /is out already/],
+      // Without an answer nobody knows whether there is one.
+      ["stable", { releases: "broken" }, /^$/],
+      ["beta", { releases: "broken" }, /^$/],
+      ["stable", { releases: "null" }, /^$/],
+      ["stable", { tagged: TWO }, /is another commit now/],
+      ["nightly", {}, /makes no draft/],
+    ]) {
+      const [status, said, did] = make(channel, options);
+      assert.notEqual(status, 0);
+      assert.equal(did, "");
+      assert.match(said, why);
+    }
+  });
+
+  it("leaves a draft of a nightly build, one for each commit, and never touches one that is there", { skip: process.platform === "win32" || spawnSync("jq", ["--version"]).status !== 0 }, (t) => {
+    const { folder, run } = repository(t);
+    const leave = scriptOf("publish-nightly", "name: Leave a draft");
+    const [version, asked, summary] = ["1.2.4-nightly.20261225.42", join(folder, "asked"), join(folder, "summary")];
+    const programs = {
+      // The filters are real.
+      gh: `last() { for one; do :; done; printf '%s' "$one"; }
+case "$*" in
+  "api repos/o/r/git/matching-refs/tags/v${version} --jq "*) printf '%s' "$TAGS" | jq --raw-output "$(last "$@")" ;;
+  "api --paginate repos/o/r/releases?per_page=100 --jq "*) [ "$RELEASES" != broken ] && printf '%s' "$RELEASES" | jq --raw-output "$(last "$@")" ;;
+  "api "*) exit 1 ;;
+  *) echo "$*" >> "${asked}" ;;
+esac`,
+      sha256sum: '[ "$*" = "--check --strict SHA256SUMS" ] && [ -z "$BROKEN" ]',
+    };
+    for (const [name, text] of Object.entries(programs)) writeFileSync(join(folder, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    mkdirSync(join(folder, "release/assets"), { recursive: true });
+    writeFileSync(join(folder, "release/assets/a.deb"), "");
+    const make = ({ channel = "nightly", tags = [], releases = [], broken = "" } = {}) => {
+      for (const file of [asked, summary]) writeFileSync(file, "");
+      const { status, stdout } = run(leave, { PATH: `${folder}:${process.env.PATH}`, GH_REPO: "o/r", VERSION: version, COMMIT: ONE, CHANNEL: channel, TAGS: JSON.stringify(tags), RELEASES: typeof releases === "string" ? releases : JSON.stringify(releases), BROKEN: broken });
+      return { status, stdout, did: readFileSync(asked, "utf8"), summary: readFileSync(summary, "utf8") };
+    };
+    const created = `release create v${version} --draft --prerelease --target ${ONE} --title ALM ${version} --notes-file release/notes.md release/assets/a.deb\n`;
+    const tag = (name, sha) => ({ ref: `refs/tags/${name}`, object: { sha } });
+    const release = (tag_name, more) => ({ draft: true, target_commitish: ONE, tag_name, ...more });
+    const older = "v1.2.4-nightly.20261224.41";
+
+    for (const clean of [
+      {},
+      { tags: [tag(`v${version}`, ONE), tag(`v${version}0`, TWO)] },
+      // Another commit, one that is out, and other kinds of drafts.
+      { releases: [release(older, { target_commitish: TWO }), release(older, { draft: false }), release("v1.2.3"), release("v1.2.4-beta.1"), release(`${older}-x`), release(`x${older}`), release(older, { target_commitish: "main" })] },
+    ]) {
+      const { status, stdout, did, summary: said } = make(clean);
+      assert.deepEqual([status, stdout, did], [0, "", created]);
+      assert.match(said, /^doppler run -p alm -c prd -- node scripts\/sign-mac-release\.mjs "v1\.2\.4-nightly\.20261225\.42" --publish$/m);
+    }
+
+    for (const [there, names] of [[[older], older], [[older, "v1.2.4-nightly.20261223.40"], `${older}, v1.2.4-nightly.20261223.40`]]) {
+      const { status, stdout, did, summary: said } = make({ releases: [release("v1.2.3"), ...there.map((name) => release(name))] });
+      const notice = `::notice::A nightly draft (${names}) for this commit already exists, so no duplicate draft was created.`;
+      assert.deepEqual([status, stdout, did, said], [0, notice, "", `${notice}\n`]);
+    }
+
+    for (const [options, why] of [
+      [{ releases: [release(`v${version}`, { draft: false })] }, /^::error::v1\.2\.4-nightly\.20261225\.42 is already published\.$/],
+      [{ releases: [release(older), release(`v${version}`), release(`v${version}`, { draft: false })] }, /is already published\.$/],
+      // Whatever commit it is for.
+      [{ releases: [release(older), release(`v${version}`, { target_commitish: TWO })] }, /^::error::A draft for/],
+      [{ releases: [release(`v${version}`)] }, /^::error::A draft for v1\.2\.4-nightly\.20261225\.42 already exists\. Delete it yourself if you mean to replace it, so a locally signed draft is never overwritten\.$/],
+      [{ tags: [tag(`v${version}`, TWO)] }, /is another commit already/],
+      [{ channel: "stable" }, /makes no draft for stable/],
+      [{ broken: "yes" }, /^$/],
+      // Without an answer nobody knows whether there is one.
+      [{ releases: "broken" }, /^$/],
+      [{ releases: "null" }, /^$/],
+    ]) {
+      const { status, stdout, did } = make(options);
+      assert.notEqual(status, 0, JSON.stringify(options));
+      assert.equal(did, "", JSON.stringify(options));
+      assert.match(stdout, why);
+    }
+  });
+
+  it("makes a draft of no nightly build that is older than what Nightly has", { skip: process.platform === "win32" }, (t) => {
     const { commit, feeds, run } = repository(t);
     const guard = scriptOf("publish-nightly", "name: Check that nothing newer is out");
     const [old, built, newer] = [commit(), commit(), commit()];
@@ -269,7 +410,7 @@ esac
     assert.match(stdout, /^::error::Copies on Nightly already have/);
     // It comes before anything is published, and has every branch to look at.
     const job = jobs["publish-nightly"];
-    assert.ok(job.indexOf("Check that nothing newer is out") < job.indexOf("- name: Publish it"));
+    assert.ok(job.indexOf("Check that nothing newer is out") < job.indexOf("- name: Leave a draft"));
     assert.match(job, /fetch-depth: 0\n/);
   });
 });

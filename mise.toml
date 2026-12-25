@@ -27,7 +27,7 @@ run = [
 	# The app carries both.
 	"npm --prefix ../../web run build",
 	"node ../scripts/offline-page.mjs",
-	"node --test ../scripts/check-update.test.mjs",
+	"node --test ../scripts/check-update.test.mjs ../scripts/smoke-package.test.mjs",
 	"cargo fmt --check",
 	"cargo clippy --all-targets --locked -- -D warnings",
 	"cargo clippy --all-targets --locked --features drive -- -D warnings",
