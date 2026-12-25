@@ -70,7 +70,7 @@ export function chooseIdentity(listed, { identity, allowAny = false } = {}) {
   const all = [...listed.matchAll(/^\s*\d+\) ([0-9A-F]{40}) "(Developer ID Application: [^"]+)"/gm)].map(([, hash, name]) => ({ hash, name }));
   const known = all.filter(({ hash }, index) => all.findIndex((one) => one.hash === hash) === index);
   const asked = identity === undefined ? known : known.filter(({ hash, name }) => name === identity || hash === identity.toUpperCase());
-  const ours = allowAny ? asked : asked.filter(({ name }) => name.includes(COMPANY));
+  const ours = allowAny ? asked : asked.filter(({ name }) => name.toLowerCase().includes(COMPANY.toLowerCase()));
   if (ours.length === 1) return ours[0];
   const names = (some) => some.map(({ hash, name }) => `\n  ${hash} ${name}`).join("");
   if (ours.length > 1) throw new Error(`There is more than one certificate, so --identity has to name one by its SHA-1:${names(ours)}`);
