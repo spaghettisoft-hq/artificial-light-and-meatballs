@@ -1,12 +1,14 @@
 //! These run a real Node with a pretend worker, `tests/fake-worker.mjs`.
 
 use std::fs;
+use std::sync::Arc;
 use std::time::Duration;
 
+use alm_api::secrets::{Key, SecretBackend, Secrets};
 use tempfile::TempDir;
 use tokio::time::Instant;
 
-use super::supervisor::{Crashes, Limits, supervise};
+use super::supervisor::{Crashes, Limits, MAX_QUESTIONS, News, Running, supervise};
 use super::*;
 
 /// As `LIMITS`, for a test that has no minute to spare.
@@ -21,6 +23,7 @@ const QUICK: Limits = Limits {
 struct Fake {
     folder: TempDir,
     program: Program,
+    secrets: Arc<Secrets>,
 }
 
 impl Fake {
@@ -40,7 +43,30 @@ impl Fake {
             ],
             log: folder.path().join("worker.log"),
         };
-        Self { folder, program }
+        // Never the keychain, which is the director's own.
+        let secrets = SecretBackend::File(folder.path().join("secrets.json"));
+        let secrets = Arc::new(Secrets::new(secrets));
+        Self {
+            folder,
+            program,
+            secrets,
+        }
+    }
+
+    /// One that says `asks` to the app, word for word.
+    fn asking(behaves: &str, asks: &[String]) -> Self {
+        let mut fake = Self::new(behaves);
+        fake.program.env.push(("ASKS", asks.join("\n").into()));
+        fake
+    }
+
+    fn keep(&self, slot: &str, key: &str) {
+        let key = Key::new(key.to_owned()).unwrap();
+        self.secrets.set(slot, &key).unwrap();
+    }
+
+    async fn supervise(&self, limits: &Limits, told: watch::Receiver<Wish>) -> Ended {
+        supervise(&self.program, limits, &self.secrets, told).await
     }
 
     fn read(&self, file: &str) -> String {
@@ -53,6 +79,13 @@ impl Fake {
 
     async fn until_noted(&self, what: &str) {
         until(what, || self.notes().iter().any(|note| note == what)).await;
+    }
+
+    /// The answers that the worker got, word for word.
+    fn answers(&self) -> Vec<String> {
+        let mut notes = self.notes();
+        notes.retain(|note| note.starts_with('{'));
+        notes
     }
 
     /// Whether the child that the worker started still writes to its file.
@@ -82,7 +115,7 @@ async fn it_starts_after_hello_and_gets_the_time_to_finish() {
         stop.closed().await;
         assert!(asked.elapsed() >= Duration::from_millis(400));
     };
-    let (ended, ()) = tokio::join!(supervise(&fake.program, &QUICK, told), app);
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
     assert_eq!(ended, Ended::Told);
     assert_eq!(
         fake.notes(),
@@ -109,7 +142,7 @@ async fn it_never_starts_a_program_that_it_has_no_hold_of() {
         ..QUICK
     };
     let (_stop, told) = watch::channel(Wish::Run);
-    assert_eq!(supervise(&fake.program, &once, told).await, Ended::GaveUp);
+    assert_eq!(fake.supervise(&once, told).await, Ended::GaveUp);
     assert!(!fake.notes().contains(&"start".to_owned()));
 }
 
@@ -122,7 +155,7 @@ async fn one_that_says_nothing_is_stopped() {
         ..QUICK
     };
     let (_stop, told) = watch::channel(Wish::Run);
-    let ended = supervise(&fake.program, &once, told);
+    let ended = fake.supervise(&once, told);
     let ended = tokio::time::timeout(Duration::from_secs(5), ended).await;
     assert_eq!(ended.unwrap(), Ended::GaveUp);
 }
@@ -136,7 +169,7 @@ async fn quitting_does_not_wait_for_one_that_has_not_started() {
         stop.send_replace(Wish::Finish);
     };
     let began = Instant::now();
-    let (ended, ()) = tokio::join!(supervise(&fake.program, &QUICK, told), app);
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
     assert_eq!(ended, Ended::Told);
     assert!(began.elapsed() < QUICK.hello);
 }
@@ -150,7 +183,7 @@ async fn a_crash_takes_along_what_the_worker_started() {
         ..QUICK
     };
     let (_stop, told) = watch::channel(Wish::Run);
-    assert_eq!(supervise(&fake.program, &once, told).await, Ended::GaveUp);
+    assert_eq!(fake.supervise(&once, told).await, Ended::GaveUp);
     assert!(!fake.read("beats").is_empty(), "there was a child");
     assert!(!fake.child_lives().await);
 }
@@ -168,7 +201,7 @@ async fn one_that_never_ends_is_stopped_with_all_it_started() {
         assert!(fake.child_lives().await);
         stop.send_replace(Wish::Finish);
     };
-    let (ended, ()) = tokio::join!(supervise(&fake.program, &short, told), app);
+    let (ended, ()) = tokio::join!(fake.supervise(&short, told), app);
     assert_eq!(ended, Ended::Told);
     assert!(!fake.child_lives().await);
     let notes = fake.notes();
@@ -180,7 +213,7 @@ async fn one_that_never_ends_is_stopped_with_all_it_started() {
 async fn it_gives_up_after_five_crashes() {
     let fake = Fake::new("crash");
     let (stop, told) = watch::channel(Wish::Run);
-    let ended = supervise(&fake.program, &QUICK, told).await;
+    let ended = fake.supervise(&QUICK, told).await;
     assert_eq!(ended, Ended::GaveUp);
     let starts = fake.notes().iter().filter(|note| *note == "start").count();
     assert_eq!(starts, 5);
@@ -200,7 +233,7 @@ async fn quitting_does_not_wait_for_the_next_try() {
         stop.send_replace(Wish::Finish);
         stop.closed().await;
     };
-    let both = async { tokio::join!(supervise(&fake.program, &slow, told), app) };
+    let both = async { tokio::join!(fake.supervise(&slow, told), app) };
     let (ended, ()) = tokio::time::timeout(Duration::from_secs(10), both)
         .await
         .unwrap();
@@ -223,7 +256,7 @@ async fn once_the_app_is_leaving_no_worker_starts_after_a_crash() {
         assert!(!stop.is_closed(), "it waits to start another one");
         stop.send_replace(Wish::NoMore);
     };
-    let (ended, ()) = tokio::join!(supervise(&fake.program, &slow, told), app);
+    let (ended, ()) = tokio::join!(fake.supervise(&slow, told), app);
     assert_eq!(ended, Ended::Told);
     let starts = fake.notes().iter().filter(|note| *note == "start").count();
     assert_eq!(starts, 1);
@@ -233,7 +266,7 @@ async fn once_the_app_is_leaving_no_worker_starts_after_a_crash() {
 async fn once_the_app_is_leaving_not_even_the_first_worker_starts() {
     let fake = Fake::new("works");
     let (_stop, told) = watch::channel(Wish::NoMore);
-    let ended = supervise(&fake.program, &QUICK, told);
+    let ended = fake.supervise(&QUICK, told);
     let ended = tokio::time::timeout(Duration::from_secs(5), ended).await;
     assert_eq!(ended.unwrap(), Ended::Told);
     assert!(fake.notes().is_empty());
@@ -251,9 +284,299 @@ async fn a_worker_that_runs_goes_on_until_it_is_told_to_finish() {
         assert!(!fake.notes().contains(&"stop".to_owned()));
         stop.send_replace(Wish::Finish);
     };
-    let (ended, ()) = tokio::join!(supervise(&fake.program, &QUICK, told), app);
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
     assert_eq!(ended, Ended::Told);
     assert_eq!(fake.notes().last().unwrap(), "finished");
+}
+
+const KEY: &str = "sk-planted-in-a-test";
+
+fn question(id: &str, slot: &str) -> String {
+    serde_json::json!({ "type": "secret", "id": id, "slot": slot }).to_string()
+}
+
+fn answer(id: &str, key: Option<&str>) -> String {
+    serde_json::json!({ "type": "secret", "id": id, "value": key }).to_string()
+}
+
+/// Puts all that the app itself logs from here on into a file, from every thread and down to the last detail. A log for
+/// one thread would miss lines while other tests run.
+fn log_to(path: &Path) {
+    let all = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(Mutex::new(fs::File::create(path).unwrap()));
+    tracing::subscriber::set_global_default(all.finish()).unwrap();
+}
+
+#[tokio::test]
+async fn it_gets_the_keys_it_asks_for_and_no_log_has_them() {
+    let asks = [
+        question("1", "openai"),
+        question("2", "xai"),
+        question("3", "nobody"),
+        // None of these can be answered, and the next one still is.
+        r#"{"type":"secret","slot":"openai"}"#.to_owned(),
+        r#"{"type":"secret","id":4,"slot":"openai"}"#.to_owned(),
+        r#"{"type":"secret","id":"5"}"#.to_owned(),
+        r#"{"type":"secret","id":"6","slot":"openai""#.to_owned(),
+        r#"{"type":"secrets","id":"7","slot":"openai"}"#.to_owned(),
+        question("8", "openai"),
+    ];
+    let fake = Fake::asking("asks", &asks);
+    fake.keep("openai", KEY);
+    log_to(&fake.folder.path().join("app.log"));
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted(&answer("8", Some(KEY))).await;
+        stop.send_replace(Wish::Finish);
+    };
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
+    assert_eq!(ended, Ended::Told);
+    assert_eq!(
+        fake.answers(),
+        [
+            answer("1", Some(KEY)),
+            answer("2", None),
+            answer("3", None),
+            answer("8", Some(KEY)),
+        ]
+    );
+    assert_eq!(fake.notes().last().unwrap(), "finished");
+    until("the log", || !fake.read("worker.log").is_empty()).await;
+    let logs = [fake.read("worker.log"), fake.read("app.log")];
+    assert!(logs[1].contains("can't be answered"), "it has the app's");
+    for log in logs {
+        assert!(!log.contains(KEY), "{log}");
+    }
+}
+
+#[tokio::test]
+async fn it_gets_no_key_before_it_has_started() {
+    let fake = Fake::asking("asks too early", &[question("1", "openai")]);
+    fake.keep("openai", KEY);
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted("start").await;
+        // It would have come by the time that the worker has finished.
+        stop.send_replace(Wish::Finish);
+    };
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
+    assert_eq!(ended, Ended::Told);
+    assert_eq!(fake.notes().last().unwrap(), "finished");
+    assert!(fake.answers().is_empty(), "{:?}", fake.answers());
+}
+
+/// The worker's own question comes after its `start`. The one before it is heard while the `start` still waits to be
+/// written, which no worker can bring about each time.
+#[tokio::test]
+async fn it_gets_no_key_while_its_start_is_on_the_way() {
+    let fake = Fake::asking("asks", &[question("late", "openai")]);
+    fake.keep("openai", KEY);
+    let (_stop, mut told) = watch::channel(Wish::Run);
+    let mut running = Running::start(&fake.program, &QUICK, Arc::clone(&fake.secrets)).unwrap();
+    let first = loop {
+        let news = tokio::time::timeout(Duration::from_secs(5), running.next(&mut told)).await;
+        let line = match news.unwrap() {
+            News::Said(line) => line,
+            News::Found(found) => break found.unwrap(),
+            News::Told => panic!("nobody told it"),
+            News::Over(why) => panic!("{why}"),
+        };
+        running.hear(&line).unwrap();
+        if String::from_utf8_lossy(&line).contains("hello") {
+            let early = question("early", "openai");
+            running.hear(early.as_bytes()).unwrap();
+            assert!(running.deadline.is_some(), "it has yet to take its start");
+        }
+    };
+    assert_eq!(first.expose(), answer("late", Some(KEY)));
+    assert!(
+        running.deadline.is_none(),
+        "it may work as long as it likes"
+    );
+}
+
+/// So many answers of 2 KB are more than a pipe takes at once, and what is left is less than the app keeps for it.
+const MANY: usize = 38;
+
+/// The worker ends at the first line that is not whole, and then it has not finished.
+#[tokio::test]
+async fn a_stop_among_many_answers_cuts_none_of_them() {
+    let ids: Vec<_> = (0..MANY).map(|id| id.to_string()).collect();
+    let asks: Vec<_> = ids.iter().map(|id| question(id, "openai")).collect();
+    let fake = Fake::asking("asks", &asks);
+    let long = KEY.repeat(100);
+    fake.keep("openai", &long);
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted(&answer("3", Some(&long))).await;
+        stop.send_replace(Wish::Finish);
+    };
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
+    assert_eq!(ended, Ended::Told);
+    let notes = fake.notes();
+    assert!(notes.contains(&"stop".to_owned()));
+    assert_eq!(notes.last().unwrap(), "finished");
+    let answers = fake.answers();
+    let expected: Vec<_> = ids.iter().map(|id| answer(id, Some(&long))).collect();
+    assert_eq!(answers, expected[..answers.len()]);
+}
+
+/// Its input fills up, so not even the `stop` gets through.
+#[tokio::test]
+async fn one_that_asks_and_never_listens_holds_up_nothing() {
+    let asks: Vec<_> = (0..MANY)
+        .map(|id| question(&id.to_string(), "openai"))
+        .collect();
+    let fake = Fake::asking("asks and never listens", &asks);
+    fake.keep("openai", &KEY.repeat(100));
+    let short = Limits {
+        drain: Duration::from_millis(300),
+        ..QUICK
+    };
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted("start").await;
+        // Long enough for the input to fill up.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        stop.send_replace(Wish::Finish);
+        let asked = Instant::now();
+        stop.closed().await;
+        assert!(asked.elapsed() >= short.drain, "it had its time");
+    };
+    let both = async { tokio::join!(fake.supervise(&short, told), app) };
+    let (ended, ()) = tokio::time::timeout(Duration::from_secs(10), both)
+        .await
+        .unwrap();
+    assert_eq!(ended, Ended::Told);
+    assert_eq!(fake.notes(), ["arguments --supervised", "hello", "start"]);
+}
+
+#[tokio::test]
+async fn one_that_never_listens_and_goes_on_asking_is_stopped() {
+    let asks: Vec<_> = (0..MAX_QUESTIONS)
+        .map(|id| question(&id.to_string(), "openai"))
+        .collect();
+    let fake = Fake::asking("asks and never listens", &asks);
+    // 256 KB in all: twice what the pipe and the app keep together.
+    fake.keep("openai", &KEY.repeat(200));
+    let once = Limits {
+        crashes: 1,
+        ..QUICK
+    };
+    let (_stop, told) = watch::channel(Wish::Run);
+    let ended = fake.supervise(&once, told);
+    let ended = tokio::time::timeout(Duration::from_secs(5), ended).await;
+    assert_eq!(ended.unwrap(), Ended::GaveUp);
+}
+
+/// Unlocks it when dropped, also when a test fails, because the thread that waits would keep the test from ending.
+#[cfg(unix)]
+struct Locked(PathBuf);
+
+/// Reading a pipe waits for somebody to write, as a locked keychain waits for the director.
+#[cfg(unix)]
+fn lock(fake: &Fake) -> Locked {
+    let path = fake.folder.path().join("secrets.json");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    Locked(path)
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    /// Writing waits for a reader, and there may be none. So it has a thread that nobody has to wait for.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the thread that sleeps is its own, and nothing async runs on it"
+    )]
+    fn drop(&mut self) {
+        let path = std::mem::take(&mut self.0);
+        let keys = serde_json::json!({ "keys": { "openai": KEY } }).to_string();
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // The keys are read twice for one answer: once to see where they are, and once to take one.
+            for _ in 0..2 {
+                drop(fs::write(&path, &keys));
+                // Until the reader has seen the end.
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _gone = done.send(());
+        });
+        let _late = is_done.recv_timeout(Duration::from_secs(2));
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn quitting_does_not_wait_for_a_locked_keychain() {
+    let fake = Fake::asking("asks", &[question("1", "openai")]);
+    let _locked = lock(&fake);
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted("start").await;
+        // By then the app has the question.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        stop.send_replace(Wish::Finish);
+    };
+    let both = async { tokio::join!(fake.supervise(&QUICK, told), app) };
+    let ended = tokio::time::timeout(Duration::from_secs(5), both).await;
+    assert_eq!(ended.unwrap().0, Ended::Told);
+    assert_eq!(fake.notes().last().unwrap(), "finished");
+    assert!(fake.answers().is_empty());
+}
+
+/// One question is being looked up, and the others wait for it.
+#[cfg(unix)]
+#[tokio::test]
+async fn one_that_asks_for_too_many_keys_at_once_is_stopped() {
+    let once = Limits {
+        crashes: 1,
+        ..QUICK
+    };
+    for (count, is_too_many) in [(MAX_QUESTIONS + 1, false), (MAX_QUESTIONS + 2, true)] {
+        let asks: Vec<_> = (0..count)
+            .map(|id| question(&id.to_string(), "openai"))
+            .collect();
+        let fake = Fake::asking("asks", &asks);
+        let _locked = lock(&fake);
+        let (stop, told) = watch::channel(Wish::Run);
+        let app = async {
+            fake.until_noted("start").await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            stop.send_replace(Wish::Finish);
+        };
+        let both = async { tokio::join!(fake.supervise(&once, told), app) };
+        let ended = tokio::time::timeout(Duration::from_secs(5), both).await;
+        let expected = if is_too_many {
+            Ended::GaveUp
+        } else {
+            Ended::Told
+        };
+        assert_eq!(ended.unwrap().0, expected, "{count}");
+        assert!(fake.answers().is_empty());
+    }
+}
+
+/// The job that is being paid for may need it to finish.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_key_that_takes_long_still_comes_after_the_stop() {
+    let fake = Fake::asking("asks and waits", &[question("1", "openai")]);
+    let locked = lock(&fake);
+    let (stop, told) = watch::channel(Wish::Run);
+    let app = async {
+        fake.until_noted("start").await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        stop.send_replace(Wish::Finish);
+        fake.until_noted("stop").await;
+        drop(locked);
+    };
+    let (ended, ()) = tokio::join!(fake.supervise(&QUICK, told), app);
+    assert_eq!(ended, Ended::Told);
+    let key = answer("1", Some(KEY));
+    let notes = fake.notes();
+    assert_eq!(notes[3..], ["stop", &key, "finished"]);
 }
 
 #[test]
@@ -408,6 +731,8 @@ async fn a_package_runs_until_it_is_told_to_stop() {
         std::io::stdin().read_line(&mut String::new()).unwrap();
         stop.send_replace(Wish::Finish);
     });
-    let ended = supervise(&program, &once, told).await;
+    let secrets = SecretBackend::file(&films.join("data"));
+    let secrets = Arc::new(Secrets::new(secrets));
+    let ended = supervise(&program, &once, &secrets, told).await;
     fs::write(films.join("ended"), format!("{ended:?}")).unwrap();
 }
