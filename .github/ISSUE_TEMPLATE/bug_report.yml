@@ -43,7 +43,6 @@ body:
       label: Your system
       options:
         - macOS, Apple silicon
-        - macOS, Intel
         - Linux
         - Windows
     validations:
