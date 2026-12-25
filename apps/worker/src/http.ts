@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
 import { errorResponse } from "../../web/src/protocol/index.ts";
+import type { FindSession } from "./session.ts";
 
 /** The API said no. `message` is a plain sentence it wrote for people. */
 export class Refused extends Error {
@@ -16,7 +17,7 @@ export class Refused extends Error {
   }
 }
 
-/** The API can't be reached, or is starting. */
+/** The API can't be reached, is starting, or has started again and doesn't know this worker yet. */
 export class Away extends Error {
   override name = "Away";
 }
@@ -50,20 +51,20 @@ export function backoff(attempt: number, random = Math.random()): number {
 
 /** Every call to the API can be sent twice safely, so every call may be tried again. */
 export class Http {
-  readonly origin: string;
+  private readonly session: FindSession;
   private readonly name: string;
   /** The job these calls are made for, when it may do more than an agent. */
   private readonly lease: string | undefined;
 
-  constructor(origin: string, name: string, lease?: string) {
-    this.origin = origin;
+  constructor(session: FindSession, name: string, lease?: string) {
+    this.session = session;
     this.name = name;
     this.lease = lease;
   }
 
   /** The same API, with changes signed by somebody else, such as the writers. */
   signedBy(name: string, lease?: string): Http {
-    return new Http(this.origin, name, lease);
+    return new Http(this.session, name, lease);
   }
 
   async json<S extends z.ZodMiniType>(schema: S, path: string, call: Call = {}): Promise<z.infer<S>> {
@@ -96,6 +97,20 @@ export class Http {
     }
   }
 
+  /**
+   * One try at one request, with whatever answer it gets. `Away` means that ALM did nothing with it: there
+   * is no session, or ALM didn't take it. That says nothing about a job, so nobody may stop one over it.
+   */
+  async fetch(path: string, headers: Record<string, string>, init: Omit<RequestInit, "headers">): Promise<Response> {
+    const { origin, agent } = await this.session().catch((cause: unknown) => {
+      throw new Away("ALM isn't running.", { cause });
+    });
+    const response = await fetch(origin + path, { ...init, headers: { ...(agent && { authorization: `Bearer ${agent}` }), ...headers } });
+    if (response.status !== 401) return response;
+    await response.body?.cancel();
+    throw new Away("ALM has started again, and this worker isn't let in yet.");
+  }
+
   private async once<T>(
     path: string,
     { method = "GET", json, body, headers, signal, timeoutMs = 60_000 }: Call,
@@ -104,22 +119,22 @@ export class Http {
     const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
     try {
-      response = await fetch(this.origin + path, {
+      const all = {
+        "x-alm": "1",
+        "x-alm-agent": this.name,
+        ...(this.lease && { "x-alm-lease": this.lease }),
+        ...(json !== undefined && { "content-type": "application/json" }),
+        ...headers,
+      };
+      response = await this.fetch(path, all, {
         method,
-        headers: {
-          "x-alm": "1",
-          "x-alm-agent": this.name,
-          ...(this.lease && { "x-alm-lease": this.lease }),
-          ...(json !== undefined && { "content-type": "application/json" }),
-          ...headers,
-        },
         ...(json !== undefined ? { body: JSON.stringify(json) } : body && { body }),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (response.ok) return await take(response);
     } catch (error) {
       // It all arrived and isn't JSON, so asking again won't help.
-      if (error instanceof SyntaxError) throw error;
+      if (error instanceof SyntaxError || error instanceof Away) throw error;
       throw new Away("ALM can't be reached.", { cause: error });
     }
     const said: unknown = await response.json().catch(() => undefined);

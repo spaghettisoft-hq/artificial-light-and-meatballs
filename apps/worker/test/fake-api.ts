@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { newId } from "../../web/src/protocol/index.ts";
+import type { FindSession } from "../src/session.ts";
 
 type Report = { id: string; status: string; step?: string; result?: unknown; error?: string; progress?: { fraction: number } };
+
+/** The dev stack signs what goes through its own address, so a test there needs no secret. */
+export const signedFor = (origin: string): FindSession => async () => ({ origin });
 
 /** Just enough of the claim and report endpoints to misbehave on purpose. The rest is tested on the real API. */
 export async function fakeApi() {
@@ -16,6 +24,10 @@ export async function fakeApi() {
   /** `cutNext` answers that many changes with headers and half a body. `reuse` says their ids are taken. */
   const uploads: object[] = [];
   const state: { onChange?: () => void; refuseEndings?: boolean; failNext: number; cutNext: number; reuse: boolean; entities: object[] } = { failNext: 0, cutNext: 0, reuse: false, entities: [] };
+  const folder = mkdtempSync(join(tmpdir(), "alm-fake-api-"));
+  const sessionFile = join(folder, "session.json");
+  let secret = randomUUID();
+  let turnedAway = 0;
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -23,6 +35,10 @@ export async function fakeApi() {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(body === undefined ? undefined : JSON.stringify(body));
     };
+    if (request.headers.authorization !== `Bearer ${secret}`) {
+      turnedAway++;
+      return send(401, { error: { code: "unauthorized", message: "ALM has started again." } });
+    }
     if (state.failNext > 0) {
       state.failNext--;
       return send(503, {});
@@ -63,8 +79,15 @@ export async function fakeApi() {
     send(200, {});
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const tellSession = (): void => writeFileSync(sessionFile, JSON.stringify({ origin, pid: process.pid, agent: secret }));
+  tellSession();
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    sessionFile,
+    /** From now on it takes another secret, as after a start. `tellSession` writes that one down. */
+    changeSecret: () => void (secret = randomUUID()),
+    tellSession,
+    turnedAway: () => turnedAway,
     reports, claims, cancelled, changes, uploads, state,
     add(type: string, input: object = {}, id = newId()): string {
       queue.push({ id, type, input });
@@ -73,6 +96,7 @@ export async function fakeApi() {
     close() {
       server.closeAllConnections();
       server.close();
+      rmSync(folder, { recursive: true, force: true });
     },
   };
 }

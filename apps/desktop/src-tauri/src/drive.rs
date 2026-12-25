@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::studio::Studio;
 use crate::{menu, os, window};
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +49,8 @@ enum Ask {
     Frame(f64, f64, f64, f64),
     Full(bool),
     Shot(String),
+    /// A link that lets the test in as the director, at this path.
+    Ticket(String),
     State,
 }
 
@@ -185,6 +188,7 @@ fn act(app: &AppHandle, ask: Ask, mtm: MainThreadMarker) -> Option<Value> {
         }
         Ask::Full(on) => window::main(app)?.set_fullscreen(on).ok()?,
         Ask::Shot(path) => return Some(json!(shoot(&window, &path)?)),
+        Ask::Ticket(path) => return Some(json!(app.state::<Studio>().ticket(&path)?)),
         Ask::State => return state(app, &window, mtm),
     }
     Some(json!(true))
@@ -221,7 +225,8 @@ fn state(app: &AppHandle, window: &NSWindow, mtm: MainThreadMarker) -> Option<Va
     })
     .collect();
     Some(json!({
-        "url": shell.url().ok()?.as_str(),
+        // There is none before the first page.
+        "url": shell.url().ok().map(String::from),
         "title": window.title().to_string(),
         "version": app.package_info().version.to_string(),
         "full": shell.is_fullscreen().ok()?,

@@ -1,6 +1,8 @@
 //! Whether a database file is whole: what SQLite can say about it, and what ALM knows beyond that.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, SqliteConnection};
@@ -48,22 +50,57 @@ pub(crate) enum Depth {
     Full,
 }
 
+/// Ends work that takes long when the server stops.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Halt(Arc<AtomicBool>);
+
+/// How many of SQLite's own steps pass between two looks. That is far less than a millisecond.
+const STEPS: i32 = 1000;
+
+impl Halt {
+    pub(crate) fn call(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_called(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// From now on whatever this connection does ends with an error once it is called.
+    pub(crate) async fn reach(&self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+        let halt = self.clone();
+        let mut db = db.lock_handle().await?;
+        db.set_progress_handler(STEPS, move || !halt.is_called());
+        Ok(())
+    }
+}
+
 /// Reads through a database file without changing it. An error that says nothing about the file, such as a
 /// missing right, is an error here.
 pub(crate) async fn check(file: &Path, depth: Depth) -> Result<Found, sqlx::Error> {
-    match look(file, depth).await {
+    check_unless(file, depth, &Halt::default()).await
+}
+
+/// The same, until it is called off.
+pub(crate) async fn check_unless(
+    file: &Path,
+    depth: Depth,
+    halt: &Halt,
+) -> Result<Found, sqlx::Error> {
+    match look(file, depth, halt).await {
         Err(error) if is_damage(&error) => Ok(Found::Damaged(error.to_string())),
         other => other,
     }
 }
 
-async fn look(file: &Path, depth: Depth) -> Result<Found, sqlx::Error> {
+async fn look(file: &Path, depth: Depth, halt: &Halt) -> Result<Found, sqlx::Error> {
     // Closing a connection that may write would put the `-wal` file into a database that may be damaged.
     let options = SqliteConnectOptions::new()
         .filename(file)
         .read_only(true)
         .busy_timeout(PATIENCE);
     let mut db = options.connect().await?;
+    halt.reach(&mut db).await?;
     let found = look_in(&mut db, depth).await;
     db.close().await?;
     found

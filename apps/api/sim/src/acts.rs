@@ -7,7 +7,7 @@ use tear_host::Failure;
 use uuid::Uuid;
 
 use crate::disk::Harm;
-use crate::lab::{Bill, Held, LEASE, Lab, Quote, Stage, Typed, broken, bugs, hold, odd};
+use crate::lab::{Bill, Broken, Held, LEASE, Lab, Quote, Stage, Typed, broken, bugs, hold, odd};
 use crate::look::uuid;
 
 const SOON: u64 = 20;
@@ -160,9 +160,18 @@ impl Lab {
         json!({ "epoch": self.look.epoch, "seq": self.look.seq })
     }
 
-    /// Asks the server for something that it has to do.
+    /// The director asks the server for something that it has to do.
     fn must(&self, path: &str, body: &Value) -> Result<Value, Failure> {
-        let (status, answer) = self.post(path, body).map_err(odd)?;
+        Self::done(path, self.post(path, body))
+    }
+
+    /// The same from an agent or a worker.
+    fn must_as(&self, agent: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+        Self::done(path, self.post_as(agent, path, body))
+    }
+
+    fn done(path: &str, sent: Result<(StatusCode, Value), Broken>) -> Result<Value, Failure> {
+        let (status, answer) = sent.map_err(odd)?;
         hold(status.is_success(), "the-simulation-works", || {
             format!("{path}: {status} {answer}")
         })?;
@@ -247,13 +256,13 @@ impl Lab {
         let asks = json!({ "worker": "pricer", "types": ["quote"] });
         loop {
             // One that a crash left behind may come first.
-            let claimed = self.must("/api/worker/claim", &asks)?;
+            let claimed = self.must_as("pricer", "/api/worker/claim", &asks)?;
             let job = claimed["job"]["id"].clone();
             let result = json!({ "centicredits": [price] });
             let done =
                 json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
             let path = format!("/api/worker/jobs/{}", job.as_str().unwrap_or_default());
-            self.must(&path, &done)?;
+            self.must_as("pricer", &path, &done)?;
             if job == json!(id) {
                 break;
             }
@@ -405,8 +414,9 @@ impl Lab {
     }
 
     fn claim(&mut self, who: usize) -> Result<Value, Failure> {
-        let body = json!({ "worker": format!("w{who}"), "types": ["render", "generate"] });
-        let claimed = self.must("/api/worker/claim", &body)?;
+        let worker = format!("w{who}");
+        let body = json!({ "worker": worker, "types": ["render", "generate"] });
+        let claimed = self.must_as(&worker, "/api/worker/claim", &body)?;
         if claimed.is_null() {
             return Ok(json!("nothing to do"));
         }

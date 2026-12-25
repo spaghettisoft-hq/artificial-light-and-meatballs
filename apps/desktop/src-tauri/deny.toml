@@ -25,6 +25,8 @@ ignore = true
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# `alm-api` is in this repository.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

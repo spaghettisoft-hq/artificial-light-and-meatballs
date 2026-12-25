@@ -10,7 +10,7 @@ import { askWords } from "../src/agents/ask.ts";
 import { Http } from "../src/http.ts";
 import { reportStandings } from "../src/standing-report.ts";
 import { fakeAgents } from "./fake-agents.ts";
-import { until } from "./fake-api.ts";
+import { signedFor, until } from "./fake-api.ts";
 
 type Status = { models: { vendor: string; model: string; state: string; says: string; until: string | null }[]; chatgpt: { windows: { usedPercent: number; minutes: number | null }[]; drawUntil: number } | null };
 
@@ -28,7 +28,7 @@ after(async () => {
   server.close();
   await rm(folder, { recursive: true, force: true });
 });
-const http = new Http(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "worker");
+const http = new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "worker");
 const states = (): string => (heard.at(-1)?.body.models ?? []).map(({ vendor, state }) => `${vendor} ${state}`).join(", ");
 const WEEK = { rateLimits: { primary: { usedPercent: 42, resetsAt: 1_798_322_338, windowDurationMins: 10_080 }, secondary: null } };
 

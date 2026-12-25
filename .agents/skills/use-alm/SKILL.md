@@ -7,6 +7,17 @@ description: Make things in ALM, the director's film studio, through its MCP too
 
 ALM holds the director's films. Your edits show up in their app at once under your name. They can undo each one with one key, and so can you.
 
+## Get in
+
+If you have ALM's tools already, skip this.
+
+ALM has to be running. It then keeps `session.json` in its data folder: `~/Library/Application Support/spaghettisoft/alm/data/` on a Mac, `%LOCALAPPDATA%\spaghettisoft\alm\data\` on Windows and `~/.local/share/spaghettisoft/alm/data/` on Linux. `ALM_SESSION_FILE` names another one.
+
+- The tools are at `<origin>/mcp`, over streamable HTTP. Send `Authorization: Bearer <agent>` with every request, and your name in `X-ALM-Agent`. `origin` and `agent` are in the file.
+- Both are new each time ALM starts. After a 401 or a lost connection, read the file again.
+- `agent` is a secret. Read it from the file when you need it. Don't print it, or put it in a link, a command line, a log or a file of your own.
+- It makes you an agent, whatever else you send. What only the director does stays theirs, so ask them.
+
 ## Start
 
 1. Take the project id from the link. It is the UUID after `/p/`. Without a link, use `list_projects` or `find`.

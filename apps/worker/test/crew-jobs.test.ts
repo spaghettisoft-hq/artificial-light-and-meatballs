@@ -34,18 +34,18 @@ import { Snapshot } from "../src/snapshot.ts";
 import { Writes } from "../src/writes.ts";
 import { twoSentences } from "../src/crew/words.ts";
 import { startWorker } from "../src/start.ts";
-import { until } from "./fake-api.ts";
+import { signedFor, until } from "./fake-api.ts";
 import { fakeAgents } from "./fake-agents.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "alm-crew-"));
 const agents = await fakeAgents(folder);
 const script = fileURLToPath(new URL("../../../scripts/dev-stack.mjs", import.meta.url));
 const stack = spawn(process.execPath, [script, "--json", "--web", "none", "--no-seed"], { stdio: ["ignore", "pipe", "inherit"] });
-const { api } = await new Promise<{ api: string }>((resolve, reject) => {
+const { api, sessionFile } = await new Promise<{ api: string; sessionFile: string }>((resolve, reject) => {
   stack.stdout.once("data", (line: Buffer) => resolve(JSON.parse(line.toString())));
   stack.once("exit", () => reject(new Error("The dev stack didn't start.")));
 });
-const worker = await startWorker(readConfig({ ALM_API: api, ALM_WORK_DIR: join(folder, "work"), ALM_WORKER_NAME: "test-worker" }), [pitch, write, crew, notes, panel, draw, derive, place]);
+const worker = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: join(folder, "work"), ALM_WORKER_NAME: "test-worker" }), [pitch, write, crew, notes, panel, draw, derive, place]);
 after(async () => {
   await worker.stop();
   const gone = new Promise((resolve) => stack.once("exit", resolve));
@@ -54,7 +54,7 @@ after(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-const http = new Http(api, "tester");
+const http = new Http(signedFor(api), "tester");
 /** Without an agent's name on it, a change is the director's. */
 async function owner(path: string, json: object, method = "POST"): Promise<void> {
   const response = await fetch(api + path, { method, headers: { "content-type": "application/json", "x-alm": "1" }, body: JSON.stringify(json) });
@@ -1518,7 +1518,7 @@ it("draws somebody or a scene from a picture he put with what he said, and takes
   const look = { description: "A tall man.", wardrobe: "A gray coat." };
   const who = await make(projectId, "character", { name: "Gus", ...look, notes: [], mannerisms: "", referenceAssetIds: [], likeness: "fictional", stage: "mockup", role: "main", mockups: [{ assetId: lit.id, ...look }] });
   const mockups = async () => (await get(projectId, "character", who.id)).data.mockups ?? [];
-  const drawer = await startWorker(readConfig({ ALM_API: api, ALM_WORK_DIR: join(folder, "drawer"), ALM_WORKER_NAME: "test-drawer" }), [mockup, develop]);
+  const drawer = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: join(folder, "drawer"), ALM_WORKER_NAME: "test-drawer" }), [mockup, develop]);
   t.after(() => drawer.stop());
   const seen = { description: "A round man with a red beard.", wardrobe: "A gray coat." };
   await agents.play([...["This one is the portrait", "This one is a caricature", "the boldest caricature"].map(draws), { tool: "codex", left: ROOM, when: "A tall man.", say: { ...seen, typical: ["the beard, red and wide"] } }]);

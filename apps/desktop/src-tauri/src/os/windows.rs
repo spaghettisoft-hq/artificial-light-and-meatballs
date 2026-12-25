@@ -1,7 +1,6 @@
 //! Windows. The page is in `WebView2`, which is Edge.
 
 use std::path::Path;
-use std::process::Command;
 
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use tauri::webview::WebviewWindowBuilder;
@@ -62,6 +61,13 @@ pub(crate) fn ask(
 /// the question's, which does nothing.
 fn buttons(question: &Question) -> MessageButtons {
     match question.buttons.as_slice() {
+        // Closing it answers with the last one, so these keep their order. The first of three has to be
+        // harmless.
+        [act, other, leave] => MessageButtons::YesNoCancelCustom(
+            (*act).to_owned(),
+            (*other).to_owned(),
+            (*leave).to_owned(),
+        ),
         [act, .., leave] if question.return_answers => {
             MessageButtons::OkCancelCustom((*act).to_owned(), (*leave).to_owned())
         }
@@ -99,11 +105,6 @@ pub(crate) fn reveal(file: &Path) {
     }));
 }
 
-/// The installer ends the app and opens the new one, so there is nothing to do here.
-pub(crate) const fn reopen(_app: &AppHandle) -> Option<Command> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +138,17 @@ mod tests {
             assert_eq!(answer("Later"), 1);
             assert_eq!(number(&question, &MessageDialogResult::Cancel), 1, "closed");
         }
+        let three = Question {
+            buttons: vec!["Try again", "Open without", "Not now"],
+            ..question(true)
+        };
+        assert!(matches!(
+            buttons(&three),
+            MessageButtons::YesNoCancelCustom(..)
+        ));
+        let answer = MessageDialogResult::Custom("Open without".to_owned());
+        assert_eq!(number(&three, &answer), 1);
+        assert_eq!(number(&three, &MessageDialogResult::Cancel), 2, "closed");
         let note = Question::note("", "");
         assert_eq!(number(&note, &MessageDialogResult::Cancel), 0);
     }

@@ -1,11 +1,14 @@
 // The whole thing: the real server with a damaged database, and the page of somebody who was writing.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { on } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "../src/test/browser";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
@@ -27,7 +30,8 @@ class Machine {
   readonly data = join(this.folder, "data");
   private server: ChildProcess | undefined;
 
-  constructor(private readonly port: number) {}
+  /** `director` shares its cookies with their page. */
+  constructor(private readonly port: number, private readonly director: APIRequestContext) {}
 
   get url(): string {
     return `http://127.0.0.1:${this.port}`;
@@ -36,10 +40,22 @@ class Machine {
   async start(): Promise<void> {
     const before = this.backups.length;
     const env = { ...process.env, ALM_BIND: `127.0.0.1:${this.port}`, ALM_DATA_DIR: this.data, ALM_MEDIA_DIR: join(this.folder, "media"), ALM_WEB_DIR: web };
-    this.server = spawn(binary, [], { env, stdio: "ignore" });
-    await expect.poll(() => fetch(`${this.url}/api/health`).then(({ ok }) => ok, () => false)).toBe(true);
+    this.server = spawn(binary, [], { env, stdio: ["ignore", "pipe", "ignore"] });
+    // Each start has a secret of its own, so the director comes in through its door again.
+    const door = await this.says(/http:\S+\/enter\?\S+/);
+    expect((await this.director.get(door, { maxRedirects: 0 })).status()).toBe(303);
     // It makes one right after each start.
     await expect.poll(() => this.backups.length).toBeGreaterThan(before);
+  }
+
+  private async says(what: RegExp): Promise<string> {
+    const { stdout } = this.server ?? {};
+    if (!stdout) throw new Error("The server isn't there.");
+    for await (const [line] of on(createInterface({ input: stdout }), "line", { signal: AbortSignal.timeout(20_000) })) {
+      const [found] = what.exec(String(line)) ?? [];
+      if (found) return found;
+    }
+    throw new Error("The server said nothing.");
   }
 
   get backups(): string[] {
@@ -56,16 +72,16 @@ class Machine {
   }
 
   async call(path: string, body?: unknown): Promise<Record<string, unknown>> {
-    const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-ALM": "1" }, body: JSON.stringify(body) };
-    const response = await fetch(this.url + path, init);
-    if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
+    const init = body === undefined ? {} : { method: "POST", headers: { "X-ALM": "1" }, data: body };
+    const response = await this.director.fetch(this.url + path, init);
+    if (!response.ok()) throw new Error(`${path}: ${response.status()} ${await response.text()}`);
     return (await response.json()) as Record<string, unknown>;
   }
 }
 
 let machine: Machine;
-test.beforeEach(async () => {
-  machine = new Machine(await freePort());
+test.beforeEach(async ({ context }) => {
+  machine = new Machine(await freePort(), context.request);
 });
 test.afterEach(async () => {
   await machine.kill();

@@ -405,10 +405,11 @@ jobs:
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
 
-      - name: Install the web app, which the Mac app's offline page is made from
+      # The Mac app has the built web app in it. Without `apps/web/dist` not even its lints compile, so a pull
+      # request builds it here too.
+      - name: Install the web app
         run: npm --prefix apps/web ci --no-audit --no-fund
       - name: Install the worker's packages, which the web app's type check reads too
-        if: env.PORTABLE == 'true'
         run: npm --prefix apps/worker ci --no-audit --no-fund
       - name: Check the web app's types
         if: env.PORTABLE == 'true'
@@ -417,7 +418,6 @@ jobs:
         if: env.PORTABLE == 'true'
         run: npm --prefix apps/web test -- --maxWorkers=2
       - name: Build the web app
-        if: env.PORTABLE == 'true'
         run: npm --prefix apps/web run build
 
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7

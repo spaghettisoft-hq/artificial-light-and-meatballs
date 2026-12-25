@@ -8,18 +8,26 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["import"]
+# `alm-api import-storyboard`. The desktop app leaves it out, and the HTTP client with it.
+import = ["dep:reqwest"]
+
 [dependencies]
 axum.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 alm-core.workspace = true
 alm-protocol.workspace = true
-reqwest.workspace = true
+getrandom.workspace = true
+libsqlite3-sys.workspace = true
+reqwest = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
@@ -29,16 +37,12 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 
-# The importer runs on a Mac against the live HTTPS address. The Linux server never makes a TLS
-# call, so it carries no TLS code.
-[target.'cfg(target_os = "macos")'.dependencies]
-reqwest = { workspace = true, features = ["native-tls"] }
-
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
 
 [dev-dependencies]
+reqwest.workspace = true
 rmcp.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }

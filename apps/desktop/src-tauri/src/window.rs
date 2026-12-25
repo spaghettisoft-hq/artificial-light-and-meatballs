@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, Window, W
 use crate::downloads;
 use crate::memory::{self, Frame, Memory};
 use crate::os;
-use crate::place::{Goes, Site};
+use crate::place::{self, Goes, Site};
 use crate::quit;
 use crate::studio::{self, Studio};
 use crate::updates;
@@ -57,7 +57,7 @@ pub(crate) fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .on_new_window(opens_window(app.clone()))
         .on_permission_request(|webview, kind| {
             let app = webview.app_handle();
-            may_use(app.state::<Studio>().site(), webview.url().ok().as_ref(), kind)
+            may_use(app.state::<Studio>().site().as_ref(), webview.url().ok().as_ref(), kind)
         })
         .on_download(downloads::handle)
         .on_page_load(|window, load| {
@@ -101,7 +101,7 @@ fn user_agent(app: &AppHandle) -> String {
 }
 
 fn navigates(app: AppHandle) -> impl Fn(&Url) -> bool {
-    move |url| match app.state::<Studio>().site().decide(url) {
+    move |url| match place::decide(app.state::<Studio>().site().as_ref(), url) {
         Goes::Here => true,
         Goes::Browser => {
             os::open(url.as_str());
@@ -113,8 +113,9 @@ fn navigates(app: AppHandle) -> impl Fn(&Url) -> bool {
 
 /// ALM's own page may listen, so that the director can tell it an idea. Nothing may look. macOS asks him
 /// too, the first time.
-fn may_use(site: &Site, page: Option<&Url>, kind: PermissionKind) -> PermissionResponse {
-    if matches!(kind, PermissionKind::Microphone) && page.is_some_and(|page| site.owns(page)) {
+fn may_use(site: Option<&Site>, page: Option<&Url>, kind: PermissionKind) -> PermissionResponse {
+    let ours = site.zip(page).is_some_and(|(site, page)| site.owns(page));
+    if matches!(kind, PermissionKind::Microphone) && ours {
         PermissionResponse::Allow
     } else {
         PermissionResponse::Deny
@@ -127,14 +128,17 @@ fn opens_window(
     app: AppHandle,
 ) -> impl Fn(Url, NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
     move |url, features| {
-        let site = app.state::<Studio>().site().clone();
-        if site.owns(&url) && url.path().starts_with("/show/") {
+        let site = app.state::<Studio>().site();
+        let ours = site.as_ref().is_some_and(|site| site.owns(&url));
+        if ours && url.path().starts_with("/show/") {
             return match audience(&app, features) {
                 Ok(window) => NewWindowResponse::Create { window },
                 Err(_) => NewWindowResponse::Deny,
             };
         }
-        if site.owns(&url) || site.decide(&url) == Goes::Browser {
+        if ours {
+            studio::open_path_in_browser(&app, &place::path_of(&url));
+        } else if place::decide(site.as_ref(), &url) == Goes::Browser {
             os::open(url.as_str());
         }
         NewWindowResponse::Deny
@@ -357,13 +361,15 @@ mod tests {
 
     #[test]
     fn only_the_studios_own_page_may_listen_and_nothing_may_look() {
-        let site = Site::pinned().unwrap();
-        let home = site.home();
+        let site = Site::new("http://127.0.0.1:4300").unwrap();
+        let home = site.page("/");
         let allowed = |page: Option<&Url>, kind: PermissionKind| {
-            matches!(may_use(&site, page, kind), PermissionResponse::Allow)
+            matches!(may_use(Some(&site), page, kind), PermissionResponse::Allow)
         };
         assert!(allowed(Some(&home), PermissionKind::Microphone));
         assert!(!allowed(None, PermissionKind::Microphone));
+        let early = may_use(None, Some(&home), PermissionKind::Microphone);
+        assert!(matches!(early, PermissionResponse::Deny));
         for elsewhere in [
             "about:blank",
             "tauri://localhost/index.html",

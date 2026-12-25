@@ -69,25 +69,25 @@ async fn he_hears_owner_and_sees_the_screen_of_any_film() {
 
 #[sqlx::test]
 async fn only_owner_talks_to_him() {
-    let alm = Alm::start_with(|config| {
-        config.agent_addresses = vec!["192.0.2.94".parse().unwrap()];
-    })
-    .await;
-    let from = async |address: &str, agent: Option<&str>| {
+    let alm = Alm::start().await;
+    let owner = || alm.request(Method::POST, "/api/jobs");
+    let agent = || alm.as_agent(Method::POST, "/api/jobs");
+    for (request, status) in [
+        (owner(), StatusCode::OK),
+        (
+            owner().header("X-ALM-Agent", "Claude"),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            agent().header("X-ALM-Agent", "Claude"),
+            StatusCode::FORBIDDEN,
+        ),
+        (agent(), StatusCode::FORBIDDEN),
+    ] {
         let body = job(None, said("Approve it.", &[]));
-        let mut request = alm.request(Method::POST, "/api/jobs").json(&body);
-        request = request.header("X-Forwarded-For", address);
-        if let Some(agent) = agent {
-            request = request.header("X-ALM-Agent", agent);
-        }
-        request.send().await.unwrap().status()
-    };
-    assert_eq!(from("192.0.2.9", None).await, StatusCode::OK);
-    assert_eq!(
-        from("192.0.2.9", Some("Claude")).await,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(from("192.0.2.94", None).await, StatusCode::FORBIDDEN);
+        let answer = request.json(&body).send().await.unwrap();
+        assert_eq!(answer.status(), status);
+    }
 }
 
 #[sqlx::test]

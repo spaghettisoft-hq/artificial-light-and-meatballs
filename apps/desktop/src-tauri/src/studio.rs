@@ -1,221 +1,308 @@
-//! Whether the studio answers. The page that needs it opens at once, and the offline page takes
-//! over only if the studio stays silent.
+//! The studio in the app: its server, and the page that shows it.
+//!
+//! The window is there at once and the page follows, as soon as the server is up. Without a server there
+//! is the offline page, which says why.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::error::Error;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use alm_api::config::Config;
+use alm_api::port::{self, PortError};
+use alm_api::{Server, StartError};
+use tauri::path::BaseDirectory;
+use tauri::webview::Cookie;
+use tauri::webview::cookie::SameSite;
 use tauri::{AppHandle, Manager, Url};
+use tokio::net::TcpListener;
 
 use crate::memory::Memory;
 use crate::os::{self, Question};
 use crate::place::{self, Site};
-use crate::window;
+use crate::{home, quit, window};
 
-const ANSWER_WITHIN: Duration = Duration::from_secs(4);
-const LOAD_WITHIN: Duration = Duration::from_secs(12);
-const ASK_AGAIN: Duration = Duration::from_secs(2);
+/// A copy of ALM that is closing keeps the port for a moment, as after an update.
+const TRIES: u32 = 8;
+const BETWEEN: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
+    /// There is no server yet.
+    Starting,
+    /// The page is on its way.
     Opening,
-    /// A page arrived, and the studio has yet to say that it is well.
-    Loaded,
-    /// ALM is on screen. From here the web app copes with a lost studio by itself.
+    /// ALM is on screen. From here on the web app looks after itself.
     Open,
-    /// The offline page is on screen.
+    /// The offline page is on screen, because the server could not start.
     Away,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Next {
-    Wait,
-    /// Load the page, from the start.
-    Show,
-    /// Show the offline page.
-    Unplug,
-    Done,
+#[derive(Debug, Clone)]
+struct Running {
+    server: Arc<Server>,
+    site: Site,
 }
 
 #[derive(Debug)]
 struct State {
     phase: Phase,
-    page: Url,
+    /// The place in ALM to open. A link may name one before there is a server.
+    path: String,
+    running: Option<Running>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Studio {
-    site: Site,
-    client: reqwest::Client,
-    state: Mutex<State>,
+pub(crate) struct Studio(Mutex<State>);
+
+impl Default for Studio {
+    fn default() -> Self {
+        Self(Mutex::new(State {
+            phase: Phase::Starting,
+            path: "/".to_owned(),
+            running: None,
+        }))
+    }
 }
 
 impl Studio {
-    pub(crate) fn new() -> std::io::Result<Self> {
-        let site = Site::pinned().map_err(std::io::Error::other)?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(ANSWER_WITHIN)
-            .build()
-            .map_err(std::io::Error::other)?;
-        let state = State {
-            phase: Phase::Opening,
-            page: site.home(),
-        };
-        Ok(Self {
-            site,
-            client,
-            state: Mutex::new(state),
-        })
-    }
-
-    pub(crate) const fn site(&self) -> &Site {
-        &self.site
-    }
-
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn answers(&self) -> bool {
-        let sent = self.client.get(self.site.health()).send().await;
-        sent.is_ok_and(|answer| answer.status().is_success())
+    /// Nothing until the server is up.
+    pub(crate) fn site(&self) -> Option<Site> {
+        self.state()
+            .running
+            .as_ref()
+            .map(|running| running.site.clone())
+    }
+
+    /// An address that lets the director's browser in at `path`, once and soon.
+    pub(crate) fn ticket(&self, path: &str) -> Option<String> {
+        let running = self.state().running.clone()?;
+        running.server.ticket(path).ok()
     }
 }
 
-/// Opens the page and watches until it is up.
+/// Starts the server and then opens the page, or the offline page.
 pub(crate) fn start(app: &AppHandle) {
-    show(app);
     let app = app.clone();
-    drop(tauri::async_runtime::spawn(
-        async move { watch(&app).await },
-    ));
+    drop(tauri::async_runtime::spawn(async move {
+        match plug_in(&app).await {
+            Ok(()) => show(&app),
+            Err(why) => unplug(&app, &why),
+        }
+    }));
+}
+
+/// Starts the server and gives the window the director's key to it. The error is a sentence for the
+/// director.
+pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
+    let folder = home::folder(app).map_err(|error| error.to_string())?;
+    let mut config = Config::new(folder.join("data"), folder.join("media"));
+    let web = app.path().resolve("web", BaseDirectory::Resource);
+    config.web_dir = Some(web.map_err(|error| error.to_string())?);
+    config.revision = app.package_info().version.to_string();
+
+    let listener = listen(app, &config).await?;
+    let server = Server::start(config, listener).await;
+    let server = Arc::new(server.map_err(|error| report(&error))?);
+    let site = match hand_over_key(app, &server) {
+        Ok(site) => site,
+        Err(why) => {
+            // Behind the offline page it would keep the port, the database and `session.json`.
+            server.stop().await;
+            return Err(why);
+        }
+    };
+    app.state::<Studio>().state().running = Some(Running { server, site });
+    if quit::is_leaving(app) {
+        stop(app).await;
+        return Err("ALM is closing.".to_owned());
+    }
+    Ok(())
+}
+
+/// Puts the director's key to `server` into the window, and says which pages are the server's.
+fn hand_over_key(app: &AppHandle, server: &Server) -> Result<Site, String> {
+    let site = Site::new(server.origin())?;
+    let window = window::main(app).ok_or("The window is gone.")?;
+    // At launch the window is on `about:blank`, so the key has to say whose it is.
+    let key = Cookie::build((alm_api::COOKIE, server.owner_token().to_owned()))
+        .domain("127.0.0.1")
+        .path("/")
+        .http_only(true)
+        // It isn't `secure`, because there is no certificate here, and then it would never go out.
+        .same_site(SameSite::Strict)
+        .build();
+    let given = window.set_cookie(key);
+    given.map_err(|error| error.to_string())?;
+    Ok(site)
+}
+
+/// Ends the server, within two seconds or so.
+pub(crate) async fn stop(app: &AppHandle) {
+    let running = app.state::<Studio>().state().running.take();
+    if let Some(running) = running {
+        running.server.stop().await;
+    }
+}
+
+/// Puts the details where a terminal shows them, and gives back the sentence.
+fn report(error: &StartError) -> String {
+    let details =
+        std::iter::successors(error.source(), |&error| error.source()).map(ToString::to_string);
+    tracing::error!("{error} {}", details.collect::<Vec<_>>().join(": "));
+    error.to_string()
+}
+
+/// Listens on the port that this computer's edits are kept under. Another one needs the director's word,
+/// because edits that ALM's server doesn't have yet would stay behind.
+async fn listen(app: &AppHandle, config: &Config) -> Result<TcpListener, String> {
+    let mut tries = 0;
+    loop {
+        let blocked = match port::listen(&config.data_dir).await {
+            Ok(listener) => return Ok(listener),
+            Err(blocked) => blocked,
+        };
+        if let PortError::Folder(error) = blocked {
+            tracing::error!("{error}");
+            let folder = config.data_dir.display();
+            return Err(format!(
+                "ALM can't write to its own folder, {folder}. Check that it is yours and not locked."
+            ));
+        }
+        tries += 1;
+        if tries < TRIES && matches!(blocked, PortError::Taken(..)) {
+            tokio::time::sleep(BETWEEN).await;
+            continue;
+        }
+        match ask(app, about(&blocked)).await {
+            // It shows at once that it tried.
+            Some(0) => tries = TRIES - 1,
+            Some(1) => port::forget(&config.data_dir).map_err(|error| error.to_string())?,
+            _ => {
+                let why = why(&blocked);
+                return Err(format!("Your edits are safe on this computer. {why}"));
+            }
+        }
+    }
+}
+
+fn why(blocked: &PortError) -> String {
+    if let PortError::Taken(port, _) = blocked {
+        format!("They are kept under port {port}, and another program is using it.")
+    } else {
+        "The note that says where they are is damaged.".to_owned()
+    }
+}
+
+fn about(blocked: &PortError) -> Question {
+    let why = why(blocked);
+    Question {
+        title: "ALM can't get to the edits waiting on this computer.".to_owned(),
+        detail: format!(
+            "{why} Try again once that is over. If you open without them, any edits that were not saved yet stay behind for good."
+        ),
+        buttons: vec![
+            "Try again",
+            "Open without the edits waiting on this computer",
+            "Not now",
+        ],
+        return_answers: true,
+    }
+}
+
+/// The number of the button, or nothing if there is no window to ask on.
+async fn ask(app: &AppHandle, question: Question) -> Option<usize> {
+    let (tell, told) = tokio::sync::oneshot::channel();
+    os::ask(app, question, move |button| {
+        tell.send(button).unwrap_or_default();
+    });
+    told.await.ok()
 }
 
 fn show(app: &AppHandle) {
-    let studio = app.state::<Studio>();
     let page = {
+        let studio = app.state::<Studio>();
         let mut state = studio.state();
+        let Some(running) = &state.running else {
+            return;
+        };
+        let page = running.site.page(&state.path);
         state.phase = Phase::Opening;
-        state.page.clone()
+        page
     };
     if let Some(window) = window::main(app) {
         drop(window.navigate(page));
     }
 }
 
-fn unplug(app: &AppHandle) {
+pub(crate) fn unplug(app: &AppHandle, why: &str) {
     app.state::<Studio>().state().phase = Phase::Away;
     let theme = app.state::<Memory>().kept().theme.clone();
-    if let (Some(window), Ok(page)) = (window::main(app), place::offline_page(&theme)) {
+    if let (Some(window), Ok(page)) = (window::main(app), place::offline_page(&theme, why)) {
         drop(window.navigate(page));
-    }
-}
-
-async fn watch(app: &AppHandle) {
-    let studio = app.state::<Studio>();
-    let mut since = Instant::now();
-    loop {
-        let answers = studio.answers().await;
-        let phase = studio.state().phase;
-        match next(phase, answers, since.elapsed()) {
-            Next::Wait => {}
-            Next::Show => {
-                since = Instant::now();
-                show(app);
-            }
-            Next::Unplug => unplug(app),
-            Next::Done => {
-                studio.state().phase = Phase::Open;
-                return;
-            }
-        }
-        let pause = if studio.state().phase == Phase::Away {
-            ASK_AGAIN
-        } else {
-            ASK_AGAIN / 10
-        };
-        tokio::time::sleep(pause).await;
-    }
-}
-
-fn next(phase: Phase, answers: bool, waited: Duration) -> Next {
-    match (phase, answers) {
-        (Phase::Open, _) | (Phase::Loaded, true) => Next::Done,
-        (Phase::Away, true) => Next::Show,
-        (Phase::Opening | Phase::Loaded, false) => Next::Unplug,
-        (Phase::Opening, true) if waited > LOAD_WITHIN => Next::Show,
-        (Phase::Opening, true) | (Phase::Away, false) => Next::Wait,
     }
 }
 
 pub(crate) fn loaded(app: &AppHandle, url: &Url) {
     let studio = app.state::<Studio>();
+    let ours = studio.site().is_some_and(|site| site.owns(url));
     let mut state = studio.state();
-    if state.phase == Phase::Opening && studio.site.owns(url) {
-        state.phase = Phase::Loaded;
+    if state.phase == Phase::Opening && ours {
+        state.phase = Phase::Open;
     }
 }
 
 /// Goes where an `alm://` link points. With ALM open it is a step inside the page, so nothing
 /// reloads. Before that it only changes what opens.
 pub(crate) fn open_link(app: &AppHandle, link: &Url) {
-    let studio = app.state::<Studio>();
-    let Some(page) = studio.site.page_for(link) else {
+    let Some(path) = place::path_for(link) else {
         return;
     };
     let phase = {
+        let studio = app.state::<Studio>();
         let mut state = studio.state();
-        state.page = page.clone();
+        state.path.clone_from(&path);
         state.phase
     };
     let Some(window) = window::main(app) else {
         return;
     };
     match phase {
-        Phase::Away => {}
-        Phase::Opening | Phase::Loaded => show(app),
-        Phase::Open => {
-            let mut href = page.path().to_owned();
-            if let Some(query) = page.query() {
-                href = format!("{href}?{query}");
-            }
-            drop(window.eval(format!(
-                "history.pushState(null, '', {}); dispatchEvent(new PopStateEvent('popstate'));",
-                serde_json::Value::from(href)
-            )));
-        }
+        Phase::Starting | Phase::Away => {}
+        Phase::Opening => show(app),
+        Phase::Open => drop(window.eval(format!(
+            "history.pushState(null, '', {}); dispatchEvent(new PopStateEvent('popstate'));",
+            serde_json::Value::from(path)
+        ))),
     }
     drop(window.unminimize());
     drop(window.show());
     drop(window.set_focus());
 }
 
-/// Loads the page again, unless that would trade a working page for an offline one.
+/// Loads the page again. From the offline page it tries to start the server again.
 pub(crate) fn reload(app: &AppHandle) {
-    let app = app.clone();
-    drop(tauri::async_runtime::spawn(async move {
+    let phase = {
         let studio = app.state::<Studio>();
-        if studio.state().phase != Phase::Open {
-            return;
+        let mut state = studio.state();
+        let phase = state.phase;
+        if phase == Phase::Away {
+            state.phase = Phase::Starting;
         }
-        if studio.answers().await {
-            if let Some(window) = window::main(&app) {
+        phase
+    };
+    match phase {
+        Phase::Away => start(app),
+        Phase::Open => {
+            if let Some(window) = window::main(app) {
                 drop(window.reload());
             }
-        } else {
-            os::tell(
-                &app,
-                Question::note(
-                    "The studio is not answering.",
-                    &format!(
-                        "ALM did not reload, because it could not come back. Keep working. Your edits are safe on {}. Check that the ALM server is running.",
-                        os::MACHINE
-                    ),
-                ),
-            );
         }
-    }));
+        Phase::Starting | Phase::Opening => {}
+    }
 }
 
 /// The same place, in the default browser.
@@ -223,30 +310,14 @@ pub(crate) fn open_in_browser(app: &AppHandle) {
     let studio = app.state::<Studio>();
     let shown = window::main(app)
         .and_then(|window| window.url().ok())
-        .filter(|url| studio.site.owns(url));
-    let page = shown.unwrap_or_else(|| studio.state().page.clone());
-    os::open(page.as_str());
+        .filter(|url| studio.site().is_some_and(|site| site.owns(url)));
+    let path = shown.map_or_else(|| studio.state().path.clone(), |url| place::path_of(&url));
+    open_path_in_browser(app, &path);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_offline_page_comes_and_goes_with_the_studio() {
-        let soon = Duration::from_millis(300);
-        assert_eq!(next(Phase::Opening, true, soon), Next::Wait);
-        assert_eq!(next(Phase::Loaded, true, soon), Next::Done);
-        // A gateway can send a page of its own while the studio is down.
-        assert_eq!(next(Phase::Loaded, false, soon), Next::Unplug);
-        assert_eq!(next(Phase::Opening, false, soon), Next::Unplug);
-        assert_eq!(next(Phase::Away, false, soon), Next::Wait);
-        assert_eq!(next(Phase::Away, true, soon), Next::Show);
-        assert_eq!(
-            next(Phase::Opening, true, Duration::from_secs(13)),
-            Next::Show
-        );
-        // Never takes a working page away.
-        assert_eq!(next(Phase::Open, false, soon), Next::Done);
+/// The browser has no key of its own, so it gets a ticket. The key itself is in no address.
+pub(crate) fn open_path_in_browser(app: &AppHandle, path: &str) {
+    if let Some(ticket) = app.state::<Studio>().ticket(path) {
+        os::open(&ticket);
     }
 }

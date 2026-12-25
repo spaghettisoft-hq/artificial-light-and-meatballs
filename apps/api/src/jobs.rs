@@ -33,7 +33,8 @@ use crate::db::{At, Id, uuids};
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
 use crate::{
-    App, Shared, access, changes, drawing, making, media, policy, settings, spending, splicey,
+    App, Shared, access, changes, drawing, making, media, pause, policy, settings, spending,
+    splicey,
 };
 
 const LEASE: Duration = Duration::from_secs(60);
@@ -385,6 +386,7 @@ pub(crate) async fn claim(
 ) -> Result<Response, ApiError> {
     // Only the waiting is cut short. A look that is under way may be giving a job away.
     let end = Instant::now() + app.config.claim_wait;
+    let mut stopped = pin!(app.stopped());
     loop {
         // Listen before looking, so a job queued in between still wakes this worker.
         let mut queued = pin!(app.job_queued.notified());
@@ -397,7 +399,12 @@ pub(crate) async fn claim(
             Some(wait) => end.min(Instant::now() + wait),
             None => end,
         };
-        if tokio::time::timeout_at(ready, queued).await.is_err() && Instant::now() >= end {
+        let is_over = tokio::select! {
+            () = &mut stopped => true,
+            () = queued => false,
+            () = tokio::time::sleep_until(ready) => Instant::now() >= end,
+        };
+        if is_over {
             return Ok(StatusCode::NO_CONTENT.into_response());
         }
     }
@@ -744,11 +751,13 @@ fn check_report(job: &Job, report: &JobReport) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Takes jobs back from workers that went quiet, once a second for as long as the app lives.
+/// Takes jobs back from workers that went quiet, once a second until the server stops.
 pub(crate) async fn reclaim_lost(app: Weak<App>) {
     loop {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let Some(app) = app.upgrade() else { return };
+        pause(&app, Duration::from_secs(1)).await;
+        let Some(app) = app.upgrade().filter(|app| !app.is_stopping()) else {
+            return;
+        };
         if app.db.is_damaged() {
             continue;
         }

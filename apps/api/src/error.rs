@@ -30,12 +30,18 @@ pub(crate) enum ApiError {
     /// How asking the page ended without an answer.
     #[error("the page didn't answer: {0}")]
     Unanswered(&'static str),
+    /// No secret, or none of this start's.
+    #[error("nobody knows who is asking")]
+    Unauthorized,
     #[error("{0}")]
     Forbidden(&'static str),
     #[error("not found")]
     NotFound,
     #[error("the studio came back from a backup since")]
     OtherEpoch,
+    /// It came after the server let go of its folder, or was about to.
+    #[error("the server is stopping")]
+    Stopping,
     #[error("the database is damaged")]
     Damaged,
     #[error("the database failed: {0}")]
@@ -98,6 +104,12 @@ impl IntoResponse for ApiError {
                 code,
                 "The director's page didn't answer.".to_owned(),
             ),
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "ALM has started again since, or this isn't its own window. Open it from ALM."
+                    .to_owned(),
+            ),
             Self::Forbidden(message) => (StatusCode::FORBIDDEN, "forbidden", message.to_owned()),
             Self::NotFound => (
                 StatusCode::NOT_FOUND,
@@ -110,6 +122,11 @@ impl IntoResponse for ApiError {
                 "other_epoch",
                 "ALM came back from a backup. Read everything again before you send this."
                     .to_owned(),
+            ),
+            Self::Stopping => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "stopping",
+                "ALM is closing. Try again once it is open.".to_owned(),
             ),
             Self::Database(error) if is_damage(&error) => {
                 tracing::error!("the database failed: {error}");

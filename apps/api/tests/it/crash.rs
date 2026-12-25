@@ -4,17 +4,18 @@ use std::time::Duration;
 
 use alm_api::db::{Db, Id};
 use alm_protocol::Entities;
+use reqwest::header::{self, HeaderMap};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use uuid::Uuid;
 
-use crate::harness::{beat_data, create, patch, project_data, scene_data};
+use crate::harness::{beat_data, create, patch, project_data, scene_data, stranger};
 
 const EDITS: i64 = 80;
 
-/// The real program, so that a kill is a real kill.
-async fn start(folder: &Path) -> (Child, String) {
+/// The real program, so that a kill is a real kill, and a browser that it let in.
+async fn start(folder: &Path) -> (Child, String, reqwest::Client) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_alm-api"))
         .env("ALM_BIND", "127.0.0.1:0")
         .env("ALM_DATA_DIR", folder.join("data"))
@@ -24,16 +25,22 @@ async fn start(folder: &Path) -> (Child, String) {
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    loop {
-        let line = lines
-            .next_line()
-            .await
-            .unwrap()
-            .expect("the server did not start");
-        if let Some((_, address)) = line.split_once("listening on ") {
-            return (child, address.to_owned());
+    let mut after = async |mark: &str| loop {
+        let line = lines.next_line().await.unwrap();
+        let line = line.expect("the server did not start");
+        if let Some((_, rest)) = line.split_once(mark) {
+            return rest.to_owned();
         }
-    }
+    };
+    let origin = after("listening on ").await;
+    let door = after("to be the director: ").await;
+    let entered = stranger().get(door).send().await.unwrap();
+    let cookie = entered.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().parse().unwrap();
+    let http = reqwest::Client::builder()
+        .default_headers(HeaderMap::from_iter([(header::COOKIE, cookie)]))
+        .build();
+    (child, origin, http.unwrap())
 }
 
 /// Sends one change, or gives up when the server is gone, like a closed laptop would.
@@ -56,7 +63,6 @@ async fn send(http: &reqwest::Client, origin: &str, change: &Value) -> Option<En
 #[sqlx::test]
 async fn typing_survives_a_server_that_keeps_dying() {
     let folder = tempfile::tempdir().unwrap();
-    let http = reqwest::Client::new();
     let (project, scene, beat) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let mut outbox = vec![json!({ "id": Uuid::now_v7(), "label": "New", "ops": [
         create("project", project, None, project_data("studio")),
@@ -71,7 +77,7 @@ async fn typing_survives_a_server_that_keeps_dying() {
     let mut sent = 0;
     let mut kills = 0;
     while sent < outbox.len() {
-        let (mut server, origin) = start(folder.path()).await;
+        let (mut server, origin, http) = start(folder.path()).await;
         // A little longer each time, so the kill lands at a different point in a request.
         let life = Duration::from_micros(3_000 + 1_700 * kills);
         let typing = async {
@@ -123,6 +129,6 @@ async fn an_older_release_starts_on_a_newer_database() {
     .execute(&db.writer)
     .await
     .unwrap();
-    let (mut server, _origin) = start(folder.path()).await;
+    let (mut server, _origin, _http) = start(folder.path()).await;
     server.kill().await.unwrap();
 }

@@ -27,7 +27,7 @@ const watched = { ...provider, poll: async (...args: Parameters<typeof provider.
 } };
 const busy = new Set<string>();
 // Without `produce`, which would try a refunded take again in the middle of a later test.
-const { api, at, http, library, projectId, change, patch, create, upload, derived, worker } = await openStudio(byName([watched]), "produce=0");
+const { api, sessionFile, at, http, library, projectId, change, patch, create, upload, derived, worker } = await openStudio(byName([watched]), "produce=0");
 
 const sceneId = newId();
 await create("scene", { order: "a0", title: "Kitchen", status: "open", action: "", sound: "" }, sceneId);
@@ -195,7 +195,7 @@ it("survives a worker that dies at any moment, and never sends a job twice", asy
   const moments = Object.keys(ends) as Moment[];
   // One worker only quotes and the others only generate, one job at a time each. So a death takes only that job.
   const live = (moment: Moment) => {
-    const env = { ...process.env, ALM_API: api, ALM_WORK_DIR: at(`work-${moment}`), ALM_FAKE_FOLDER: doomed, ALM_FAKE_SECONDS: "0.2", ALM_CONFIRMED_PROVIDERS: moments.join(",") };
+    const env = { ...process.env, ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: at(`work-${moment}`), ALM_FAKE_FOLDER: doomed, ALM_FAKE_SECONDS: "0.2", ALM_CONFIRMED_PROVIDERS: moments.join(",") };
     return spawn(process.execPath, [script], { env: { ...env, ALM_FAKE_NAMES: moments.join(","), ALM_CONCURRENCY: `derive=0,voice=0,render=0,export=0,produce=0,${moment === "quoted" ? "quote=1,generate=0" : "quote=0,generate=1"}` }, stdio: ["ignore", quietly, quietly] });
   };
   await worker.stop();

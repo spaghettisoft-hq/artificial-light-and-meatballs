@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-// Drives the real Mac app like a person: launch, type and quit, links, files, a studio that goes
-// away, and an update. Everything is a throwaway on this Mac. It leaves no app installed and no
-// link scheme behind.
+// Drives the real Mac app like a person: launch, type and quit, play, links, files, a server that can't
+// start, and an update. Everything is a throwaway on this Mac, and nothing else has to run. It leaves no
+// app installed and no link scheme behind.
 //
 //   npm --prefix apps/web run build && node apps/desktop/scripts/verify.mjs [--shots <folder>] [step ...]
 //
 // It shows a window for a few minutes. The Mac may be locked.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { parseArgs } from "node:util";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { randomFillSync } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseArgs, promisify } from "node:util";
+import { startSigningProxy } from "../../../scripts/signing-proxy.mjs";
+import { hashOf, Studio } from "../../../scripts/studio-client.mjs";
 import {
-  build, desktop, drive, FEED, forget, gone, launch, NAME, running, sleep, startFeed, startStack, startStudio, STUDIO, until,
+  answers, build, desktop, drive, FEED, filmsIn, forget, gone, KEPT, launch, NAME, running, session, sleep, squat, startFeed, until,
 } from "./test-app.mjs";
 
 const { values: options, positionals: only } = parseArgs({ options: { shots: { type: "string" } }, allowPositionals: true });
@@ -24,14 +28,22 @@ const work = realpathSync(mkdtempSync(join(tmpdir(), "alm-desktop-")));
 const app = join(work, `${NAME}.app`);
 if (options.shots) mkdirSync(options.shots, { recursive: true });
 
-let api, studio, feed, film, older, newer;
+const data = join(filmsIn(), "data");
+const database = join(data, "studio.db");
+const sessionFile = join(data, "session.json");
+const backups = join(data, "backups");
 
-async function call(path, body) {
-  const init = body && { method: "POST", headers: { "content-type": "application/json", "x-alm": "1" }, body: JSON.stringify(body) };
-  const answer = await fetch(api + path, init);
+let origin, feed, film, older, newer;
+
+/** Reads from the running app's server, as an agent does. */
+async function read(path, home) {
+  const { origin: at, agent } = session(home);
+  const answer = await fetch(at + path, { headers: { authorization: `Bearer ${agent}` } });
   assert.ok(answer.ok, `${path}: ${answer.status}`);
   return answer.json();
 }
+const inFilm = async () => (await read(`/api/sync?scope=project&project=${film.id}`)).entities;
+const port = () => readFileSync(join(data, "port"), "utf8");
 
 function install(from) {
   rmSync(app, { recursive: true, force: true });
@@ -46,7 +58,8 @@ async function open(...links) {
 /** Opens the app on a room of the film and waits until it can be typed in. */
 async function openFilm(room = "board") {
   const page = await open();
-  await page.see("!!window.navigation || !!history.state || document.body.innerText.length > 100");
+  // The window is empty until the server is up, and an empty page has a history too.
+  await page.see(`location.origin === ${JSON.stringify(origin)} && (!!window.navigation || !!history.state || document.body.innerText.length > 100)`);
   await page.js(`history.pushState(null, "", "/p/${film.id}/${room}"); dispatchEvent(new PopStateEvent("popstate")); 0`);
   await page.see(USABLE);
   return page;
@@ -74,7 +87,131 @@ const USABLE = `document.querySelectorAll(".room textarea").length > 3`;
 const field = (beat) => `document.querySelector('[data-beat="${beat}"] textarea[aria-label="Line"]:not([readonly])')`;
 const toEnd = (beat) => `(() => { const it = ${field(beat)}; it.focus(); it.setSelectionRange(it.value.length, it.value.length); return it.value; })()`;
 
+/** Enough that the second of two downloads begins before the first is done. */
+const LARGE = 400 * 1024 * 1024;
+const GARBAGE = "This was a film once. ".repeat(1000);
+
 const steps = {
+  async "plays a film and its sound"() {
+    const sound = join(work, "sound.m4a");
+    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=440:duration=240", "-c:a", "aac", sound]);
+    // Large enough that WebKit doesn't have all of it when the player jumps. So it asks for a range.
+    const path = join(work, "film.mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=240", "-f", "lavfi", "-i", "sine=440:duration=240",
+      "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "10M", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path]);
+    const page = await openFilm();
+    const studio = await Studio.in(sessionFile);
+    const keep = async (file, mime) => {
+      const sha256 = await hashOf(file);
+      await studio.upload(file, { sha256, bytes: statSync(file).size, name: basename(file), mime, rights: "cleared" });
+      return sha256;
+    };
+    const [sha256, heard] = [await keep(path, "video/mp4"), await keep(sound, "audio/mp4")];
+    // Without the cookie there is nothing to see, so a film that plays had it on every request.
+    const bare = await fetch(`${origin}/media/${sha256}`, { headers: { range: "bytes=0-1" } });
+    assert.equal(bare.status, 401);
+    await page.js(`window.players = [["video", "${sha256}"], ["audio", "${heard}"]].map(([kind, file]) => {
+      const player = Object.assign(document.createElement(kind), { src: "/media/" + file, muted: true, preload: "metadata" });
+      player.onloadedmetadata = () => { player.currentTime = 200; player.play().catch((error) => (window.unplayed = String(error))); };
+      document.body.append(player);
+      return player;
+    }); 0`);
+    const seen = await page.see(`!window.unplayed && players.every((player) => player.currentTime > 201 && !player.paused) && players.map((player) => ({
+      at: player.currentTime, of: player.duration, wide: player.videoWidth, error: player.error?.code,
+      sounds: player.audioTracks?.length,
+      has: Array.from(player.buffered, (_, index) => [player.buffered.start(index), player.buffered.end(index)].map(Math.round)),
+    }))`).catch(async (error) => assert.fail(`${error.message} ${JSON.stringify(await page.js("[window.unplayed, ...players.map(({ readyState, networkState, error }) => [readyState, networkState, error?.code])]"))}`));
+    console.log(`     ${JSON.stringify(seen)}`);
+    assert.equal(seen[0].wide, 1280);
+    assert.equal(seen[0].sounds, 1);
+    // The test picture has every color, so there is something to see.
+    const colors = await page.see(`(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 32, height: 18 });
+      const pen = canvas.getContext("2d");
+      pen.drawImage(players[0], 0, 0, 32, 18);
+      const { data } = pen.getImageData(0, 0, 32, 18);
+      return new Set(Array.from({ length: data.length / 4 }, (_, at) => data.slice(at * 4, at * 4 + 3).map((part) => part >> 6).join())).size;
+    })()`);
+    assert.ok(colors > 8, `${colors} colors`);
+    assert.ok(!seen[0].has.some(([from, to]) => from < 100 && to > 150), "it jumped, and didn't load everything before that");
+    // The tone is really in there. Nothing here plays out loud.
+    await page.js(`fetch("/media/${heard}").then((answer) => answer.arrayBuffer()).then((file) => new OfflineAudioContext(1, 48000, 48000).decodeAudioData(file))
+      .then((sound) => (window.loudest = sound.getChannelData(0).slice(48000, 96000).reduce((most, each) => Math.max(most, Math.abs(each)), 0)), (error) => (window.loudest = String(error))); 0`);
+    assert.ok((await page.see("window.loudest")) > 0.05);
+    const part = await page.js(`fetch("/media/${sha256}", { headers: { range: "bytes=1000-1999" } }).then(async (answer) => (window.part = [answer.status, (await answer.arrayBuffer()).byteLength])); 0`)
+      .then(() => page.see("window.part"));
+    assert.deepEqual(part, [206, 1000]);
+    await quit(page);
+  },
+
+  async "leaves nothing running and nothing open"() {
+    const page = await openFilm();
+    const [pid] = running();
+    const { origin: at, pid: written } = session();
+    assert.equal(written, pid);
+    assert.equal(statSync(sessionFile).mode & 0o777, 0o600);
+    // `lsof` names each address the app listens on.
+    const listens = execFileSync("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], { encoding: "utf8" });
+    assert.deepEqual(listens.split("\n").filter((line) => line.startsWith("n")), [`n${new URL(at).host}`]);
+    const start = performance.now();
+    await quit(page);
+    console.log(`     from Cmd+Q to no process: ${Math.round(performance.now() - start)} ms`);
+    assert.equal(await answers(new URL(at).port), false);
+    assert.deepEqual(readdirSync(data).sort(), ["backups", "port", "studio.db", "studio.lock"], "the database is whole, and no secret is left");
+  },
+
+  async "keeps its secrets to itself"() {
+    const log = join(work, "app.log");
+    writeFileSync(log, "");
+    const began = new Date();
+    await launch(app, [`alm://project/${film.id}`], { log });
+    const page = await drive();
+    await page.see(USABLE);
+    const door = await page.ask({ ticket: "/library?x=1" });
+    const enter = () => fetch(door, { redirect: "manual" });
+    const entered = await enter();
+    assert.deepEqual([entered.status, entered.headers.get("location"), entered.headers.get("cache-control")], [303, "/library?x=1", "no-store"]);
+    const [cookie] = entered.headers.getSetCookie();
+    const owner = cookie.split(/[=;]/)[1];
+    assert.equal(owner.length, 64);
+    assert.equal((await enter()).status, 401, "a ticket is good for one time");
+    const { agent } = session();
+    const isOpen = (headers) => fetch(`${origin}/api/settings`, { headers }).then(({ status }) => status);
+    assert.deepEqual([await isOpen({}), await isOpen({ cookie: `alm_session=${owner}` }), await isOpen({ authorization: `Bearer ${agent}` })], [401, 200, 200]);
+
+    // The page works, and knows neither.
+    await page.js(toEnd(film.beats[2]));
+    await page.ask({ type: " typed" });
+    for (const place of ["/library", `/p/${film.id}/cut`, `/p/${film.id}/board`]) {
+      await page.js(`history.pushState(null, "", ${JSON.stringify(place)}); dispatchEvent(new PopStateEvent("popstate")); 0`);
+      await sleep(400);
+    }
+    const inPage = await page.js(`JSON.stringify([document.cookie, location.href, document.referrer, performance.getEntries().map(({ name }) => name), { ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML])`);
+    assert.ok(inPage.includes("/api/"), "the page's own requests are in there");
+    assert.equal(await page.js("document.cookie"), "");
+    const [pid] = running();
+    const places = {
+      "the page": inPage,
+      "the window's address": (await page.state()).url,
+      "the process and its environment": execFileSync("/bin/ps", ["-Eww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" }),
+    };
+    await quit(page);
+    places["what the app prints"] = readFileSync(log, "utf8");
+    const seconds = Math.ceil((Date.now() - began) / 1000) + 5;
+    places["the system's log"] = execFileSync("/usr/bin/log", ["show", "--last", `${seconds}s`, "--info", "--debug", "--predicate", `process == "alm" OR process BEGINSWITH "com.apple.WebKit"`], { encoding: "utf8", maxBuffer: 2 ** 30 });
+    for (const [place, text] of Object.entries(places)) for (const secret of [owner, agent]) assert.ok(!text.includes(secret), `a secret is in ${place}`);
+    let files = 0;
+    for (const folder of KEPT.filter(existsSync)) {
+      for (const each of statSync(folder).isDirectory() ? readdirSync(folder, { recursive: true, withFileTypes: true }) : [{ isFile: () => true, parentPath: folder, name: "" }]) {
+        if (!each.isFile()) continue;
+        const text = readFileSync(join(each.parentPath, each.name));
+        files += 1;
+        for (const secret of [owner, agent]) assert.ok(!text.includes(secret), `a secret is in ${join(each.parentPath, each.name)}`);
+      }
+    }
+    console.log(`     in neither the page, the address, the process, ${places["the system's log"].split("\n").length} lines of log nor ${files} files`);
+  },
+
   async "opens fast"() {
     await quit(await openFilm());
     const times = [];
@@ -103,7 +240,7 @@ const steps = {
     for (const address of ["file:///etc/hosts", "tauri://evil/", "ipc://localhost/x"]) {
       await page.js(`location.href = ${JSON.stringify(address)}; 0`);
       await sleep(200);
-      assert.ok((await page.state()).url.startsWith(STUDIO), address);
+      assert.ok((await page.state()).url.startsWith(`${origin}/`), address);
     }
     await quit(page);
   },
@@ -141,8 +278,12 @@ const steps = {
   async "never loses a word to quitting"() {
     const [beat] = film.beats;
     const ways = [["Cmd+Q", { cmd: "q" }], ["closing the window", { cmd: "w" }], ["the Dock's Quit", "dock"]];
-    // The studio takes no writes, so the only copy is on this Mac.
-    studio.rules.refuse = ({ method, url }) => method === "POST" && url.startsWith("/api/changes");
+    // Somebody else holds the database, so ALM can't save a thing. The only copy is in the page's own
+    // storage, which WebKit keeps under the address and so under the port.
+    const holder = new DatabaseSync(database);
+    holder.exec("begin immediate");
+    const saved = () => holder.prepare("select data ->> 'line' as line from entities where id = ?").get(beat).line;
+    const kept = { port: port(), line: saved() };
     let page = await openFilm("write");
     let text = await page.js(toEnd(beat));
     const slowest = [];
@@ -158,16 +299,14 @@ const steps = {
       text += word;
       page = await open();
       await page.see(`!!${field(beat)}`);
-      const kept = await page.js(toEnd(beat));
-      assert.equal(kept, text, `${name}, round ${round + 1}`);
+      assert.equal(await page.js(toEnd(beat)), text, `${name}, round ${round + 1}`);
+      assert.deepEqual({ port: port(), line: saved() }, kept);
     }
     console.log(`     20 of 20 kept. From the first key to a closed app: at most ${Math.max(...slowest)} ms`);
-    studio.rules.refuse = () => false;
+    holder.exec("rollback");
+    holder.close();
     await page.menu("reload");
-    await until("the studio to have every word", async () => {
-      const { entities } = await call(`/api/sync?scope=project&project=${film.id}`);
-      return entities.find(({ id }) => id === beat).data.line === text;
-    });
+    await until("the studio to have every word", async () => (await inFilm()).find(({ id }) => id === beat).data.line === text);
     await quit(page);
   },
 
@@ -196,7 +335,7 @@ const steps = {
     await page.js(`document.activeElement.blur(); history.pushState(null, "", "/p/${film.id}/review?note=${film.finishedNote}"); dispatchEvent(new PopStateEvent("popstate")); 0`);
     const reply = `document.querySelector(".note-answer textarea")`;
     const says = (text) => page.see(`${reply}?.value === ${JSON.stringify(text)}`);
-    const line = async () => (await call(`/api/sync?scope=project&project=${film.id}`)).entities.find(({ id }) => id === beat).data.line;
+    const line = async () => (await inFilm()).find(({ id }) => id === beat).data.line;
     await says("");
     await until("the line to reach the studio", async () => (await line()) === `${before} typed`);
     await page.js(`${reply}.focus(); 0`);
@@ -293,7 +432,8 @@ const steps = {
     const home = realpathSync(mkdtempSync("/tmp/alm-"));
     const downloads = join(home, "Downloads");
     mkdirSync(downloads);
-    await launch(app, ["alm://open/library"], home);
+    // Its films move there too, so this studio is empty.
+    await launch(app, ["alm://open/library"], { home });
     const page = await drive(home);
     await page.see(`!!document.querySelector(".page")`);
     await sleep(500);
@@ -303,7 +443,7 @@ const steps = {
       await sleep(250);
     }
     const asset = await until("the dropped file to reach the studio", async () => {
-      const { entities } = await call("/api/sync?scope=studio");
+      const { entities } = await read("/api/sync?scope=studio", home);
       return entities.find(({ kind, data }) => kind === "asset" && data.name === name);
     });
     const saved = [name, name.replace(".svg", " 2.svg")].map((file) => join(downloads, file));
@@ -313,28 +453,25 @@ const steps = {
         await until(path, () => existsSync(path));
         assert.equal(readFileSync(path, "utf8"), readFileSync(picture, "utf8"));
       }
-      // Two of one file at once, and the second is there first.
-      const twins = [3, 4].map((count) => join(downloads, name.replace(".svg", ` ${count}.svg`)));
+      // Two of one file at once. It is large, so the second begins while the first is on its way.
+      const large = join(work, "large.zip");
+      writeFileSync(large, randomFillSync(Buffer.alloc(LARGE)));
+      const sha256 = await hashOf(large);
+      const studio = await Studio.in(join(filmsIn(home), "data/session.json"));
+      await studio.upload(large, { sha256, bytes: LARGE, name: "large.zip", mime: "application/zip", rights: "unknown" });
+      const twins = [1, 2].map((count) => join(downloads, `large${count === 1 ? "" : ` ${count}`}.zip`));
       saved.push(...twins);
-      let release;
-      let held = 0;
-      const first = new Promise((done) => (release = done));
-      studio.rules.hold = ({ url }) => (url.startsWith("/media/") && url.includes("name=") && held++ === 0 ? first : null);
       for (const path of twins) {
-        await page.js(`location.assign("/media/${asset.data.sha256}?name=" + encodeURIComponent(${JSON.stringify(name)})); 0`);
-        await until(path, () => existsSync(`${path}.download`) || existsSync(path));
+        await page.js(`location.assign("/media/${sha256}?name=large.zip"); 0`);
+        await until(path, () => existsSync(`${path}.download`));
       }
-      await sleep(1000);
-      assert.equal(held, 2);
-      assert.deepEqual(twins.map((path) => existsSync(path)), [false, false], "neither may take its name yet");
-      release();
+      assert.ok(existsSync(`${twins[0]}.download`), "the first was still on its way");
       for (const path of twins) {
         await until(path, () => existsSync(path));
-        assert.equal(readFileSync(path, "utf8"), readFileSync(picture, "utf8"));
+        assert.equal(await hashOf(path), sha256);
       }
       assert.ok((await page.state()).url.includes("/library"), "a download must not replace the page");
     } finally {
-      studio.rules.hold = () => null;
       for (const path of saved) rmSync(path, { force: true });
     }
     await quit(page);
@@ -398,26 +535,121 @@ const steps = {
     await quit(page);
   },
 
-  async "shows the offline page and comes back"() {
+  async "says why when it can't start, and starts once it can"() {
     await quit(await openFilm());
-    await studio.down();
-    const page = await open();
-    await until("the offline page", async () => (await page.state()).url.startsWith("tauri://"));
-    await page.see(`document.body.innerText.includes("unplugged")`);
-    await sleep(600);
-    await shoot(page, "offline");
-    await studio.up();
-    await page.see(USABLE);
-    // Losing the studio later must not take the page away, even on Reload.
+    const troubles = [
+      // With a backup it would come back by itself.
+      ["there is no backup", () => {
+        for (const file of [database, backups]) renameSync(file, `${file}.kept`);
+        writeFileSync(database, GARBAGE);
+      }, () => {
+        assert.equal(readFileSync(database, "utf8"), GARBAGE, "a damaged file stays as it is");
+        assert.equal(existsSync(backups), false);
+        for (const file of [database, backups]) renameSync(`${file}.kept`, file);
+      }],
+      ["can't write to its own folder", () => chmodSync(data, 0o500), () => chmodSync(data, 0o700)],
+    ];
+    for (const [words, breakIt, mendIt] of troubles) {
+      breakIt();
+      try {
+        const page = await open();
+        await until("the offline page", async () => (await page.state()).url.startsWith("tauri://"));
+        const says = await page.see(`document.body.innerText.includes(${JSON.stringify(words)}) && document.body.innerText`);
+        console.log(`     ${says.replace(/\s+/g, " ").replaceAll(tmpdir(), "")}`);
+        await sleep(600);
+        await shoot(page, `offline-${words.split(" ").at(-1)}`);
+        assert.equal(await answers(port()), false, "no server may run behind the offline page");
+        mendIt();
+        await page.menu("reload");
+        await page.see(`location.origin === ${JSON.stringify(origin)} && document.body.innerText.length > 100`);
+        await quit(page);
+      } finally {
+        for (const file of [database, backups]) if (existsSync(`${file}.kept`)) renameSync(`${file}.kept`, file);
+        chmodSync(data, 0o700);
+      }
+    }
+  },
+
+  async "comes back from a backup by itself, and says so"() {
+    // Their names sort by time. Only a few of them stay, so counting them says nothing.
+    const newest = () => readdirSync(backups).filter((name) => name.endsWith(".db")).sort().at(-1);
+    const before = newest();
+    let page = await openFilm("write");
+    // It makes one right after each start.
+    await until("a backup", () => newest() !== before);
+    const beat = film.beats[3];
+    const text = await page.js(toEnd(beat));
+    await page.ask({ type: " after it" });
+    const line = async () => (await inFilm()).find(({ id }) => id === beat).data.line;
+    await until("the studio to have it", async () => (await line()) === `${text} after it`);
+    await quit(page);
+    writeFileSync(database, GARBAGE);
+    page = await openFilm("write");
+    const notice = `document.querySelector('[role="alertdialog"]')`;
+    const says = await page.see(`${notice}?.innerText.includes("Spending is stopped.") && ${notice}.innerText`);
+    console.log(`     ${says.replace(/\s+/g, " ").replaceAll(homedir(), "~")}`);
+    await shoot(page, "recovered");
+    const [folder] = readdirSync(join(data, "quarantine"));
+    assert.equal(readFileSync(join(data, "quarantine", folder, "studio.db"), "utf8"), GARBAGE, "a damaged file stays as it is");
+    // The backup didn't have it, and the window did.
+    await until("the studio to have it again", async () => (await line()) === `${text} after it`);
+    const { epoch, recovery } = await read("/api/sync?scope=studio");
+    assert.deepEqual([epoch, recovery], [1, undefined], "an agent hears nothing of where the files are");
+    await page.js(`${notice}.querySelector("button").click(); 0`);
+    await page.see(`!${notice}`);
+    await quit(page);
+    page = await openFilm("write");
+    await sleep(500);
+    assert.equal(await page.js(`!!${notice}`), false);
+    await quit(page);
+  },
+
+  async "never gives up its port by itself"() {
+    await quit(await openFilm());
+    const mine = port();
+    const sheet = (page) => until("the question", async () => {
+      const found = (await page.state())?.sheet;
+      return found?.buttons.length === 3 && found;
+    });
+    let leave = await squat(mine);
+    cleanups.push(() => leave());
+    let page = await open();
+    const asked = await sheet(page);
+    console.log(`     ${JSON.stringify(asked)}`);
+    await shoot(page, "port");
+    const button = (name) => page.ask({ answer: asked.buttons.indexOf(name) });
+    assert.ok(asked.text.some((text) => text.includes(`port ${mine}`)));
+    assert.equal((await page.state()).url, null, "there is no page yet");
+    // It is still taken, so it asks again and changes nothing.
+    await button("Try again");
     await sleep(1000);
-    await studio.down();
-    await page.js("window.same = true; 0");
-    await page.menu("reload");
-    const sheet = await until("a word about it", async () => (await page.state())?.sheet);
-    assert.ok(sheet.text.some((text) => text.includes("not answering")));
-    await page.ask({ answer: 0 });
-    assert.equal(await page.js("window.same"), true);
-    await studio.up();
+    await sheet(page);
+    assert.equal(port(), mine);
+    await leave();
+    await button("Try again");
+    await page.see(`location.origin === ${JSON.stringify(origin)}`);
+    await quit(page);
+
+    leave = await squat(mine);
+    page = await open();
+    await sheet(page);
+    await button("Not now");
+    await page.see(`location.protocol === "tauri:" && document.body.innerText.includes("Your edits are safe")`);
+    assert.equal(port(), mine);
+    await quit(page);
+
+    page = await open();
+    await sheet(page);
+    await button("Open without the edits waiting on this computer");
+    await page.see(`location.hostname === "127.0.0.1"`);
+    assert.notEqual(port(), mine);
+    assert.equal(await page.js("location.port"), port());
+    await quit(page);
+    // From here on it stays there, also with the old one free again.
+    await leave();
+    origin = `http://127.0.0.1:${port()}`;
+    page = await openFilm();
+    assert.equal(await page.js("location.origin"), origin);
     await quit(page);
   },
 
@@ -519,21 +751,35 @@ try {
     rmSync(work, { recursive: true, force: true });
   });
 
-  const stack = startStack([join(repo, "scripts/dev-stack.mjs"), "--json", "--web", "built"]);
-  cleanups.push(stack.stop);
-  api = (await stack.ready).api;
-  execFileSync(process.execPath, [join(repo, "apps/web/demo/demo.mjs"), api], { stdio: "ignore" });
-  const { entities } = await call("/api/sync?scope=studio");
+  // The very first start, on a Mac that has never seen ALM: no server, no database and no setting.
+  assert.equal(existsSync(data), false);
+  const first = await open();
+  await first.see(`location.hostname === "127.0.0.1" && document.body.innerText.length > 20`);
+  ({ origin } = session());
+  assert.equal(origin, `http://127.0.0.1:${port()}`);
+  assert.equal(await first.js("location.origin"), origin);
+  assert.deepEqual((await read("/api/sync?scope=studio")).entities, []);
+  await shoot(first, "first-start");
+  console.log("ok   starts by itself, with no server and no database");
+
+  // A film to work on. The demo does what only the director may, so the test goes in with a ticket.
+  for (const name of ["last-fork", "nine-oclock"]) {
+    const file = join(repo, "seed/demo", `${name}.storyboard.json`);
+    execFileSync("cargo", ["run", "--locked", "--quiet", "--package", "alm-api", "--", "import-storyboard", file, "--session", sessionFile], { cwd: repo, stdio: ["ignore", "ignore", 2] });
+  }
+  const proxy = await startSigningProxy(await first.ask({ ticket: "/" }), sessionFile);
+  // The proxy answers from this process, so nothing here may wait in the way of it.
+  await promisify(execFile)(process.execPath, [join(repo, "apps/web/demo/demo.mjs"), proxy.url]);
+  await proxy.stop();
+  const { entities } = await read("/api/sync?scope=studio");
   const project = entities.find(({ kind, data }) => kind === "project" && data.title === "The Last Fork");
-  const inside = (await call(`/api/sync?scope=project&project=${project.id}`)).entities;
+  const inside = (await read(`/api/sync?scope=project&project=${project.id}`)).entities;
   const ordered = (kind) => inside.filter((each) => each.kind === kind).sort((a, b) => (a.data.order < b.data.order ? -1 : 1));
   const scenes = ordered("scene");
   const beats = scenes.filter(({ data }) => data.status === "open").map(({ id }) => ordered("beat").find(({ data }) => data.sceneId === id && data.line)?.id);
   film = { id: project.id, fps: project.data.fps, scenes: scenes.map(({ id }) => id), beats: beats.filter(Boolean), finishedNote: inside.find(({ kind, data }) => kind === "note" && data.state === "done").id };
+  await quit(first);
 
-  studio = startStudio(api);
-  await studio.up();
-  cleanups.push(studio.down);
   feed = startFeed();
   await feed.up();
   cleanups.push(feed.down);
@@ -546,8 +792,6 @@ try {
     } catch (error) {
       failed += 1;
       console.log(`FAIL ${name}\n${error.stack}`);
-      studio.rules.refuse = () => false;
-      await studio.up().catch(() => {});
       for (const pid of running()) process.kill(pid, "SIGKILL");
       await gone();
       install(older.app);

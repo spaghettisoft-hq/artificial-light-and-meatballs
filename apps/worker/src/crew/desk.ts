@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
+import { Away, backoff } from "../http.ts";
 import type { JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
 
@@ -25,6 +27,9 @@ export type Rules = {
   /** Whether an id belongs to this project. The agent may also use any id that a tool gave it here. */
   knows: (id: string) => boolean;
 };
+
+/** Together about 15 seconds, which is more than a start takes. */
+const TRIES = 6;
 
 const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const ANY_ID = new RegExp(uuid, "g");
@@ -118,9 +123,18 @@ export class Desk {
       const value = incoming.headers[name];
       if (typeof value === "string") headers[name] = value;
     }
-    const { http, signal } = this.rules.job;
-    const answer = await fetch(`${http.origin}/mcp`, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.any([signal, this.closed.signal, AbortSignal.timeout(60_000)]) });
-    return { status: answer.status, text: await answer.text() };
+    const { http } = this.rules.job;
+    const signal = AbortSignal.any([this.rules.job.signal, this.closed.signal, AbortSignal.timeout(60_000)]);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const answer = await http.fetch("/mcp", headers, { method: "POST", body: JSON.stringify(body), signal });
+        return { status: answer.status, text: await answer.text() };
+      } catch (error) {
+        // ALM starts again, and did nothing with this. Any other error may have come after it did.
+        if (!(error instanceof Away) || attempt === TRIES) throw error;
+        await sleep(backoff(attempt), undefined, { signal });
+      }
+    }
   }
 
   private onlyOurs(text: string): string {

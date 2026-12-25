@@ -155,7 +155,7 @@ describe("the worker under the app", () => {
     const { SystemRoot } = process.env;
     const child: ChildProcess = spawn(process.execPath, ["main.js", ...args], {
       cwd: folder,
-      env: { ...(SystemRoot && { SystemRoot }), PATH: path, HOME: root, ALM_API: api.url, ALM_WORK_DIR: join(root, name, "work"), ALM_TOOLS_DIR: join(root, name, "tools"), ...env },
+      env: { ...(SystemRoot && { SystemRoot }), PATH: path, HOME: root, ALM_SESSION_FILE: api.sessionFile, ALM_WORK_DIR: join(root, name, "work"), ALM_TOOLS_DIR: join(root, name, "tools"), ...env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     const messages: Record<string, unknown>[] = [];

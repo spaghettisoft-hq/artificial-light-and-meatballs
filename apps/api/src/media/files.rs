@@ -6,8 +6,10 @@ use std::sync::Arc;
 use alm_core::data::library::Sha256Hex;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use tokio::task::spawn_blocking;
 use uuid::Uuid;
+
+use crate::backup::remove;
+use crate::hold::blocking;
 
 /// The media folder. Whole files are named by their SHA-256 and never change. Both halves are in
 /// one folder, so a finished upload moves without a copy.
@@ -59,12 +61,11 @@ impl Files {
     /// a late part can't bring back an upload that is over.
     pub(crate) async fn begin(&self, upload: Uuid) -> io::Result<u64> {
         let path = self.arriving(upload);
-        let file = tokio::fs::File::options()
-            .create(true)
-            .append(true)
-            .open(path)
-            .await?;
-        Ok(file.metadata().await?.len())
+        blocking(move || {
+            let file = File::options().create(true).append(true).open(path)?;
+            Ok(file.metadata()?.len())
+        })
+        .await
     }
 
     /// How much of an upload has arrived.
@@ -145,17 +146,9 @@ impl Files {
     }
 
     pub(crate) async fn discard(&self, upload: Uuid) -> io::Result<()> {
-        match tokio::fs::remove_file(self.arriving(upload)).await {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            Ok(()) | Err(_) => Ok(()),
-        }
+        let path = self.arriving(upload);
+        blocking(move || remove(&path)).await
     }
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> io::Result<T> + Send + 'static,
-) -> io::Result<T> {
-    spawn_blocking(work).await.map_err(io::Error::other)?
 }
 
 pub(crate) fn hash(file: &mut impl Read) -> io::Result<Sha256Hex> {

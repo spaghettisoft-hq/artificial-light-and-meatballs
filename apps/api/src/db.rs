@@ -1,17 +1,20 @@
 //! The studio's database: one SQLite file, and how ALM's own types are stored in it.
 
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use libsqlite3_sys::{SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, SQLITE_OK, sqlite3_db_config};
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
+use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{
     SqliteArgumentsBuffer, SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions,
     SqliteSynchronous, SqliteTypeInfo, SqliteValueRef,
 };
-use sqlx::{Decode, Encode, Sqlite, SqlitePool, Transaction, Type};
+use sqlx::{Connection, Decode, Encode, Sqlite, SqliteConnection, SqlitePool, Transaction, Type};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -82,6 +85,8 @@ impl Db {
             SqlitePoolOptions::new()
                 .idle_timeout(None)
                 .max_lifetime(None)
+                // However it ends, also when nobody closes it. Only `close` allows it again.
+                .after_connect(|db, _| Box::pin(set_checkpoint_on_close(db, false)))
         };
         let writer = pool()
             .max_connections(1)
@@ -121,12 +126,6 @@ impl Db {
             .unwrap_or_default()
     }
 
-    /// Closes every connection. The last one puts what is in the `-wal` file into the database.
-    pub(crate) async fn close(&self) {
-        self.reader.close().await;
-        self.writer.close().await;
-    }
-
     /// Whether SQLite found damage since the start. From then on nothing is written, so that the next start
     /// finds as much as possible of what is there.
     pub(crate) fn is_damaged(&self) -> bool {
@@ -152,6 +151,39 @@ impl Db {
         }
     }
 
+    /// Puts everything into the one file and lets go of it. Whoever is still reading or writing gets
+    /// to finish first, so a caller sets a limit. Nothing is lost past it: the next start reads what
+    /// is in the other two files.
+    pub(crate) async fn close(&self) {
+        self.reader.close().await;
+        // The last one that can write. Whoever has it now finishes first.
+        let last = self.writer.acquire().await;
+        let last = last.map(PoolConnection::detach);
+        self.writer.close().await;
+        let tidied = match last {
+            Ok(last) => self.tidy_up(last).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = tidied {
+            self.note(&error);
+            tracing::warn!("could not tidy up the database: {error}");
+        }
+    }
+
+    /// Closes the last connection. Nothing is written to a damaged database, so there the other two files stay
+    /// as they are.
+    async fn tidy_up(&self, mut last: SqliteConnection) -> Result<(), sqlx::Error> {
+        if self.is_damaged() {
+            return last.close().await;
+        }
+        // It asks nobody to wait. Another process that has the lock keeps the other files going anyway.
+        for pragma in ["pragma busy_timeout = 0", "pragma wal_checkpoint(truncate)"] {
+            sqlx::query(pragma).execute(&mut last).await?;
+        }
+        set_checkpoint_on_close(&mut last, true).await?;
+        last.close().await
+    }
+
     /// The one way to write. It takes the write lock right away. A transaction that
     /// reads first and writes later could find that another process was faster, and fail.
     pub(crate) async fn begin(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
@@ -171,6 +203,36 @@ impl Db {
         }
         Ok(())
     }
+}
+
+/// Whether SQLite puts the `-wal` file into the database when this connection closes and is the last. It does
+/// that by itself, without a look at whether either is damaged, and `SQLx` has no call to stop it.
+#[expect(
+    unsafe_code,
+    reason = "SQLite has this setting only in its C interface"
+)]
+pub(crate) async fn set_checkpoint_on_close(
+    db: &mut SqliteConnection,
+    is_on: bool,
+) -> Result<(), sqlx::Error> {
+    let is_off = c_int::from(!is_on);
+    let mut now: c_int = -1;
+    let mut db = db.lock_handle().await?;
+    // SAFETY: the handle is open, and nobody else uses it while it is locked. This setting takes an `int` and
+    // the address of another, which outlives the call.
+    let code = unsafe {
+        sqlite3_db_config(
+            db.as_raw_handle().as_ptr(),
+            SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            is_off,
+            &raw mut now,
+        )
+    };
+    if (code, now) != (SQLITE_OK, is_off) {
+        let why = format!("SQLite did not say what it does when it closes: {code}");
+        return Err(sqlx::Error::Configuration(why.into()));
+    }
+    Ok(())
 }
 
 /// An id, stored as the 36 letters that JSON has too. So it can be compared with one inside JSON, and
@@ -249,7 +311,7 @@ impl<'r> Decode<'r, Sqlite> for At {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use sqlx::Row;
+    use sqlx::{ConnectOptions, Row};
     use time::Month;
 
     use super::*;
@@ -336,6 +398,75 @@ mod tests {
         let other = db.writer.begin_with("begin immediate").await.unwrap();
         other.rollback().await.unwrap();
         assert!(is_damage(&db.begin().await.unwrap_err()));
+    }
+
+    /// What is in the `-wal` file goes into the database with a clean end, and stays where it is once there is
+    /// damage.
+    #[sqlx::test]
+    async fn the_end_writes_nothing_to_a_damaged_database() {
+        for is_damaged in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let db = Db::open(folder.path()).await.unwrap();
+            let write = "insert into memos (id, bytes, started_at) values ('one', 0, 0)";
+            sqlx::query(write).execute(&db.writer).await.unwrap();
+            let read = || {
+                let of = |name| std::fs::read(folder.path().join(name)).ok();
+                (of("studio.db"), of("studio.db-wal"))
+            };
+            let before = read();
+            if is_damaged {
+                db.note_damage();
+            }
+            db.close().await;
+            assert_eq!(read() == before, is_damaged);
+            assert_eq!(read().1.is_some(), is_damaged);
+        }
+    }
+
+    /// Not one byte of either file may change, or less can be read out of them later. Nobody can open this
+    /// one any more, so no other connection can keep SQLite from writing at the end.
+    #[sqlx::test]
+    async fn a_database_that_nobody_can_open_stays_as_it_is_at_the_end() {
+        use std::io::Write as _;
+
+        for is_closed in [true, false] {
+            let folder = tempfile::tempdir().unwrap();
+            let file = folder.path().join(FILE);
+            let db = Db::open(folder.path()).await.unwrap();
+            // From here on the `-wal` file has only the memo, and so not the database's first page.
+            let tidy = "pragma wal_checkpoint(truncate)";
+            sqlx::query(tidy).execute(&db.writer).await.unwrap();
+            let write = "insert into memos (id, bytes, started_at) values ('one', 0, 0)";
+            sqlx::query(write).execute(&db.writer).await.unwrap();
+            let mut disk = std::fs::File::options().write(true).open(&file).unwrap();
+            disk.write_all(&[0xff; 100]).unwrap();
+            drop(disk);
+
+            let fresh = SqliteConnectOptions::new().filename(&file).read_only(true);
+            let look = async {
+                let mut fresh = fresh.connect().await?;
+                let look = sqlx::query("select 1 from sqlite_master");
+                look.execute(&mut fresh).await
+            };
+            let error = look.await.unwrap_err();
+            assert!(is_damage(&error), "{error}");
+            db.note(&error);
+
+            let read = || {
+                let of = |name| std::fs::read(folder.path().join(name)).unwrap();
+                (of("studio.db"), of("studio.db-wal"))
+            };
+            let before = read();
+            assert!(before.1.len() > 4096, "nothing waits in the `-wal` file");
+            if is_closed {
+                db.close().await;
+            } else {
+                // Its connections end on threads of their own.
+                drop(db);
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            assert!(read() == before, "something was written");
+        }
     }
 
     #[sqlx::test]

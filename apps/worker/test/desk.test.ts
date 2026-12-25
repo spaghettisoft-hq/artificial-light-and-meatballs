@@ -13,6 +13,7 @@ import { papersFor } from "../src/panel/seats.ts";
 import { wordsIn } from "../src/panel/words.ts";
 import { Snapshot } from "../src/snapshot.ts";
 import { until } from "./fake-api.ts";
+import type { FindSession } from "../src/session.ts";
 
 const projectId = newId();
 
@@ -23,11 +24,12 @@ const project = entity("project", { type: "commercial", title: "Lost", stage: "c
 const snapshot = (...entities: EntityOf<Kind>[]): Snapshot => new Snapshot(projectId, [project, ...entities] as Entity[]);
 
 /** Answers `/mcp` as told, each tool in its own time. */
-async function studio(answers: Record<string, { text: string; isError?: boolean; hold?: Promise<void> } | "hang up" | "say nothing">) {
+async function studio(answers: Record<string, { text: string; isError?: boolean; hold?: Promise<void> } | "hang up" | "say nothing">, secrets = { now: "first", written: "first" }) {
   const asked: string[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
+    if (request.headers.authorization !== `Bearer ${secrets.now}`) return void response.writeHead(401).end("{}");
     const { name } = JSON.parse(Buffer.concat(chunks).toString()).params;
     asked.push(name);
     const answer = answers[name];
@@ -37,7 +39,9 @@ async function studio(answers: Record<string, { text: string; isError?: boolean;
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: answer.text }], isError: answer.isError ?? false } }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const http = new Http(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "test");
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const session: FindSession = async () => ({ origin, agent: secrets.written });
+  const http = new Http(session, "test");
   const job = { http, signal: new AbortController().signal, confirm: async () => undefined };
   const desk = await Desk.open({ job, signature: "The crew", projectId, tools: new Set(["edit_script", "add_note", "read_project"]), knows: () => true });
   const use = (name: string) => fetch(desk.url, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }) });
@@ -71,6 +75,15 @@ it("lets an agent start over after reading or a refusal, and never after an answ
   assert.equal(one.desk.mayHaveActed, false);
   await one.use("edit_script");
   assert.equal(one.desk.mayHaveActed, true);
+});
+
+it("passes a call on once the server has started again, and only once", async () => {
+  const secrets = { now: "second", written: "first" };
+  await using one = await studio({ edit_script: { text: `Done. change=${newId()} (undo takes it back)` } }, secrets);
+  const edited = one.use("edit_script");
+  setTimeout(() => (secrets.written = "second"), 400);
+  assert.equal((await edited).status, 200);
+  assert.deepEqual([one.asked, one.desk.edits.length], [["edit_script"], 1]);
 });
 
 it("counts a change whose answer can't be read", async () => {

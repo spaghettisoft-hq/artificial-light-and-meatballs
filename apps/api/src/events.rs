@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Sse;
 use axum::response::sse::{Event, KeepAlive};
-use futures_util::{Stream, stream};
+use futures_util::{Stream, StreamExt, stream};
 use serde_json::json;
 use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
@@ -70,7 +70,10 @@ pub(crate) async fn events(
     let ping = KeepAlive::new()
         .interval(PING)
         .event(Event::default().event("ping").data("{}"));
-    Ok(Sse::new(stream::unfold(feed, Feed::next)).keep_alive(ping))
+    let over = Arc::clone(&feed.app);
+    let over = async move { over.stopped().await };
+    let feed = stream::unfold(feed, Feed::next).take_until(Box::pin(over));
+    Ok(Sse::new(feed).keep_alive(ping))
 }
 
 struct Feed {

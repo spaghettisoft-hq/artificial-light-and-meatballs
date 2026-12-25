@@ -22,7 +22,7 @@ import { Writes } from "../src/writes.ts";
 import { until } from "./fake-api.ts";
 import { openStudio } from "./studio.ts";
 
-const { at, folder, http, library, files, projectId, patch, create, upload, derived, ask, run } = await openStudio();
+const { api, at, folder, http, library, files, projectId, patch, create, upload, derived, ask, run } = await openStudio();
 
 // Everything shared is made before the first test. Node may tidy up as soon as no test is waiting.
 /** Runs a voice job with nothing between it and its input. It fails if a word is spoken. */
@@ -364,7 +364,7 @@ it("writes down what he says while he goes on talking, with his products spelled
   await create("brand", { name: "Whistle-Stop", version: 1, logoAssetIds: [], colors: [], fonts: [], voice: "", claims: [], bannedWords: [], endCards: [], sonicAssetIds: [] }, newId(), null);
   const memoId = newId();
   // Nobody but the director may do this, so these go without an agent's name.
-  const asOwner = (path: string, init: RequestInit) => fetch(`${http.origin}${path}`, { ...init, headers: { "x-alm": "1", ...init.headers } });
+  const asOwner = (path: string, init: RequestInit) => fetch(`${api}${path}`, { ...init, headers: { "x-alm": "1", ...init.headers } });
   const say = async (offset: number, sound: Buffer) =>
     assert.equal((await asOwner(`/api/memos/${memoId}`, { method: "PATCH", headers: { "upload-offset": String(offset) }, body: new Uint8Array(sound) })).status, 200);
   const words = async (from: number, to: number): Promise<unknown> => {

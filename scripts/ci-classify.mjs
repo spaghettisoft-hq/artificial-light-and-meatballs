@@ -18,14 +18,14 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  * - The worker runs `apps/web/src/film` as it is, and its tests start the real API.
  * - The web app's tests and types read `apps/worker` and `engines`.
  * - `providers/` is the list of providers. The core, the server, the web app and the worker all read it.
- * - The Mac app is built with the web app's offline page and the icon in `brand/icons`.
+ * - The Mac app has the server and the built web app in it, and the icon in `brand/icons`.
  */
 const RULES = [
   [/^brand\/icons\//, ["desktop"]],
   [/^(?:docs|brand|\.github\/ISSUE_TEMPLATE)\//, []],
   [/^(?:[^/]+\.md|LICENSE|\.gitignore|\.github\/(?:pull_request_template\.md|CODEOWNERS))$/, []],
-  [/^crates\//, ["core", "server", "worker"]],
-  [/^apps\/api\//, ["server", "worker"]],
+  [/^crates\//, ["core", "server", "worker", "desktop"]],
+  [/^apps\/api\//, ["server", "worker", "desktop"]],
   [/^apps\/web\//, ["web", "worker", "desktop"]],
   [/^(?:apps\/worker|engines)\//, ["worker", "web"]],
   [/^agents\//, ["worker"]],

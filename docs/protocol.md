@@ -72,7 +72,7 @@ The client keeps a replica in memory and IndexedDB. Reads never touch the networ
 
 When the database is damaged, the server sets it aside at its next start and goes on from a backup. So history can lose its newest changes, and a client may know more than the server.
 
-- **`epoch`** counts how often that happened. It starts at 0, only goes up, and changes only while the server is down. Every sync has it. Keep it with your copies. Revisions and `seq` from another epoch say nothing about what is here, even when the numbers fit.
+- **`epoch`** counts how often that happened. It starts at 0, only goes up, and changes only while the server is down. It has nothing to do with the two secrets, which are new at every start. Every sync has it. Keep it with your copies. Revisions and `seq` from another epoch say nothing about what is here, even when the numbers fit.
 - **`X-ALM-Epoch: <epoch>`** says which epoch your copies are from. Send it with every write and with `GET /api/events`. A write from another epoch gets 425 `other_epoch` and changes nothing. An event stream from another epoch starts with `reset`, also when `Last-Event-ID` looks fine. A client without copies leaves it out.
 - **`GET /api/sync?scope=…&base=<epoch>`** returns everything a client can edit, deleted entities too, as the first recovery after that epoch left it. That is the last point both histories share. With the server's own epoch, it is everything as it is now. Jobs and approvals aren't in it.
 - **`recovery`** is there until the director has acknowledged it, and never for an agent:
@@ -510,7 +510,7 @@ A finished film, a poster or a set of slides carries `madeFrom`: the files, scen
 
 ## Agent tools
 
-`/mcp` speaks MCP over streamable HTTP: `2026-07-28`, and `2025-11-25`, `2025-06-18` and `2025-03-26` for clients that still use `initialize`. It keeps no session and sends no stream, so `GET` gets 405. It needs no `X-ALM` header and refuses any request with an `Origin`.
+`/mcp` speaks MCP over streamable HTTP: `2026-07-28`, and `2025-11-25`, `2025-06-18` and `2025-03-26` for clients that still use `initialize`. It keeps no session and sends no stream, so `GET` gets 405. It needs no `X-ALM` header, takes only the agents' secret (see "Requests"), and refuses any request with an `Origin`.
 
 - Every write goes through the changes path, signed by the agent. Its name is `X-ALM-Agent`, then the client's own name.
 - Reads give each item as `kind=<id> rev=<n>`. Writes take the `rev` back, and a conflict shows both texts.
@@ -518,11 +518,22 @@ A finished film, a poster or a set of slides carries `madeFrom`: the files, scen
 
 ## Requests
 
-- Every write needs `X-ALM: 1`, except at `/mcp`. With `ALM_LOGIN` set, a proxy in front supplies `X-ALM-User`, which must match it. Without it nobody is asked. Agents and the worker send `X-ALM-Agent: <name>`, which sets the author.
-- **Deciding about money** (`decide`, `settle`, `resume`, and acknowledging a recovery) is refused with 403 for any request with `X-ALM-Agent`, and for any request from an address in `ALM_AGENT_ADDRESSES`. That setting is optional, with commas between addresses. List each agent machine's IPv4 and IPv6 address, because it may call from either. The server won't start if the two don't come in equal numbers.
-- The address is `X-Forwarded-For`. The proxy has to replace whatever a client sends there with the address it really called from. With the setting on, a request without exactly one such address is refused, because it did not come through the proxy.
-- This stops mistakes and not a hostile agent. A shell on the server can reach the API's own port and write any header, and a shell on one of the director's own devices looks like the director.
-- **Only this machine's names get in.** `Host` has to be `127.0.0.1`, `localhost` or `[::1]`, with or without a port. Anything else gets 403, also at `/mcp` and `/api/health`, so a web page that points its own name at this machine reads nothing. A proxy in front has to pass one of these on.
+The server makes two secrets of 256 random bits each time it starts, and they end with it. Everything under `/api` (except `/api/health`) and `/media`, and `/mcp`, needs one of them. Without one, or with one from an earlier start, the answer is 401 `unauthorized`.
+
+| Secret | Who has it | How it is sent | What it makes them |
+| --- | --- | --- | --- |
+| The director's | The window of the desktop app, and a browser that came in with a ticket | The cookie `alm_session`, with `Path=/; HttpOnly; SameSite=Strict`. It names no `Domain`, so a browser sends it only to the host it came in at. It isn't `Secure`, because there is no certificate on a loopback address | The director, or an agent when `X-ALM-Agent: <name>` is there too |
+| The agents' | The worker, MCP clients and scripts, from `session.json` | `Authorization: Bearer <secret>` | Always an agent. `X-ALM-Agent: <name>` says which one |
+
+- One secret never works in the other's place, and with an `Authorization` header the cookie doesn't count. The server compares SHA-256 digests in constant time.
+- **`session.json`** is in the data folder beside `studio.db`: `{ origin, pid, agent }`, where `origin` is such as `http://127.0.0.1:51234`. Only the user who runs ALM can open it. It is new at each start, is there only once the server can answer, and goes away when the server ends. Programs get its path in `ALM_SESSION_FILE`, never the secret itself in an environment or a command line. Read it again after a 401 and after a lost connection. **A 401 says that ALM has started again and nothing about a job,** so a worker goes on with its work and tries again.
+- **`GET /enter?ticket=<ticket>&to=<path>`** lets a browser in. The desktop app makes such a link for *Open in Browser*, and `alm-api` prints one when it starts. A ticket is good for 30 seconds and one use, and is no secret itself. The answer is 303 to `to` with the cookie and `Cache-Control: no-store`. A ticket that is used or too old gets 401. `to` has to be a path in ALM: one that begins with `//`, or has a scheme, a backslash or a space or control character in it, gets 400. So neither secret is ever in an address or a log.
+- Every write needs `X-ALM: 1`, except at `/mcp`. A browser counts every port of this machine as the same site, so a page of another program here sends the cookie along. It can't send this header.
+- `/mcp` takes only the agents' secret, never the cookie, and refuses any request with an `Origin` with 403.
+- **What only the director does,** such as deciding about money (`decide`, `settle`, `resume`) and reading or acknowledging [a recovery](#coming-back-from-a-backup), is refused with 403 for the agents' secret, whatever else the request says, and for any request with `X-ALM-Agent`.
+- This keeps web pages, other users of the machine and an agent with only its own secret out. A program that runs as the director can read everything they can, and nothing here stops that one.
+- **Only this machine's names get in.** `Host` has to be `127.0.0.1`, `localhost` or `[::1]`, with or without a port. Anything else gets 403, also at `/mcp` and `/api/health`, so a web page that points its own name at this machine reads nothing.
 - That is the whole security model. ALM has one user, on their own machine.
-- `GET /api/health` returns `{ ok, revision }` and needs no login.
+- `GET /api/health` returns `{ ok, revision }`. It and the files of the web app need no secret, and have nothing of the director's in them.
+- **When the server stops,** event streams end, and a claim or a question that waits gets 204 at once. Other requests have a second to finish, and a backup that isn't done is given up. A client that hears no answer sends its change again with the same id. A request that takes longer keeps the data folder locked until it is over, and one that comes after that second gets 503 `stopping`.
 - Any other path serves the web app.

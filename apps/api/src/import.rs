@@ -1,6 +1,6 @@
 //! `alm-api import-storyboard` turns a `storyboard/v1` file into a project on a running server.
 //!
-//! It is an ordinary client. Every id comes from the file, so running it again changes nothing.
+//! It is an ordinary client, and gets in as an agent. Every id comes from the file, so running it again changes nothing.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,12 +21,14 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
 
 use crate::media::files;
+use crate::session::SessionFile;
 use crate::{Fatal, MAX_BODY};
 
 /// The namespace for ids made from a storyboard's own ids.
 const STORYBOARDS: Uuid = Uuid::from_u128(0x5c1b_35f2_6a0e_4f0e_9d6c_0d9a_1b1f_7a01);
 
-const USAGE: &str = "usage: alm-api import-storyboard <file> [--movie <path>] [--to <origin>]";
+const USAGE: &str =
+    "usage: alm-api import-storyboard <file> [--movie <path>] [--session <session.json>]";
 
 #[derive(Debug)]
 pub struct Import {
@@ -36,27 +38,26 @@ pub struct Import {
 }
 
 impl Import {
-    /// Pass a login when talking to the server directly, without a proxy in between.
-    pub fn from_args(args: &[String], login: Option<String>) -> Result<Self, Fatal> {
+    /// `session` is the file of the running server, from `ALM_SESSION_FILE`. An argument goes first.
+    pub fn from_args(args: &[String], session: Option<String>) -> Result<Self, Fatal> {
         let mut storyboard = None;
         let mut movie = None;
-        let mut origin = "http://127.0.0.1:4300".to_owned();
+        let mut session = session;
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--movie" => movie = Some(args.next().ok_or(USAGE)?.into()),
-                "--to" => origin.clone_from(args.next().ok_or(USAGE)?),
+                "--session" => session = Some(args.next().ok_or(USAGE)?.to_owned()),
                 file if storyboard.is_none() && !file.starts_with('-') => {
                     storyboard = Some(file.into());
                 }
                 _ => return Err(USAGE.into()),
             }
         }
-        let origin = origin.trim_end_matches('/').to_owned();
+        let session = std::fs::read_to_string(session.ok_or(USAGE)?)?;
         let server = Server {
             http: reqwest::Client::new(),
-            origin,
-            login,
+            session: serde_json::from_str(&session)?,
         };
         Ok(Self {
             storyboard: storyboard.ok_or(USAGE)?,
@@ -334,20 +335,18 @@ fn create(id: Uuid, project_id: Option<Uuid>, data: impl Into<Data>) -> Result<O
 #[derive(Debug)]
 struct Server {
     http: reqwest::Client,
-    origin: String,
-    login: Option<String>,
+    session: SessionFile,
 }
 
 impl Server {
     fn request(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
-        let request = self.http.request(method, format!("{}{path}", self.origin));
-        let request = request
+        let request = self
+            .http
+            .request(method, format!("{}{path}", self.session.origin));
+        request
+            .bearer_auth(&self.session.agent)
             .header("X-ALM", "1")
-            .header("X-ALM-Agent", "importer");
-        match &self.login {
-            Some(login) => request.header("X-ALM-User", login),
-            None => request,
-        }
+            .header("X-ALM-Agent", "importer")
     }
 
     async fn change(&self, change: &ChangeRequest) -> Result<Entities, Fatal> {

@@ -10,17 +10,17 @@ mod tools;
 mod write;
 
 use alm_core::Author;
-use alm_core::author::AuthorType;
 use axum::Extension;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Shared;
+use crate::access::UNNAMED;
 use crate::error::{ApiError, check_text};
 use desk::Desk;
 
@@ -97,7 +97,7 @@ pub(crate) async fn answer(
         Ok(is_current) => {
             let desk = Desk {
                 app: &app,
-                author: name(author, &message),
+                author: name(author, &headers, &message),
                 origin: origin(&headers),
             };
             run(&desk, message, is_current).await
@@ -230,9 +230,9 @@ fn reply(id: &Value, result: Result<Value, RpcError>) -> Response {
     }
 }
 
-/// Whoever comes in here is an agent, even if it doesn't say so.
-fn name(author: Author, message: &Message) -> Author {
-    if author.r#type == AuthorType::Agent {
+/// An agent that doesn't say its name has the one of its client.
+fn name(author: Author, headers: &HeaderMap, message: &Message) -> Author {
+    if headers.contains_key("x-alm-agent") {
         return author;
     }
     let client = message
@@ -241,13 +241,13 @@ fn name(author: Author, message: &Message) -> Author {
         .and_then(|meta| meta.get("io.modelcontextprotocol/clientInfo"))
         .and_then(|client| client.get("name"))
         .and_then(Value::as_str);
-    Author::agent(client.unwrap_or("An agent"))
+    Author::agent(client.unwrap_or(UNNAMED))
 }
 
 /// The address the director's own browser uses, for links.
 fn origin(headers: &HeaderMap) -> String {
-    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-    let host = header("x-forwarded-host").or_else(|| header("host"));
-    let scheme = header("x-forwarded-proto").unwrap_or("http");
-    format!("{scheme}://{}", host.unwrap_or("localhost"))
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    format!("http://{}", host.unwrap_or("localhost"))
 }

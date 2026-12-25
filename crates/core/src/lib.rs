@@ -3,6 +3,8 @@
 //! Nothing here does IO. The API loads snapshots, asks [`change::Plan`] what should happen, and
 //! stores the answer.
 
+#![forbid(unsafe_code)]
+
 pub mod author;
 pub mod change;
 pub mod data;

@@ -19,6 +19,7 @@
     "targets": ["app"],
     "category": "Video",
     "copyright": "Spaghettisoft, LLC",
+    "resources": { "../../web/dist": "web" },
     "icon": ["../../../brand/icons/ALM.icns", "../../web/public/icons/icon-128.png"],
     "macOS": {
       "minimumSystemVersion": "14.0",

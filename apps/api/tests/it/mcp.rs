@@ -37,7 +37,9 @@ impl Agent {
             HeaderValue::from_static(name),
         )]);
         let url = format!("{}/mcp", alm.origin);
-        let config = StreamableHttpClientTransportConfig::with_uri(url).custom_headers(headers);
+        let config = StreamableHttpClientTransportConfig::with_uri(url)
+            .custom_headers(headers)
+            .auth_header(alm.agent_token());
         let transport = StreamableHttpClientTransport::from_config(config);
         Self(().serve_with_lifecycle(transport, lifecycle).await.unwrap())
     }
@@ -566,10 +568,7 @@ async fn a_fifteen_scene_project_reads_in_under_8000_tokens() {
 async fn the_envelope_is_checked() {
     let alm = Alm::start().await;
     let send = async |body: Value, headers: Vec<(&'static str, &'static str)>| {
-        let mut request = alm
-            .http
-            .request(Method::POST, format!("{}/mcp", alm.origin))
-            .json(&body);
+        let mut request = alm.as_agent(Method::POST, "/mcp").json(&body);
         for (name, value) in headers {
             request = request.header(name, value);
         }
@@ -616,12 +615,7 @@ async fn the_envelope_is_checked() {
         send(ask("tools/list", CURRENT), page).await.0,
         StatusCode::FORBIDDEN
     );
-    let get = alm
-        .http
-        .get(format!("{}/mcp", alm.origin))
-        .send()
-        .await
-        .unwrap();
+    let get = alm.as_agent(Method::GET, "/mcp").send().await.unwrap();
     assert_eq!(get.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
 

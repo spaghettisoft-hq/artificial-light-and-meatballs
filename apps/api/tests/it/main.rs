@@ -16,6 +16,7 @@ mod crash;
 mod drawing;
 mod events;
 mod harness;
+#[cfg(feature = "import")]
 mod import;
 mod jobs;
 mod looks;
@@ -30,6 +31,7 @@ mod provider;
 mod recovery;
 mod runs;
 mod search;
+mod session;
 mod settings;
 mod sheets;
 mod spending;

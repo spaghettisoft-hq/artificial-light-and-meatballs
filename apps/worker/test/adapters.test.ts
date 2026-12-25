@@ -33,7 +33,7 @@ import { Splicey } from "../src/splicey/splicey.ts";
 import { reportStandings } from "../src/standing-report.ts";
 import { writersFor } from "../src/writers/cast.ts";
 import { fakeAgents, type ToolName } from "./fake-agents.ts";
-import { until } from "./fake-api.ts";
+import { signedFor, until } from "./fake-api.ts";
 import "./quiet.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "alm-adapters-"));
@@ -81,7 +81,7 @@ describe("the names the API still uses", () => {
       await agents.play([{ left: ROOM }]);
       note("xai");
       note("anthropic", new AgentError("broken", "The API stopped."));
-      reportStandings({ http: new Http(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "worker"), workDir: folder, drawUntil: 80, signal: stop.signal, togetherMs: 10 });
+      reportStandings({ http: new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "worker"), workDir: folder, drawUntil: 80, signal: stop.signal, togetherMs: 10 });
       const [first] = await until(() => heard.length > 0 && heard, "the report");
       assert.deepEqual(first?.models.map(({ vendor }) => vendor), ["anthropic", "openai", "google"]);
     } finally {
@@ -332,7 +332,7 @@ it("leaves nothing behind when Splicey can't be opened", async () => {
   // Somebody who can't write.
   Object.assign(MODELS, { splicey: modelOf("higgsfield") });
   try {
-    await assert.rejects(new Splicey(own).wake({ http: new Http("http://127.0.0.1:9", "worker"), signal: never } as unknown as JobContext), /Higgsfield can't write/);
+    await assert.rejects(new Splicey(own).wake({ http: new Http(signedFor("http://127.0.0.1:9"), "worker"), signal: never } as unknown as JobContext), /Higgsfield can't write/);
     assert.equal(closed.mock.callCount(), 1);
     assert.deepEqual(await readdir(join(own, "splicey")), []);
   } finally {

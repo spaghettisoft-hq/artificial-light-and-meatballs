@@ -195,17 +195,23 @@ async fn install(app: &AppHandle, update: Update) {
     let downloaded = update.download(progress, || ()).await;
     dock(app, None);
     if let Ok(archive) = downloaded {
-        // The installer for Windows ends the app on the spot, so the last words go to disk before it.
+        // The installer for Windows ends the app on the spot, so the last words go to disk before it, and
+        // the server ends. Elsewhere `quit::restart` does both.
         #[cfg(windows)]
         if !quit::put_down(app).await {
             return;
         }
         if update.install(archive).is_ok() {
+            // The installer opens ALM again. `put_down` has done the rest of quitting, so `quit::restart`
+            // would take the app for gone already and leave it running with no window.
+            #[cfg(windows)]
+            app.exit(0);
+            #[cfg(not(windows))]
             quit::restart(app, os::reopen(app));
             return;
         }
         #[cfg(windows)]
-        quit::come_back(app);
+        quit::come_back(app).await;
     }
     os::tell(
         app,

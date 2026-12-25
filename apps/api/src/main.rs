@@ -3,13 +3,14 @@
 
 use std::process::ExitCode;
 
-use alm_api::config::Config;
+use alm_api::config::{Bind, Config};
 use alm_api::grant::Grant;
-use alm_api::import::Import;
+use alm_api::{Fatal, Server};
+use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt().with_ansi(false).init();
+    alm_api::log();
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[expect(
         clippy::disallowed_methods,
@@ -18,12 +19,13 @@ async fn main() -> ExitCode {
     let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
 
     let result = match args.split_first() {
-        None => match Config::from_env(env) {
-            Ok(config) => alm_api::run(config).await,
-            Err(error) => Err(error.into()),
+        None => match (Config::from_env(env), Bind::from_env(env)) {
+            (Ok(config), Ok(bind)) => serve(config, bind).await,
+            (Err(error), _) | (_, Err(error)) => Err(error.into()),
         },
+        #[cfg(feature = "import")]
         Some((command, rest)) if command == "import-storyboard" => {
-            match Import::from_args(rest, env("ALM_LOGIN")) {
+            match alm_api::import::Import::from_args(rest, env("ALM_SESSION_FILE")) {
                 Ok(import) => import.run().await.map(|done| tracing::info!("{done}")),
                 Err(error) => Err(error),
             }
@@ -53,4 +55,40 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Serves until told to stop.
+async fn serve(config: Config, bind: Bind) -> Result<(), Fatal> {
+    let server = start(config, bind).await?;
+    // The secret itself is in no log. The link lets in one browser, and is worth nothing after that.
+    let (origin, door) = (server.origin(), server.ticket("/")?);
+    tracing::info!("listening on {origin}");
+    tracing::info!("open this within 30 seconds to be the director: {door}");
+    told_to_stop().await?;
+    server.stop().await;
+    Ok(())
+}
+
+async fn start(config: Config, bind: Bind) -> Result<Server, Fatal> {
+    Ok(match bind {
+        Bind::Tcp(address) => Server::start(config, TcpListener::bind(address).await?).await?,
+        #[cfg(unix)]
+        Bind::Unix(path) => Server::start_on_socket(config, &path).await?,
+    })
+}
+
+#[cfg(unix)]
+async fn told_to_stop() -> std::io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut stop = signal(SignalKind::terminate())?;
+    tokio::select! {
+        _ = stop.recv() => Ok(()),
+        result = tokio::signal::ctrl_c() => result,
+    }
+}
+
+#[cfg(not(unix))]
+async fn told_to_stop() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await
 }

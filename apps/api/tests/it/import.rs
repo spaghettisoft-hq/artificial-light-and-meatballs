@@ -8,11 +8,12 @@ use crate::harness::{Alm, patch};
 async fn import(alm: &Alm, storyboard: &str, movie: Option<&str>) -> String {
     let seed = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../seed/demo");
     let mut args = vec![seed.join(storyboard).display().to_string()];
-    args.extend(["--to".to_owned(), alm.origin.clone()]);
     if let Some(movie) = movie {
         args.extend(["--movie".to_owned(), movie.to_owned()]);
     }
-    Import::from_args(&args, None).unwrap().run().await.unwrap()
+    let session = alm.session_file().display().to_string();
+    let import = Import::from_args(&args, Some(session));
+    import.unwrap().run().await.unwrap()
 }
 
 #[sqlx::test]

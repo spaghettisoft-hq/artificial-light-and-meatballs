@@ -1,4 +1,4 @@
-//! ALM for the desktop: one window on the live studio, and the parts of an app a web page cannot
+//! ALM for the desktop: the studio's server, one window on it, and the parts of an app a web page cannot
 //! be. What each system does its own way is in `os.rs`.
 //!
 //! The page cannot call this code. See `os::strip_bridge`.
@@ -6,6 +6,7 @@
 mod downloads;
 #[cfg(all(feature = "drive", target_os = "macos"))]
 mod drive;
+mod home;
 mod memory;
 mod menu;
 mod os;
@@ -24,11 +25,12 @@ fn main() -> tauri::Result<()> {
         return Ok(());
     }
     updates::use_ring();
+    alm_api::log();
 
     let builder = os::plugins(tauri::Builder::default());
     let app = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(studio::Studio::new()?)
+        .manage(studio::Studio::default())
         .manage(updates::Updates::default())
         .manage(downloads::Downloads::default())
         .manage(quit::Leaving::default())
