@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { likeEarly, useEarly } from "./early";
 import { FirstIdeas } from "./FirstIdeas";
 import { dealLetters, useReveal } from "./reveal";
@@ -91,7 +92,7 @@ function PitchLine({ line, isKept, parts, caret, onKeep }: PitchLineProps) {
   }
   return (
     <li>
-      <button type="button" className="pitch-line" data-screen={isScreen ? "" : undefined} aria-pressed={isKept} onClick={onKeep}>
+      <BareButton type="button" className="pitch-line" data-screen={isScreen ? "" : undefined} aria-pressed={isKept} onClick={onKeep}>
         <span className="pitch-speaker">{parts.speaker}</span>
         <span className="pitch-text">
           <span>{parts.text}</span>
@@ -103,7 +104,7 @@ function PitchLine({ line, isKept, parts, caret, onKeep }: PitchLineProps) {
             {caret}
           </span>
         )}
-      </button>
+      </BareButton>
     </li>
   );
 }

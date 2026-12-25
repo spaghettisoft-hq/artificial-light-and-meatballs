@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useArrange } from "../motion";
 import { useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Copy } from "../ui/icons";
 import { Artwork } from "./Artwork";
 import { layOut } from "./lay-out";
@@ -24,12 +25,12 @@ export function SizeStrip({ head, sizes, currentId, onShow }: SizeStripProps) {
         sizes.map(({ cut, version }) => {
           const { name = `${version.width} × ${version.height}`, shape = "" } = sizeOf(version) ?? {};
           return (
-            <button key={cut.id} type="button" className="size" data-arrange={cut.id} aria-current={cut.id === currentId ? "true" : undefined} aria-label={`${name}, ${shape}`} onClick={() => onShow(cut.id)}>
+            <BareButton key={cut.id} type="button" className="size" data-arrange={cut.id} aria-current={cut.id === currentId ? "true" : undefined} aria-label={`${name}, ${shape}`} onClick={() => onShow(cut.id)}>
               <span style={{ "--ratio": version.width / version.height }}>
                 <Artwork version={version} />
               </span>
               <b>{name}</b>
-            </button>
+            </BareButton>
           );
         })}
       {missing.length > 0 && (

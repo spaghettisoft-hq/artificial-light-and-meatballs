@@ -11,6 +11,7 @@ import type { Offer, SpliceyAnswer } from "../protocol/splicey";
 import { useSelect, useStore } from "../store";
 import { isTouch } from "../shell/touch";
 import { Button, IconButton, InlineText } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Image, PencilLine, X } from "../ui/icons";
 import { isTyping } from "../ui/keys";
 import { type Caller, SPLICEY, type Standing, type Turn } from "./caller";
@@ -122,10 +123,10 @@ function Offers({ all, onChoose }: { all: readonly Offer[]; onChoose: (label: st
     <ul className="splicey-offers" data-pictures={pictures.some(Boolean) ? "" : undefined}>
       {all.map(({ label }, index) => (
         <li key={label}>
-          <button type="button" onClick={() => onChoose(label)}>
+          <BareButton type="button" onClick={() => onChoose(label)}>
             {pictures[index] && <img src={pictures[index]} alt="" draggable={false} />}
             {label}
-          </button>
+          </BareButton>
         </li>
       ))}
     </ul>

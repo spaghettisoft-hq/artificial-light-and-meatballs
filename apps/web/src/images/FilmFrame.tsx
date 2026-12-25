@@ -3,6 +3,7 @@ import { segmentAt, sourcesIn } from "../film";
 import { useDeck, useProjectFilm, usePlayerState, useFrame } from "../player";
 import { useSelect, useStore } from "../store";
 import { Button, Popover, Timecode } from "../ui";
+import { BareButton } from "../ui/Button";
 import { filmsFor } from "./films";
 import { grabFrame } from "./grab-frame";
 import type { FrameFacts } from "./PictureSource";
@@ -35,9 +36,9 @@ function Films({ onAsset, onFrame }: FilmFrameProps) {
       {films.length > 1 && (
         <div className="film-frame-films" role="group" aria-label="Films">
           {films.map(({ id, data }) => (
-            <button key={id} type="button" aria-pressed={id === film.id} onClick={() => choose(id)}>
+            <BareButton key={id} type="button" aria-pressed={id === film.id} onClick={() => choose(id)}>
               {data.title}
-            </button>
+            </BareButton>
           ))}
         </div>
       )}

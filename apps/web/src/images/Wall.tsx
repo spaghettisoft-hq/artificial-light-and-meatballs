@@ -4,6 +4,7 @@ import { useCommands } from "../shell/commands";
 import { go, hrefTo } from "../shell/router";
 import { useEntity, useStore } from "../store";
 import { Button, MenuButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Columns2, Copy, Ellipsis, Plus, Trash2 } from "../ui/icons";
 import { Artwork } from "./Artwork";
 import { addVersion, keepVersion, type Made, removeVersion } from "./versions";
@@ -63,9 +64,9 @@ function Tile({ made: { cut, version }, isKept, children }: { made: Made; isKept
   const ratio = version.width / version.height;
   return (
     <li {...is("cut", cut.id)} data-arrange={cut.id} data-picture={ratio} style={{ "--ratio": ratio }}>
-      <button type="button" className="version-art" ref={useShared(`art:${cut.id}`, ratio)} aria-label={`Open ${cut.data.name}`} onClick={() => open(cut.id)}>
+      <BareButton type="button" className="version-art" ref={useShared(`art:${cut.id}`, ratio)} aria-label={`Open ${cut.data.name}`} onClick={() => open(cut.id)}>
         <Artwork version={version} />
-      </button>
+      </BareButton>
       <div className="version-name">
         <span>{cut.data.name}</span>
         {isKept && (

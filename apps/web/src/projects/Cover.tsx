@@ -8,6 +8,7 @@ import { runNews } from "../production/run";
 import { watchBoard } from "../production/watch";
 import { same, useEntity, useSelect, useStore } from "../store";
 import { formatTimecode } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Play } from "../ui/icons";
 import { Light } from "./Light";
 import { pictureOf, ratioOf, type SceneFacts, STAGES, useSceneFacts } from "./film-facts";
@@ -134,10 +135,10 @@ export function Cover({ projectId, moving = false, action, before, hasProduct = 
           {scrubbing && scene ? (
             <span>{scene.title}</span>
           ) : news?.isReady ? (
-            <button type="button" className="cover-ready" aria-label={`Watch ${title}`} onClick={() => watchBoard(store, projectId)}>
+            <BareButton type="button" className="cover-ready" aria-label={`Watch ${title}`} onClick={() => watchBoard(store, projectId)}>
               <Play />
               {news.text}
-            </button>
+            </BareButton>
           ) : (
             <span data-live={news ? "" : undefined}>{news?.text ?? STAGES[stage]}</span>
           )}

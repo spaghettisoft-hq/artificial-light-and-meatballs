@@ -5,6 +5,7 @@ import { kept } from "../shell/kept";
 import { EditableText } from "../shell/EditableText";
 import { useKitJob } from "../kit/use-kit-job";
 import { pageHref } from "../shell/router";
+import { BareButton } from "../ui/Button";
 import { Colors } from "./Colors";
 import { Company } from "./Company";
 import { type Chapter, Contents } from "./Contents";
@@ -189,16 +190,16 @@ export function Kit({ product, writer, page, before = [], isEmpty = false, after
             {missing.map((part, index) => (
               <Fragment key={part}>
                 {index > 0 && (index === missing.length - 1 ? " or " : ", ")}
-                <button type="button" className="ask-word" onClick={() => setOpened([...opened, part])}>
+                <BareButton type="button" className="ask-word" onClick={() => setOpened([...opened, part])}>
                   {PARTS[part].add}
-                </button>
+                </BareButton>
               </Fragment>
             ))}
             .
             {!isStart && (
               <>
                 {" "}
-                {isGoing ? "ALM is writing a first draft." : <>Or let <button type="button" className="ask-word" onClick={() => void draftIt()}>ALM draft it</button>.</>} {problem}
+                {isGoing ? "ALM is writing a first draft." : <>Or let <BareButton type="button" className="ask-word" onClick={() => void draftIt()}>ALM draft it</BareButton>.</>} {problem}
               </>
             )}
           </p>

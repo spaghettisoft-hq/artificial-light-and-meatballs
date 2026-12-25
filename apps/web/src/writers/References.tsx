@@ -4,6 +4,7 @@ import { pictureOf } from "../projects/film-facts";
 import { EditableText } from "../shell/EditableText";
 import { losesSound, useEntity, useIncoming, useSelect, useStore } from "../store";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Link, Paperclip, X } from "../ui/icons";
 
 /**
@@ -48,9 +49,9 @@ export function References({ projectId }: { projectId: string }) {
         </li>
       ))}
       <li className="reference-add">
-        <button type="button" onClick={() => picker.current?.click()}>
+        <BareButton type="button" onClick={() => picker.current?.click()}>
           <Paperclip />
-        </button>
+        </BareButton>
         <input
           aria-label="Paste a link or a picture to borrow from"
           placeholder={references.length > 0 ? "Another one" : "Paste a link, a picture or a clip to borrow from"}

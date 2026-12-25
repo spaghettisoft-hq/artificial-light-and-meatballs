@@ -5,6 +5,7 @@ import type { EntityOf, ExportProblem } from "../protocol";
 import { pageHref } from "../shell/router";
 import { same, useSelect, useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { FileText, Music } from "../ui/icons";
 import { sayYes } from "./answer";
 import { isOnTheShelf, sortOpen, type Source } from "./sort";
@@ -112,9 +113,9 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
               <div>
                 <Button onClick={() => say(`Sign off ${person.data.name}`, { parodies: [person], words: "" })}>Sign off {person.data.name}</Button>
                 {workspace && canJoin(person) && (
-                  <button type="button" onClick={() => say(`Put ${person.data.name} in ${workspace.data.name}’s cast`, { friends: [person], joining: workspace, words: "" })}>
+                  <BareButton type="button" onClick={() => say(`Put ${person.data.name} in ${workspace.data.name}’s cast`, { friends: [person], joining: workspace, words: "" })}>
                     They said yes, and they’re in {workspace.data.name}’s cast
-                  </button>
+                  </BareButton>
                 )}
                 <a href={pageHref("cast", person.id)}>Open {person.data.name}</a>
               </div>
@@ -135,9 +136,9 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
 /** One thing of his. A press takes it out of the answer, and another puts it back. */
 function Thing({ name, isOn, onFlip, children }: { name: string; isOn: boolean; onFlip: () => void; children: ReactNode }) {
   return (
-    <button type="button" className="clearing-thing" role="checkbox" aria-checked={isOn} aria-label={name} data-tip={isOn ? `${name}. Press to leave it out` : `${name} is left out`} onClick={onFlip}>
+    <BareButton type="button" className="clearing-thing" role="checkbox" aria-checked={isOn} aria-label={name} data-tip={isOn ? `${name}. Press to leave it out` : `${name} is left out`} onClick={onFlip}>
       {children}
-    </button>
+    </BareButton>
   );
 }
 
@@ -155,9 +156,9 @@ function Files({ files, isIn, onFlip }: { files: readonly Asset[]; isIn: (file: 
       ))}
       {shown.length < files.length && (
         <li>
-          <button type="button" className="clearing-more" aria-label={`Show ${files.length - shown.length} more`} onClick={() => setAll(true)}>
+          <BareButton type="button" className="clearing-more" aria-label={`Show ${files.length - shown.length} more`} onClick={() => setAll(true)}>
             +{files.length - shown.length}
-          </button>
+          </BareButton>
         </li>
       )}
     </ul>

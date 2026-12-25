@@ -6,6 +6,7 @@ import type { Talking } from "./memos";
 import { isTouch } from "../shell/touch";
 import { hushAll } from "../media/own-sound";
 import { Button, IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Mic, Square } from "../ui/icons";
 import { isMac, keyLabels } from "../ui/keys";
 
@@ -98,10 +99,10 @@ export function TalkButton({ talking, isSending = false, onTalk, onStay, onHush 
       onContextMenu={(event) => event.preventDefault()}
     />
     {isAway && createPortal(
-      <button type="button" className="talk-away" aria-label="Stop listening" onPointerDown={(event) => event.preventDefault()} onClick={onHush} style={{ "--level": level.toFixed(2) }}>
+      <BareButton type="button" className="talk-away" aria-label="Stop listening" onPointerDown={(event) => event.preventDefault()} onClick={onHush} style={{ "--level": level.toFixed(2) }}>
         <Square />
         The microphone is on
-      </button>,
+      </BareButton>,
       document.body,
     )}
     </>

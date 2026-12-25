@@ -10,6 +10,7 @@ import { type FilmPlayer, useFrame, usePlayerKeys } from "../player";
 import { useCommands } from "../shell/commands";
 import { type Store, useSelect, useStore } from "../store";
 import { Button, IconButton, MenuButton, SegmentedControl } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowLeft, LayoutTemplate, Volume2, VolumeX } from "../ui/icons";
 import { canCrop, canMoveWords, HINTS, isStill, type Layout, LAYOUTS, type Meme, needsClip, needsPicture, type Picture, ratioOf, relayout, type Shape, SHAPES, typeInto, withLines, wordsOf, writeMeme } from "./meme";
 import { Playing, useMemeFilm } from "./Pictures";
@@ -193,7 +194,7 @@ export function Big({ cut, saved, round, player, onPick, onVersion, onBack, onWr
         {asset && picture && !still && (
           <div className="meme-time">
             {opening > 0 && (
-              <button
+              <BareButton
                 type="button"
                 className="meme-opening"
                 onClick={() => {
@@ -202,7 +203,7 @@ export function Big({ cut, saved, round, player, onPick, onVersion, onBack, onWr
                 }}
               >
                 {wordsOf(meme) || "Words first"}
-              </button>
+              </BareButton>
             )}
             <Trim
               asset={asset}

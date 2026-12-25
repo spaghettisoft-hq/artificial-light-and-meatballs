@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import { bareName, fullOf, lengthText, posterOf, stripFrame, typeText, usePlaying, Wave } from "../media";
 import { formatTimecode, StatusWord } from "../ui";
+import { BareButton } from "../ui/Button";
 import { FileText, Pause, Play } from "../ui/icons";
 import type { DataOf } from "../protocol";
 import { useEntity, useStore } from "../store";
@@ -42,7 +43,7 @@ export const Tile = memo(function Tile({ id, box, selected, current, actions }: 
       draggable
       onDragStart={(event) => actions.drag(id, event)}
     >
-      <button
+      <BareButton
         type="button"
         className="tile-picture"
         {...opens(data.media === "audio" ? "Plays it" : "Opens it large")}
@@ -61,7 +62,7 @@ export const Tile = memo(function Tile({ id, box, selected, current, actions }: 
         onPointerLeave={() => setSpot(null)}
       >
         <TilePicture id={id} data={data} spot={spot} />
-      </button>
+      </BareButton>
       <i className="tile-spot" style={{ transform: `scaleX(${spot ?? 0})` }} />
       <div className="tile-caption">
         <input
@@ -72,14 +73,14 @@ export const Tile = memo(function Tile({ id, box, selected, current, actions }: 
           onChange={() => undefined}
           onClick={(event) => actions.toggle(id, event.shiftKey)}
         />
-        <button type="button" className="tile-name" tabIndex={-1} title={data.name} onClick={() => actions.open(id)}>
+        <BareButton type="button" className="tile-name" tabIndex={-1} title={data.name} onClick={() => actions.open(id)}>
           {bareName(data.name)}
-        </button>
+        </BareButton>
         <p>
           {length && <span className="data">{length}</span>}
-          <button type="button" className="tile-rights" tabIndex={-1} aria-label={`Rights for ${data.name}: ${rightsLabel(data.rights)}`} onClick={(event) => actions.rights(id, event.currentTarget)}>
+          <BareButton type="button" className="tile-rights" tabIndex={-1} aria-label={`Rights for ${data.name}: ${rightsLabel(data.rights)}`} onClick={(event) => actions.rights(id, event.currentTarget)}>
             <StatusWord status={rightsLabel(data.rights)} />
-          </button>
+          </BareButton>
         </p>
       </div>
     </li>

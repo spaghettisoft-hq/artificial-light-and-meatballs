@@ -7,6 +7,7 @@ import { type FilmPlayer, usePlayerKeys } from "../player";
 import { useCommands } from "../shell/commands";
 import { useIncoming, useSelect, useStore } from "../store";
 import { Button, InlineText } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 import { type Meme, ratioOf, withHints, wordsOf } from "./meme";
 import { Playing, Still, useMemeFilm } from "./Pictures";
@@ -104,9 +105,9 @@ function Shown({ cut, meme, frames, player, onPick }: OptionProps & { meme: Meme
   const words = wordsOf(meme);
   return (
     <li>
-      <button ref={share} type="button" className="bench-tile" style={{ "--ratio": ratio }} aria-label={words || "Write on this one"} onClick={onPick}>
+      <BareButton ref={share} type="button" className="bench-tile" style={{ "--ratio": ratio }} aria-label={words || "Write on this one"} onClick={onPick}>
         <Playing player={player} film={film} />
-      </button>
+      </BareButton>
     </li>
   );
 }
@@ -117,9 +118,9 @@ export function Small({ cut, onPick, isHere = false }: { cut: Cut; onPick: () =>
   if (!meme) return null;
   return (
     <li>
-      <button type="button" className="bench-small" style={{ "--ratio": ratioOf(meme) }} aria-label={wordsOf(meme) || "Without words"} aria-current={isHere ? "true" : undefined} onClick={onPick}>
+      <BareButton type="button" className="bench-small" style={{ "--ratio": ratioOf(meme) }} aria-label={wordsOf(meme) || "Without words"} aria-current={isHere ? "true" : undefined} onClick={onPick}>
         <Still meme={meme} />
-      </button>
+      </BareButton>
     </li>
   );
 }

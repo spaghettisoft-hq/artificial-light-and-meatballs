@@ -2,6 +2,7 @@ import { bareName, fullOf, lengthText, speaker, usePlaying, Wave } from "../medi
 import type { EntityOf } from "../protocol";
 import { useSelect } from "../store";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Pause, Play, X } from "../ui/icons";
 import { AddFile } from "./AddFile";
 import type { KitProps } from "./Kit";
@@ -32,13 +33,13 @@ function Mark({ sound: { id, data } }: { sound: EntityOf<"asset"> }) {
   const isOn = playing !== null && !playing.paused;
   const source = fullOf(data);
   return (
-    <button type="button" className="sound-mark" data-playing={isOn ? "" : undefined} aria-label={`Play ${data.name}`} onClick={() => source && speaker.toggle(id, source)}>
+    <BareButton type="button" className="sound-mark" data-playing={isOn ? "" : undefined} aria-label={`Play ${data.name}`} onClick={() => source && speaker.toggle(id, source)}>
       <span className="sound-play">{isOn ? <Pause /> : <Play />}</span>
       <span className="sound-wave">
         <Wave id={id} peaks={data.derived.peaks} />
       </span>
       <b>{bareName(data.name)}</b>
       <span className="data">{lengthText(data)}</span>
-    </button>
+    </BareButton>
   );
 }

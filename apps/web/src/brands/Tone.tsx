@@ -1,6 +1,7 @@
 import type { DataOf } from "../protocol";
 import { DraftText } from "../shell/DraftText";
 import { AskWord } from "../ui";
+import { BareButton } from "../ui/Button";
 
 export type ToneOf = NonNullable<DataOf<"brand">["tone"]>;
 type Rating = NonNullable<ToneOf["rating"]>;
@@ -44,9 +45,9 @@ export function Tone({ name, tone, above, readOnly, onChange }: ToneProps) {
         {(Object.keys(RATINGS) as Rating[])
           .filter((each) => !readOnly || each === rating)
           .map((each) => (
-            <button key={each} type="button" aria-pressed={rating === each} data-above={rating === each && !tone.rating ? "" : undefined} disabled={readOnly} data-tip={RATINGS[each]} onClick={() => set("Change the rating", { rating: tone.rating === each ? undefined : each })}>
+            <BareButton key={each} type="button" aria-pressed={rating === each} data-above={rating === each && !tone.rating ? "" : undefined} disabled={readOnly} data-tip={RATINGS[each]} onClick={() => set("Change the rating", { rating: tone.rating === each ? undefined : each })}>
               {each}
-            </button>
+            </BareButton>
           ))}
       </div>
       <div className="kit-tone-words">

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { DraftText } from "../shell/DraftText";
 import { useStore } from "../store";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus, X } from "../ui/icons";
 import { inkOn, readHex } from "./ink";
 import type { KitProps } from "./Kit";
@@ -30,9 +31,9 @@ export function Colors({ kit, readOnly, write }: KitProps) {
         {colors.map(({ name, hex }, index) => (
           // A color has no ID, and two may share a name.
           <li key={index}>
-            <button type="button" style={{ backgroundColor: hex, color: inkOn(hex) }} aria-label={`Copy ${name}, ${hex}`} onClick={() => copy(hex, index)}>
+            <BareButton type="button" style={{ backgroundColor: hex, color: inkOn(hex) }} aria-label={`Copy ${name}, ${hex}`} onClick={() => copy(hex, index)}>
               <span data-shown={copied === index ? "" : undefined}>{copied === index ? "Copied" : "Copy"}</span>
-            </button>
+            </BareButton>
             <div>
               <b>
                 <DraftText name={`kit.${kit.id}.color.${index}`} label="Color name" value={name} readOnly={readOnly} onFinish={(next) => change(index, { name: next })} />

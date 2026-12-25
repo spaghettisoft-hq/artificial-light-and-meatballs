@@ -4,6 +4,7 @@ import type { FilmPlayer } from "../player";
 import { useFrame } from "../player";
 import type { EntityOf } from "../protocol";
 import { formatTimecode } from "../ui";
+import { BareButton } from "../ui/Button";
 import type { Picture } from "./meme";
 import type { Moment } from "./moments";
 
@@ -114,7 +115,7 @@ export function Trim({ asset, picture, total, fps, moments, player, offset, onTr
       {moments.length > 1 && (
         <div className="trim-moments">
           {moments.map((moment) => (
-            <button
+            <BareButton
               key={moment.in}
               type="button"
               style={{ "--at": moment.peak / total }}
