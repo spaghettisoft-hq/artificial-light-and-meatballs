@@ -2,11 +2,12 @@
 //! entity, because an older release can't read a new kind.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use alm_core::author::AuthorType;
 use alm_core::job::JobType;
 use alm_core::providers::{self, BillingKind};
-use alm_core::settings::{ProviderId, Settings, WorkerStatus, choose};
+use alm_core::settings::{ProviderId, Settings, UpdateChannel, WorkerStatus, choose};
 use alm_core::{Author, Fields, Refusal};
 use alm_protocol::Studio;
 use axum::extract::State;
@@ -15,6 +16,7 @@ use axum::{Extension, Json};
 use serde_json::Value;
 use sqlx::SqliteConnection;
 use sqlx::types::Json as Jsonb;
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::error::{ApiError, Body};
@@ -23,6 +25,9 @@ use crate::{App, Shared, metered, policy, secrets};
 
 /// Where a job keeps the settings it started with.
 const SETTINGS: &str = "settings";
+
+/// How long the desktop app waits to hear which updates the director wants. It looks for none until then.
+const CHANNEL_WITHIN: Duration = Duration::from_secs(2);
 
 /// The jobs that follow the settings. No other may have any, or an agent could write its own into one
 /// and point at that.
@@ -62,6 +67,19 @@ pub(crate) async fn change(
         app.settings_changed.send_replace(());
     }
     Ok(Json(row.studio()))
+}
+
+/// The updates that the director wants. Without a database that can be read, and read soon, it is the tested ones,
+/// because one of those may be what repairs it. Nothing in a damaged one is believed, so nobody looks.
+pub(crate) async fn update_channel(app: &App) -> UpdateChannel {
+    if app.db.is_damaged() {
+        return UpdateChannel::Stable;
+    }
+    let row = async { Row::load(&mut *app.db.reader.acquire().await?).await };
+    match timeout(CHANNEL_WITHIN, row).await {
+        Ok(Ok(row)) => Settings::read(&row.chosen).update_channel,
+        Ok(Err(_)) | Err(_) => UpdateChannel::Stable,
+    }
 }
 
 /// Whether everybody new in here can be asked from now on. Whoever costs money with every use needs an API key and a

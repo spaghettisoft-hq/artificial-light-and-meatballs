@@ -640,7 +640,7 @@ fn assert_other_queries_went_well(files: &BTreeMap<String, Vec<u8>>) {
 }
 
 /// Writes over the first page of one table in the file.
-async fn break_table(alm: &Alm, table: &str) {
+pub(crate) async fn break_table(alm: &Alm, table: &str) {
     let file = alm.folder.path().join("data/studio.db");
     let mut bytes = fs::read(&file).unwrap();
     let page: i64 = sqlx::query_scalar("select rootpage from sqlite_master where name = $1")

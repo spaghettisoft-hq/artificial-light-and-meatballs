@@ -33,9 +33,9 @@ test("passes only what the installed app would accept", () => {
   assert.throws(() => checkUpdate({ ...good, version: "0.3.0", signature: Buffer.from(text).toString("base64") }), /comment was changed/);
 });
 
-test("a feed has all five kinds of app, each with its own signed archive of this version", () => {
+const VERSIONS = ["0.2.0-beta.1", "0.1.1-nightly.20261225.42"];
+for (const version of VERSIONS) test(`a feed has all five kinds of app, each with its own signed archive of ${version}`, () => {
   const key = signer();
-  const version = "0.2.0-beta.1";
   const names = {
     "windows-x86_64": `alm_${version}_windows_x86_64-setup.exe`,
     "darwin-aarch64": `alm_${version}_macos_aarch64.app.tar.gz`,
@@ -51,13 +51,16 @@ test("a feed has all five kinds of app, each with its own signed archive of this
 
   const [mac, intel] = [platforms["darwin-aarch64"], platforms["darwin-x86_64"]];
   assert.throws(() => check({}, { version: "0.2.0" }), /offers 0\.2\.0/);
+  const other = version.replace(/\d+$/, "9");
+  assert.throws(() => check({}, { version: other }), new RegExp(`offers ${other}`));
+  assert.throws(() => check({ "darwin-aarch64": { ...platforms["darwin-aarch64"], signature: key.sign(archives[names["darwin-aarch64"]], other) } }), /does not name/);
   assert.throws(() => check({ "linux-aarch64": platforms["linux-x86_64"] }), /The feed is for/);
   const { "linux-x86_64-deb": _, ...four } = platforms;
   assert.throws(() => check({}, { platforms: four }), /The feed is for/);
   assert.throws(() => check({ "darwin-aarch64": intel }), /darwin-aarch64 would download/);
   assert.throws(() => check({ "darwin-aarch64": { ...mac, signature: intel.signature } }), /macos_aarch64\.app\.tar\.gz: The signature does not match/);
   assert.throws(() => check({ "darwin-aarch64": { ...mac, signature: signer().sign(archives[names["darwin-aarch64"]], version) } }), /another key/);
-  for (const url of [mac.url.replace(`v${version}`, "v0.1.0"), mac.url.replace("https", "http"), mac.url.replace("github.com", "evil.test"), mac.url.replace("alm_", "alm%20")]) {
+  for (const url of [mac.url.replace(`v${version}`, "v0.1.0"), mac.url.replace("https", "http"), mac.url.replace("github.com", "evil.test"), mac.url.replace("alm_", "alm%20"), mac.url.replace(/^.*\/v[^/]*/, "https://raw.githubusercontent.com/spaghettisoft-hq/artificial-light-and-meatballs/feeds")]) {
     assert.throws(() => check({ "darwin-aarch64": { ...mac, url } }), /would download/, url);
   }
 });

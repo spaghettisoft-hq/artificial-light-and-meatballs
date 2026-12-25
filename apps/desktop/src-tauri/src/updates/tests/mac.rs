@@ -72,7 +72,8 @@ impl Stage {
         context.config_mut().plugins.0.insert(
             "updater".to_owned(),
             serde_json::json!({
-                "endpoints": [feed.as_str()],
+                // The channel decides which feed it is, and not what the app was built with.
+                "endpoints": [format!("{}/not/this/one.json", self.origin)],
                 "pubkey": base64(&self.keys.pk.to_box().unwrap().into_string()),
                 "requireSignedVersion": true,
                 "dangerousInsecureTransportProtocol": true,
@@ -172,13 +173,15 @@ fn archive() -> Vec<u8> {
 
 #[tokio::test]
 async fn a_signed_newer_version_installs() {
-    let stage = Stage::new().await;
-    let archive = archive();
-    let manifest = stage.manifest("0.3.0", &stage.sign(&archive, "0.3.0"));
-    assert_eq!(
-        stage.update(manifest, archive).await,
-        (Ok(Some("0.3.0".to_owned())), "new".to_owned())
-    );
+    for version in ["0.3.0", "0.2.1-nightly.20261225.42"] {
+        let stage = Stage::new().await;
+        let archive = archive();
+        let manifest = stage.manifest(version, &stage.sign(&archive, version));
+        assert_eq!(
+            stage.update(manifest, archive).await,
+            (Ok(Some(version.to_owned())), "new".to_owned())
+        );
+    }
 }
 
 #[tokio::test]
@@ -205,7 +208,7 @@ async fn an_archive_signed_by_another_key_is_refused() {
 
 #[tokio::test]
 async fn an_older_version_is_not_an_update() {
-    for version in ["0.1.9", "0.2.0"] {
+    for version in ["0.1.9", "0.2.0", "0.2.0-nightly.20261225.42"] {
         let stage = Stage::new().await;
         let archive = archive();
         let manifest = stage.manifest(version, &stage.sign(&archive, version));

@@ -127,7 +127,7 @@ export type UploadRequest = {
 };
 
 /** The settings a job started with. ALM fills them in, and a step of a run hands them on. */
-export type JobSettings = Omit<Settings, "talkKey" | "onboarding">;
+export type JobSettings = Omit<Settings, "talkKey" | "onboarding" | "updateChannel">;
 
 /** What each job type takes. `POST /api/jobs` sends `{ id, type, projectId, input }`. */
 export type JobInputs = {

@@ -382,7 +382,7 @@ One assistant over the whole app. The shapes are in `apps/web/src/protocol/splic
 
 The quote, the cap and the approval are the ones of the button. The page sends the director's words with its yes, as `words` in `decide`, and the approval keeps them.
 
-**What can't be undone.** Splicey can open what leads to it, such as the question before something is deleted. The last button is `isFinal`, and the page refuses to press it for them. So is everything that only the director can say: who agreed to be shown and which files they may use, and in Settings the API keys, the caps and who writes, edits and speaks. A field that is `isFinal` takes no words from Splicey either.
+**What can't be undone.** Splicey can open what leads to it, such as the question before something is deleted. The last button is `isFinal`, and the page refuses to press it for them. So is everything that only the director can say: who agreed to be shown and which files they may use, and in Settings the API keys, the caps, who writes, edits and speaks, and which updates ALM takes. A field that is `isFinal` takes no words from Splicey either.
 
 **The private workspace.** Splicey is a model outside, so nothing `private` reaches them. The page leaves such things out of its map, and on a page of a private film it answers every ask but `goTo` with a no. ALM refuses a map with anything private on it with 422 `private_workspace`, and takes it out of an answer. In what the worker reads for them there is none of it.
 
@@ -402,6 +402,7 @@ How the studio works is set once, for every film. It is no entity, so it isn't i
 | `talkKey` | `alt`, `alt-right`, `meta-right`, `ctrl` | `alt` |
 | `goAllTheWay` | Whether a run goes on without their yes to a pitch | `false` |
 | `onboarding` | Where they are in their first steps, or null when nobody has begun. See below | `null` |
+| `updateChannel` | `stable`, `nightly`. Which updates the desktop app offers. See below | `stable` |
 
 **Whoever is `metered` needs an API key and a monthly cap above 0 before they can be chosen.** Without them a new choice gets 422 `needs_key` or `needs_cap`. One that is chosen already stays when either goes, so that everything else can still be set, and then every call is refused before it goes out. That holds for each part by itself: a writer that lost its cap can't become the editor.
 
@@ -415,6 +416,13 @@ A setting that is missing, or that this release can't read, is the default and n
 - `passed` has the steps that need an account and were passed over: `writer`, `shoot` or both.
 - Only the place is kept. Whether there is a picture, a change or a take is in the film itself, and the page goes back to the first step whose work isn't there. It starts no job by itself.
 - The page shows `/welcome` by itself only while this is null and the studio has no project. Any other `version`, name or field is refused.
+
+**`updateChannel`** is `stable` for the tested releases, or `nightly` for those, the betas and what is built from `main` most nights. Any other value is refused with 422 `invalid_data`, and in the row it counts as `stable`. No job keeps it, and only the director changes it.
+
+- The page only sends it here. The desktop app has the server in it, reads the setting there, and looks for an update again as soon as it changes. When the server can't start or its database can't be read, the app goes by `stable`.
+- Nothing ever goes back to an older version, because an older one may not be able to read the database. Whoever goes from `nightly` to `stable` keeps what they have until a newer stable release is out.
+- `stable` reads `latest.json` of the newest stable release on GitHub, and `nightly` reads `nightly.json` on the branch `feeds`. Either way the app takes only a signed archive from the GitHub release of that very version.
+- A copy from a package manager looks for no updates on either.
 
 **Names here aren't always ids.** `writers`, `editor`, the `writer.vendor` of a pitch and the `vendor` in a report were there before [the registry](#providers). In them `anthropic` and `openai` have always been the subscriptions, and old studios, their history and devices that were away are full of them. So they keep that meaning, and the two APIs of the same names in the registry have another name in these places. This never changes what a stored choice costs.
 

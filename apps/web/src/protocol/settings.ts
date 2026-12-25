@@ -21,6 +21,10 @@ export const onboarding = z.object({
 });
 export type Onboarding = z.infer<typeof onboarding>;
 
+/** Which versions the desktop app offers to install. */
+export const UPDATE_CHANNELS = ["stable", "nightly"] as const;
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
 /**
  * What the director set once, for every film. It is no entity, so an older release that has never heard of it
  * still syncs. What this page can't read counts as never set.
@@ -39,6 +43,8 @@ export const settings = z.object({
   goAllTheWay: z.catch(z.boolean(), false),
   /** Null until the first run begins. */
   onboarding: z.catch(z.nullable(onboarding), null),
+  /** The app reads it from its own server, and no page ever tells it. */
+  updateChannel: z.catch(z.enum(UPDATE_CHANNELS), "stable"),
 });
 export type Settings = z.infer<typeof settings>;
 

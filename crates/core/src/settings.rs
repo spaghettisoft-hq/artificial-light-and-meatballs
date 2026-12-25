@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::de::IntoDeserializer as _;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -24,6 +25,8 @@ pub struct Settings {
     pub go_all_the_way: bool,
     /// How far they are with their first film. Nothing until the first start asks them.
     pub onboarding: Option<Onboarding>,
+    #[serde(deserialize_with = "by_name")]
+    pub update_channel: UpdateChannel,
 }
 
 /// Whose model. Never which one, so that a choice stays good when a newer one comes out.
@@ -136,6 +139,22 @@ pub enum TalkKey {
     Ctrl,
 }
 
+/// Which versions the desktop app offers to install.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdateChannel {
+    /// The releases that were tested.
+    #[default]
+    Stable,
+    /// Those too, the betas, and what was built from `main` last night.
+    Nightly,
+}
+
+/// Only its name. Serde by itself would also take `{ "nightly": null }`.
+fn by_name<'de, D: Deserializer<'de>>(from: D) -> Result<UpdateChannel, D::Error> {
+    UpdateChannel::deserialize(String::deserialize(from)?.into_deserializer())
+}
+
 /// Where somebody is in the first run. Only the place is kept. What they made is in the film itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,6 +220,7 @@ impl Default for Settings {
             talk_key: TalkKey::Alt,
             go_all_the_way: false,
             onboarding: None,
+            update_channel: UpdateChannel::Stable,
         }
     }
 }
@@ -279,11 +299,11 @@ impl Settings {
         }
     }
 
-    /// What a job keeps, so that a running film goes on as it began. The key he talks with and his first
-    /// steps are no business of a job.
+    /// What a job keeps, so that a running film goes on as it began. The key he talks with, his first
+    /// steps and the updates he takes are no business of a job.
     pub fn for_job(&self) -> Result<Value, Refusal> {
         let mut fields = self.fields()?;
-        for name in ["talkKey", "onboarding"] {
+        for name in ["talkKey", "onboarding", "updateChannel"] {
             fields.remove(name);
         }
         Ok(Value::Object(fields))
@@ -447,7 +467,8 @@ mod tests {
     fn whatever_cannot_be_read_is_the_default() {
         let plan = json!({
             "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-            "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null
+            "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null,
+            "updateChannel": "stable"
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), plan);
         for bad in [
@@ -455,7 +476,8 @@ mod tests {
             json!([1]),
             json!("no"),
             json!({ "writers": [], "editor": "mistral", "drawingsAtOnce": 9, "talkKey": 3,
-                "roughVoices": "elevenlabs", "goAllTheWay": "yes", "newer": 1 }),
+                "roughVoices": "elevenlabs", "goAllTheWay": "yes", "updateChannel": "beta",
+                "newer": 1 }),
         ] {
             assert_eq!(Settings::read(&bad), Settings::default(), "{bad}");
         }
@@ -542,6 +564,46 @@ mod tests {
         // Starting over is the default, as with every other setting.
         let again = choose(&steps(json!({})), fields(json!({ "onboarding": null }))).unwrap();
         assert_eq!(Value::Object(again), json!({}));
+    }
+
+    #[test]
+    fn updates_are_stable_unless_he_says_nightly_and_no_job_hears_of_it() {
+        let nightly = json!({ "updateChannel": "nightly" });
+        assert_eq!(
+            Settings::read(&json!({})).update_channel,
+            UpdateChannel::Stable
+        );
+        let kept = Value::Object(choose(&json!({}), fields(nightly.clone())).unwrap());
+        assert_eq!(kept, nightly);
+        let read = Settings::read(&kept);
+        assert_eq!(read.update_channel, UpdateChannel::Nightly);
+        assert_eq!(
+            read.for_job().unwrap(),
+            Settings::default().for_job().unwrap()
+        );
+        assert_eq!(read.for_job().unwrap().get("updateChannel"), None);
+
+        let stable = json!({ "updateChannel": "stable" });
+        let back = Value::Object(choose(&kept, fields(stable.clone())).unwrap());
+        assert_eq!(back, stable);
+        assert_eq!(Settings::read(&back), Settings::default());
+
+        for bad in [
+            json!("beta"),
+            json!("Nightly"),
+            json!("nightly "),
+            json!(""),
+            json!(1),
+            json!(true),
+            json!(["nightly"]),
+            json!({ "nightly": null }),
+        ] {
+            let bad = json!({ "updateChannel": bad });
+            let why = choose(&kept, fields(bad.clone())).unwrap_err();
+            assert_eq!(why.code, "invalid_data", "{bad}");
+            // One that a newer release wrote there.
+            assert_eq!(Settings::read(&bad), Settings::default(), "{bad}");
+        }
     }
 
     #[test]

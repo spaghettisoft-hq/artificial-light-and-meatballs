@@ -10,7 +10,7 @@
 
 ## Publish it
 
-Each release has `alm_<version>_aur.tar.gz`, with the finished `PKGBUILD` and `.SRCINFO`. Nothing sends it to the AUR yet, so a maintainer does, once the release is public. SSH needs `User aur` for `aur.archlinux.org` in `~/.ssh/config`.
+Each release has `alm_<version>_aur.tar.gz`, with the finished `PKGBUILD` and `.SRCINFO`. A nightly build has none, because `alm-bin` only follows the tagged releases. Nothing sends it to the AUR yet, so a maintainer does, once the release is public. SSH needs `User aur` for `aur.archlinux.org` in `~/.ssh/config`.
 
 ```sh
 git clone ssh://aur.archlinux.org/alm-bin.git && cd alm-bin

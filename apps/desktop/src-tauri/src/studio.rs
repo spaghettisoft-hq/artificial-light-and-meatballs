@@ -24,7 +24,7 @@ use tokio::net::TcpListener;
 use crate::memory::Memory;
 use crate::os::{self, Question};
 use crate::place::{self, Site};
-use crate::{downloads, home, quit, window, worker};
+use crate::{downloads, home, quit, updates, window, worker};
 
 /// A copy of ALM that is closing keeps the port for a moment, as after an update.
 const TRIES: u32 = 8;
@@ -88,6 +88,15 @@ impl Studio {
         running.server.ticket(path).ok()
     }
 
+    /// Nothing until the server is up.
+    pub(crate) fn server(&self) -> Option<Arc<Server>> {
+        let state = self.state();
+        state
+            .running
+            .as_ref()
+            .map(|running| Arc::clone(&running.server))
+    }
+
     /// The API keys, for the worker. Nothing until the server is up.
     pub(crate) fn secrets(&self) -> Option<Arc<Secrets>> {
         let state = self.state();
@@ -133,11 +142,15 @@ pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
             return Err(why);
         }
     };
-    app.state::<Studio>().state().running = Some(Running { server, site });
+    app.state::<Studio>().state().running = Some(Running {
+        server: Arc::clone(&server),
+        site,
+    });
     if quit::is_leaving(app) {
         stop(app).await;
         return Err("ALM is closing.".to_owned());
     }
+    updates::connected(app, &server);
     Ok(())
 }
 
@@ -329,6 +342,7 @@ fn show(app: &AppHandle) {
 
 pub(crate) fn unplug(app: &AppHandle, why: &str) {
     app.state::<Studio>().state().phase = Phase::Away;
+    updates::disconnected(app);
     let theme = app.state::<Memory>().kept().theme.clone();
     if let (Some(window), Ok(page)) = (window::main(app), place::offline_page(&theme, why)) {
         drop(window.navigate(page));

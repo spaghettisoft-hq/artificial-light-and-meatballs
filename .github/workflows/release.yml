@@ -1,9 +1,26 @@
 # Builds the desktop app for every system, tries what each package carries, and publishes a release.
 #
-# A tag `v1.2.3` or `v1.2.3-beta.4` on a commit of main makes a release. `node scripts/set-version.mjs 1.2.3` sets the
-# version first, in a pull request of its own. A run by hand is a dry run: it does everything but publish, on any
-# branch, and signs its updates with a key that it throws away. It never gets any of the keys below, so its packages for
-# Mac and Windows are never signed for real.
+# | What starts it | Version | Who gets it |
+# | --- | --- | --- |
+# | A tag `v1.2.3` on a commit of main | 1.2.3 | Stable, and Nightly when nothing newer is there |
+# | A tag `v1.2.3-beta.4` on a commit of main | 1.2.3-beta.4 | Nightly, in the same way. On GitHub it is a prerelease |
+# | Every day at 6:00 UTC, when main has something new | 1.2.4-nightly.20261225.42 after 1.2.3 | Nightly |
+# | By hand on main, with the mode `nightly` | The same, also when nothing is new | Nightly |
+# | By hand on any branch, with the mode `dry-run` | The one in the files | Nobody |
+#
+# For a tag, `node scripts/set-version.mjs 1.2.3` sets the version first, in a pull request of its own. A nightly build
+# sets its own in the checkout, and commits it nowhere. All but a dry run need a ci-merge-gate that passed on the commit.
+# When it hasn't yet, a release fails, and the daily build waits for the next day.
+#
+# A nightly build is always of the newest commit of main. GitHub runs an old run again on its old commit, and that one would
+# get a version of today, so it is refused.
+#
+# A dry run does everything but publish, and signs its updates with a key that it throws away. It never gets any of the keys
+# below, so its packages for Mac and Windows are never signed for real.
+#
+# Copies on Stable read `latest.json` of the newest release that is no prerelease. Copies on Nightly read `nightly.json` on
+# the branch `feeds`, which has nothing else but `nightly-commit.txt`. `scripts/nightly-feed.mjs` writes both, once the
+# release itself is out.
 #
 # The updater's key is needed for a release. `tauri signer generate` makes the pair, and losing the private one leaves
 # every installed copy unable to update.
@@ -19,8 +36,16 @@
 #   secret   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID  who may sign with Azure Trusted Signing
 #   variable AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE
 #
-# The secrets belong to the environment `signing`, which should allow only tags like `v*`. In the repository's own secrets
-# they work too, but then a branch that changes this file could take them.
+# The environments on GitHub:
+#
+#   signing   has the secrets above. Allow only tags like `v*` and the branch `main`, which has to be protected. Nobody
+#             approves it, or the nightly builds would wait. In the repository's own secrets they work too, but then a
+#             branch that changes this file could take them.
+#   release   publishes Stable and Beta. Allow only tags like `v*`. A reviewer there has the last word on each release.
+#   nightly   publishes the nightly builds. Allow only the protected branch `main`, and no reviewer.
+#   dry-run   has nothing in it.
+#
+# ALM_UPDATER_PUBKEY is a variable of the repository, because the job that reads it is in no environment.
 #
 # The private keys only go to the step that packs, after everything from elsewhere has been compiled.
 name: Release
@@ -28,7 +53,15 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: A dry run publishes nothing. A nightly release only works on main.
+        type: choice
+        default: dry-run
+        options: [dry-run, nightly]
 
 permissions:
   contents: read
@@ -41,7 +74,6 @@ env:
   CARGO_INCREMENTAL: 0
   NODE_VERSION: 24.18.1
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
-  RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
 
 defaults:
   run:
@@ -56,49 +88,122 @@ jobs:
       contents: read
       checks: read
     outputs:
+      # False when there is nothing to build tonight. Then no other job runs.
+      should-build: ${{ steps.ready.outputs.should-build }}
+      # stable, beta, nightly or dry-run
+      channel: ${{ steps.channel.outputs.channel }}
+      is-release: ${{ steps.channel.outputs.is-release }}
       version: ${{ steps.version.outputs.version }}
-      commit: ${{ steps.version.outputs.commit }}
+      commit: ${{ steps.channel.outputs.commit }}
       pubkey: ${{ steps.key.outputs.pubkey }}
       # Empty for a release, which needs the real one.
       throwaway-key: ${{ steps.key.outputs.throwaway }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # With every branch and tag, so `feeds` too.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
+      - id: channel
+        name: Choose the channel, and whether there is anything to build
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          commit="$(git rev-parse HEAD)"
+          should_build=true
+          is_release=true
+          case "$GITHUB_EVENT_NAME:$MODE" in
+            push:*)
+              if [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                channel=stable
+              elif [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+                channel=beta
+              else
+                echo "::error::Only a tag like v1.2.3 or v1.2.3-beta.4 makes a release."
+                exit 1
+              fi
+              ;;
+            schedule:* | workflow_dispatch:nightly)
+              [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Nightly releases may only run on main."; exit 1; }
+              channel=nightly
+              ;;
+            workflow_dispatch:dry-run)
+              channel=dry-run
+              is_release=false
+              ;;
+            *)
+              echo "::error::Nobody knows what to do for this event."
+              exit 1
+              ;;
+          esac
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last="$(git show origin/feeds:nightly-commit.txt 2> /dev/null || true)"
+            tags="$(git tag --points-at HEAD --list 'v*')"
+            if [ "$last" = "$commit" ] || [ -n "$tags" ]; then
+              echo "Nothing is new on main since the last release, so there is no nightly build today." | tee -a "$GITHUB_STEP_SUMMARY"
+              should_build=false
+            fi
+          fi
+          {
+            echo "should-build=$should_build"
+            echo "channel=$channel"
+            echo "is-release=$is_release"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+      - id: ready
+        name: Check that the commit is on main and passed CI
+        env:
+          CHANNEL: ${{ steps.channel.outputs.channel }}
+          COMMIT: ${{ steps.channel.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          SHOULD_BUILD: ${{ steps.channel.outputs.should-build }}
+        run: |
+          if [ "$SHOULD_BUILD" = true ] && [ "$CHANNEL" != dry-run ]; then
+            git merge-base --is-ancestor "$COMMIT" origin/main || { echo "::error::This commit is not on main."; exit 1; }
+            if [ "$CHANNEL" = nightly ]; then
+              # A run that somebody starts again has its old commit, and gets a version of today. So GitHub says what is newest now.
+              newest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+              [ "$COMMIT" = "$newest" ] || { echo "::error::main has moved on from this commit, so it makes no nightly build. Start a new run instead of this one."; exit 1; }
+            fi
+            answer="$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?check_name=ci-merge-gate&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | .conclusion')"
+            if [ "$answer" != success ]; then
+              if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+                echo "::error::ci-merge-gate has not passed on this commit. Run this again once it has."
+                exit 1
+              fi
+              echo "::notice::ci-merge-gate has not passed on the newest commit of main, so there is no nightly build today."
+              SHOULD_BUILD=false
+            fi
+          fi
+          echo "should-build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
       - id: version
         name: Check that every part has the version
-        run: |
-          if [ "$RELEASE" = true ]; then
-            version="${GITHUB_REF_NAME#v}"
-          else
-            version="$(jq --raw-output .version apps/desktop/src-tauri/tauri.conf.json)"
-          fi
-          node scripts/set-version.mjs --check "$version"
-          {
-            echo "version=$version"
-            echo "commit=$(git rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
-      - name: Check that the commit is on main and passed CI
-        if: env.RELEASE == 'true'
+        if: steps.ready.outputs.should-build == 'true'
         env:
-          COMMIT: ${{ steps.version.outputs.commit }}
-          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.channel.outputs.channel }}
         run: |
-          git merge-base --is-ancestor "$COMMIT" origin/main || { echo "::error::The tag is not on main."; exit 1; }
-          answer="$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?check_name=ci-merge-gate&per_page=100" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | .conclusion')"
-          [ "$answer" = success ] || { echo "::error::ci-merge-gate has not passed on this commit. Run this again once it has."; exit 1; }
+          case "$CHANNEL" in
+            stable | beta) version="${GITHUB_REF_NAME#v}" ;;
+            *) version="$(jq --raw-output .version apps/desktop/src-tauri/tauri.conf.json)" ;;
+          esac
+          node scripts/set-version.mjs --check "$version"
+          if [ "$CHANNEL" = nightly ]; then
+            version="$(node scripts/set-version.mjs --nightly "$(date -u +%Y%m%d)" "$GITHUB_RUN_NUMBER")"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - id: key
         name: Choose the key that the app will trust
+        if: steps.ready.outputs.should-build == 'true'
         env:
+          IS_RELEASE: ${{ steps.channel.outputs.is-release }}
           PUBKEY: ${{ vars.ALM_UPDATER_PUBKEY }}
         run: |
-          if [ "$RELEASE" = true ]; then
+          if [ "$IS_RELEASE" = true ]; then
             [ -n "$PUBKEY" ] || { echo "::error::ALM_UPDATER_PUBKEY is not set, so no installed copy could ever update."; exit 1; }
           else
             npm --prefix apps/desktop ci --no-audit --no-fund
@@ -111,6 +216,7 @@ jobs:
   # One Mac makes both kinds of Mac app, for the reason that ci-merge-gate.yml gives.
   build:
     needs: check
+    if: needs.check.outputs.should-build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -118,8 +224,8 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
-    # A dry run gets another one, which has no secrets.
-    environment: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'signing' || 'dry-run' }}
+    # A dry run gets another one, which has no secrets. Each step below that takes one asks again what started this.
+    environment: ${{ needs.check.outputs.is-release == 'true' && 'signing' || 'dry-run' }}
     env:
       PRODUCT: Artificial Light and Meatballs
       VERSION: ${{ needs.check.outputs.version }}
@@ -137,6 +243,9 @@ jobs:
         with:
           toolchain: 1.100.0
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Give every part the version of this nightly build
+        if: needs.check.outputs.channel == 'nightly'
+        run: node scripts/set-version.mjs "$VERSION"
       - name: Install what Tauri needs on Linux
         if: runner.os == 'Linux'
         run: |
@@ -158,7 +267,7 @@ jobs:
 
       # ---- Windows ----
       - name: Get what signs for Windows, when there is a certificate
-        if: runner.os == 'Windows' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'Windows' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main'))
         env:
           HAS_CERTIFICATE: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
           ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -183,11 +292,11 @@ jobs:
       - name: Pack for Windows
         if: runner.os == 'Windows'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          AZURE_CLIENT_ID: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.AZURE_CLIENT_SECRET || '' }}
-          AZURE_TENANT_ID: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.AZURE_TENANT_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          AZURE_CLIENT_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.AZURE_TENANT_ID || '' }}
         run: |
           cd apps/desktop
           # shellcheck disable=SC2086
@@ -212,8 +321,17 @@ jobs:
           node apps/desktop/scripts/smoke-package.mjs --resources $folder
 
       # ---- Mac ----
+      - name: Compile both kinds of Mac app
+        if: runner.os == 'macOS'
+        run: |
+          for arch in aarch64 x86_64; do
+            node apps/desktop/scripts/prepare-bundle.mjs --target "darwin-$([ "$arch" = aarch64 ] && echo arm64 || echo x64)"
+            # shellcheck disable=SC2086
+            (cd apps/desktop && npm run tauri build -- --ci --no-bundle --target "$arch-apple-darwin" $SETTINGS -- --locked)
+            mv apps/desktop/src-tauri/staged "$RUNNER_TEMP/staged-$arch"
+          done
       - name: Get the Mac's certificate ready, when there is one
-        if: runner.os == 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'macOS' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main'))
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -233,23 +351,14 @@ jobs:
           [ -n "$identity" ] || { echo "::error::APPLE_CERTIFICATE is not a Developer ID Application certificate."; exit 1; }
           # Tauri takes this one instead of the ad hoc one in tauri.conf.json.
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-      - name: Compile both kinds of Mac app
-        if: runner.os == 'macOS'
-        run: |
-          for arch in aarch64 x86_64; do
-            node apps/desktop/scripts/prepare-bundle.mjs --target "darwin-$([ "$arch" = aarch64 ] && echo arm64 || echo x64)"
-            # shellcheck disable=SC2086
-            (cd apps/desktop && npm run tauri build -- --ci --no-bundle --target "$arch-apple-darwin" $SETTINGS -- --locked)
-            mv apps/desktop/src-tauri/staged "$RUNNER_TEMP/staged-$arch"
-          done
       - name: Pack both kinds of Mac app
         if: runner.os == 'macOS'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_TEAM_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.APPLE_TEAM_ID || '' }}
         run: |
           # Tauri takes an empty one for an answer. And Apple only notarizes what is signed with its certificate.
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] || [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
@@ -295,8 +404,8 @@ jobs:
       - name: Pack for Linux
         if: runner.os == 'Linux'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           cd apps/desktop
           # shellcheck disable=SC2086
@@ -332,9 +441,11 @@ jobs:
 
   assemble:
     needs: [check, build]
+    if: needs.check.outputs.should-build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      CHANNEL: ${{ needs.check.outputs.channel }}
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -371,15 +482,37 @@ jobs:
         env:
           ALM_UPDATER_PUBKEY: ${{ needs.check.outputs.pubkey }}
         run: node apps/desktop/scripts/check-update.mjs --feed packages/latest.json "$VERSION"
+      # `alm-bin` follows the tagged releases only.
       - name: Fill in the package for Arch Linux
+        if: needs.check.outputs.channel != 'nightly'
         run: |
           node packaging/aur/render.mjs "$VERSION" "packages/alm_${VERSION}_linux_x86_64.deb" aur
           bash -n aur/PKGBUILD
           tar -czf "packages/alm_${VERSION}_aur.tar.gz" -C aur PKGBUILD .SRCINFO
       - name: Write the notes
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
         run: |
+          built="[\`${COMMIT:0:7}\`](https://github.com/$GITHUB_REPOSITORY/commit/$COMMIT)"
+          issues="[an issue](https://github.com/$GITHUB_REPOSITORY/issues)"
           {
-            echo "ALM is in beta. Please tell us what breaks in [an issue](https://github.com/$GITHUB_REPOSITORY/issues)."
+            case "$CHANNEL" in
+              nightly)
+                echo "**This is a nightly build,** made by a machine from $built on \`main\`. Nobody has tried it yet, so things may break. Please tell us what does in $issues."
+                echo
+                echo "A copy with *Settings → Updates → Nightly* gets it by itself. Back on *Stable*, it keeps the version it has until a newer stable release is out, because an older one might not be able to open your films."
+                ;;
+              beta)
+                echo "**This is a beta,** built from $built. Please tell us what breaks in $issues."
+                echo
+                echo "A copy with *Settings → Updates → Nightly* gets it by itself, unless it already has something newer. One on *Stable* waits for the next stable release."
+                ;;
+              *)
+                echo "Built from $built. ALM is young. Please tell us what breaks in $issues."
+                echo
+                echo "Installed copies get it by themselves, except for one from *Settings → Updates → Nightly* that already has something newer."
+                ;;
+            esac
             echo
             echo "| System | File |"
             echo "| --- | --- |"
@@ -409,9 +542,10 @@ jobs:
           cd release/assets
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
-          # Five installers, two updates for Macs, the package for Arch, the feed and the checksums.
+          # Five installers, two updates for Macs, the feed and the checksums. All but a nightly build have the package for Arch.
           ls -l
-          [ "$(find . -type f | wc -l)" -eq 10 ] || { echo "::error::The release has not the files it should have."; exit 1; }
+          expected=$([ "$CHANNEL" = nightly ] && echo 9 || echo 10)
+          [ "$(find . -type f | wc -l)" -eq "$expected" ] || { echo "::error::The release has not the files it should have."; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -419,34 +553,130 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  # Stable and Beta.
+  publish-stable:
     needs: [check, assemble]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.check.outputs.should-build == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
     permissions:
       contents: write
     env:
+      CHANNEL: ${{ needs.check.outputs.channel }}
+      COMMIT: ${{ needs.check.outputs.commit }}
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: release
       - name: Publish it
-        env:
-          COMMIT: ${{ needs.check.outputs.commit }}
-          VERSION: ${{ needs.check.outputs.version }}
         run: |
           tag="v$VERSION"
           (cd release/assets && sha256sum --check --strict SHA256SUMS)
           [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$COMMIT" ] || { echo "::error::$tag is another commit now."; exit 1; }
-          # A draft is what an earlier try of this left behind. A release that is out never changes.
+          # Copies on Stable ask GitHub for the latest release, and a prerelease is never that.
+          case "$CHANNEL" in
+            stable) kind=--latest ;;
+            beta) kind=--prerelease ;;
+            *) echo "::error::This job publishes no $CHANNEL."; exit 1 ;;
+          esac
           draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)"
-          [ "$draft" != false ] || { echo "::error::$tag is out already."; exit 1; }
+          if [ "$draft" = false ]; then
+            # A release that is out never changes. When it is this very one, only the step after this one is left to do.
+            gh release download "$tag" --pattern SHA256SUMS --dir "$RUNNER_TEMP/out"
+            cmp "$RUNNER_TEMP/out/SHA256SUMS" release/assets/SHA256SUMS || { echo "::error::$tag is out already, with other files."; exit 1; }
+            exit 0
+          fi
+          # A draft is what an earlier try of this left behind.
           if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi
-          # Nobody sees it before every file is there. It is no prerelease, because installed copies ask for the latest one.
+          # Nobody sees it before every file is there.
           gh release create "$tag" --draft --verify-tag --title "ALM $VERSION" --notes-file release/notes.md release/assets/*
-          gh release edit "$tag" --draft=false --latest
+          gh release edit "$tag" --draft=false "$kind"
+      - name: Tell copies on Nightly
+        env:
+          # Only for this step, and in no file.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+        run: node scripts/nightly-feed.mjs release/assets/latest.json "$COMMIT" "https://github.com/$GH_REPO.git"
+
+  publish-nightly:
+    needs: [check, assemble]
+    if: >-
+      needs.check.outputs.should-build == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: nightly
+    permissions:
+      contents: write
+    env:
+      CHANNEL: ${{ needs.check.outputs.channel }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # With every branch, so `feeds` too.
+          fetch-depth: 0
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # Building takes a while, and somebody may start this job again days later. main may move on meanwhile, but copies on
+      # Nightly may not have something newer by now.
+      - name: Check that nothing newer is out
+        run: |
+          last="$(git show origin/feeds:nightly-commit.txt 2> /dev/null || true)"
+          if [ -n "$last" ] && [ "$last" != "$COMMIT" ] && git merge-base --is-ancestor "$COMMIT" "$last"; then
+            echo "::error::Copies on Nightly already have a newer commit than this one."
+            exit 1
+          fi
+      - name: Publish it
+        run: |
+          tag="v$VERSION"
+          (cd release/assets && sha256sum --check --strict SHA256SUMS)
+          [ "$CHANNEL" = nightly ] || { echo "::error::This job publishes no $CHANNEL."; exit 1; }
+          # GitHub makes the tag when the release comes out, and would take one that is there already as it is.
+          tagged="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")"
+          [ -z "$tagged" ] || [ "$tagged" = "$COMMIT" ] || { echo "::error::$tag is another commit already."; exit 1; }
+          draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)"
+          if [ "$draft" = false ]; then
+            # A release that is out never changes. When it is this very one, only the step after this one is left to do.
+            gh release download "$tag" --pattern SHA256SUMS --dir "$RUNNER_TEMP/out"
+            cmp "$RUNNER_TEMP/out/SHA256SUMS" release/assets/SHA256SUMS || { echo "::error::$tag is out already, with other files."; exit 1; }
+            exit 0
+          fi
+          # A draft is what an earlier try of this left behind.
+          if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi
+          # Nobody sees it before every file is there.
+          gh release create "$tag" --draft --prerelease --target "$COMMIT" --title "ALM $VERSION" --notes-file release/notes.md release/assets/*
+          gh release edit "$tag" --draft=false --prerelease
+          [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$COMMIT" ] || { echo "::error::$tag is not the commit that was built."; exit 1; }
+      - name: Tell copies on Nightly
+        env:
+          # Only for this step, and in no file.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+        run: node scripts/nightly-feed.mjs release/assets/latest.json "$COMMIT" "https://github.com/$GH_REPO.git"

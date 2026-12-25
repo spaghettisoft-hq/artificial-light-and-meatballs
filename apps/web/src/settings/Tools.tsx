@@ -152,7 +152,7 @@ function Models({ state: { entries, selection }, kind, title, none }: ModelsProp
 
 type GroupProps = { title: string; isOne?: boolean; note?: string | undefined; children: ReactNode };
 
-function Group({ title, isOne, note, children }: GroupProps) {
+export function Group({ title, isOne, note, children }: GroupProps) {
   const id = useId();
   return (
     <section className="credit" role={isOne ? "radiogroup" : "group"} aria-labelledby={id}>
