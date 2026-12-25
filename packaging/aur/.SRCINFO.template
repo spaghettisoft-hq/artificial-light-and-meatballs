@@ -1,0 +1,22 @@
+pkgbase = alm-bin
+	pkgdesc = Artificial Light and Meatballs, a studio for making films with AI
+	pkgver = @PKGVER@
+	pkgrel = 1
+	url = https://github.com/spaghettisoft-hq/artificial-light-and-meatballs
+	arch = x86_64
+	license = MIT
+	depends = gtk3
+	depends = webkit2gtk-4.1
+	optdepends = gst-libav: play H.264 and AAC
+	optdepends = gst-plugins-good: play films
+	optdepends = gst-plugins-bad: play films
+	provides = alm
+	conflicts = alm
+	options = !strip
+	options = !debug
+	source = https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v@VERSION@/alm_@VERSION@_linux_x86_64.deb
+	source = alm-LICENSE-@VERSION@::https://raw.githubusercontent.com/spaghettisoft-hq/artificial-light-and-meatballs/v@VERSION@/LICENSE
+	sha256sums = @DEB_SHA256@
+	sha256sums = @LICENSE_SHA256@
+
+pkgname = alm-bin
