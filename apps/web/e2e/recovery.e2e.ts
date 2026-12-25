@@ -8,8 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import type { APIRequestContext } from "@playwright/test";
-import { expect, test } from "../src/test/browser";
+import { type APIRequestContext, expect, test } from "../src/test/browser";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 /** What `stack.ts` built before the first test. */
