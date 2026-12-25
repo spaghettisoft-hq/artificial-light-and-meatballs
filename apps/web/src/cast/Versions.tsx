@@ -7,6 +7,7 @@ import { productsOf } from "../products/products";
 import { useSelect, useStore } from "../store";
 import { keepLocal, readLocal } from "../store/local";
 import { Button, MenuList, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { decideVersions } from "./front-choice";
 import { useMakingHere } from "./in-look";
 import { Off } from "./Off";
@@ -108,9 +109,9 @@ function OneVersion({ number, asset, onGo, onAgain }: { number: number; asset: E
   const name = `Version ${number}`;
   return (
     <li>
-      <button ref={button} type="button" aria-label={`Look at ${name.toLowerCase()}`} aria-expanded={isOpen} style={{ aspectRatio: asset.data.width ? shapeOf(asset.data) : UPRIGHT }} onClick={() => setOpen((was) => !was)}>
+      <BareButton ref={button} type="button" aria-label={`Look at ${name.toLowerCase()}`} aria-expanded={isOpen} style={{ aspectRatio: asset.data.width ? shapeOf(asset.data) : UPRIGHT }} onClick={() => setOpen((was) => !was)}>
         <img src={stillOf(asset.data) ?? ""} alt={name} draggable={false} />
-      </button>
+      </BareButton>
       <p>
         <span>{name}</span>
         <Button look="primary" onClick={onGo}>

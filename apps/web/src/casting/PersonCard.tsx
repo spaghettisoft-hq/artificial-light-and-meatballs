@@ -18,6 +18,7 @@ import { drawingOf } from "../production/drawing";
 import { EditableText } from "../shell/EditableText";
 import { type Store, useStore } from "../store";
 import { beatsOf, scenesOf } from "../story/read";
+import { BareButton } from "../ui/Button";
 import { jobIdFor } from "../voices/job-id";
 import type { Casting } from "./casting";
 import { besides, comingFor, type Person, scenesWith, stuckFor, troubleFor, versionsOf, wishOn } from "./people";
@@ -93,7 +94,7 @@ export function PersonCard({ person, casting, isMaking, isBefore, swipe, onDone,
               ) : (
                 <>
                   <Ink marks={marks} ratio={ratio} />
-                  <button type="button" aria-label={`Version ${versions.indexOf(version) + 1}`} disabled={isMaking} onClick={() => pick(assetId)} />
+                  <BareButton type="button" aria-label={`Version ${versions.indexOf(version) + 1}`} disabled={isMaking} onClick={() => pick(assetId)} />
                 </>
               )}
               <b>{versions.indexOf(version) + 1}</b>
@@ -123,7 +124,7 @@ export function PersonCard({ person, casting, isMaking, isBefore, swipe, onDone,
               <ol>
                 {versions.map(({ assetId }, index) => (
                   <li key={assetId}>
-                    <button type="button" aria-pressed={assetId === up?.assetId} aria-label={`Version ${index + 1}`} disabled={isMaking} onClick={() => pick(assetId)}><Picture store={store} assetId={assetId} />{index + 1}</button>
+                    <BareButton type="button" aria-pressed={assetId === up?.assetId} aria-label={`Version ${index + 1}`} disabled={isMaking} onClick={() => pick(assetId)}><Picture store={store} assetId={assetId} />{index + 1}</BareButton>
                   </li>
                 ))}
               </ol>

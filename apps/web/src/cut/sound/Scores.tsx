@@ -6,6 +6,7 @@ import type { Mix } from "../../protocol";
 import { useCommands } from "../../shell/commands";
 import { losesSound, useSelect, useStore } from "../../store";
 import { Button, IconButton, KeyHint } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { Plus, X } from "../../ui/icons";
 import type { Desk } from "../desk";
 import { addScore, chooseScore, dropScore } from "../edit/mix";
@@ -62,29 +63,29 @@ export function Scores({ desk, mix, projectId, isLocked, canChange }: ScoresProp
       <ul>
         {mix.scores.map(({ id, name }, index) => (
           <li key={id} data-current={id === scoreId ? "" : undefined}>
-            <button type="button" aria-pressed={id === scoreId} onClick={() => play(id)}>
+            <BareButton type="button" aria-pressed={id === scoreId} onClick={() => play(id)}>
               <KeyHint keys={String(index + 1)} />
               <span>{name}</span>
               {WARNINGS[rights[index] ?? "unknown"] && <small>{WARNINGS[rights[index] ?? "unknown"]}</small>}
-            </button>
+            </BareButton>
             {canChange && !isLocked && <IconButton label={`Take ${name} off the list`} icon={<X />} onClick={() => desk.change(`Take ${name} off the list`, (edit) => dropScore(edit, id))} />}
           </li>
         ))}
         {mix.scores.length > 0 && (
           <li data-current={scoreId === null ? "" : undefined}>
-            <button type="button" aria-pressed={scoreId === null} onClick={() => play(null)}>
+            <BareButton type="button" aria-pressed={scoreId === null} onClick={() => play(null)}>
               <KeyHint keys="0" />
               <span>No music</span>
-            </button>
+            </BareButton>
           </li>
         )}
       </ul>
       {isTrying && (
         <p className="scores-trying">
           Only to hear it. This cut is approved.
-          <button type="button" onClick={() => desk.change(`Switch to ${nameOf(mix, scoreId)}`, (edit) => chooseScore(edit, scoreId))}>
+          <BareButton type="button" onClick={() => desk.change(`Switch to ${nameOf(mix, scoreId)}`, (edit) => chooseScore(edit, scoreId))}>
             Use it in the next cut
-          </button>
+          </BareButton>
         </p>
       )}
       {canChange && (

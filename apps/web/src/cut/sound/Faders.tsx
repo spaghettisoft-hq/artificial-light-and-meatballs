@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Mix } from "../../protocol";
 import { Button, SegmentedControl, Slider } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import type { Desk } from "../desk";
 import { TARGETS } from "../edit/freeze";
 import { DEFAULT_DUCK_DB, hasVoice, levelOf, setDuck, setLevel, setTarget, SILENT_DB, trackIds, type Voice } from "../edit/mix";
@@ -78,7 +79,7 @@ function Solo({ desk: { player }, mix, voice, label }: { desk: Desk; mix: Mix; v
   });
   useEffect(() => () => last.current(), []);
   return (
-    <button
+    <BareButton
       type="button"
       className="solo"
       data-tip={`Hold to hear only the ${label.toLowerCase()}`}
@@ -94,7 +95,7 @@ function Solo({ desk: { player }, mix, voice, label }: { desk: Desk; mix: Mix; v
       onBlur={release}
     >
       {label}
-    </button>
+    </BareButton>
   );
 }
 

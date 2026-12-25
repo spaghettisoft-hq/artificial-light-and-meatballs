@@ -2,6 +2,7 @@ import { type RefObject, useState } from "react";
 import { stillOf } from "../media";
 import { type Store, useStore } from "../store";
 import { Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { castToPick, type Person } from "./people";
 
 /** What somebody looks like, in one picture: this one, or their front, or else the first there is. */
@@ -39,10 +40,10 @@ export function CastPicker({ person, projectId, anchor, open, onClose, onPick }:
               const face = faceOf(store, one);
               return (
                 <li key={one.id}>
-                  <button type="button" onClick={() => take(one)}>
+                  <BareButton type="button" onClick={() => take(one)}>
                     {face ? <img src={face} alt="" draggable={false} /> : <b aria-hidden="true">{one.data.name.slice(0, 1)}</b>}
                     {one.data.name}
-                  </button>
+                  </BareButton>
                 </li>
               );
             })}

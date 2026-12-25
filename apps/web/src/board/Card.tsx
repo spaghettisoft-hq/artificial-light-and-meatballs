@@ -12,6 +12,7 @@ import { useEntity, useSelect, useStore } from "../store";
 import { formatLength } from "../story/length";
 import { isLocked } from "../story/read";
 import { Button, IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Ellipsis } from "../ui/icons";
 import { Before } from "./Before";
 import { CameraLine } from "./CameraLine";
@@ -48,17 +49,17 @@ export const Card = memo(function Card({ id, number, selection, isWhole, onOpen 
   const name = scene.data.title || `Scene ${number}`;
   return (
     <article className="card" {...is("scene", id)} aria-label={name} data-current={isCurrent ? "" : undefined} data-selected={isSelected ? "" : undefined} data-locked={locked ? "" : undefined}>
-      <button type="button" className="card-frame" {...is("drawing", id)} {...does(`Opens scene ${number} on the stage`)} tabIndex={-1} aria-label={`Open ${name}`} data-drag-handle="" data-frame={id} data-arrange={id} data-picture={16 / 9} onClick={(event) => onOpen(id, event)}>
+      <BareButton type="button" className="card-frame" {...is("drawing", id)} {...does(`Opens scene ${number} on the stage`)} tabIndex={-1} aria-label={`Open ${name}`} data-drag-handle="" data-frame={id} data-arrange={id} data-picture={16 / 9} onClick={(event) => onOpen(id, event)}>
         <Frame scene={scene} number={number} />
-      </button>
+      </BareButton>
       <KeepSound scene={scene} />
       <WaitsFor scene={scene} />
       <Before scene={scene} />
       <header className="card-head">
-        <button type="button" role="checkbox" aria-checked={isSelected} aria-label={`Choose ${name}`} tabIndex={-1} className="card-number data" onClick={(event) => (event.shiftKey ? onOpen(id, event) : selection.toggle(id))}>
+        <BareButton type="button" role="checkbox" aria-checked={isSelected} aria-label={`Choose ${name}`} tabIndex={-1} className="card-number data" onClick={(event) => (event.shiftKey ? onOpen(id, event) : selection.toggle(id))}>
           <span>{number}</span>
           <Check />
-        </button>
+        </BareButton>
         <h2>
           <Field kind="scene" id={id} field="title" label="Scene heading" placeholder="Untitled scene" readOnly={locked} />
         </h2>

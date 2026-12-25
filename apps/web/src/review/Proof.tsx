@@ -3,6 +3,7 @@ import type { ProjectFilm } from "../player";
 import { useCommands } from "../shell/commands";
 import { useStore } from "../store";
 import { KeyHint } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Answer } from "./Answer";
 import type { Note } from "./note-stage";
 import { type Proof as Versions, proofOf } from "./find-proof";
@@ -42,12 +43,12 @@ function Sides({ proof, note, projectFilm }: Omit<ProofProps, "onAnswer"> & { pr
   return (
     // It comes a moment after the note opens, and the row has grown by then.
     <div className="proof-sides" role="group" aria-label="Before and after" ref={showRow}>
-      <button type="button" aria-pressed={side === "before"} onClick={() => show("before")}>
+      <BareButton type="button" aria-pressed={side === "before"} onClick={() => show("before")}>
         Before
-      </button>
-      <button type="button" aria-pressed={side === "after"} onClick={() => show("after")}>
+      </BareButton>
+      <BareButton type="button" aria-pressed={side === "after"} onClick={() => show("after")}>
         After
-      </button>
+      </BareButton>
       <KeyHint keys="b" />
     </div>
   );

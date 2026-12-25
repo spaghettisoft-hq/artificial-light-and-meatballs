@@ -6,6 +6,7 @@ import { compareRank } from "../protocol";
 import { EditableText } from "../shell/EditableText";
 import { useStore } from "../store";
 import { type Beat, isLocked, type Scene, type Span } from "../story/read";
+import { BareButton } from "../ui/Button";
 import { CUT } from "./apply";
 import { difference } from "./diff";
 import { voicesOf } from "./voices";
@@ -78,7 +79,7 @@ function Words({ kind, id, field, label, text, was, isMade, readOnly }: WordsPro
   }, [isOpen]);
   if (isChanged && !isOpen) {
     return (
-      <button type="button" className="card-change" disabled={readOnly} aria-label={`${label}: ${text}. It was: ${was || "nothing"}`} onClick={() => setOpen(true)}>
+      <BareButton type="button" className="card-change" disabled={readOnly} aria-label={`${label}: ${text}. It was: ${was || "nothing"}`} onClick={() => setOpen(true)}>
         {difference(was, text).filter(({ is }) => !isMade || is !== "gone").map((part, index) => {
           const key = `${index}${part.text}`;
           if (part.is === "same") return <span key={key}>{part.text}</span>;
@@ -86,7 +87,7 @@ function Words({ kind, id, field, label, text, was, isMade, readOnly }: WordsPro
           const words = part.text.trimStart();
           return <span key={key}>{part.text.length > words.length && " "}{part.is === "gone" ? <del>{words}</del> : <ins>{words}</ins>}</span>;
         })}
-      </button>
+      </BareButton>
     );
   }
   return (

@@ -6,6 +6,7 @@ import { useCardLook } from "../../player/cards/use-look";
 import { newId } from "../../protocol";
 import { kitOf } from "../../kit/kit-of";
 import { useEntity, useSelect, useStore } from "../../store";
+import { BareButton } from "../../ui/Button";
 import type { Desk } from "../desk";
 import { restyle, sectionFor } from "../edit/moves";
 import { bannedIn, type CardSection, dress, isWearing, slotsOf, type Style, stylesOf, wordsOf } from "./styles";
@@ -39,9 +40,9 @@ export function CardPanel({ desk, projectId, card }: { desk: Desk; projectId: st
       <ul className="card-styles" aria-label="Card styles">
         {styles.map((style) => (
           <li key={style.id}>
-            <button type="button" aria-label={style.name} aria-pressed={isWearing(card, style)} data-tip={style.name} onClick={() => wear(style)}>
+            <BareButton type="button" aria-label={style.name} aria-pressed={isWearing(card, style)} data-tip={style.name} onClick={() => wear(style)}>
               <Sample style={style} card={card} look={look} />
-            </button>
+            </BareButton>
           </li>
         ))}
       </ul>
@@ -49,12 +50,12 @@ export function CardPanel({ desk, projectId, card }: { desk: Desk; projectId: st
         <ul className="card-claims" aria-label="Claims this brand may make">
           {kit.claims.map((claim) => (
             <li key={claim}>
-              <button
+              <BareButton
                 type="button"
                 onClick={() => desk.change("Add a claim", (edit) => restyle(edit, card.id, (section) => (section.type === "card" ? { ...section, text: { ...section.text, [second]: claim } } : section)))}
               >
                 {claim}
-              </button>
+              </BareButton>
             </li>
           ))}
         </ul>

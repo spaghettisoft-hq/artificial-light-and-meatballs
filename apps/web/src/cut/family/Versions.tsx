@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Button, IconButton, MenuList } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { Plus } from "../../ui/icons";
 import { type Cut, lengthOf } from "../edit/shots";
 import { familyOf, isSameKind, labelOf, sourceFor, type Variant } from "./names";
@@ -40,9 +41,9 @@ export function Versions({ cut, cuts, onCut, onMake }: VersionsProps) {
         <ul aria-label="Versions of this film">
           {family.map((each) => (
             <li key={each.id} {...is("cut", each.id)}>
-              <button type="button" aria-pressed={isSameKind(each, cut)} data-tip={each.data.name} onClick={() => onCut(each.id)}>
+              <BareButton type="button" aria-pressed={isSameKind(each, cut)} data-tip={each.data.name} onClick={() => onCut(each.id)}>
                 {labelOf(each, film)}
-              </button>
+              </BareButton>
             </li>
           ))}
         </ul>

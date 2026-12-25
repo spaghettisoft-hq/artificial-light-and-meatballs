@@ -3,6 +3,7 @@ import { score } from "../shell/match";
 import { useSelect, useStore } from "../store";
 import type { Shot } from "../story/read";
 import { Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ChevronDown, Search } from "../ui/icons";
 import { missingFor, type Model, models } from "./models/models";
 import { materialsOf } from "./read";
@@ -24,11 +25,11 @@ export function ModelPicker({ shot }: { shot: Shot }) {
   };
   return (
     <>
-      <button ref={button} type="button" className="model-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <BareButton ref={button} type="button" className="model-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         <strong>{model.name}</strong>
         {why && <span>because {why}</span>}
         <ChevronDown />
-      </button>
+      </BareButton>
       <Popover open={open} onClose={() => setOpen(false)} anchor={button} label="Choose a model" className="models">
         <Models shot={shot} chosen={model.id} onChoose={choose} />
       </Popover>
@@ -63,10 +64,10 @@ function Models({ shot, chosen, onChoose }: { shot: Shot; chosen: string; onChoo
             {list.map((model) => {
               const missing = missingFor(model, JSON.parse(materials));
               return (
-                <button key={model.id} type="button" role="radio" aria-checked={model.id === chosen} disabled={missing !== undefined} onClick={() => onChoose(model)}>
+                <BareButton key={model.id} type="button" role="radio" aria-checked={model.id === chosen} disabled={missing !== undefined} onClick={() => onChoose(model)}>
                   <strong>{model.name}</strong>
                   <span>{missing ?? model.good}</span>
-                </button>
+                </BareButton>
               );
             })}
           </div>

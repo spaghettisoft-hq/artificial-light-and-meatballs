@@ -3,6 +3,7 @@ import { useCards } from "../cards/use-cards";
 import { moveTo } from "../shell/router";
 import { useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { foundWords, TakenOne } from "./CastingStack";
 import { faceOf } from "./CastPicker";
 import { castingFor } from "./casting";
@@ -25,7 +26,7 @@ export function NewPeople({ projectId }: { projectId: string }) {
     <div className="new-people" role="status">
       <span className="new-faces">
         {people.slice(0, 5).map(({ id, name, face }) => (
-          <button key={id} type="button" aria-label={`Meet ${name}`} disabled={!face} onClick={() => moveTo({ view: "casting", card: id })}>{face ? <img src={face} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}</button>
+          <BareButton key={id} type="button" aria-label={`Meet ${name}`} disabled={!face} onClick={() => moveTo({ view: "casting", card: id })}>{face ? <img src={face} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}</BareButton>
         ))}
       </span>
       <div>
@@ -45,7 +46,7 @@ function Again({ all }: { all: readonly { id: string; name: string; why: string 
   return (
     <div className="new-people" role="status">
       <span className="new-faces">
-        {all.slice(0, 5).map(({ id, name, face }) => <button key={id} type="button" aria-label={`Look at ${name}`} onClick={() => moveTo({ view: "casting", card: id })}>{face ? <img src={face} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}</button>)}
+        {all.slice(0, 5).map(({ id, name, face }) => <BareButton key={id} type="button" aria-label={`Look at ${name}`} onClick={() => moveTo({ view: "casting", card: id })}>{face ? <img src={face} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}</BareButton>)}
       </span>
       <div>
         {first?.why ? `${first.name} is as before.` : <>Here is how {all.length === 1 ? first?.name : `${inWords(all.length)} of them`} could look instead.</>}

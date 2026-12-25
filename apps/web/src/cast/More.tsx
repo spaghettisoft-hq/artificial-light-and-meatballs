@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { BareButton } from "../ui/Button";
 
 /** From here on it takes more than five lines beside the pictures. */
 const LONG = 190;
@@ -12,9 +13,9 @@ export function More({ text, children }: { text: string; children: ReactNode }) 
     <div className="sheet-more" data-open={isOpen || !isLong ? "" : undefined}>
       {children}
       {isLong && (
-        <button type="button" aria-expanded={isOpen} onClick={() => setOpen((was) => !was)}>
+        <BareButton type="button" aria-expanded={isOpen} onClick={() => setOpen((was) => !was)}>
           {isOpen ? "Less" : "More"}
-        </button>
+        </BareButton>
       )}
     </div>
   );

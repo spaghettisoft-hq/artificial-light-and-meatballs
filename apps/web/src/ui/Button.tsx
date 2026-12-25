@@ -2,8 +2,12 @@ import { Button as SdkButton, type ButtonProps as SdkButtonProps } from "@ui-sdk
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 import { KeyHint } from "./KeyHint";
 
-/** The UI SDK's button. It would hold a press back while a promise that its handler gave runs, and keep an error to itself. This one does neither. */
-function Press({ onClick, ...rest }: ComponentProps<"button">) {
+/**
+ * A plain <button> that brings no look and no markup of its own, for a control that a room draws itself. Import it from
+ * this file. It is the UI SDK's button, so an agent sees it, and `does` says what an agent has to leave to a person.
+ * The SDK's would hold a press back while a promise that its handler gave runs, and keep an error to itself. This one does neither.
+ */
+export function BareButton({ onClick, ...rest }: ComponentProps<"button">) {
   const press = (event: MouseEvent<HTMLElement>): void => {
     try {
       onClick?.(event as MouseEvent<HTMLButtonElement>);
@@ -27,11 +31,11 @@ type ButtonProps = Omit<ComponentProps<"button">, "children"> & {
 
 export function Button({ look = "plain", icon, keys, children, className = "", ...rest }: ButtonProps) {
   return (
-    <Press className={`button button-${look} ${className}`} {...rest}>
+    <BareButton className={`button button-${look} ${className}`} {...rest}>
       {icon}
       <span>{children}</span>
       {keys && <KeyHint keys={keys} />}
-    </Press>
+    </BareButton>
   );
 }
 
@@ -45,7 +49,7 @@ type IconButtonProps = Omit<ComponentProps<"button">, "children" | "aria-label">
 
 export function IconButton({ label, icon, keys, pressed, className = "", ...rest }: IconButtonProps) {
   return (
-    <Press
+    <BareButton
       className={`icon-button ${className}`}
       aria-label={label}
       aria-pressed={pressed}
@@ -54,6 +58,6 @@ export function IconButton({ label, icon, keys, pressed, className = "", ...rest
       {...rest}
     >
       {icon}
-    </Press>
+    </BareButton>
   );
 }

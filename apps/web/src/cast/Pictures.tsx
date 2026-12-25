@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { EntityOf } from "../protocol";
 import { EditableText } from "../shell/EditableText";
 import { MenuButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 import { useMakingHere } from "./in-look";
 import { isPartOfWhole } from "./making";
@@ -45,9 +46,9 @@ export function Faces({ character }: { character: Character }) {
           <p className="sheet-missing">
             {!isEmpty && <span>Still to come</span>}
             {missing.map((each) => (
-              <button key={each.feeling} type="button" onClick={(event) => find(each, event.currentTarget)}>
+              <BareButton key={each.feeling} type="button" onClick={(event) => find(each, event.currentTarget)}>
                 {nameOf(each)}
-              </button>
+              </BareButton>
             ))}
           </p>
         )}

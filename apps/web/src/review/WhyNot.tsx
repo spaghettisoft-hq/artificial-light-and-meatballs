@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useKept } from "../shell/kept";
 import { InlineText } from "../ui";
+import { BareButton } from "../ui/Button";
 import { whyName } from "./actions";
 
 const REASONS = ["It’s on purpose", "Not true", "Not worth it"];
@@ -39,9 +40,9 @@ export function WhyNot({ noteId, onWhy, onDone }: { noteId: string; onWhy: (why:
       <p>Dismissed. A reason helps next time.</p>
       <div>
         {REASONS.map((reason) => (
-          <button key={reason} type="button" onClick={() => say(reason)}>
+          <BareButton key={reason} type="button" onClick={() => say(reason)}>
             {reason}
-          </button>
+          </BareButton>
         ))}
         <InlineText label="Another reason" placeholder="Or say why" value={text} onChange={setText} onSubmit={() => say(text)} />
       </div>

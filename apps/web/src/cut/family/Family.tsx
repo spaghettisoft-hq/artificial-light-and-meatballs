@@ -1,5 +1,6 @@
 import { useSelect, useStore } from "../../store";
 import { Button } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { Check } from "../../ui/icons";
 import type { Desk } from "../desk";
 import type { Cut, Edit } from "../edit/shots";
@@ -76,11 +77,11 @@ function Scenes({ desk, parent, frames: wanted }: { desk: Desk; parent: Edit; fr
           const title = titles[index] || "A card";
           return (
             <li key={id}>
-              <button type="button" role="checkbox" aria-checked={kept.has(id)} onClick={() => flip(id, title)}>
+              <BareButton type="button" role="checkbox" aria-checked={kept.has(id)} onClick={() => flip(id, title)}>
                 <Check />
                 <span>{title}</span>
                 <span className="data">{((kept.get(id) ?? frames) / fps).toFixed(1)}s</span>
-              </button>
+              </BareButton>
             </li>
           );
         })}

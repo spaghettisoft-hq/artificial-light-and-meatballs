@@ -5,6 +5,7 @@ import { EditableText } from "../shell/EditableText";
 import { hrefTo } from "../shell/router";
 import { useSelect } from "../store";
 import { StatusWord, Timecode } from "../ui";
+import { BareButton } from "../ui/Button";
 import { LIVE } from "./CutBar";
 import type { Note, NoteStage } from "./note-stage";
 import { SEATS, seatOf } from "./seats";
@@ -53,7 +54,7 @@ export function NoteRow({ note, stage, film, projectId, isOpen, onOpen, onAccept
         {stage === "draft" ? (
           <EditableText kind="note" id={id} field="body" label="Note" placeholder="Nothing yet" />
         ) : (
-          <button
+          <BareButton
             type="button"
             className="note-body"
             onClick={() => onOpen(note)}
@@ -64,7 +65,7 @@ export function NoteRow({ note, stage, film, projectId, isOpen, onOpen, onAccept
             }}
           >
             {headline}
-          </button>
+          </BareButton>
         )}
         {said && stage !== "draft" && (isOpen || !seat) && <p className="note-more">{said}</p>}
         {data.reply && <p className="note-reply">{data.reply}</p>}

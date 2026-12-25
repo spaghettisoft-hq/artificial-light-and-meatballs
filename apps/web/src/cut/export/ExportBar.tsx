@@ -7,6 +7,7 @@ import { moveTo, useSpot } from "../../shell/router";
 import { inCorner } from "../../splicey/ground";
 import { useSelect, useStore } from "../../store";
 import { Button, Popover, SegmentedControl } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { Check, ChevronDown } from "../../ui/icons";
 import type { Desk } from "../desk";
 import type { Cut } from "../edit/shots";
@@ -58,10 +59,10 @@ function Choice({ choices, limits, name }: { choices: Choices; limits: Limits; n
   const made = filesFor(choices, limits);
   return (
     <>
-      <button ref={button} type="button" className="export-choice" aria-haspopup="dialog" aria-expanded={open} onPointerDown={(event) => open && event.preventDefault()} onClick={() => setOpen((was) => !was)}>
+      <BareButton ref={button} type="button" className="export-choice" aria-haspopup="dialog" aria-expanded={open} onPointerDown={(event) => open && event.preventDefault()} onClick={() => setOpen((was) => !was)}>
         {sentenceFor(choices, limits, name)}
         <ChevronDown />
-      </button>
+      </BareButton>
       <Popover open={open} onClose={() => setOpen(false)} anchor={button} label="What to make" side="top" className="export-menu">
         <SegmentedControl<Audience>
           label="Who it is for"
@@ -77,19 +78,19 @@ function Choice({ choices, limits, name }: { choices: Choices; limits: Limits; n
             const isOn = made.includes(kind);
             return (
               <li key={kind}>
-                <button type="button" role="checkbox" aria-checked={isOn} onClick={() => choose({ files: isOn ? made.filter((each) => each !== kind) : [...made, kind] })}>
+                <BareButton type="button" role="checkbox" aria-checked={isOn} onClick={() => choose({ files: isOn ? made.filter((each) => each !== kind) : [...made, kind] })}>
                   <Check />
                   <span>{label}</span>
                   <small>{detail}</small>
-                </button>
+                </BareButton>
               </li>
             );
           })}
           <li className="export-burn">
-            <button type="button" role="checkbox" aria-checked={burn} onClick={() => choose({ burn: !burn })}>
+            <BareButton type="button" role="checkbox" aria-checked={burn} onClick={() => choose({ burn: !burn })}>
               <Check />
               <span>Captions on the picture</span>
-            </button>
+            </BareButton>
           </li>
         </ul>
       </Popover>
@@ -118,9 +119,9 @@ function Problems({ desk, made }: { desk: Desk; made: Export }) {
                 {fix.label}
               </a>
             ) : (
-              <button key={fix.label} type="button" onClick={fix.run}>
+              <BareButton key={fix.label} type="button" onClick={fix.run}>
                 {fix.label}
-              </button>
+              </BareButton>
             ),
           )
         }

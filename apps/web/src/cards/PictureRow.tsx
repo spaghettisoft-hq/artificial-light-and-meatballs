@@ -1,6 +1,7 @@
 import "./picture-row.css";
 import { stillOf } from "../media";
 import { type Store, useIncoming, useStore } from "../store";
+import { BareButton } from "../ui/Button";
 import { X } from "../ui/icons";
 
 /** The pictures he put with what he says. They are here before the studio has them. */
@@ -13,7 +14,7 @@ export function PictureRow({ all, onTakeOff }: { all: readonly { id?: string; as
       {all.map(({ id, assetId }, index) => {
         const src = coming.find(({ goal }) => goal.to === "note" && goal.id === id)?.picture ?? pictureOf(store, assetId);
         const image = src ? <img src={src} alt={`Picture ${index + 1}`} draggable={false} /> : <span />;
-        return <li key={id ?? assetId}>{id && onTakeOff ? <button type="button" aria-label={`Take off picture ${index + 1}`} onClick={() => onTakeOff(id)}>{image}<X /></button> : image}</li>;
+        return <li key={id ?? assetId}>{id && onTakeOff ? <BareButton type="button" aria-label={`Take off picture ${index + 1}`} onClick={() => onTakeOff(id)}>{image}<X /></BareButton> : image}</li>;
       })}
     </ul>
   );

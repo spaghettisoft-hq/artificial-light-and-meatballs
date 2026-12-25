@@ -3,6 +3,7 @@ import type { FilmPlayer } from "../player";
 import type { EntityOf } from "../protocol";
 import { useSelect } from "../store";
 import { KeyHint, Timecode } from "../ui";
+import { BareButton } from "../ui/Button";
 import { CutMenu } from "./CutBar";
 import type { Versus } from "./use-versus";
 
@@ -33,11 +34,11 @@ export function Changes({ cuts, versus, beforeId, onBefore, player }: ChangesPro
           <ol>
             {differs.map(({ sceneId, change, after, before }, index) => (
               <li key={sceneId}>
-                <button type="button" disabled={!after} onClick={() => after && player.seek(after.at)}>
+                <BareButton type="button" disabled={!after} onClick={() => after && player.seek(after.at)}>
                   <Timecode frame={(after ?? before)?.at ?? 0} fps={versus.after.fps} />
                   <span>{titles[index] || "Untitled scene"}</span>
                   <span>{WORDS[change]}</span>
-                </button>
+                </BareButton>
               </li>
             ))}
           </ol>

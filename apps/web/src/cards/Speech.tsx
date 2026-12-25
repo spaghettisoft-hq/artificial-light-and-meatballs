@@ -4,6 +4,7 @@ import { newId } from "../protocol";
 import { isTouch } from "../shell/touch";
 import { keepLocal, readLocal } from "../store/local";
 import { Button, InlineText } from "../ui";
+import { BareButton } from "../ui/Button";
 import { KeyHint } from "../ui/KeyHint";
 import { Check, Image } from "../ui/icons";
 import { undoAnswer } from "../crew/ask";
@@ -82,7 +83,7 @@ export function Speech({ sceneId, label = "What should change in this scene", on
   return (
     <div className="card-speech" data-own-undo="">
       {canTalk() && <TalkButton talking={talking} onTalk={talk.start} onStay={talk.stay} onHush={talk.stop} />}
-      <button type="button" className="card-add" aria-label="Add a picture" title="Add a picture to go by. You can paste one too." onClick={() => files.current?.click()}><Image /></button>
+      <BareButton type="button" className="card-add" aria-label="Add a picture" title="Add a picture to go by. You can paste one too." onClick={() => files.current?.click()}><Image /></BareButton>
       <input
         ref={files}
         type="file"

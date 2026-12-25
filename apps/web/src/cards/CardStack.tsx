@@ -11,6 +11,7 @@ import { useCover } from "../shell/cover";
 import { go, here, hrefOf, moveTo, useSpot } from "../shell/router";
 import { useEntity, useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { KeyHint } from "../ui/KeyHint";
 import { ArrowLeft, Check, ChevronLeft, Play, RefreshCw } from "../ui/icons";
 import { goodOf, sayAllGood } from "./all-good";
@@ -196,9 +197,9 @@ export function CardStack({ projectId }: { projectId: string }) {
   return (
     <div className="cards" ref={root} role="region" aria-label={GROUP} style={{ "--ratio": project ? ratioOf(project.data) : 16 / 9 }}>
       <nav className="cards-top">
-        <button type="button" onPointerDown={keepFocus} onClick={leaveAll}><ChevronLeft /><span>{isWatching ? "The cards" : "Wall"}</span><KeyHint keys="escape" /></button>
+        <BareButton type="button" onPointerDown={keepFocus} onClick={leaveAll}><ChevronLeft /><span>{isWatching ? "The cards" : "Wall"}</span><KeyHint keys="escape" /></BareButton>
         <h1>{project?.data.title}</h1>
-        <button type="button" disabled={isWatching} onPointerDown={keepFocus} onClick={() => watch(true)}><Play /><span>The film so far</span></button>
+        <BareButton type="button" disabled={isWatching} onPointerDown={keepFocus} onClick={() => watch(true)}><Play /><span>The film so far</span></BareButton>
       </nav>
       <Row ref={row} stack={stack} current={scene?.id} since={(id) => comingOf(store, id)?.since} onPick={(id) => id !== scene?.id && show(id)} onAllGood={hasGood ? allGood : undefined} />
       {isElsewhere ? (
@@ -213,16 +214,16 @@ export function CardStack({ projectId }: { projectId: string }) {
             <SceneCard key={scene.id} ref={actions} box={card} scene={scene} number={stack.indexOf(shown) + 1} cards={cards} player={player} isMaking={shown.state === "making"} isBefore={isBefore} swipe={swipe} onDone={goOn} onAdd={(id) => show(id)} />
           </main>
           <footer className="cards-acts">
-            <button type="button" className="cards-side" disabled={seen.current.length === 0} onPointerDown={keepFocus} onClick={back}><ArrowLeft />Back<KeyHint keys="arrowleft" /></button>
+            <BareButton type="button" className="cards-side" disabled={seen.current.length === 0} onPointerDown={keepFocus} onClick={back}><ArrowLeft />Back<KeyHint keys="arrowleft" /></BareButton>
             {lit === "next" ? (
-              <button type="button" className="cards-big" data-lit="" onPointerDown={keepFocus} onClick={goOn}>{waits ? "Waits for them. Next" : "It’s being made. Next"}<KeyHint keys="enter" /></button>
+              <BareButton type="button" className="cards-big" data-lit="" onPointerDown={keepFocus} onClick={goOn}>{waits ? "Waits for them. Next" : "It’s being made. Next"}<KeyHint keys="enter" /></BareButton>
             ) : (
               <>
-                <button type="button" className="cards-big" data-lit={lit === "again" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void again()} {...does("Has the picture of this scene drawn, with what the director said about it. It is free")}><RefreshCw />{isBare ? "Draw it" : "Make it again"}{lit === "again" && <KeyHint keys="enter" />}</button>
-                <button type="button" className="cards-big" data-lit={lit === "ready" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void ready()} {...does("Approves this scene, and goes to the next one")}><Check />Ready<KeyHint keys={lit === "ready" ? "enter" : "r"} /></button>
+                <BareButton type="button" className="cards-big" data-lit={lit === "again" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void again()} {...does("Has the picture of this scene drawn, with what the director said about it. It is free")}><RefreshCw />{isBare ? "Draw it" : "Make it again"}{lit === "again" && <KeyHint keys="enter" />}</BareButton>
+                <BareButton type="button" className="cards-big" data-lit={lit === "ready" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void ready()} {...does("Approves this scene, and goes to the next one")}><Check />Ready<KeyHint keys={lit === "ready" ? "enter" : "r"} /></BareButton>
               </>
             )}
-            <button type="button" className="cards-side" onPointerDown={keepFocus} onClick={later} {...does("Puts this scene at the back, and goes to the next one")}>Later<KeyHint keys="l" /></button>
+            <BareButton type="button" className="cards-side" onPointerDown={keepFocus} onClick={later} {...does("Puts this scene at the back, and goes to the next one")}>Later<KeyHint keys="l" /></BareButton>
           </footer>
         </>
       ) : (

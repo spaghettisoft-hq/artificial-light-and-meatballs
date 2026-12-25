@@ -4,6 +4,7 @@ import { type EntityOf, newId } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { useIncoming, useSelect, useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { FileText } from "../ui/icons";
 import { PictureMenu } from "./PictureMenu";
 import { useInLook, useLookId } from "./in-look";
@@ -49,7 +50,7 @@ export function Pile({ character }: { character: EntityOf<"character"> }) {
           const poster = posterOf(file);
           return (
             <li key={id}>
-              <button
+              <BareButton
                 type="button"
                 draggable
                 aria-pressed={held?.id === id}
@@ -63,7 +64,7 @@ export function Pile({ character }: { character: EntityOf<"character"> }) {
               >
                 {poster ? <img src={poster} alt="" draggable={false} style={{ aspectRatio: shapeOf(file) }} /> : <FileText />}
                 <span>{file.photoOfPerson ? "A photo" : guess && `${nameOf(guess)}?`}</span>
-              </button>
+              </BareButton>
               <PictureMenu character={character} asset={asset} out={{ id: "out", label: "Take it out", onSelect: () => takeOut(id) }} />
             </li>
           );

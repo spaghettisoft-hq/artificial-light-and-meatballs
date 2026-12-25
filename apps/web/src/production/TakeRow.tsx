@@ -4,6 +4,7 @@ import { EditableText } from "../shell/EditableText";
 import { useSelect, useStore } from "../store";
 import type { Shot } from "../story/read";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Undo2 } from "../ui/icons";
 import { composePrompt, withoutRefusals } from "./prompt";
 import { type Take, takeInFilm, takesOf } from "./read";
@@ -57,7 +58,7 @@ function TakeTile({ shot, take, isInFilm, onHold }: TakeTileProps) {
   const isOut = take.data.status === "rejected";
   const label = isOut ? `Bring back take ${take.data.number}` : `Use take ${take.data.number}`;
   return (
-    <button
+    <BareButton
       type="button"
       className="take-tile"
       {...is("take", take.id)}
@@ -75,7 +76,7 @@ function TakeTile({ shot, take, isInFilm, onHold }: TakeTileProps) {
         {take.data.number}
         {isInFilm && <Check aria-hidden="true" />}
       </span>
-    </button>
+    </BareButton>
   );
 }
 

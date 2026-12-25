@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { score } from "../shell/match";
 import { Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 
 type Choice = { voiceId: string; name: string; sounds?: string };
 type VoicePickerProps<C extends Choice> = { label: string; asks: string; voices: readonly C[]; chosen: Choice | undefined; onPick: (voice: C) => void };
@@ -20,7 +21,7 @@ export function VoicePicker<C extends Choice>({ label, asks, voices, chosen, onP
   };
   return (
     <>
-      <button ref={anchor} type="button" className="voice-name" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+      <BareButton ref={anchor} type="button" className="voice-name" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         {chosen ? (
           <>
             <b>{chosen.name}</b> {chosen.sounds && <span>{chosen.sounds}</span>}
@@ -28,7 +29,7 @@ export function VoicePicker<C extends Choice>({ label, asks, voices, chosen, onP
         ) : (
           <span>{asks}</span>
         )}
-      </button>
+      </BareButton>
       <Popover open={open} onClose={useCallback(() => setOpen(false), [])} anchor={anchor} label={label} className="voice-list" onKeyDown={walk}>
         {open && voices.length > FEW && (
           <input
@@ -45,7 +46,7 @@ export function VoicePicker<C extends Choice>({ label, asks, voices, chosen, onP
         {open && (
           <div role="listbox" aria-label={label}>
             {found.map((each) => (
-              <button
+              <BareButton
                 key={each.voiceId}
                 type="button"
                 role="option"
@@ -55,7 +56,7 @@ export function VoicePicker<C extends Choice>({ label, asks, voices, chosen, onP
               >
                 <b>{each.name}</b>
                 {each.sounds && <span>{each.sounds}</span>}
-              </button>
+              </BareButton>
             ))}
           </div>
         )}

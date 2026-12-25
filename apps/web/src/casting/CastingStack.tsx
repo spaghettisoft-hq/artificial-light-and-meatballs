@@ -19,6 +19,7 @@ import { moveTo, useSpot } from "../shell/router";
 import { useEntity, useStore } from "../store";
 import { scenesOf } from "../story/read";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowLeft, Check, ChevronLeft, RefreshCw } from "../ui/icons";
 import { KeyHint } from "../ui/KeyHint";
 import { CastPicker, faceOf } from "./CastPicker";
@@ -175,9 +176,9 @@ export function CastingStack({ projectId }: { projectId: string }) {
   return (
     <div className="cards casting" ref={root} role="region" aria-label={GROUP} style={{ "--one": shapeFor(store, person) }}>
       <nav className="cards-top">
-        <button type="button" onPointerDown={keepFocus} onClick={leaveAll}><ChevronLeft /><span>Wall</span><KeyHint keys="escape" /></button>
+        <BareButton type="button" onPointerDown={keepFocus} onClick={leaveAll}><ChevronLeft /><span>Wall</span><KeyHint keys="escape" /></BareButton>
         <h1>{project?.data.title}</h1>
-        <button type="button" onPointerDown={keepFocus} onClick={toScenes}><span>The scenes</span></button>
+        <BareButton type="button" onPointerDown={keepFocus} onClick={toScenes}><span>The scenes</span></BareButton>
       </nav>
       <Faces ref={row} projectId={projectId} stack={stack} current={person?.id} onPick={(id) => id !== person?.id && show(id)} />
       {person && shown ? (
@@ -186,22 +187,22 @@ export function CastingStack({ projectId }: { projectId: string }) {
             <PersonCard key={person.id} ref={actions} box={card} person={person} casting={casting} isMaking={shown.state === "making"} isBefore={isBefore} swipe={swipe} onDone={goOn} />
           </main>
           <footer className="cards-acts">
-            <button type="button" className="cards-side" disabled={seen.current.length === 0} onPointerDown={keepFocus} onClick={back}><ArrowLeft />Back<KeyHint keys="arrowleft" /></button>
+            <BareButton type="button" className="cards-side" disabled={seen.current.length === 0} onPointerDown={keepFocus} onClick={back}><ArrowLeft />Back<KeyHint keys="arrowleft" /></BareButton>
             {person.data.stage === "mockup" && (
               <span className="casting-others">
-                <button type="button" ref={somebody} onClick={() => setPicking(true)}>That’s somebody I have<KeyHint keys="s" /></button>
-                <button type="button" onPointerDown={keepFocus} onClick={() => void extra()} {...does("Lets them through as an extra in the background, who gets no sheet")}>Just an extra<KeyHint keys="e" /></button>
+                <BareButton type="button" ref={somebody} onClick={() => setPicking(true)}>That’s somebody I have<KeyHint keys="s" /></BareButton>
+                <BareButton type="button" onPointerDown={keepFocus} onClick={() => void extra()} {...does("Lets them through as an extra in the background, who gets no sheet")}>Just an extra<KeyHint keys="e" /></BareButton>
               </span>
             )}
             {lit === "next" ? (
-              <button type="button" className="cards-big" data-lit="" onPointerDown={keepFocus} onClick={goOn}>{shown.state === "making" ? "Being drawn. Next" : "Next"}<KeyHint keys="enter" /></button>
+              <BareButton type="button" className="cards-big" data-lit="" onPointerDown={keepFocus} onClick={goOn}>{shown.state === "making" ? "Being drawn. Next" : "Next"}<KeyHint keys="enter" /></BareButton>
             ) : (
               <>
-                <button type="button" className="cards-big" data-lit={lit === "again" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void again()} {...does("Has new versions of them drawn, with what the director said about them. It is free")}><RefreshCw />Make it again{lit === "again" && <KeyHint keys="enter" />}</button>
-                <button type="button" className="cards-big" data-lit={lit === "go" ? "" : undefined} disabled={!hasPicture} onPointerDown={keepFocus} onClick={() => void yes()} {...does("Says yes to this version of them. Their sheet and their scenes are drawn from it")}><Check />Go{lit === "go" && <KeyHint keys="enter" />}</button>
+                <BareButton type="button" className="cards-big" data-lit={lit === "again" ? "" : undefined} onPointerDown={keepFocus} onClick={() => void again()} {...does("Has new versions of them drawn, with what the director said about them. It is free")}><RefreshCw />Make it again{lit === "again" && <KeyHint keys="enter" />}</BareButton>
+                <BareButton type="button" className="cards-big" data-lit={lit === "go" ? "" : undefined} disabled={!hasPicture} onPointerDown={keepFocus} onClick={() => void yes()} {...does("Says yes to this version of them. Their sheet and their scenes are drawn from it")}><Check />Go{lit === "go" && <KeyHint keys="enter" />}</BareButton>
               </>
             )}
-            <button type="button" className="cards-side" onPointerDown={keepFocus} onClick={later} {...does("Puts them at the back, and goes to the next one")}>Later<KeyHint keys="l" /></button>
+            <BareButton type="button" className="cards-side" onPointerDown={keepFocus} onClick={later} {...does("Puts them at the back, and goes to the next one")}>Later<KeyHint keys="l" /></BareButton>
           </footer>
           <CastPicker person={person} projectId={projectId} anchor={somebody} open={isPicking} onClose={() => setPicking(false)} onPick={plays} />
         </>
@@ -245,11 +246,11 @@ function Small({ card: { id, state }, projectId, isCurrent, onPick }: { card: Ca
   const since = useCards(() => person && sinceWhen(store, projectId, person));
   if (!person) return null;
   return (
-    <button type="button" className="cards-small casting-small" {...is("character", id, "", WORDS[state])} {...does("Goes to their card")} data-scene={id} data-state={state} aria-current={isCurrent ? "step" : undefined} aria-label={`${person.data.name}: ${WORDS[state]}`} onPointerDown={keepFocus} onClick={() => onPick(id)}>
+    <BareButton type="button" className="cards-small casting-small" {...is("character", id, "", WORDS[state])} {...does("Goes to their card")} data-scene={id} data-state={state} aria-current={isCurrent ? "step" : undefined} aria-label={`${person.data.name}: ${WORDS[state]}`} onPointerDown={keepFocus} onClick={() => onPick(id)}>
       {face ? <img src={face} alt="" draggable={false} /> : <span>{person.data.name}</span>}
       {state === "ready" && <i><Check /></i>}
       {state === "making" && <u key={since} style={{ animationDuration: `${DRAWN_MS}ms`, animationDelay: `${Math.min(0, (since ?? Date.now()) - Date.now())}ms` }} />}
-    </button>
+    </BareButton>
   );
 }
 
@@ -273,7 +274,7 @@ export function TakenOne({ projectId, role, id, name }: { projectId: string; rol
   return (
     <span>
       {name} is {roleWords(role)}
-      <button type="button" ref={button} aria-label={`Somebody else is ${roleWords(role)}`} onClick={() => setOpen(true)}>Change</button>
+      <BareButton type="button" ref={button} aria-label={`Somebody else is ${roleWords(role)}`} onClick={() => setOpen(true)}>Change</BareButton>
       <CastPicker person={person} projectId={projectId} anchor={button} open={isOpen} onClose={() => setOpen(false)} onPick={(other) => putInPlace(store, projectId, person, other)} />
     </span>
   );

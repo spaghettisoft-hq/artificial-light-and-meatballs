@@ -6,6 +6,7 @@ import type { EntityOf } from "../protocol";
 import { go, pageHref } from "../shell/router";
 import { losesSound, useIncoming, useSelect, useStore } from "../store";
 import { IconButton, MenuButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Ellipsis, Plus, Warehouse } from "../ui/icons";
 
 /** What a set looks like: one large picture, and the rest in a row under it. Bare, it has no room for a picture that isn't there. */
@@ -44,9 +45,9 @@ export function References({ owner, isBare = false }: { owner: EntityOf<"set">; 
             {asset.data.media === "audio" ? (
               <SoundReference asset={asset} />
             ) : (
-              <button type="button" aria-label={`Look at ${asset.data.name}`} aria-pressed={asset === lead} onClick={() => setLooking(asset.id)}>
+              <BareButton type="button" aria-label={`Look at ${asset.data.name}`} aria-pressed={asset === lead} onClick={() => setLooking(asset.id)}>
                 <img src={posterOf(asset.data) ?? ""} alt="" draggable={false} />
-              </button>
+              </BareButton>
             )}
             <MenuButton
               label={`More for ${asset.data.name}`}
@@ -94,7 +95,7 @@ function SoundReference({ asset: { id, data } }: { asset: EntityOf<"asset"> }) {
   const playing = usePlaying(id);
   const source = fullOf(data);
   return (
-    <button
+    <BareButton
       type="button"
       className="references-sound"
       data-playing={playing && !playing.paused ? "" : undefined}
@@ -102,6 +103,6 @@ function SoundReference({ asset: { id, data } }: { asset: EntityOf<"asset"> }) {
       onClick={() => source && speaker.toggle(id, source)}
     >
       <Wave id={id} peaks={data.derived.peaks} />
-    </button>
+    </BareButton>
   );
 }
