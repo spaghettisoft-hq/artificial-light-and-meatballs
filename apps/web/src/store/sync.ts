@@ -57,6 +57,8 @@ export class Sync {
         // A proxy may hold back an event stream until its first byte, so ask something small first.
         await this.look();
         this.failures = 0;
+        // From here on lines are asked for in a voice, so whether that is turned off has to be known first.
+        if (!this.store.tools.now) await this.store.tools.load();
         this.store.setStatus("live");
         if (this.store.cursor === null) await this.fill();
         else if (this.store.copy !== copyMark()) void this.renew();
@@ -68,6 +70,7 @@ export class Sync {
             void this.store.settings.load();
             void this.store.loadRecovery();
           },
+          onTools: () => void this.store.tools.load(),
           onSaid: (said) => this.store.said.hear(said),
           onAsk: (ask) => this.store.asks.hear(ask),
         };

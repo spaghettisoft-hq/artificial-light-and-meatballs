@@ -23,7 +23,7 @@ There is no build while you work on it. Node 24 runs the TypeScript, and `src/re
 | `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
 | `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. By default the build that ALM installed in `ALM_TOOLS_DIR`, and then the `PATH`. |
 | `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions and slides. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
-| `ALM_TOOLS_DIR` | The programs and voice models ALM downloads, and which of them were chosen. `tools` in ALM's folder by default. |
+| `ALM_TOOLS_DIR` | The programs and voice models ALM downloads, and which of them were chosen. `tools` in ALM's folder by default. The worker installs there what the director asks for in Settings, and the server has to have the same one. |
 | `ALM_AGENTS_DIR` | The folder with the agents' prompts. `agents` in the repository or in the bundle by default. |
 | `ALM_STAGE_DIR` | The page that draws cards and stills, already built. By default the one in the bundle, and from source it is built at the start. |
 | `ALM_SUPERVISED` | `1` does the same as `--supervised`: the worker belongs to the app that started it. See below. |

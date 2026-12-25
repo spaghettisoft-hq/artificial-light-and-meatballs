@@ -16,6 +16,9 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// `ALM_MEDIA_DIR`: where files live, including ones still arriving.
     pub media_dir: PathBuf,
+    /// `ALM_TOOLS_DIR`: the programs and models that the worker installs, and which of them the director chose.
+    /// The worker has to look in the same one, so `engines/paths.ts` finds it by the same rules.
+    pub tools_dir: PathBuf,
     /// `ALM_WEB_DIR`: the built web app. Without it the server has only its API.
     pub web_dir: Option<PathBuf>,
     /// `ALM_MEDIA_CAP_BYTES`: the most the media folder may hold. 20 GiB unless set.
@@ -77,9 +80,11 @@ pub enum ConfigError {
 }
 
 impl Config {
-    /// What the server needs to know, and the usual for everything else.
+    /// What the server needs to know, and the usual for everything else. The tools are beside the data, as they
+    /// are in ALM's own folder.
     pub fn new(data_dir: PathBuf, media_dir: PathBuf) -> Self {
         Self {
+            tools_dir: data_dir.with_file_name("tools"),
             data_dir,
             media_dir,
             web_dir: None,
@@ -95,6 +100,9 @@ impl Config {
         let need = |name| env(name).ok_or(ConfigError::Missing(name));
         let mut config = Self::new(need("ALM_DATA_DIR")?.into(), need("ALM_MEDIA_DIR")?.into());
         config.web_dir = env("ALM_WEB_DIR").map(Into::into);
+        if let Some(folder) = tools_folder(std::env::consts::OS, &env) {
+            config.tools_dir = folder;
+        }
         if let Some(bytes) = env("ALM_MEDIA_CAP_BYTES") {
             config.media_cap_bytes = bytes
                 .parse()
@@ -105,6 +113,29 @@ impl Config {
         }
         Ok(config)
     }
+}
+
+/// Where this system wants an app to keep such things, unless a setting names another place. `ALM_MODEL_DIR` is
+/// the older name of that setting.
+fn tools_folder(system: &str, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let set = |name| {
+        env(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(folder) = set("ALM_TOOLS_DIR").or_else(|| set("ALM_MODEL_DIR")) {
+        return Some(folder);
+    }
+    let is_windows = system == "windows";
+    let home = set(if is_windows { "USERPROFILE" } else { "HOME" }).or_else(std::env::home_dir);
+    // The XDG rules say to ignore a folder that isn't absolute.
+    let whole = |name| set(name).filter(|folder| folder.is_absolute());
+    let base = match system {
+        "windows" => whole("LOCALAPPDATA").or_else(|| Some(home?.join("AppData").join("Local"))),
+        "macos" => Some(home?.join("Library").join("Application Support")),
+        _ => whole("XDG_DATA_HOME").or_else(|| Some(home?.join(".local").join("share"))),
+    };
+    Some(base?.join("spaghettisoft").join("alm").join("tools"))
 }
 
 impl Bind {
@@ -143,6 +174,40 @@ mod tests {
         );
         assert!(bind("127.0.0.1:0").is_ok());
         assert!(bind("0.0.0.0:4300").is_err());
+    }
+
+    #[test]
+    fn the_tools_are_where_the_worker_puts_them() {
+        let folder = |system: &str, set: &[(&str, &str)]| {
+            let env = |name: &str| {
+                let found = set.iter().find(|(key, _)| *key == name);
+                found.map(|(_, value)| (*value).to_owned())
+            };
+            tools_folder(system, env).unwrap()
+        };
+        let home = ("HOME", "/h");
+        let data = "/h/Library/Application Support/spaghettisoft/alm/tools";
+        assert_eq!(folder("macos", &[home]), PathBuf::from(data));
+        assert_eq!(
+            folder("linux", &[home, ("XDG_DATA_HOME", "not/whole")]),
+            PathBuf::from("/h/.local/share/spaghettisoft/alm/tools")
+        );
+        let local = std::env::temp_dir();
+        for (system, name) in [("linux", "XDG_DATA_HOME"), ("windows", "LOCALAPPDATA")] {
+            let there = folder(system, &[(name, local.to_str().unwrap())]);
+            assert_eq!(there, local.join("spaghettisoft").join("alm").join("tools"));
+        }
+        let model = ("ALM_MODEL_DIR", "/old");
+        assert_eq!(folder("macos", &[home, model]), PathBuf::from("/old"));
+        let both = [("ALM_TOOLS_DIR", "/new"), model];
+        assert_eq!(folder("linux", &both), PathBuf::from("/new"));
+        assert_eq!(
+            folder("linux", &[("ALM_TOOLS_DIR", ""), model]),
+            PathBuf::from("/old")
+        );
+        // The desktop app and the tests name only the first two.
+        let config = Config::new("/alm/data".into(), "/alm/media".into());
+        assert_eq!(config.tools_dir, PathBuf::from("/alm/tools"));
     }
 
     #[test]

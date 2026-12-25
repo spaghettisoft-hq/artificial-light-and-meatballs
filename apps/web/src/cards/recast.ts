@@ -79,6 +79,10 @@ export function recast(store: Store, projectId: string, known: Set<string>): Out
     const lines = locked.flatMap((scene) => linesOf(store, scene, one.who).map((beat) => ({ scene, beat, voice: casting.voiceFor(beat) })));
     const sounds = lines.map((line) => ({ ...line, ...soundOf(store, line.beat, line.voice) }));
     const missing = sounds.filter(({ assetId }) => !assetId);
+    if (missing.length > 0 && !store.tools.speaks) {
+      over.push({ recast: one, why: "Voices are turned off on this computer, so the scenes you called Ready stay as they were." });
+      continue;
+    }
     if (missing.some(({ failures }) => failures >= TRIES)) {
       over.push({ recast: one, why: "That voice couldn’t be made just now, so the scenes you called Ready stay as they were." });
       continue;

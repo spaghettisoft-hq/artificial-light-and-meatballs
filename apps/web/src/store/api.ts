@@ -29,6 +29,7 @@ import {
 } from "../protocol";
 import { type Settings, type SettingsResponse, settingsResponse } from "../protocol/settings";
 import { type AskAnswer, type AskEvent, askEvent, type SpliceySaid, spliceySaid } from "../protocol/splicey";
+import { type ToolsChoice, type ToolsOrder, type ToolsState, toolsState } from "../protocol/tools";
 import { readEvents } from "./event-stream";
 
 export type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
@@ -47,6 +48,8 @@ export type EventHandlers = {
   onReset: () => Promise<void>;
   /** The line is open, or the settings changed. That word isn’t repeated later, so each new line counts as one. */
   onSettings: () => void;
+  /** The line is open, or something changed about the tools on the studio's computer. That isn’t repeated either. */
+  onTools: () => void;
   /** Splicey goes on talking. */
   onSaid: (said: SpliceySaid) => void;
   /** He asks this page, or another one, to do something. */
@@ -128,6 +131,26 @@ export class Api {
     return settingsResponse.parse(await this.json("/api/settings", change, this.soon(), "PATCH"));
   }
 
+  /** The programs and models on the studio's computer. */
+  async tools(): Promise<ToolsState> {
+    return toolsState.parse(await this.json("/api/tools", undefined, this.soon()));
+  }
+
+  /** Each of these answers with all of them. */
+
+  async chooseTools(choice: ToolsChoice): Promise<ToolsState> {
+    return toolsState.parse(await this.json("/api/tools/choice", choice, this.soon()));
+  }
+
+  async installTools(order: ToolsOrder): Promise<ToolsState> {
+    return toolsState.parse(await this.json("/api/tools/install", order, this.soon()));
+  }
+
+  /** One, or all of them. */
+  async cancelTools(id?: string): Promise<ToolsState> {
+    return toolsState.parse(await this.json("/api/tools/cancel", id === undefined ? {} : { id }, this.soon()));
+  }
+
   /** Whether a page opened now would run other code than this one. */
   async hasNewCode(): Promise<boolean> {
     const mine = codeOf();
@@ -149,11 +172,13 @@ export class Api {
       });
       if (!response.ok || !response.body) return;
       handlers.onSettings();
+      handlers.onTools();
       for await (const { event, data } of readEvents(response.body)) {
         clearTimeout(timer);
         timer = setTimeout(() => silence.abort(), SILENCE_MS);
         if (event === "reset") await handlers.onReset();
         if (event === "settings") handlers.onSettings();
+        if (event === "tools") handlers.onTools();
         if (event === "said") {
           const said = spliceySaid.safeParse(JSON.parse(data));
           if (said.success) handlers.onSaid(said.data);

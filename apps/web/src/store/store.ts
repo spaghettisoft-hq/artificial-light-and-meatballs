@@ -22,6 +22,7 @@ import { same } from "./same";
 import { Asks, Said } from "./said";
 import { Saver } from "./saver";
 import { StudioSettings } from "./settings";
+import { StudioTools } from "./tools";
 import { Sync, type SyncStatus } from "./sync";
 import { LineDisk, TypedLines } from "./typed";
 import { type Step, UndoStack } from "./undo";
@@ -103,6 +104,8 @@ export class Store {
   readonly typed: TypedLines;
   /** What he set once for every film. Read it with `useSelect`, as entities are. */
   readonly settings: StudioSettings;
+  /** The programs and models on the studio's computer. Read them the same way. */
+  readonly tools: StudioTools;
   readonly said = new Said();
   readonly asks = new Asks();
   status: SyncStatus = "starting";
@@ -141,6 +144,7 @@ export class Store {
       (id) => this.inUse(id),
     );
     this.settings = new StudioSettings({ api: options.api, key: `${options.database}.settings`, onChange: () => this.replica.poke(), onProblem: (words) => this.say(words) });
+    this.tools = new StudioTools({ api: options.api, key: `${options.database}.voices-off`, onChange: () => this.replica.poke(), onProblem: (words) => this.say(words) });
     this.mirror = new Saver(disk);
     this.outbox = new Outbox({
       database: options.database,

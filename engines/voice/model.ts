@@ -35,7 +35,7 @@ async function look<Entry extends TtsEntry | SttEntry>(resolve: () => Promise<En
     const folders = new Map<CatalogEntry["kind"], string>();
     for (const one of all) {
       const folder = await findInstalled(one, where.folder);
-      if (!folder) return { state: "missing", message: `${one.name} isn't installed on this computer yet. Install it with \`node engines/voice/install.ts\` and try again.` };
+      if (!folder) return { state: "missing", message: `${one.name} isn't installed on this computer yet. Install it in Settings and try again.` };
       folders.set(one.kind, folder);
     }
     const phonemizer = folders.get("phonemes");

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ScratchVoice } from "../film";
-import type { Store } from "../store";
+import { Api, Store } from "../store";
 import { insertScript } from "../story/paste";
 import { parseScript } from "../story/parse";
 import { timesOf } from "../story/read";
@@ -120,6 +120,32 @@ it("does not wait forever on a name field with nothing to say beside it", async 
   typing = { beatId: "b1", field: "speaker" };
   await open(["One", ""]);
   await vi.waitFor(() => expect(asked()).toEqual(["One"]));
+});
+
+it("asks for nothing while local voices are turned off, and goes on when they are back", async () => {
+  await open([]);
+  studio.setTools({ decided: true, selection: { tts: "none", stt: "none" } });
+  await vi.waitFor(() => expect(store.tools.speaks).toBe(false));
+  store.change("Add", (tx) => tx.create("beat", { id: "b0", projectId: PROJECT, data: { sceneId: "s1", order: "a0", speaker: "Gail", line: "One", action: "", advance: { type: "auto" }, gapFrames: 0, alternates: [] } }));
+  await settled(store);
+  keeper.look();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(asked()).toEqual([]);
+  studio.setTools({ selection: { tts: "recommended", stt: "none" } });
+  await vi.waitFor(() => expect(asked()).toEqual(["One"]));
+});
+
+it("asks for nothing on a device that has never heard that local voices are off", async () => {
+  const film = await openFilm([{ id: "s1", beats: [{ id: "b0", order: "a0", line: "One", speaker: "Gail" }] }]);
+  film.store.close();
+  ({ studio } = film);
+  studio.setTools({ decided: true, selection: { tts: "none", stt: "none" } });
+  store = await Store.open({ database: `new-${PROJECT}`, api: new Api(studio.fetch) });
+  keeper = new VoiceKeeper(store, PROJECT, { beatId: () => here, typing: () => typing });
+  store.start();
+  await vi.waitFor(() => expect(store.hasProject(PROJECT)).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(asked()).toEqual([]);
 });
 
 it("asks once for two lines that say the same", async () => {

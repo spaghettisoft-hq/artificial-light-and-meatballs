@@ -50,6 +50,7 @@ pub(crate) async fn events(
     asked.mark_changed();
     let mut feed = Feed {
         settings_changed: app.settings_changed.subscribe(),
+        tools_changed: app.tools.subscribe(),
         said: app.said.subscribe(),
         asked,
         asks: BTreeSet::new(),
@@ -82,6 +83,7 @@ struct Feed {
     cursor: i64,
     ready: VecDeque<Event>,
     settings_changed: watch::Receiver<()>,
+    tools_changed: watch::Receiver<()>,
     said: broadcast::Receiver<Said>,
     asked: watch::Receiver<()>,
     /// Those this page has heard.
@@ -115,6 +117,10 @@ impl Feed {
                 // It has no id, so a client that comes back asks for the changes it missed as ever.
                 Ok(()) = self.settings_changed.changed() => {
                     self.ready.push_back(Event::default().event("settings").data("{}"));
+                }
+                // The same goes for this one.
+                Ok(()) = self.tools_changed.changed() => {
+                    self.ready.push_back(Event::default().event("tools").data("{}"));
                 }
                 // Each has all of the answer so far, so one that was missed is in the next.
                 // A page that fell far behind hears so once, and then goes on with the oldest that is left.

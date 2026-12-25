@@ -547,8 +547,8 @@ describe("the voice that is chosen", () => {
     const [speaker, listener] = [new Speaker(), new Listener()];
     await speaker.warm();
     await listener.warm();
-    assert.deepEqual(await speaker.status(), { state: "missing", message: "eSpeak NG phonemizer isn't installed on this computer yet. Install it with `node engines/voice/install.ts` and try again." });
-    assert.deepEqual(await listener.status(), { state: "missing", message: "Parakeet isn't installed on this computer yet. Install it with `node engines/voice/install.ts` and try again." });
+    assert.deepEqual(await speaker.status(), { state: "missing", message: "eSpeak NG phonemizer isn't installed on this computer yet. Install it in Settings and try again." });
+    assert.deepEqual(await listener.status(), { state: "missing", message: "Parakeet isn't installed on this computer yet. Install it in Settings and try again." });
     await assert.rejects(speaker.speak({ text: "Hello.", voice: "af_heart", speed: 1 }), { name: "ModelMissing" });
     await assert.rejects(listener.hear(new Uint8Array(2)), { name: "ModelMissing" });
     assert.deepEqual(await readdir(folder), []);
@@ -564,7 +564,7 @@ describe("the voice that is chosen", () => {
     const ctx = { speaker, listener, http, library: { studio: async () => [] }, folder, projectId: null, lease: "", signal: new AbortController().signal } as unknown as JobContext;
     const say = () => voice.run(ctx, { text: "Hello.", voice: { engine: "scratch", voiceId: "af_heart", speed: 1 } });
     const hear = () => transcribe.run(ctx, { memoId: "m", from: 0, to: 1 });
-    for (const work of [say, hear]) await assert.rejects(work(), { name: "JobError", message: /isn't installed on this computer yet\. Install it with/ });
+    for (const work of [say, hear]) await assert.rejects(work(), { name: "JobError", message: /isn't installed on this computer yet\. Install it in Settings/ });
     await skipLocalModels({ folder });
     for (const work of [say, hear]) await assert.rejects(work(), { name: "JobError", message: /turned off on this computer/ });
   });

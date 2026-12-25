@@ -37,6 +37,9 @@ pub(crate) enum ApiError {
     Forbidden(&'static str),
     #[error("not found")]
     NotFound,
+    /// An id of a tool or model that isn't in this computer's catalog.
+    #[error("{0}")]
+    UnknownTool(String),
     #[error("the studio came back from a backup since")]
     OtherEpoch,
     /// It came after the server let go of its folder, or was about to.
@@ -116,6 +119,7 @@ impl IntoResponse for ApiError {
                 "not_found",
                 "ALM doesn't have that.".to_owned(),
             ),
+            Self::UnknownTool(message) => (StatusCode::BAD_REQUEST, "unknown_tool", message),
             // A page keeps what it could not send, and sends it again after this.
             Self::OtherEpoch => (
                 StatusCode::TOO_EARLY,

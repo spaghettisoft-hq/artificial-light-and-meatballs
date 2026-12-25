@@ -36,4 +36,5 @@ mod settings;
 mod sheets;
 mod spending;
 mod splicey;
+mod tools;
 mod web;

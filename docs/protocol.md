@@ -64,7 +64,7 @@ A **change** is one atomic, undoable step. Splitting a scene is one change with 
 - `seq` and `entities` come from one moment.
 - Add `&since=<seq>` to get only what changed, including deleted entities and notes and jobs that just finished.
 - `epoch` and `recovery` are about [coming back from a backup](#coming-back-from-a-backup).
-- `GET /api/events` is a server-sent event stream. Each `change` event has `id: <seq>` and data `{ seq, changeId, label, author, entities }`. `Last-Event-ID` resumes, and a client sends it on its first connection too, with the `seq` of its last sync. If the gap is over 1,000 changes, or the client is ahead of the server, the server sends `reset` with `{ seq }`, the client syncs again, and the stream goes on from there. A quiet stream sends a `ping` event every 15 seconds. The `said` and `ask` events are in "Splicey". A `settings` event with the data `{}` says that `GET /api/settings` has a new answer. It has no `id` and isn't sent again to a client that was away, so read the settings again on each connection. Ignore an event you don't know.
+- `GET /api/events` is a server-sent event stream. Each `change` event has `id: <seq>` and data `{ seq, changeId, label, author, entities }`. `Last-Event-ID` resumes, and a client sends it on its first connection too, with the `seq` of its last sync. If the gap is over 1,000 changes, or the client is ahead of the server, the server sends `reset` with `{ seq }`, the client syncs again, and the stream goes on from there. A quiet stream sends a `ping` event every 15 seconds. The `said` and `ask` events are in "Splicey". A `settings` event with the data `{}` says that `GET /api/settings` has a new answer. It has no `id` and isn't sent again to a client that was away, so read the settings again on each connection. A `tools` event says the same of `GET /api/tools`. Ignore an event you don't know.
 
 The client keeps a replica in memory and IndexedDB. Reads never touch the network. Edits go to an IndexedDB outbox before they are sent, and leave it only after a 200.
 
@@ -401,6 +401,47 @@ A setting that is missing, or that this release can't read, is the default and n
 - `chatgpt: { windows: [{ usedPercent, resetsAt, minutes }], drawUntil, checkedAt }`, or null. Drawings wait once `drawUntil` percent of a window is used. `resetsAt` and `minutes` may be null.
 - A report in which only a `checkedAt` is new sends no `settings` event.
 
+## Tools on this computer
+
+The programs and models that ALM can install, such as FFmpeg and the local voices. `engines/tools/catalog.json` is the list, the server has it built in, and `custom-models.json` in the tools folder adds the director's own. Nothing here is an entity. **ALM downloads nothing that the director didn't ask for.**
+
+The server and the worker have to look in the same folder: `ALM_TOOLS_DIR`, then `ALM_MODEL_DIR`, then `tools` in ALM's own folder. The server reads three things there and trusts nobody's word for them: `custom-models.json`, `selection.json`, and the `receipt.json` of each installed entry. A model of the director's own that the worker would refuse is left out.
+
+**`GET /api/tools`** returns the state, for the director and for agents:
+
+```ts
+{ platform: "win-x64" | "mac-arm64" | "mac-x64" | "linux-x64" | null,
+  decided: boolean,                       // false until the director has chosen
+  selection: { tts: string, stt: string },   // an id, "recommended" or "none"
+  entries: Array<{
+    id, kind: "tool" | "phonemes" | "tts" | "stt", version, name, description,
+    recommended: boolean, requires: string[], sizeBytes: number,
+    license: { name, url? }, source?, attribution?,
+    outputRights?: "cleared" | "temp" | "unknown",   // only a voice has it
+    custom: boolean, installed: boolean,
+    status: "idle" | "queued" | "downloading" | "installed" | "error",
+    doneBytes?, totalBytes?,              // only while downloading, and as far as anybody knows
+    error? }>,                            // a sentence for the director, only with "error"
+  wanted: string[] }                      // what the worker is to install, in this order
+```
+
+`sizeBytes` is what there is to download. An address that somebody added may not say how much that is, and then it counts as 0. `recommended` in the selection follows ALM's own pick through every release.
+
+| Route | Body | What it does |
+| --- | --- | --- |
+| `POST /api/tools/choice` | `{ preset: "recommended" \| "skip" }` or `{ tts?, stt? }` | Writes `selection.json`. `skip` is `none` for both. What is left out stays as it was. It installs nothing. |
+| `POST /api/tools/install` | `{ ids }` or `{ preset: "recommended", includeDictation? }` | Puts them in line, with what each `requires` ahead of it, and leaves out what is installed or in line already. The preset is every recommended entry, and the one for dictation only with `includeDictation: true`. One that failed is tried again. |
+| `POST /api/tools/cancel` | `{ id? }` | Takes one out of the line, or all of them. What has come so far stays on the disk, and the next install carries on from there. |
+| `POST /api/tools/progress` | `{ id, status: "downloading" \| "installed" \| "error" \| "cancelled", doneBytes?, totalBytes?, error? }` | How the worker says how far it is. Answers 204. |
+
+- The first three are only for the director. An agent gets 403. They answer with the new state.
+- `progress` needs an agent, as `PUT /api/worker/status` does, and the director gets 403. It counts only for an entry in `wanted`, so a word that comes after a cancel brings nothing back. `cancelled` takes nothing away that was asked for again since. `installed` counts only with a receipt in the folder, and is an `error` without one.
+- An id that isn't in this computer's catalog, or a model of the other kind, gets 400 `unknown_tool`, and nothing of that request is done. A body of another shape gets 422 `invalid_data`.
+- The line is only in memory. After the server starts again nothing is wanted until the director asks.
+- The worker reads `wanted` every few seconds and installs one at a time. It stops one that isn't in there any more. When it stops itself, it says nothing, and the next one goes on.
+- A `tools` event with the data `{}` says that `GET /api/tools` has a new answer. It has no `id` and isn't sent again.
+- While `selection.tts` is `none`, the web app asks for no `voice` job by itself.
+
 ## Spending
 
 Only `generate` jobs cost money. No price, cap or charge may pass one million credits. `crates/core/src/spending.rs` is the one state machine, and clients see approvals and jobs as read-only entities.
@@ -539,7 +580,7 @@ The server makes two secrets of 256 random bits each time it starts, and they en
 - **`GET /enter?ticket=<ticket>&to=<path>`** lets a browser in. The desktop app makes such a link for *Open in Browser*, and `alm-api` prints one when it starts. A ticket is good for 30 seconds and one use, and is no secret itself. The answer is 303 to `to` with the cookie and `Cache-Control: no-store`. A ticket that is used or too old gets 401. `to` has to be a path in ALM: one that begins with `//`, or has a scheme, a backslash or a space or control character in it, gets 400. So neither secret is ever in an address or a log.
 - Every write needs `X-ALM: 1`, except at `/mcp`. A browser counts every port of this machine as the same site, so a page of another program here sends the cookie along. It can't send this header.
 - `/mcp` takes only the agents' secret, never the cookie, and refuses any request with an `Origin` with 403.
-- **What only the director does,** such as deciding about money (`decide`, `settle`, `resume`) and reading or acknowledging [a recovery](#coming-back-from-a-backup), is refused with 403 for the agents' secret, whatever else the request says, and for any request with `X-ALM-Agent`.
+- **What only the director does,** such as deciding about money (`decide`, `settle`, `resume`), choosing and installing [tools](#tools-on-this-computer), and reading or acknowledging [a recovery](#coming-back-from-a-backup), is refused with 403 for the agents' secret, whatever else the request says, and for any request with `X-ALM-Agent`.
 - This keeps web pages, other users of the machine and an agent with only its own secret out. A program that runs as the director can read everything they can, and nothing here stops that one.
 - **Only this machine's names get in.** `Host` has to be `127.0.0.1`, `localhost` or `[::1]`, with or without a port. Anything else gets 403, also at `/mcp` and `/api/health`, so a web page that points its own name at this machine reads nothing.
 - That is the whole security model. ALM has one user, on their own machine.
