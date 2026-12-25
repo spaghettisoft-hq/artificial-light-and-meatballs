@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import { Projectionist, type ProjectionistState } from "../art";
 import { usePlayerState, useProjectFilm } from "../player";
+import type { Work } from "../crew/jobs";
 import type { OnboardingStep } from "../protocol/settings";
 import { Boundary } from "../shell/Boundary";
 import { film, lazily } from "../shell/rooms";
 import { useSelect } from "../store";
+import { writingOf } from "./writing";
 import starter from "./starter.webp";
 
 type CanvasProps = {
@@ -44,8 +46,16 @@ function Film({ projectId }: { projectId: string }) {
 
 const RESTING: Record<OnboardingStep, ProjectionistState> = { picture: "looking", change: "looking", writer: "waiting", iterate: "looking", shoot: "done" };
 
+/** While the writers are at it he is too, and he takes a bow when their scenes are there. */
+function writersState(status: Work["status"] | undefined): ProjectionistState {
+  if (status === "running") return "projecting";
+  return status === "succeeded" ? "done" : "waiting";
+}
+
 function Operator({ projectId, at }: { projectId: string; at: OnboardingStep }) {
   const { status } = usePlayerState(useProjectFilm(projectId).player);
   const isFetching = useSelect(({ tools }) => tools.now?.entries.some((entry) => entry.status === "downloading") ?? false);
-  return <Projectionist state={status === "playing" ? "projecting" : isFetching ? "threading" : RESTING[at]} size="100%" />;
+  const writing = useSelect((store) => (at === "writer" ? writingOf(store, projectId)?.status : undefined));
+  const resting = writing ? writersState(writing) : RESTING[at];
+  return <Projectionist state={status === "playing" || resting === "projecting" ? "projecting" : isFetching ? "threading" : resting} size="100%" />;
 }

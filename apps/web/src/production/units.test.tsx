@@ -43,6 +43,43 @@ it.each([["fal", "$1.23", "fal.ai", "usd"], ["elevenlabs", "1.23 credits", "Elev
   expect(dialog.textContent).toContain(`${price}to ${name}`);
 });
 
+it("shows a request with the very words that wait to be sent, once for the same twice", async () => {
+  await add("approval", "a", approval("fal", { capCenticredits: 246 }));
+  const prompt = "The pot boils.\n\n  Slow push in.";
+  // What the shot says by now is something else.
+  for (const id of ["g1", "g2"]) await add("job", id, { type: "generate", input: { quoteId: "q", shotId: "pot", takeId: id, recipe: { ...recipe("fal"), prompt, params: { duration: 5 }, costCenticredits: 123 } }, status: "queued", attempt: 0, paid: { provider: "fal", model: "m", approvalId: "a", quoteCenticredits: 123, reservedCenticredits: 0, state: "quoted" } });
+  const booking = new Booking(store, PROJECT);
+  render(<StoreProvider store={store}><ApproveDialog booking={booking} hasWatched={() => true} onPlay={() => undefined} /></StoreProvider>);
+  act(() => booking.open({ approvalId: "a" }));
+  const sent = within(await screen.findByRole("region", { name: "Exactly what is sent" }));
+  expect(sent.getAllByRole("listitem")).toHaveLength(1);
+  expect(sent.getByText("1A · The pot, 2 times")).toBeTruthy();
+  expect(document.querySelector(".approve-prompt")?.textContent).toBe(prompt);
+  expect(sent.getByText("m · duration 5")).toBeTruthy();
+});
+
+it("takes no yes to what an agent asked for once the shot or the line has changed", async () => {
+  // Its own words, which were never those of the shot.
+  const generate = (what: object, prompt: string): DataOf<"job"> => ({ type: "generate", input: { quoteId: "q", recipe: { ...recipe("fal"), prompt }, ...what }, status: "queued", attempt: 0, paid: { provider: "fal", model: "m", approvalId: "a", quoteCenticredits: 123, reservedCenticredits: 0, state: "quoted" } });
+  await add("job", "g1", generate({ shotId: "pot", takeId: "t" }, "A pot, from above."));
+  await add("job", "g2", generate({ beatId: "b1", line: "My pot." }, "My pot!"));
+  await add("approval", "a", approval("fal", { beatIds: ["b1"] }));
+  const booking = new Booking(store, PROJECT);
+  render(<StoreProvider store={store}><ApproveDialog booking={booking} hasWatched={() => true} onPlay={() => undefined} /></StoreProvider>);
+  act(() => booking.open({ approvalId: "a" }));
+  const yes = within(await screen.findByRole("dialog")).getByRole<HTMLButtonElement>("button", { name: "Approve $1.23" });
+  expect(yes.disabled).toBe(false);
+  await new Promise((done) => setTimeout(done, 5));
+  act(() => void store.change("Words", (tx) => tx.patch("beat", "b1", { line: "Your pot." })));
+  await waitFor(() => expect(yes.disabled).toBe(true));
+  expect(screen.queryByRole("region", { name: "Exactly what is sent" })).toBeNull();
+  const decide = vi.spyOn(store.api, "decideApproval").mockResolvedValue([]);
+  await booking.decide("a", "approved");
+  expect(decide).not.toHaveBeenCalled();
+  await booking.decide("a", "declined");
+  expect(decide).toHaveBeenCalledExactlyOnceWith("a", { decision: "declined" });
+});
+
 it("never adds a price in dollars to one in credits", async () => {
   await quote("both", ["fal", "higgsfield"]);
   expect(priceIn(store.get("job", "both"))).toBeUndefined();

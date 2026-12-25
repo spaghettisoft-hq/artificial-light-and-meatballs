@@ -1,6 +1,6 @@
 import type { Wish } from "../cards/note";
 import { uncastIn } from "../cast/parts";
-import { isGoing, workOf } from "../crew/jobs";
+import { isGoing, type Work, workOf } from "../crew/jobs";
 import { scenePicture } from "../projects/film-facts";
 import type { EntityOf } from "../protocol";
 import type { Store } from "../store";
@@ -41,10 +41,13 @@ const askedFor = (store: Store, { id, projectId }: Shot) => workOf(store, "draw"
 export const undrawn = (store: Store, projectId: string): Scene[] =>
   isDrawable(store, projectId) ? scenesOf(store, projectId).filter((scene) => canDraw(store, scene) && !scenePicture(store, scene.id) && !shotsOf(store, scene).slice(0, 1).some((shot) => waitsFor(store, shot).length > 0)) : [];
 
+/** Whether a drawing goes on to this scene once it is done. A run can be for some scenes only. */
+const goesOnTo = ({ input: { run, sceneIds } }: Work, sceneId: string): boolean => run !== undefined && (!Array.isArray(sceneIds) || sceneIds.includes(sceneId));
+
 /** Whether a scene gets its picture after those that are being drawn now. */
 export function isInLine(store: Store, scene: Scene): boolean {
   const projectId = scene.projectId ?? "";
-  return !scenePicture(store, scene.id) && workOf(store, "draw", projectId).some((work) => isGoing(work) && work.input.run !== undefined) && undrawn(store, projectId).some(({ id }) => id === scene.id);
+  return !scenePicture(store, scene.id) && workOf(store, "draw", projectId).some((work) => isGoing(work) && goesOnTo(work, scene.id)) && undrawn(store, projectId).some(({ id }) => id === scene.id);
 }
 
 /** Whether he may ask for another drawing of a scene. One with footage, or a picture of his own, has something better. */

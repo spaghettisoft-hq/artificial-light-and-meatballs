@@ -1,8 +1,8 @@
 import type { Recipe } from "../protocol";
-import type { Store } from "../store";
+import { same, type Store } from "../store";
 import type { Shot } from "../story/read";
 import { framingsOf } from "./guide";
-import { type Model, type Materials, modelNamed, PROVIDER, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
+import { type Model, type Materials, modelNamed, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
 import { composePrompt, linesToSay, type PromptSource } from "./prompt";
 import { coveredBeats, faceName, facesIn, materialsOf, pictureOf, promptSource, shotFrames } from "./read";
 
@@ -38,11 +38,35 @@ export function clipSource(store: Store, shot: Shot, { params } = settingsNow(st
   return { ...promptSource(store, shot), pictured: facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : [])) };
 }
 
-/** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */
-function settingsNow(store: Store, shot: Shot) {
+/** Whether a price for this shot cuts the first and the last picture of a camera move out of its drawing. */
+export function hasCutPictures(store: Store, shot: Shot): boolean {
   const { model } = modelFor(store, shot);
-  const hasMove = model.makes === "video" && model.accepts.start_image && coveredBeats(store, shot).some(({ data }) => data.move);
-  return settingsFor(model, secondsOf(store, shot), "16:9", { ...materialsOf(store, shot), ...(hasMove && { end: "end" }) });
+  return model.makes === "video" && model.accepts.start_image !== undefined && coveredBeats(store, shot).some(({ data }) => data.move);
+}
+
+/** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */
+const materialsNow = (store: Store, shot: Shot): Materials => ({ ...materialsOf(store, shot), ...(hasCutPictures(store, shot) && { end: "end" }) });
+const settingsNow = (store: Store, shot: Shot) => settingsFor(modelFor(store, shot).model, secondsOf(store, shot), "16:9", materialsNow(store, shot));
+
+/**
+ * Whether this is what a price for the shot would be asked for now. Pictures that are cut for a camera move are files
+ * of their own with every cut, so of those it only compares what they are for.
+ */
+export function isRecipeOfNow(store: Store, shot: Shot, recipe: Recipe): boolean {
+  const isCut = hasCutPictures(store, shot);
+  const factsOf = ({ provider, model, prompt, params: { roles = {}, ...params }, referenceAssetIds }: Recipe) => {
+    const useOf = (id: string): string => String((roles as Record<string, unknown>)[id] ?? "");
+    return { provider, model, prompt, params, files: referenceAssetIds.map((id) => (isCut && /^(start|end)_image/.test(useOf(id)) ? useOf(id) : `${id} ${useOf(id)}`)).toSorted() };
+  };
+  return same(factsOf(recipe), factsOf(recipeWith(store, shot, materialsNow(store, shot))));
+}
+
+/** The files that a price for this shot would send, by name. A camera move makes two of the first picture. */
+export function filesToSend(store: Store, shot: Shot): string[] {
+  const { start } = materialsOf(store, shot);
+  const ids = settingsNow(store, shot).referenceAssetIds;
+  const nameOf = (id: string | undefined): string => store.get("asset", id)?.data.name ?? "a picture";
+  return ids.map((id) => (!ids.includes("end") ? nameOf(id) : id === "end" ? `${nameOf(start)} as the camera ends` : id === start ? `${nameOf(id)} as the camera starts` : nameOf(id)));
 }
 
 function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
@@ -52,7 +76,7 @@ function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
   const { params, referenceAssetIds } = settings;
   const source = clipSource(store, shot, settings);
   return {
-    provider: PROVIDER,
+    provider: model.provider,
     model: model.id,
     prompt: composePrompt(source),
     params: { ...params, ...savedFor(model, shot.data.params) },

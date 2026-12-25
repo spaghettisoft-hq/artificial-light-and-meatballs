@@ -9,7 +9,8 @@ use alm_core::data::project::PitchStatus;
 use alm_core::data::spending::PaidState;
 use alm_core::data::{Data, Kind};
 use alm_core::job::{
-    IconInput, Job, JobStatus, JobType, Outcome, SpliceyInput, TranscribeInput, check_voice,
+    IconInput, Job, JobStatus, JobType, MoreScenesInput, Outcome, SpliceyInput, TranscribeInput,
+    check_voice,
 };
 use alm_core::policy::Destination;
 use alm_core::{Author, Fields, Refusal};
@@ -85,6 +86,7 @@ pub(crate) async fn start(
         &mut request.input,
     )
     .await?;
+    check_writer(&request)?;
     check(app, &mut write.tx, author, (&request, map.as_ref(), lease)).await?;
     let name = request.r#type.name();
     let a = if name.starts_with(['e', 'i']) {
@@ -156,7 +158,7 @@ fn check_same(author: &Author, entity: &Entity, request: &JobRequest) -> Result<
     .into())
 }
 
-/// Refuses what costs money, and a voice with nothing to say.
+/// Refuses what costs money, a voice with nothing to say, and more scenes that name no writer or any other number.
 fn check_free(request: &JobRequest) -> Result<(), Refusal> {
     if request.r#type == JobType::Generate {
         let why = "A paid take starts from an approval.";
@@ -164,6 +166,9 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
     }
     if request.r#type == JobType::Draw {
         return drawing::read_new(&request.input)?.check_free();
+    }
+    if MoreScenesInput::is_for(request.r#type, &request.input) {
+        MoreScenesInput::read(&request.input)?;
     }
     if request.r#type == JobType::Voice {
         let to = alm_core::policy::destination(request.r#type, &request.input);
@@ -174,6 +179,14 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
             return Err(Refusal::new("needs_approval", why));
         }
         check_voice(&request.input, request.project_id.is_some())?;
+    }
+    Ok(())
+}
+
+/// Refuses to go on with a film for another writer than the job's own settings have.
+fn check_writer(request: &JobRequest) -> Result<(), Refusal> {
+    if MoreScenesInput::is_for(request.r#type, &request.input) {
+        MoreScenesInput::read(&request.input)?.check_writer()?;
     }
     Ok(())
 }

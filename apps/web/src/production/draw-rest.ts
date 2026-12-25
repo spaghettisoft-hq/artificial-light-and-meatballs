@@ -20,7 +20,9 @@ export const drawRest = (store: Store, projectId: string): void => draw(store, p
 export function drawWaiting(store: Store, projectId: string): void {
   // Also those that the studio hasn't heard of, as when he says yes to two people at once.
   const going = shotsGoing(store, projectId);
-  const free = store.settings.now.drawingsAtOnce - going.length;
+  // One that only draws some scenes never comes to these.
+  const elsewhere = workOf(store, "draw", projectId).filter((work) => isGoing(work) && Array.isArray(work.input.sceneIds)).length;
+  const free = store.settings.now.drawingsAtOnce - (going.length - elsewhere);
   if (free > 0 && nextToDraw(store, projectId, "", new Set(going))) draw(store, projectId, free);
 }
 

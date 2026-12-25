@@ -72,11 +72,15 @@ fn crew() -> Value {
     json!({ "prompt": "Make it shorter", "context": {} })
 }
 
-/// Every job that a model does, and what it needs to be asked for.
-fn asked() -> [(&'static str, Value); 5] {
+/// Every job that a model does, and what it needs to be asked for. `writer` is who goes on with a film.
+fn asked(writer: &str) -> [(&'static str, Value); 6] {
     [
         ("pitch", json!({ "round": 1, "writers": [] })),
         ("write", json!({ "from": "idea" })),
+        (
+            "write",
+            json!({ "from": "film", "add": 2, "writer": writer }),
+        ),
         ("crew", crew()),
         ("notes", json!({ "noteIds": [] })),
         ("panel", json!({})),
@@ -92,7 +96,7 @@ async fn no_provider_outside_gets_a_private_film() {
         let (code, why) = refused(&alm, r#type, project, input).await;
         assert_eq!((&*code, &*why), ("private_workspace", SAYS), "{type}");
     };
-    for (r#type, input) in asked() {
+    for (r#type, input) in asked("anthropic") {
         is_refused(r#type, input).await;
     }
     // A writer that is named goes before the settings.
@@ -137,7 +141,11 @@ async fn a_model_on_this_machine_does_the_work_of_a_private_film() {
     let (story, _) = film(&alm).await;
     // Claude goes on writing every other film.
     choose(&alm, &["anthropic", "ollama", "lmstudio"], "anthropic").await;
-    for (r#type, input) in asked() {
+    // Whoever writes every other film gets nothing of this one, not even when somebody names them.
+    let named = json!({ "from": "film", "add": 2, "writer": "anthropic" });
+    let (code, _) = refused(&alm, "write", Some(story.project), named).await;
+    assert_eq!(code, "other_writer");
+    for (r#type, input) in asked("ollama") {
         let queued = queue(&alm, r#type, story.project, input).await;
         if matches!(r#type, "pitch" | "write") {
             let settings = &queued["input"]["settings"];
@@ -162,15 +170,16 @@ async fn a_model_on_this_machine_does_the_work_of_a_private_film() {
 async fn every_other_film_is_as_it_was() {
     let alm = Alm::start().await;
     let project = alm.project().await;
-    for (r#type, input) in asked() {
+    for (r#type, input) in asked("anthropic") {
         queue(&alm, r#type, project, input).await;
         let claimed = claim(&alm, "mini", &[r#type]).await.expect(r#type);
         assert_eq!(claimed.get("local"), None, "{type}");
     }
     // Whoever chose only models on this machine is taken at their word. The crew was never a choice.
     choose(&alm, &["lmstudio"], "ollama").await;
-    let wanted = [Some("ollama"), Some("ollama"), None, None, None];
-    for ((r#type, input), wanted) in asked().into_iter().zip(wanted) {
+    let here = Some("ollama");
+    let wanted = [here, here, here, None, None, None];
+    for ((r#type, input), wanted) in asked("ollama").into_iter().zip(wanted) {
         queue(&alm, r#type, project, input).await;
         let claimed = claim(&alm, "mini", &[r#type]).await.expect(r#type);
         assert_eq!(claimed["local"]["provider"].as_str(), wanted, "{type}");

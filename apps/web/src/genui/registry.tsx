@@ -9,6 +9,7 @@ import { providerName } from "../production/standing";
 import { countOf } from "../production/booking";
 import { priceAt } from "../protocol";
 import { PROVIDERS } from "../protocol/providers";
+import { connectStepsOf } from "../settings/connect";
 import { go, pageHref, projectHref } from "../shell/router";
 import { same, useEntity, useSelect, useStore } from "../store";
 import { Button } from "../ui";
@@ -157,11 +158,14 @@ function CharacterCard({ castId, note }: CardProps<"CharacterCard">) {
 
 function ConnectProvider({ providerId, reason }: CardProps<"ConnectProvider">) {
   // A name that isn't in the registry is somebody else's, and gets no button.
-  const name = PROVIDERS.get(providerId)?.label;
-  if (!name) return <Frame label="Provider"><Gone>ALM doesn’t know that provider.</Gone></Frame>;
+  const info = PROVIDERS.get(providerId);
+  if (!info) return <Frame label="Provider"><Gone>ALM doesn’t know that provider.</Gone></Frame>;
   return (
-    <Frame label="Provider" title={`Connect ${name}`}>
+    <Frame label="Provider" title={`Connect ${info.label}`}>
       {said(reason) && <p>{said(reason)}</p>}
+      <ol>
+        {connectStepsOf(info).map(({ kind, words }) => <li key={kind}>{words}</li>)}
+      </ol>
       <Gone>Keys and passwords never go in this chat.</Gone>
       <Button onClick={() => go(pageHref("settings"))}>Open Settings</Button>
     </Frame>

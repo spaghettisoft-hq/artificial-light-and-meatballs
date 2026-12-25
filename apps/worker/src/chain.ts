@@ -39,7 +39,12 @@ type Settings = z.infer<typeof settings>;
 const isBeforeSettings = (error: unknown, type: JobType): boolean => type === "draw" && error instanceof Refused && error.status === 422 && error.message.includes("unknown field `settings`");
 
 /** What the jobs of one run have in common. */
-export type Going = { run: string; settings?: Settings };
+export type Going = {
+  run: string;
+  settings?: Settings;
+  /** The only scenes this run draws. Without them it is every scene that has no picture. */
+  sceneIds?: readonly string[] | undefined;
+};
 
 /** What came of a step: it is on its way because of us, it was there already, or the director stopped the run. */
 type Started = "new" | "known" | "stopped";
@@ -72,11 +77,11 @@ export async function follow<T extends JobType>({ http, projectId, signal }: Job
  * Has the places drawn whose scenes all wait for somebody new, in the order of the film. He looks at the sketches
  * meanwhile, and a scene can begin with its people as soon as he says yes. Every other place is drawn with its first scene.
  */
-export async function drawPlaces(ctx: JobContext, { run }: Going): Promise<void> {
+export async function drawPlaces(ctx: JobContext, { run, sceneIds }: Going): Promise<void> {
   const { http, projectId, signal } = ctx;
   if (!projectId) return;
   const now = new Reading((await insist(signal, () => Snapshot.read(http, projectId, signal))).all);
-  const first = scenesOf(now, projectId).flatMap((scene) => (hasPicture(now, scene) || !hasPictureInIt(now, scene) ? [] : shotsOf(now, scene).slice(0, 1)));
+  const first = scenesOf(now, projectId).filter(({ id }) => sceneIds?.includes(id) ?? true).flatMap((scene) => (hasPicture(now, scene) || !hasPictureInIt(now, scene) ? [] : shotsOf(now, scene).slice(0, 1)));
   const waits = (shot: (typeof first)[number]): boolean => waitsFor(now, shot).length > 0;
   const soon = new Set(first.filter((shot) => !waits(shot)).map((shot) => placeOf(now, shot)?.id));
   const places = new Map(first.filter(waits).flatMap((shot) => placeOf(now, shot) ?? []).map((place) => [place.id, place]));
@@ -95,21 +100,23 @@ const MOST_TRIES = 200;
 
 /**
  * Starts one more drawing of a run, if there is a scene left. It looks at the film as it is now, so what the director
- * changed since is in it. Each drawing calls this at its end, so as many go on at a time as were started.
+ * changed since is in it. Each drawing calls this at its end, so as many go on at a time as were started. A run
+ * that is only for some scenes hands those on, so no drawing of it ever goes on to another one.
  */
 export async function drawNext(ctx: JobContext, going: Going): Promise<void> {
-  const { run } = going;
+  const { run, sceneIds } = going;
   const { http, projectId, signal } = ctx;
   if (!projectId) return;
+  const only = sceneIds && new Set(sceneIds);
   const refused = new Set<string>();
   for (let tries = 0; tries < MOST_TRIES; tries++) {
     const now = new Reading((await insist(signal, () => Snapshot.read(http, projectId, signal))).all);
-    const shot = nextToDraw(now, projectId, run, refused);
+    const shot = nextToDraw(now, projectId, run, refused, only);
     const [drawing] = shot ? freeDrawings(now, projectId, [shot], [idFrom(run, `take/${shot.id}`)]) : [];
     if (!drawing) return;
     try {
       // Another drawing that ended in the same moment may have taken this one. Then there is a next one.
-      if ((await follow(ctx, going, `draw/${drawing.shotId}`, "draw", drawing)) !== "known") return;
+      if ((await follow(ctx, going, `draw/${drawing.shotId}`, "draw", { ...drawing, ...(sceneIds && { sceneIds: [...sceneIds] }) })) !== "known") return;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       // Such as somebody he blocked. The others go on, and the page says why when he asks for this one.

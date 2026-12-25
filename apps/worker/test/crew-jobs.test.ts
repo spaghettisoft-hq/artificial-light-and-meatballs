@@ -1326,6 +1326,37 @@ it("asks the writers he set and draws as many at a time, and a run keeps what it
   await until(async () => takesByScene(await Snapshot.read(http, projectId)).filter((one) => one === "ready").length === 5, "every scene to be drawn", 60_000);
 });
 
+it("draws only the scenes that were added to a film, and never one that was there without a picture", async () => {
+  const projectId = await newProject();
+  const scene = await make(projectId, "scene", { order: "a0", title: "The porch", status: "open", action: "Rain drips from the roof.", sound: "" });
+  const beat = await make(projectId, "beat", { sceneId: scene.id, order: "a0", line: "It was here a minute ago.", action: "", advance: { type: "auto" }, gapFrames: 0, alternates: [] });
+  const shot = await make(projectId, "shot", { sceneId: scene.id, order: "a0", beatIds: [beat.id], title: "", camera: "Wide on the porch.", prompt: "", characterIds: [], params: {}, frames: 48 });
+  const added = (title: string, line: string) => ({ title, action: "Somebody looks up.", sound: "", place: "", camera: `Close on ${title}.`, who: ["Host"], beats: [{ speaker: "Host", line, action: "", pause: 0, seconds: 0 }] });
+  await agents.play([
+    { tool: "codex", when: STILL, left: ROOM, draw: DOT, say: "Done." },
+    { tool: "codex", say: { looks: [{ name: "Host", look: "Tall.", clothes: "A raincoat.", isReal: false }], places: [], scenes: [added("The gate", "Look up."), added("The roof", "Oh.")] } },
+    { fail: "Nobody asked for this one." },
+  ]);
+  const runId = newId();
+  // One at a time, so the second scene is only drawn because the first one went on to it.
+  await owner("/api/settings", { writers: ["openai"], editor: "openai", drawingsAtOnce: 1 }, "PATCH");
+  try {
+    await owner("/api/jobs", { id: newId(), type: "write", projectId, input: { from: "film", add: 2, writer: "openai", run: runId } });
+    const done = await until(async () => {
+      const now = await Snapshot.read(http, projectId);
+      const jobs = now.list("job").filter(({ data }) => data.type === "draw");
+      return now.scenes.length === 3 && jobs.length >= 2 && jobs.every(({ data }) => !["queued", "running"].includes(data.status)) && now;
+    }, "both new scenes to be drawn", 60_000);
+    assert.deepEqual(takesByScene(done), ["", "ready", "ready"]);
+    const jobs = done.list("job").filter(({ data }) => data.type === "draw");
+    assert.deepEqual(jobs.map(({ data }) => data.input.sceneIds), [done.scenes.slice(1).map(({ id }) => id), done.scenes.slice(1).map(({ id }) => id)]);
+    assert.deepEqual([done.get("shot", shot.id)?.rev, done.get("scene", scene.id)?.rev], [shot.rev, scene.rev], "Nothing about the scene that was there is another one.");
+    assert.equal(done.list("job").some(({ data }) => data.type === "place"), false);
+  } finally {
+    await owner("/api/settings", { writers: null, editor: null, drawingsAtOnce: 2 }, "PATCH");
+  }
+});
+
 it("stops where he says so, keeps what is there, and goes on in a new run", async () => {
   const projectId = await drafted(1, "Two people talk.");
   const runId = newId();

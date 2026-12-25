@@ -11,6 +11,7 @@ use crate::data::library::{Feeling, View, Voice, VoiceEngine};
 use crate::data::spending::Paid;
 use crate::newer::read_strictly;
 use crate::providers::{self, Capability};
+use crate::settings::{ProviderId, Settings};
 use crate::{Fields, Refusal};
 
 /// How many times a job may start before it counts as failed.
@@ -163,6 +164,64 @@ pub fn check_voice(input: &Fields, in_project: bool) -> Result<(), Refusal> {
     }
     let message = format!("A voice without a beat needs 1 to {most} characters of `text` here.");
     Err(Refusal::invalid(message))
+}
+
+/// How many scenes a `write` job adds to a film that is there. No other number is allowed.
+pub const SCENES_ADDED: u64 = 2;
+
+/// The input of a `write` job that goes on with a film, and leaves what is in it alone.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoreScenesInput {
+    pub from: String,
+    pub add: u64,
+    /// Who the director chose, by the name that settings have for them. Nobody else hears of the film.
+    pub writer: ProviderId,
+    pub run: Option<Uuid>,
+    pub settings: Option<Fields>,
+}
+
+impl MoreScenesInput {
+    /// Whether a job goes on with the scenes that are there. Every other `write` makes a script of its own.
+    pub fn is_for(r#type: JobType, input: &Fields) -> bool {
+        r#type == JobType::Write && input.get("from").is_some_and(|from| from == "film")
+    }
+
+    /// Reads what somebody asks for.
+    pub fn read(input: &Fields) -> Result<Self, Refusal> {
+        let read = read_strictly::<Self>(&serde_json::Value::Object(input.clone()));
+        let input = read.map_err(|error| {
+            Refusal::invalid(format!(
+                "Going on with a film needs `add` and `writer`: {error}."
+            ))
+        })?;
+        if input.add != SCENES_ADDED {
+            return Err(Refusal::invalid(format!(
+                "The writers add exactly {SCENES_ADDED} scenes to a film, so `add` is {SCENES_ADDED}."
+            )));
+        }
+        input.writer.check_writes()?;
+        Ok(input)
+    }
+
+    /// Refuses a writer who isn't the one in the job's own settings. Somebody chose another one since the director
+    /// was told who gets the film, and that one was never named to them.
+    pub fn check_writer(&self) -> Result<(), Refusal> {
+        let settings = self.settings.clone().map(serde_json::Value::Object);
+        let editor = settings.map(|settings| Settings::read(&settings).editor);
+        if editor.as_ref() == Some(&self.writer) {
+            return Ok(());
+        }
+        let asked = providers::label_of(self.writer.id());
+        Err(Refusal::new(
+            "other_writer",
+            format!(
+                "{asked} isn't who writes in Settings any more, so nothing was sent to anybody. \
+                 Choose who writes, and ask again."
+            ),
+        ))
+    }
 }
 
 /// The input of an `icon` job: a kit, and the page to look for its picture on.
@@ -511,6 +570,84 @@ mod tests {
         assert_eq!(job.status, JobStatus::Failed);
         assert!(job.error.is_some());
         assert!(job.start().is_err());
+    }
+
+    #[test]
+    fn a_film_only_ever_gets_two_more_scenes() {
+        let read = |input: serde_json::Value| {
+            let input = serde_json::from_value::<Fields>(input).unwrap();
+            assert!(MoreScenesInput::is_for(JobType::Write, &input));
+            MoreScenesInput::read(&input)
+        };
+        let run = Uuid::from_u128(7);
+        let film = |more: serde_json::Value| {
+            let mut film = serde_json::json!({ "from": "film", "add": 2, "writer": "anthropic" });
+            let more = more.as_object().cloned().unwrap();
+            film.as_object_mut().unwrap().extend(more);
+            film
+        };
+        let input = read(film(serde_json::json!({ "run": run }))).unwrap();
+        assert_eq!((input.add, input.run), (2, Some(run)));
+        assert_eq!(input.writer.id(), "claude");
+        assert!(read(film(serde_json::json!({ "settings": {} }))).is_ok());
+        for add in [
+            serde_json::json!(0),
+            serde_json::json!(1),
+            serde_json::json!(3),
+            serde_json::json!(-2),
+            serde_json::json!(2.5),
+            serde_json::json!("2"),
+            serde_json::Value::Null,
+        ] {
+            let refused = read(film(serde_json::json!({ "add": add }))).unwrap_err();
+            assert_eq!(refused.code, "invalid_data", "{add}");
+        }
+        assert!(read(serde_json::json!({ "from": "film", "writer": "anthropic" })).is_err());
+        assert!(read(film(serde_json::json!({ "replace": true }))).is_err());
+        let script = Fields::from_iter([("from".to_owned(), "script".into())]);
+        assert!(!MoreScenesInput::is_for(JobType::Write, &script));
+    }
+
+    #[test]
+    fn more_scenes_name_a_writer_and_it_is_the_one_in_the_settings() {
+        let film = |writer: serde_json::Value, settings: Option<serde_json::Value>| {
+            let mut film = serde_json::json!({ "from": "film", "add": 2, "writer": writer });
+            if let Some(settings) = settings {
+                film["settings"] = settings;
+            }
+            MoreScenesInput::read(&serde_json::from_value(film).unwrap())
+        };
+        // Nobody, somebody ALM doesn't know, and somebody who only makes clips.
+        for writer in [
+            serde_json::Value::Null,
+            serde_json::json!(""),
+            serde_json::json!("nobody"),
+            serde_json::json!("fal"),
+            serde_json::json!(["anthropic"]),
+        ] {
+            let refused = film(writer.clone(), None).unwrap_err();
+            assert_eq!(refused.code, "invalid_data", "{writer}");
+        }
+        let check = |writer: &str, settings| {
+            let film = film(serde_json::json!(writer), settings).unwrap();
+            film.check_writer().map_err(|refusal| refusal.code)
+        };
+        let set = |editor: &str| Some(serde_json::json!({ "editor": editor }));
+        assert_eq!(check("openai", set("openai")), Ok(()));
+        assert_eq!(check("openai", set("codex")), Ok(()), "one of two names");
+        // The subscription is no yes to the API that costs money.
+        for (writer, settings) in [
+            ("openai", set("openai-api")),
+            ("openai", set("anthropic")),
+            ("openai", Some(serde_json::json!({}))),
+            ("anthropic", None),
+        ] {
+            assert_eq!(
+                check(writer, settings).unwrap_err(),
+                "other_writer",
+                "{writer}"
+            );
+        }
     }
 
     #[test]

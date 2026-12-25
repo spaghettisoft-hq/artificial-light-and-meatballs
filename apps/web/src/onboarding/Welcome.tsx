@@ -66,9 +66,9 @@ export default function Welcome() {
   const steps: Record<OnboardingStep, ReactNode> = {
     picture: <Picture onNext={on} />,
     change: <Change projectId={projectId} isChanged={facts.isChanged} onNext={on} />,
-    writer: <Writer onNext={on} />,
+    writer: <Writer projectId={projectId} onNext={on} />,
     iterate: <Iterate projectId={projectId} onNext={on} onFinish={() => keep(finish(now, facts))} />,
-    shoot: <Shoot onNext={on} />,
+    shoot: <Shoot projectId={projectId} onNext={on} />,
   };
   return (
     <div className="welcome" data-at={now.at}>

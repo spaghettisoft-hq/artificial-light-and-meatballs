@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type Booking, priceIn } from "../production/booking";
 import { modelNamed, PROVIDER } from "../production/models/models";
+import { modelFor } from "../production/recipe";
 import { providerName } from "../production/standing";
 import type { DataOf } from "../protocol";
 import { quoteRequest } from "../protocol/wire";
@@ -47,10 +48,19 @@ export function quotedIn(store: Store, quoteId: string): Quoted | undefined {
   const price = status === "succeeded" ? priceIn(job) : undefined;
   return {
     projectId, provider, centicredits: price?.total, isCap: false, shots: takes.size, lines: lines.size, isStills,
-    // It asks again before anything is bought, and Production asks Higgsfield.
-    why: price && provider !== PROVIDER ? `Production can’t buy from ${providerName(provider)} yet.` : price || !isOver ? undefined : (error ?? "There is no price for this."),
+    // It asks again before anything is bought, and Production asks whoever each shot goes to by now.
+    why: price && !isFrom(store, order) ? `Production can’t buy from ${providerName(provider)} yet.` : price || !isOver ? undefined : (error ?? "There is no price for this."),
     isAway: isAway(store, [...takes.keys()], [...lines.keys()]),
   };
+}
+
+/** Whether Production would still ask the same provider for these. Drawings and voices are always from the one with the catalogue. */
+function isFrom(store: Store, { provider, takes, isStills }: Pick<NonNullable<ReturnType<typeof orderIn>>, "provider" | "takes" | "isStills">): boolean {
+  if (isStills || takes.size === 0) return provider === PROVIDER;
+  return [...takes.keys()].every((id) => {
+    const shot = store.get("shot", id);
+    return shot ? modelFor(store, shot).model.provider === provider : provider === PROVIDER;
+  });
 }
 
 const isAway = (store: Store, shotIds: readonly string[], beatIds: readonly string[]): boolean => shotIds.some((id) => !store.get("shot", id)) || beatIds.some((id) => !store.get("beat", id));
@@ -81,7 +91,7 @@ function orderIn(store: Store, quoteId: string) {
 export function review(store: Store, booking: Booking, quoteId: string): void {
   if (store.get("approval", quoteId)) return booking.open({ approvalId: quoteId });
   const order = orderIn(store, quoteId);
-  if (!order || order.provider !== PROVIDER) return;
+  if (!order || !isFrom(store, order)) return;
   const { takes, lines, isStills } = order;
   const ids = [...takes.keys()];
   if (lines.size === 0 && !isStills && [...takes.values()].some((many) => many > 1)) booking.plan(ids, takes);

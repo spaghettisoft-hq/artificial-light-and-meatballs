@@ -3,6 +3,7 @@ import { priceAt } from "../protocol";
 import { PROVIDERS } from "../protocol/providers";
 import type { Reader } from "../store/reader";
 import type { Shot } from "../story/read";
+import { isForDrawing } from "./drawing";
 import { type Job, type Take, takesOf, watchable } from "./read";
 
 /** What is going on with a shot, in the order it matters to him. */
@@ -14,8 +15,18 @@ export type Standing =
   | { type: "failed"; take: Take; why: string }
   | { type: "idle" };
 
-export function standingOf(store: Reader, shot: Shot): Standing {
-  const takes = takesOf(store, shot);
+export const standingOf = (store: Reader, shot: Shot): Standing => standingIn(store, takesOf(store, shot));
+
+/**
+ * The same for filming alone: a drawing for the storyboard that is on its way or didn't work out is no take, and
+ * nothing waits for it. One that may have been charged still counts, because nothing is sent before that is settled.
+ */
+export function filmingOf(store: Reader, shot: Shot): Standing {
+  const standing = standingOf(store, shot);
+  return standing.type === "unknown" ? standing : standingIn(store, takesOf(store, shot).filter(({ data }) => !isForDrawing(data)));
+}
+
+function standingIn(store: Reader, takes: readonly Take[]): Standing {
   // Its file can be here already. Picking it or turning it down says nothing about what it cost.
   for (const take of takes) {
     const job = lostJob(store, take);

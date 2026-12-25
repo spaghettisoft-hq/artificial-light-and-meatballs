@@ -1,51 +1,11 @@
 import { join } from "node:path";
-import { parseEntities, type EntityOf, type Kind } from "../../protocol";
-import type { SettingsResponse } from "../../protocol/settings";
-import { expect, type Page, test as base } from "../../test/browser";
-import { openStack } from "../../test/open-stack";
+import { expect, type Page } from "../../test/browser";
+import { button, heading, test } from "./studio";
 
-const MOD = process.platform === "darwin" ? "Meta" : "Control";
+/** The key that ALM takes for Command. It goes by what the browser says it runs on, and WebKit says a Mac on Linux too. */
+const modOf = (page: Page) => page.evaluate(() => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Meta" : "Control"));
 const LINE = "Nobody touched the last meatball.";
 
-class Studio {
-  constructor(readonly url: string) {}
-
-  private async read(path: string): Promise<unknown> {
-    const response = await fetch(this.url + path);
-    if (!response.ok) throw new Error(`${path}: ${response.status}`);
-    return response.json();
-  }
-
-  place = async () => ((await this.read("/api/settings")) as SettingsResponse).settings.onboarding;
-
-  async all<K extends Kind>(kind: K, project?: string): Promise<EntityOf<K>[]> {
-    const { entities } = (await this.read(`/api/sync?${project ? `scope=project&project=${project}` : "scope=studio"}`)) as { entities: unknown[] };
-    return parseEntities(entities).filter((each) => each.kind === kind && !each.deleted) as EntityOf<K>[];
-  }
-
-  /** The only line of the only film. */
-  async line(): Promise<EntityOf<"beat">["data"] | undefined> {
-    const [film] = await this.all("project");
-    return film && (await this.all("beat", film.id))[0]?.data;
-  }
-}
-
-/** Each test has a studio that nobody has ever opened. */
-const test = base.extend<{ studio: Studio }>({
-  studio: async ({ page }, use) => {
-    const { url, stop } = await openStack(["--onboarding", "--no-seed", "--web", "built"]);
-    await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-    try {
-      await use(new Studio(url));
-    } finally {
-      await page.close();
-      await stop();
-    }
-  },
-});
-
-const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
-const heading = (page: Page, name: string) => expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 /** Where a 16:9 picture is on the screen, without the black around it. */
 const whereDrawn = (element: Element): { top: number; height: number } => {
   const { top, width, height } = element.getBoundingClientRect();
@@ -97,23 +57,23 @@ test("a new studio opens on a film that can be changed at once, and it is on Hom
   await expect(page.locator(".alm-caption")).toHaveText(`${LINE} Meow.`);
   await button(page, "Hold it longer").click();
   await expect(page.locator(".welcome-hold .data")).toHaveText("0:04:00");
-  await page.keyboard.press(`${MOD}+z`);
+  await page.keyboard.press(`${await modOf(page)}+z`);
   await expect(page.locator(".welcome-hold .data")).toHaveText("0:03:00");
-  await page.keyboard.press(`${MOD}+z`);
+  await page.keyboard.press(`${await modOf(page)}+z`);
   await expect(line).toHaveValue(LINE);
   await expect.poll(async () => await studio.line()).toMatchObject({ line: LINE, advance: { frames: 72 } });
 
   await button(page, "Continue").click();
   await heading(page, "Grow it to three scenes.");
-  await button(page, "Skip for now").click();
+  await button(page, "I’ll write them").click();
   await heading(page, "This is your rough cut.");
   // The last edit played it, and Space would stop that.
   await expect(page.locator(".projectionist")).toHaveAttribute("data-state", "looking");
   await page.keyboard.press("Space");
   await expect(page.locator(".projectionist")).toHaveAttribute("data-state", "projecting");
-  await button(page, "Continue").click();
+  await button(page, "This is the shot").click();
   await heading(page, "Shoot the final take.");
-  await button(page, "Finish setup").click();
+  await button(page, "Skip for now").click();
   await expect(page).toHaveURL(`${studio.url}/`);
   await expect(page.getByRole("link", { name: "My first film" }).first()).toBeVisible();
   await expect.poll(studio.place).toMatchObject({ status: "done", passed: ["writer", "shoot"] });

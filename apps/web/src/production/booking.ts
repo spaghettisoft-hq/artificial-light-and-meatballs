@@ -8,11 +8,14 @@ import { RequestError, type Store } from "../store";
 import type { Shot } from "../story/read";
 import { PROVIDER } from "./models/models";
 import { type Approval, shotName } from "./read";
-import { recipeFor, recipeKey } from "./recipe";
+import { isBought, quoteItems } from "./locked";
+import { isOutdated } from "./outdated";
+import { modelFor, recipeFor, recipeKey } from "./recipe";
 import { castShots, isCastKnown } from "./shots";
 import { standingOf } from "./standing";
 import { stillRecipe } from "./drawing";
 import { recordingOf, voiceRecipe } from "./voices";
+import { keepLocal, readLocal } from "../store/local";
 
 /** Lines to record, and the voice for each: beat id to voice id. */
 export type Lines = ReadonlyMap<string, string>;
@@ -24,6 +27,9 @@ export type Takes = ReadonlyMap<string, number>;
 export type Quote = { id: string; key: string; shotIds: readonly string[]; lines: Lines };
 
 const SEND_MS = 4_000;
+/** The last price that was asked for in a film, so that it is still there after a reload. */
+const KEPT = "alm.price.";
+const kept = z.object({ id: z.string(), key: z.string(), shotIds: z.array(z.string()).check(z.minLength(1)) });
 
 type State = {
   chosen: ReadonlySet<string>;
@@ -79,7 +85,10 @@ export class Booking {
 
   /** Which shots are chosen and what each one asks for. Two shots can ask for the same thing, and a price is only for its own. */
   key(): string {
-    const { chosen, takes, lines, stills } = this.state;
+    return this.keyOf(this.state);
+  }
+
+  private keyOf({ chosen, takes, lines, stills }: Pick<State, "takes" | "lines" | "stills"> & { chosen: Iterable<string> }): string {
     const wanted = (shot: Shot) => (stills ? stillRecipe(this.store, shot, "paid") : recipeKey(this.store, shot));
     return JSON.stringify([this.shots(chosen).map((shot) => [shot.id, wanted(shot), takes.get(shot.id) ?? 1]), this.voices(lines)]);
   }
@@ -95,9 +104,30 @@ export class Booking {
     if (known?.key === key && !this.failure()) return this.sending?.id === known.id ? this.sending.done : known;
     const quote = { id: newId(), key, shotIds: shots.map(({ id }) => id), lines };
     this.set({ quote, trouble: undefined });
+    const isPlain = !stills && lines.size === 0 && takes.size === 0;
+    keepLocal(KEPT + this.projectId, isPlain ? JSON.stringify({ id: quote.id, key, shotIds: quote.shotIds }) : null);
     const done = this.ask(quote, shots, takes, stills);
     this.sending = { id: quote.id, done };
     return done;
+  }
+
+  /**
+   * The price that was asked for before this page opened, while it is still for the very same thing and nothing was
+   * bought with it. Asking again would send the pictures again.
+   */
+  keptPrice(): Quote | undefined {
+    const known = kept.safeParse(parsed(readLocal(KEPT + this.projectId))).data;
+    if (!known) return undefined;
+    const { id, key, shotIds } = known;
+    const job = this.store.get("job", id);
+    if (!job || job.data.status === "failed" || job.data.status === "cancelled" || isBought(this.store, id)) return undefined;
+    if (!shotIds.every((shot) => this.store.get("shot", shot)) || this.keyOf({ chosen: shotIds, takes: ONE_EACH, lines: NO_LINES, stills: false }) !== key) return undefined;
+    return { id, key, shotIds, lines: NO_LINES };
+  }
+
+  /** Goes on with it where the last page left off. */
+  resume(quote: Quote): void {
+    this.set({ chosen: new Set(quote.shotIds), takes: ONE_EACH, isPlan: false, lines: NO_LINES, stills: false, quote, trouble: undefined, asking: "price" });
   }
 
   /** Resolves to the quote once the studio has it, or to nothing when it doesn't. */
@@ -107,6 +137,7 @@ export class Booking {
       await this.sent();
       // Without this the studio would price a shot, and later send it, without checking somebody's likeness.
       if (!shots.every((shot) => isCastKnown(this.store, shot))) throw new Error("The studio hasn't heard who is in the shot.");
+      if (!stills && new Set(shots.map((shot) => modelFor(this.store, shot).model.provider)).size > 1) throw new Mixed();
       const takes = await Promise.all(shots.map(async (shot) => ({ shotId: shot.id, recipe: stills ? stillRecipe(this.store, shot, "paid") : await recipeFor(this.store, shot) })));
       // The first take of every shot goes before the second of any, so the whole film is there soonest.
       const more = takes.flatMap((item) => Array.from({ length: (many.get(item.shotId) ?? 1) - 1 }, () => item));
@@ -153,6 +184,8 @@ export class Booking {
     const pressing = pressingNow();
     if (this.isTooMuch(capCenticredits, this.provider())) return;
     if (!quote || this.state.busy || this.unclear(quote.shotIds, quote.lines.keys())) return;
+    // What had this price has changed since, so the yes was to something else.
+    if (quote.key !== this.key()) return;
     // One drawing is all a scene wants. Another device may have ordered it while he looked at the price.
     if (stills && this.shots(quote.shotIds).some((shot) => standingOf(this.store, shot).type === "running")) {
       this.close();
@@ -168,10 +201,10 @@ export class Booking {
     });
   }
 
-  /** Answers a request that the crew made. */
+  /** Answers a request that waits: one that the crew made, or one from here whose yes never got there. */
   async decide(approvalId: string, decision: "approved" | "declined"): Promise<void> {
-    const asked = this.store.get("approval", approvalId)?.data;
-    if (decision === "approved" && asked && (!this.canStart(asked) || this.isTooMuch(asked.capCenticredits, asked.provider))) return;
+    const asked = this.store.get("approval", approvalId);
+    if (decision === "approved" && asked && (!this.canStart(asked) || this.isTooMuch(asked.data.capCenticredits, asked.data.provider))) return;
     const pressing = pressingNow();
     this.set({ asking: undefined });
     await this.start(() => this.store.api.decideApproval(approvalId, { decision, ...(pressing && { words: pressing.words }) }));
@@ -199,9 +232,26 @@ export class Booking {
     return `Nobody knows yet whether ${what} was charged. Say what the provider’s history shows, and then it can be made again.`;
   }
 
+  /** Whether a yes to this request would buy something that has changed since. The studio can't leave out only that. */
+  isOutdated(approval: Approval): boolean {
+    return isOutdated(this.store, approval);
+  }
+
   /** Whether a request has anything left to buy. The studio leaves out what is unclear, and the rest goes on. */
-  canStart({ shotIds, beatIds = [] }: Approval["data"]): boolean {
+  canStart(approval: Approval): boolean {
+    const { shotIds, beatIds = [] } = approval.data;
+    if (this.isOutdated(approval)) return false;
     return shotIds.some((id) => !this.unclear([id], [])) || beatIds.some((id) => !this.unclear([], [id]));
+  }
+
+  /**
+   * Says no to what was asked for from here about this shot and never answered, because a new price takes its place.
+   * Otherwise there would be two to say yes to. What an agent asked for stays the director's to answer.
+   */
+  replaceRequest(shotId: string): void {
+    const old = this.store.list("approval", this.projectId).filter(({ data, updatedBy }) => data.status === "requested" && updatedBy.type === "owner" && data.shotIds.join() === shotId && !data.beatIds?.length);
+    // One that doesn't get there stays in the Queue, where it can be answered.
+    for (const { id } of old) void this.store.api.decideApproval(id, { decision: "declined" }).then((entities) => this.store.take(entities), () => undefined);
   }
 
   /** What these shots would cost, and nothing else happens. Ask a booking of your own, or his choice is gone. */
@@ -224,13 +274,21 @@ export class Booking {
     this.set({ asking: undefined });
   }
 
-  /** Who the price is from, as the quote has it. */
+  /** Who the price is from, as the quote has it. Before there is one, it is whoever would be asked for it. */
   provider(): string {
-    return priceIn(this.store.get("job", this.state.quote?.id))?.provider ?? PROVIDER;
+    const { quote, chosen, stills } = this.state;
+    const [asked] = quote && quote.key === this.key() ? quoteItems(this.store, quote.id) : [];
+    return asked?.recipe.provider ?? (stills ? PROVIDER : this.makerOf(chosen));
+  }
+
+  /** Who makes these shots. A voice is from the one who has them all. */
+  private makerOf(shotIds: Iterable<string>): string {
+    const [first] = this.shots(shotIds);
+    return first ? modelFor(this.store, first).model.provider : PROVIDER;
   }
 
   /** The approvals that could pay for these shots at this provider, whatever is left in them. */
-  approvals(shotIds: readonly string[], lines: Lines = NO_LINES, provider = PROVIDER): Approval[] {
+  approvals(shotIds: readonly string[], lines: Lines = NO_LINES, provider = this.makerOf(shotIds)): Approval[] {
     const now = Date.now();
     return this.store.list("approval").filter(({ projectId, data }) => {
       const coversAll = shotIds.every((id) => data.shotIds.includes(id)) && [...lines.keys()].every((id) => data.beatIds?.includes(id));
@@ -239,7 +297,7 @@ export class Booking {
     });
   }
 
-  roomFor(total: number, shotIds: readonly string[], lines: Lines = NO_LINES, provider = PROVIDER): Approval | undefined {
+  roomFor(total: number, shotIds: readonly string[], lines: Lines = NO_LINES, provider = this.makerOf(shotIds)): Approval | undefined {
     return this.approvals(shotIds, lines, provider).find((approval) => leftIn(this.store, approval) >= total);
   }
 
@@ -247,6 +305,7 @@ export class Booking {
     this.set({ busy: true, trouble: undefined });
     try {
       this.store.take(await send());
+      keepLocal(KEPT + this.projectId, null);
       this.set({ busy: false, chosen: new Set(), takes: ONE_EACH, isPlan: false, lines: NO_LINES, stills: false, quote: undefined });
     } catch (error) {
       const trouble = sentenceOf(error);
@@ -319,6 +378,9 @@ export function countOf(shots: number, lines: number): string {
 
 const asked = z.object({ items: z.array(z.object({ recipe: z.object({ provider: z.string() }) })).check(z.minLength(1)) });
 
+/** Two of the shots go to two providers, and one price can't be in both. */
+class Mixed extends Error {}
+
 /** The price of everything asked for, once the quote is done. All of it is from one provider, or it can't be added up and there is none. */
 export function priceIn(job: EntityOf<"job"> | undefined): Price | undefined {
   const quote = quoteResult.safeParse(job?.data.result).data;
@@ -329,7 +391,15 @@ export function priceIn(job: EntityOf<"job"> | undefined): Price | undefined {
 }
 
 const sentenceOf = (error: unknown): string =>
-  error instanceof RequestError ? error.message : "The studio can't be reached, so nothing was sent. Try again in a moment.";
+  error instanceof Mixed ? "These shots go to two providers, and a price is from one. Choose the shots of one of them." : error instanceof RequestError ? error.message : "The studio can't be reached, so nothing was sent. Try again in a moment.";
+
+function parsed(text: string | null): unknown {
+  try {
+    return JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+}
 
 const bookings = new WeakMap<Store, Map<string, Booking>>();
 

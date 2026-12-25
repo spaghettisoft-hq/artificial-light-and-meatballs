@@ -46,7 +46,7 @@ impl ProviderId {
     }
 
     /// Whether they may be asked to write and to choose.
-    fn check_writes(&self) -> Result<(), Refusal> {
+    pub(crate) fn check_writes(&self) -> Result<(), Refusal> {
         let name = written_name(&self.0);
         let provider = providers::by_id(&self.0)
             .ok_or_else(|| Refusal::invalid(format!("ALM knows nobody called `{name}`.")))?;

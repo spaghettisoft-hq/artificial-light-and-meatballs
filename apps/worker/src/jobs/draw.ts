@@ -24,13 +24,13 @@ export const draw = defineJob({
   slots: 4,
   /** What he set counts for all films together, because they share this Mac and the ChatGPT week. */
   atOnce: drawingsAtOnce,
-  input: z.object({ shotId: z.string(), takeId: z.string(), recipe, run: z.optional(z.string()), settings }),
+  input: z.object({ shotId: z.string(), takeId: z.string(), recipe, run: z.optional(z.string()), settings, sceneIds: z.optional(z.array(z.string())) }),
   result: z.object({ assetId: z.string() }),
   run: (ctx, input) => forAScene(async () => {
     // What goes wrong with the next one never costs this one its picture.
     const goOn = async (): Promise<void> => {
       if (!input.run) return;
-      await drawNext(ctx, { run: input.run, settings: input.settings }).catch((error: unknown) => {
+      await drawNext(ctx, { run: input.run, settings: input.settings, sceneIds: input.sceneIds }).catch((error: unknown) => {
         ctx.signal.throwIfAborted();
         log("the next drawing didn't start", { run: input.run, error: detail(error) });
       });

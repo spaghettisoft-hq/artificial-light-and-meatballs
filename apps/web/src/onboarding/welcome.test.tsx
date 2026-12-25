@@ -324,11 +324,11 @@ describe("the way through", () => {
     await aimAt(0.7, 0.45);
     await userEvent.keyboard("{Enter}");
     await heading("Grow it to three scenes.");
-    await press("Skip for now");
+    await press("I’ll write them");
     await heading("This is your rough cut.");
-    await press("Continue");
+    await press("This is the shot");
     await heading("Shoot the final take.");
-    await press("Finish setup");
+    await press("Skip for now");
     await screen.findByRole("heading", { level: 1, name: "Home" });
     await waitFor(() => expect(saved()).toMatchObject({ status: "done", passed: ["writer", "shoot"] }));
     await waitFor(() => expect(document.querySelector(".home .cover h3 a")?.textContent).toBe(STARTER.title));
@@ -340,7 +340,7 @@ describe("the way through", () => {
     await aimAt(0.7, 0.45);
     await press("Continue");
     await heading("Grow it to three scenes.");
-    await press("Skip for now");
+    await press("I’ll write them");
     await heading("This is your rough cut.");
     await userEvent.type(screen.getByRole("textbox", { name: "Line" }), " Ever.");
     await waitFor(() => expect(saved()?.at).toBe("iterate"));
@@ -363,7 +363,7 @@ describe("the way through", () => {
     await aimAt(0.7, 0.45);
     await press("Continue");
     await heading("Grow it to three scenes.");
-    await press("Skip for now");
+    await press("I’ll write them");
     await heading("This is your rough cut.");
     await waitFor(() => expect(saved()?.at).toBe("iterate"));
     await settled(store);
@@ -386,7 +386,7 @@ describe("the way through", () => {
     await start();
     await aimAt(0.7, 0.45);
     await press("Continue");
-    await press("Skip for now");
+    await press("I’ll write them");
     await heading("This is your rough cut.");
     act(() => void store.change("Clear", (tx) => tx.patch("scene", idsOf(film()).scene, { frameAssetId: null })));
     await heading("Start with a picture.");
@@ -407,7 +407,7 @@ describe("the way through", () => {
       { op: "create", kind: "beat", id: "b2", projectId, data: { sceneId: "s2", order: "a0", line: "Second.", action: "", advance: { type: "auto" }, gapFrames: 0, alternates: [] } },
     ] });
     await press("Continue");
-    await press("Skip for now");
+    await press("I’ll write them");
     await heading("This is your rough cut.");
     const lines = () => screen.getAllByRole<HTMLTextAreaElement>("textbox", { name: "Line" }).map(({ value }) => value);
     expect(lines()).toEqual([STARTER.line, "Second."]);
