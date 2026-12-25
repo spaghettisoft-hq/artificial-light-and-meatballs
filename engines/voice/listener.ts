@@ -1,3 +1,4 @@
+import { shipped } from "../shipped.ts";
 import { chosenEar, ModelMissing, type NotReady } from "./model.ts";
 import { type AboutItself, WarmModel } from "./warm.ts";
 
@@ -15,7 +16,7 @@ export class Listener {
 
   /** `program` holds the model. One that isn't ALM's own brings its model along. */
   constructor(program?: URL, choose?: () => Promise<Ear | NotReady>) {
-    this.model = new WarmModel(program ?? new URL("./listener-child.ts", import.meta.url), "listening");
+    this.model = new WarmModel(program ?? shipped("stt-child.js", new URL("./listener-child.ts", import.meta.url)), "listening");
     this.choose = choose ?? (program ? async () => ({ state: "ready", plan: {} }) : () => chosenEar());
   }
 

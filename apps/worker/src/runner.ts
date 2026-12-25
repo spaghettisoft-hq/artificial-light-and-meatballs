@@ -52,8 +52,10 @@ export class Runner {
     this.config = config;
   }
 
-  async start(jobs: readonly JobType[]): Promise<void> {
+  /** Starts nothing when `told` has aborted by the time it could. */
+  async start(jobs: readonly JobType[], told?: AbortSignal): Promise<void> {
     await clearLeftovers(this.jobsFolder);
+    if (told?.aborted) return;
     for (const job of jobs) {
       const slots = this.config.slots.get(job.type) ?? job.slots;
       if (slots === 0) continue;

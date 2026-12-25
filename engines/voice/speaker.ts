@@ -1,3 +1,4 @@
+import { shipped } from "../shipped.ts";
 import type { OutputRights } from "../tools/catalog.ts";
 import type { Line } from "./adapter.ts";
 import { chosenVoice, ModelMissing, type NotReady } from "./model.ts";
@@ -23,7 +24,7 @@ export class Speaker {
 
   /** `program` holds the model. One that isn't ALM's own brings its model along. */
   constructor(program?: URL, choose?: () => Promise<Voice | NotReady>) {
-    this.model = new WarmModel(program ?? new URL("./child.ts", import.meta.url), "voice");
+    this.model = new WarmModel(program ?? shipped("tts-child.js", new URL("./child.ts", import.meta.url)), "voice");
     this.choose = choose ?? (program ? async () => ({ state: "ready", plan: {}, entry: { outputRights: "unknown" } }) : () => chosenVoice());
   }
 

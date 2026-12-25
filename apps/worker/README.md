@@ -8,7 +8,7 @@ node scripts/dev-stack.mjs --worker apps/worker/src/main.ts   # with everything 
 npm --prefix apps/worker test
 ```
 
-There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it read `apps/web/src` as it is. So **code the worker imports, such as `apps/web/src/film` and `apps/web/src/protocol`, may only use TypeScript that Node can remove**: no `enum`, and no `private` in constructor parameters. `npm run typecheck` here catches it.
+There is no build while you work on it. Node 24 runs the TypeScript, and `src/resolve.ts` lets it read `apps/web/src` as it is. So **code the worker imports, such as `apps/web/src/film` and `apps/web/src/protocol`, may only use TypeScript that Node can remove**: no `enum`, and no `private` in constructor parameters. `npm run typecheck` here catches it.
 
 | Setting | Meaning |
 | --- | --- |
@@ -24,11 +24,42 @@ There is no build. Node 24 runs the TypeScript, and `src/resolve.ts` lets it rea
 | `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. By default the build that ALM installed in `ALM_TOOLS_DIR`, and then the `PATH`. |
 | `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions and slides. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
 | `ALM_TOOLS_DIR` | The programs and voice models ALM downloads, and which of them were chosen. `tools` in ALM's folder by default. |
+| `ALM_AGENTS_DIR` | The folder with the agents' prompts. `agents` in the repository or in the bundle by default. |
+| `ALM_STAGE_DIR` | The page that draws cards and stills, already built. By default the one in the bundle, and from source it is built at the start. |
+| `ALM_SUPERVISED` | `1` does the same as `--supervised`: the worker belongs to the app that started it. See below. |
 | `ALM_MODEL_DIR` | The older name of `ALM_TOOLS_DIR`. It counts when that one isn't set. |
 
 ALM's folder is `%LOCALAPPDATA%\spaghettisoft\alm` on Windows, `~/Library/Application Support/spaghettisoft/alm` on a Mac, and `$XDG_DATA_HOME/spaghettisoft/alm` (`~/.local/share/spaghettisoft/alm`) on Linux. `engines/paths.ts` knows them all.
 
 The voice models are a gigabyte. Neither starting the worker nor a job downloads them: only `node engines/voice/install.ts` does. A job that needs one that isn't there fails and says so. Models from before the catalog, in `~/.local/share/spaghettisoft/alm/models`, aren't used any more and can be deleted.
+
+## The bundle
+
+`npm --prefix apps/worker run bundle` builds what the desktop app ships into `apps/worker/dist/bundle`, or into another folder with `-- --out <folder>`. A plain Node 24 runs its `main.js`, without the source, `resolve.ts` or esbuild.
+
+| In it | What it is |
+| --- | --- |
+| `main.js`, `tts-child.js`, `stt-child.js`, `phonemes-child.js` | The worker and the processes it starts. They share the `chunk-*.js` files, so all of them have to stay in one folder. |
+| `stage/` | The page that draws cards and stills, already built. |
+| `fonts/`, `tools/catalog.json`, `agents/` | Copies from the source. |
+| `.alm-worker-bundle` | Says that `scripts/bundle.mjs` made this folder. The script only empties a folder that has it. |
+| `package.json` | Its `dependencies` are the packages that have to be installed next to it, with their exact versions: `playwright-core`, `onnxruntime-node` and `@fugood/whisper.node`. |
+
+A file the worker reads at run time goes through `shipped()` in `engines/shipped.ts`, and `scripts/bundle.mjs` copies it. `test/bundle.test.ts` runs the bundle far away from the source.
+
+## Under the desktop app
+
+With `--supervised` the worker and the app that started it talk in JSON lines. Everything else that the worker prints goes to its error output.
+
+| Direction | Message | Meaning |
+| --- | --- | --- |
+| Worker | `{"type":"hello","pid":1}` | It is there. It has done nothing yet and started nothing, so on Windows the app can put it in a Job Object first. |
+| App | `{"type":"start"}` | Get to work. |
+| Worker | `{"type":"group","pid":2,"state":"started"}` | It started a program that leads a process group, such as a model's CLI or a voice. If the worker crashes, the app has to stop that group. |
+| Worker | `{"type":"group","pid":2,"state":"stopped"}` | Nobody is left in that group. |
+| App | `{"type":"stop"}` | Take no more jobs, finish the running ones within `ALM_DRAIN_SECONDS`, and exit with 0. Before `start` it exits at once. |
+
+When its input closes or breaks without a `stop`, the app is gone. The worker then takes no more jobs, stops every program it started, and exits with 0 at once. After a `stop` a closed input means nothing, so a job that is being paid for still gets its time. When the worker exits, all its groups have been stopped, also those without a last message.
 
 ## Add a job type
 

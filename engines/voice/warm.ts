@@ -1,10 +1,14 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { killTree, tellWatcher } from "../process.ts";
 
 /** What every such process says about itself. Anything else it sends has an `id` and is an answer. */
 export type AboutItself = { type: "ready" } | { type: "broken"; message: string };
 
 type Waiting<Reply> = { resolve: (reply: Reply) => void; reject: (error: Error) => void };
+
+/** The signal is out when this returns. The promise is for when they are gone. */
+const end = (child: ChildProcess): Promise<void> => killTree(child, { graceMs: 0 });
 
 /**
  * A model that stays loaded in a process of its own, so a crash in it can't take the worker down. If
@@ -30,9 +34,12 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
   warm(plan: object = {}): Promise<void> {
     const wanted = JSON.stringify(plan);
     if (this.child && this.ready && this.loaded === wanted) return this.ready;
-    this.child?.kill("SIGKILL");
+    if (this.child) void end(this.child);
     this.loaded = wanted;
-    const child = fork(fileURLToPath(this.program), [wanted], { serialization: "advanced", execArgv: [], windowsHide: true });
+    // It leads a group, because an adapter may start programs too, and those have to end with it.
+    // What a model prints goes with the logs. The worker's own input and output may belong to the app that started it.
+    const child = fork(fileURLToPath(this.program), [wanted], { serialization: "advanced", execArgv: [], windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", 2, 2, "ipc"] });
+    tellWatcher(child, true);
     const waiting = new Map<number, Waiting<Reply>>();
     this.child = child;
     this.waiting = waiting;
@@ -47,6 +54,8 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
       });
       child.once("error", (error) => (reason = error.message));
       child.once("close", () => {
+        // After a crash of its own, what it started may still be there.
+        void end(child);
         if (this.child === child) this.child = undefined;
         reject(new Error(reason));
         for (const { reject: fail } of waiting.values()) fail(new Error(reason));
@@ -67,7 +76,7 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
     const { child } = this;
     if (!child) return;
     const gone = new Promise((resolve) => child.once("close", resolve));
-    child.kill("SIGKILL");
+    await end(child);
     await gone;
   }
 
@@ -79,7 +88,7 @@ export class WarmModel<Request extends object, Reply extends { id: number }> {
     if (!signal) return work;
     const cancelled = Promise.withResolvers<never>();
     const cancel = (): void => {
-      this.child?.kill("SIGKILL");
+      if (this.child) void end(this.child);
       this.child = undefined;
       cancelled.reject(signal.reason);
     };

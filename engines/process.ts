@@ -93,6 +93,31 @@ type Spawn = Command & {
   group?: boolean;
 } & Omit<SpawnOptions, "shell" | "detached" | "windowsHide" | "windowsVerbatimArguments" | "argv0">;
 
+type Watcher = (child: ChildProcess, group: boolean) => void;
+let watcher: Watcher | undefined;
+
+/** Tells `watch` about every program that starts from now on, and whether it leads a group. There is one watcher. */
+export function watchPrograms(watch: Watcher | undefined): void {
+  watcher = watch;
+}
+
+/** For a program that was started without `spawnSafe`. */
+export function tellWatcher(child: ChildProcess, group = false): void {
+  // Without a number it never started.
+  if (watcher && child.pid) watcher(child, group);
+}
+
+/** Whether anybody is left in a program's group, also after the program itself has ended. Windows has no groups. */
+export function isGroupLeft(pid: number): boolean {
+  if (process.platform === "win32") return false;
+  try {
+    return process.kill(-pid, 0);
+  } catch (error) {
+    // See `signal`.
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
 /** Starts a program, never through a shell and never with a console window. */
 export function spawnSafe(start: Spawn & { stdio: ["pipe", "pipe", "pipe"] }): ChildProcessWithoutNullStreams;
 export function spawnSafe(start: Spawn): ChildProcess;
@@ -100,7 +125,9 @@ export function spawnSafe({ command, args, group = false, ...options }: Spawn): 
   const real = resolveCliCommand({ command, args }, { env: options.env ?? process.env });
   checkCommandLength(real);
   // On Windows a detached program has no console, so each one it starts would open a window of its own.
-  return spawn(real.command, real.args, { ...options, shell: false, windowsHide: true, detached: group && process.platform !== "win32" });
+  const child = spawn(real.command, real.args, { ...options, shell: false, windowsHide: true, detached: group && process.platform !== "win32" });
+  tellWatcher(child, group);
+  return child;
 }
 
 type Kill = {
@@ -183,6 +210,16 @@ async function killOnWindows(target: ChildProcess | number, pid: number, env: En
   });
   // It also fails when the program ended a moment ago. Then this finds nobody.
   if (!didIt) signalOne(target, "SIGKILL");
+}
+
+/** Ends this very program at once, and with it everything it started when it leads a group. */
+export function endOwnGroup(): void {
+  try {
+    if (process.platform !== "win32") process.kill(-process.pid, "SIGKILL");
+  } catch {
+    // It leads none.
+  }
+  process.kill(process.pid, "SIGKILL");
 }
 
 /** What a tool needs to find itself, its sign-in and its files. Nothing else gets through, so no metered API key does. */

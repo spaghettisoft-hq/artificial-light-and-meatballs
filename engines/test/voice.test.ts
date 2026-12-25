@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { runProgram } from "../tools/program.ts";
 import { TooLong, voiceFor } from "../voice/adapter.ts";
 import { kokoroTokens, kokoroVoice } from "../voice/kokoro.ts";
@@ -68,6 +71,65 @@ describe("scratch voices", () => {
     model = "two";
     const { samples, outputRights } = await say();
     assert(samples.length > 0 && outputRights === "temp");
+  });
+
+  describe("take along what they started", { skip: process.platform === "win32" && "Windows has no groups, and `taskkill` is tested on its own." }, () => {
+    const line = (text: string) => ({ text, voice: "af_heart", speed: 1 });
+    const isAlive = (pid: number): boolean => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    /** Whatever a failed test leaves would keep the whole run from ending. */
+    const read = async (file: string): Promise<number[]> => {
+      const pids = (await readFile(file, "utf8")).split(" ").map(Number);
+      after(() => pids.filter(isAlive).forEach((pid) => process.kill(pid, "SIGKILL")));
+      assert(pids.length === 2 && pids.every(isAlive), "Both are at work.");
+      return pids;
+    };
+    /** A voice at work, and the numbers of its process and of the program that one started. */
+    const atWork = async () => {
+      const file = join(await scratch(), "pids");
+      process.env.FAKE_VOICE_PIDS = file;
+      const speaker = new Speaker(new URL("./fake-voice.ts", import.meta.url));
+      after(() => speaker.close());
+      await speaker.warm().finally(() => delete process.env.FAKE_VOICE_PIDS);
+      return { speaker, pids: await read(file) };
+    };
+    const allGone = async (pids: number[]): Promise<void> => {
+      for (const end = performance.now() + 5_000; pids.some(isAlive); await sleep(20)) assert(performance.now() < end, "Something is left.");
+    };
+
+    it("when they are closed", async () => {
+      const { speaker, pids } = await atWork();
+      await speaker.close();
+      await allGone(pids);
+    });
+
+    it("when a line is cancelled", async () => {
+      const { speaker, pids } = await atWork();
+      await assert.rejects(speaker.speak(line("hang"), AbortSignal.timeout(100)), { name: "TimeoutError" });
+      await allGone(pids);
+    });
+
+    it("when they crash", async () => {
+      const { speaker, pids } = await atWork();
+      await assert.rejects(speaker.speak(line("crash")), /process stopped/);
+      await allGone(pids);
+    });
+
+    it("when the worker is killed", async () => {
+      const file = join(await scratch(), "pids");
+      const at = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
+      const script = `import { Speaker } from ${at("../voice/speaker.ts")}; await new Speaker(new URL(${at("./fake-voice.ts")})).warm(); console.log("ready");`;
+      const worker = spawn(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, FAKE_VOICE_PIDS: file }, stdio: ["ignore", "pipe", "inherit"] });
+      await once(worker.stdout, "data");
+      const pids = await read(file);
+      worker.kill("SIGKILL");
+      await allGone(pids);
+    });
   });
 
   it("speak with a warm model, and come back after a crash", { skip: !ready.voice && "The voice model isn't on this machine." }, async (test) => {

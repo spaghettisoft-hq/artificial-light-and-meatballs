@@ -20,7 +20,8 @@ const TRIM_MS = 600_000;
 
 export type Worker = { stop: () => Promise<void> };
 
-export async function startWorker(config: Config, types: readonly JobType[] = jobs, providers: Providers = connect(config)): Promise<Worker> {
+/** Once `told` aborts it takes no job, also when that happens before it is up. Whoever started it still has to stop it. */
+export async function startWorker(config: Config, types: readonly JobType[] = jobs, providers: Providers = connect(config), told?: AbortSignal): Promise<Worker> {
   const http = new Http(config.api, config.name);
   const downloads = new FileCache(join(config.workDir, "downloads"));
   const sections = new FileCache(join(config.workDir, "sections"));
@@ -33,9 +34,9 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
   const trim = (): void => void Promise.all([downloads, sections].map((cache) => cache.trim(config.cacheBytes / 2)));
   trim();
   const trimming = setInterval(trim, TRIM_MS);
-  await runner.start(types);
+  await runner.start(types, told);
   const stopping = new AbortController();
-  if (types.some(({ type }) => type === "derive")) {
+  if (!told?.aborted && types.some(({ type }) => type === "derive")) {
     askForMissingCopies(http, tools.library, stopping.signal).catch((error: unknown) => {
       if (!stopping.signal.aborted) log("could not look for older files", { error: detail(error) });
     });
@@ -50,23 +51,29 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
   };
 }
 
-/** Runs until SIGTERM or Ctrl-C, then lets jobs finish. A second signal stops at once. */
-export async function main(providers?: Providers): Promise<void> {
+/** Runs until SIGTERM, Ctrl-C or `told`, then lets jobs finish. A second signal stops at once. */
+export async function main(providers?: Providers, told?: AbortSignal): Promise<void> {
   capLog(process.env.ALM_CRASH_LOG);
   const config = readConfig(process.env);
   log("starting", { api: config.api, name: config.name, workDir: config.workDir });
-  const worker = await startWorker(config, jobs, providers);
-  const reporting = new AbortController();
-  reportStandings({ http: new Http(config.api, config.name), workDir: config.workDir, drawUntil: config.drawUntil, signal: reporting.signal });
-  let stopping = false;
-  const stop = async (signal: string): Promise<void> => {
-    if (stopping) process.exit(1);
-    stopping = true;
+  const stopping = new AbortController();
+  const stop = (signal: string): void => {
+    if (stopping.signal.aborted) process.exit(1);
     log("finishing what is running", { signal });
-    reporting.abort();
-    await worker.stop();
-    log("stopped");
-    process.exit(0);
+    stopping.abort();
   };
-  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void stop(signal));
+  // Before anything starts, so that a stop counts from here on.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop(signal));
+  if (told?.aborted) stop("told");
+  else told?.addEventListener("abort", () => stop("told"), { once: true });
+
+  const { signal } = stopping;
+  const worker = await startWorker(config, jobs, providers, signal);
+  if (!signal.aborted) {
+    reportStandings({ http: new Http(config.api, config.name), workDir: config.workDir, drawUntil: config.drawUntil, signal });
+    await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+  }
+  await worker.stop();
+  log("stopped");
+  process.exit(0);
 }
