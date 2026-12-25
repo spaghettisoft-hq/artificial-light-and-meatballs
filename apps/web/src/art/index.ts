@@ -1,6 +1,7 @@
 export { Launch } from "./Launch";
 export { TitleCard } from "./TitleCard";
 export { Mascot, type SpliceyMood } from "./Splicey";
+export { Projectionist, type ProjectionistState } from "./Projectionist";
 export { ProjectorMark } from "./ProjectorMark";
 export { HouseSeats } from "./HouseSeats";
 export { LaunchProjector } from "./LaunchProjector";

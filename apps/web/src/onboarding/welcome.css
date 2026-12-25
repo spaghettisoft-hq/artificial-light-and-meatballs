@@ -1,0 +1,303 @@
+@layer rooms {
+  /* What to do on the left, the film on the right, and nothing else. */
+  .welcome {
+    display: grid;
+    grid-template: "guide canvas" minmax(0, 1fr) "projector canvas" auto / minmax(0, 45fr) minmax(0, 55fr);
+    height: calc(100% - var(--keyboard, 0px));
+    padding: calc(env(safe-area-inset-top) + var(--alm-lights, 0px)) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  .welcome-guide {
+    display: flex;
+    flex-direction: column;
+    grid-area: guide;
+    gap: var(--alm-space-6);
+    min-height: 0;
+    padding: var(--alm-space-5) var(--alm-gutter) var(--alm-space-5);
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  .welcome-guide > header {
+    display: flex;
+    gap: var(--alm-space-4);
+    align-items: center;
+    justify-content: space-between;
+    color: var(--alm-text-secondary);
+  }
+
+  .welcome-guide > header .button {
+    margin-right: calc(-1 * var(--alm-space-3));
+  }
+
+  .welcome-step {
+    display: grid;
+    gap: var(--alm-space-4);
+    max-width: 52ch;
+    margin-top: auto;
+    animation: welcome-in var(--fade);
+  }
+
+  @keyframes welcome-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .welcome h1 {
+    font: 620 var(--alm-text-display) / 1.15 var(--alm-font-display);
+    letter-spacing: -0.03em;
+  }
+
+  .welcome-step > p {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-lead);
+  }
+
+  .welcome-step > .welcome-small,
+  .welcome-small {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-body);
+  }
+
+  .welcome-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  /* The edits */
+
+  .welcome-edits {
+    display: grid;
+    gap: var(--alm-space-4);
+  }
+
+  .welcome-edits h2 {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .welcome-line {
+    font: 500 var(--alm-text-title) / 1.35 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  /* Until somebody is in it, a line under the words says that they can be changed. */
+  .welcome-step .editable {
+    display: block;
+    box-shadow: 0 1px 0 var(--alm-border-strong);
+  }
+
+  .welcome-hold {
+    display: flex;
+    gap: var(--alm-space-3);
+    align-items: center;
+    color: var(--alm-text-secondary);
+  }
+
+  .welcome-scenes {
+    display: grid;
+    gap: var(--alm-space-4);
+  }
+
+  .welcome-scenes > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  .welcome-scenes > li > .data {
+    color: var(--alm-text-secondary);
+  }
+
+  .welcome-order {
+    display: flex;
+  }
+
+  .welcome-spoken {
+    --talk-size: var(--alm-control);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--alm-space-3);
+    align-items: center;
+  }
+
+  .welcome-spoken > .talk-note {
+    grid-column: 1 / -1;
+  }
+
+  .welcome-microphone {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-3);
+    align-items: center;
+  }
+
+  /* The downloads, which are never the point */
+
+  .welcome-tools {
+    display: grid;
+    gap: var(--alm-space-2);
+    max-width: 62ch;
+    margin-top: auto;
+    padding-top: var(--alm-space-4);
+    border-top: 1px solid var(--alm-border-hairline);
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .welcome-tools .welcome-ways {
+    margin-left: calc(-1 * var(--alm-space-1));
+  }
+
+  .welcome-tools .tools-ear {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  .welcome-tools ul {
+    display: grid;
+    gap: var(--alm-space-1);
+  }
+
+  .welcome-tools li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+  }
+
+  .welcome-tools li strong {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .welcome-tools progress {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 3px;
+    accent-color: var(--alm-accent-primary);
+  }
+
+  .welcome-problem {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    color: var(--alm-accent-danger);
+  }
+
+  /* The film */
+
+  .welcome-canvas {
+    position: relative;
+    display: grid;
+    grid-area: canvas;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--alm-stage);
+    color: var(--alm-stage-ink);
+  }
+
+  .welcome-stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .welcome-strip {
+    min-width: 0;
+  }
+
+  .welcome-preview {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    /* As much as the controls and the strip take, so that it stays in its place when it becomes the film. */
+    padding-bottom: calc(var(--alm-control) + 12px + 126px);
+    object-fit: contain;
+  }
+
+  .welcome-aim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    outline-offset: -4px;
+  }
+
+  /* His light runs to the edge of the canvas, and this cuts it off there. None of it ever lies on the film. */
+  .welcome-projector {
+    grid-area: projector;
+    min-width: 0;
+    padding: 0 0 var(--alm-space-4) var(--alm-gutter);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .welcome-projector .projectionist {
+    width: clamp(100px, 16.5vh, 220px);
+  }
+
+  /* A low window needs the room for the words. */
+  @media (max-height: 640px) and (min-width: 641px) {
+    .welcome-projector {
+      display: none;
+    }
+  }
+
+  /* On a phone and on a tablet held upright: the film, the one thing to do under it, and the rest further down. */
+  @media (max-width: 860px) {
+    .welcome {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden auto;
+    }
+
+    .welcome-canvas {
+      position: sticky;
+      z-index: 2;
+      top: 0;
+      display: block;
+      flex: none;
+      order: -1;
+    }
+
+    .welcome-stage {
+      width: 100%;
+      height: min(46dvh, calc(56.25vw + var(--alm-control) + 12px));
+    }
+
+    .welcome-preview {
+      display: block;
+      height: auto;
+      max-height: 46dvh;
+      padding-bottom: 0;
+    }
+
+    .welcome-guide {
+      gap: var(--alm-space-6);
+      flex: none;
+      padding: var(--alm-space-3) var(--alm-gutter) calc(var(--alm-space-6) + env(safe-area-inset-bottom));
+      overflow: visible;
+    }
+
+    .welcome-step,
+    .welcome-tools {
+      margin-top: 0;
+    }
+
+    /* The canvas is above him now, so there is no screen for his light to end at. */
+    .welcome-projector {
+      display: none;
+    }
+  }
+}

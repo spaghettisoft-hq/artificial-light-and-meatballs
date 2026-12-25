@@ -18,6 +18,10 @@
     margin-top: clamp(24px, 5vh, 56px);
   }
 
+  .home-setup {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
   .making {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));

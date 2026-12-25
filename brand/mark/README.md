@@ -21,4 +21,5 @@ That writes the browser icons to `apps/web/public` and `ALM.icns` to `brand/icon
 - `icon-32.svg` and `icon-16.svg` are separate, simpler drawings. The exporter uses them at 32 px and below.
 - Use the exported PNGs for takes A and C, not `icon.svg`, wherever the exact look matters. Their meat texture is an SVG lighting filter, and Safari draws it coarser than Chrome.
 - `lockup.svg` is for dark grounds and `lockup-light.svg` is for light ones. Take B carries its own light, so one file does both.
+- `build/projectionist.mjs` draws take C once more for the app, in parts that move, and writes `apps/web/src/art/projectionist-rig.ts`. Run it after a change to `build/c.mjs` or `build/lib.mjs`. A test in the web app fails until then.
 - `mono.svg` takes its color from `currentColor`.

@@ -15,6 +15,7 @@
     "e2e": "playwright test -c e2e/playwright.config.ts --grep-invert torture",
     "torture": "playwright test -c e2e/playwright.config.ts --grep torture",
     "lab:media": "node scripts/make-test-media.mjs",
+    "e2e:onboarding": "playwright test -c src/onboarding/e2e/playwright.config.ts",
     "e2e:journey": "playwright test -c src/journey/e2e/playwright.config.ts",
     "e2e:player": "playwright test -c src/player/e2e/playwright.config.ts",
     "e2e:memes": "playwright test -c src/memes/e2e/playwright.config.ts",

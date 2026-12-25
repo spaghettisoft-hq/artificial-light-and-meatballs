@@ -11,7 +11,11 @@ export const ideaBox = (projectId: string): string => `film-idea:${projectId}`;
  * on this device in the same moment, so a page killed right then has both or neither.
  */
 export function keepSaid(store: Store, projectId: string, before: string, after: string): boolean {
-  const key = KEY + projectId;
+  return keepWords(store, KEY + projectId, before, after);
+}
+
+/** For words that go into any field of the store. They are on the device before this returns, and go once the store has saved them. */
+export function keepWords(store: Store, key: string, before: string, after: string): boolean {
   const text = JSON.stringify({ before, after });
   const isKept = keepLocal(key, text);
   store.whenSaved(() => readLocal(key) === text && keepLocal(key, null));
@@ -20,14 +24,17 @@ export function keepSaid(store: Store, projectId: string, before: string, after:
 
 /** Puts them in after a crash. If the idea is another one by now, it has them already or he went on without them. */
 export function bringBack(store: Store, projectId: string): void {
-  const key = KEY + projectId;
+  const idea = store.get("project", projectId)?.data.idea ?? "";
+  bringWordsBack(store, KEY + projectId, idea, (after) => store.change("Say the idea", (tx) => tx.patch("project", projectId, { idea: after })));
+}
+
+/** The same for what `keepWords` kept. `now` is what the field says. */
+export function bringWordsBack(store: Store, key: string, now: string, put: (words: string) => void): void {
   const found = readLocal(key);
   if (found === null) return;
   try {
     const { before, after } = JSON.parse(found) as { before?: unknown; after?: unknown };
-    if (typeof after === "string" && (store.get("project", projectId)?.data.idea ?? "") === before) {
-      store.change("Say the idea", (tx) => tx.patch("project", projectId, { idea: after }));
-    }
+    if (typeof after === "string" && now === before) put(after);
   } catch {
     // Nothing readable was left behind.
   }

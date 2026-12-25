@@ -40,6 +40,9 @@ test("two stacks run at once and each cleans up only itself", async (t) => {
   const [first, second] = await Promise.all([startStack(t), startStack(t)]);
   assert.notEqual(first.api, second.api);
   assert.deepEqual(await titles(first), ["Nine O’Clock Noodles", "The Last Fork"]);
+  // Tests open empty studios, and none of them means the first run.
+  const { settings } = await (await fetch(`${first.api}/api/settings`)).json();
+  assert.equal(settings.onboarding.status, "skipped");
 
   assert.equal(await first.stop(), 0);
   for (const pid of Object.values(first.pids)) assert.equal(isRunning(pid), false);

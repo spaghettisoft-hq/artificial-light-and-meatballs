@@ -3,6 +3,7 @@ import { Launch } from "../art";
 import { ProjectScreen } from "../project/ProjectScreen";
 import { askCrew } from "../crew/ask";
 import { setTalkKey } from "../memo";
+import { useFirstRun } from "../onboarding/first-run";
 import { useEntity, useSelect, useStore } from "../store";
 import { setTheme, themes } from "../theme/theme";
 import { Splicey } from "../splicey";
@@ -16,7 +17,7 @@ import { LostWords } from "./LostWords";
 import { Palette } from "./Palette";
 import { Rail } from "./Rail";
 import { RecoveryNotice } from "./RecoveryNotice";
-import { crew, lazily, pages } from "./rooms";
+import { crew, isWelcome, lazily, pages, welcome } from "./rooms";
 import { go, here, type Place, usePlace } from "./router";
 import { StatusLine } from "./StatusLine";
 import { Unplugged, useUnplugged } from "./Unplugged";
@@ -26,6 +27,42 @@ type Open = "palette" | "keys" | "capture" | null;
 
 export function App() {
   const place = usePlace();
+  useFirstRun();
+  useTitle(place);
+  const talkKey = useSelect((each) => each.settings.now.talkKey);
+  useEffect(() => setTalkKey(talkKey), [talkKey]);
+  return (
+    <>
+      {isWelcome(place) ? <FirstRun /> : <Studio place={place} />}
+      <Launch />
+    </>
+  );
+}
+
+/** The first steps have no rail, no crew and no Splicey. What says that words are in danger is there as everywhere. */
+function FirstRun() {
+  const unplugged = useUnplugged();
+  const Welcome = lazily(welcome);
+  return (
+    <>
+      {unplugged ? (
+        <Unplugged />
+      ) : (
+        <Boundary what="This page">
+          <Suspense>
+            <Welcome />
+          </Suspense>
+        </Boundary>
+      )}
+      <StatusLine />
+      <RecoveryNotice />
+      <LostWords />
+      <TooltipHost />
+    </>
+  );
+}
+
+function Studio({ place }: { place: Place }) {
   const [open, setOpen] = useState<Open>(null);
   const [crewOpen, setCrewOpen] = useState(false);
   const close = useMemo(() => () => setOpen(null), []);
@@ -37,9 +74,6 @@ export function App() {
   };
   const projectId = place.kind === "project" ? place.id : null;
   useStudioCommands(setOpen, toggleCrew);
-  useTitle(place);
-  const talkKey = useSelect((each) => each.settings.now.talkKey);
-  useEffect(() => setTalkKey(talkKey), [talkKey]);
 
   return (
     <div className="app" data-place={place.kind} data-crew={crewOpen ? "" : undefined}>
@@ -67,7 +101,6 @@ export function App() {
       <CaptureSheet open={open === "capture"} onClose={close} />
       <TooltipHost />
       <Splicey />
-      <Launch />
     </div>
   );
 }

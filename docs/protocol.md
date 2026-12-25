@@ -394,8 +394,16 @@ How the studio works is set once, for every film. It is no entity, so it isn't i
 | `roughVoices` | `own`, or the id of a provider that speaks for nothing. One that costs money is refused until ALM can ask for a limit first | `own` |
 | `talkKey` | `alt`, `alt-right`, `meta-right`, `ctrl` | `alt` |
 | `goAllTheWay` | Whether a run goes on without their yes to a pitch | `false` |
+| `onboarding` | Where they are in their first steps, or null when nobody has begun. See below | `null` |
 
 A setting that is missing, or that this release can't read, is the default and never an error. What a newer release wrote stays in the row.
+
+**`onboarding`** is `{ version: 1, status: open|skipped|done, at: picture|change|writer|iterate|shoot, projectId, passed }`. No job keeps it, and like every setting only the director changes it.
+
+- `projectId` is a UUID that the page makes. It is written down **before** the film is made under it, so a crash in between never makes a second film. The film may not exist yet, or not any more.
+- `passed` has the steps that need an account and were passed over: `writer`, `shoot` or both.
+- Only the place is kept. Whether there is a picture, a change or a take is in the film itself, and the page goes back to the first step whose work isn't there. It starts no job by itself.
+- The page shows `/welcome` by itself only while this is null and the studio has no project. Any other `version`, name or field is refused.
 
 **Names here aren't always ids.** `writers`, `editor`, the `writer.vendor` of a pitch and the `vendor` in a report were there before [the registry](#providers). In them `anthropic` and `openai` have always been the subscriptions, and old studios, their history and devices that were away are full of them. So they keep that meaning, and the two APIs of the same names in the registry have another name in these places. This never changes what a stored choice costs.
 

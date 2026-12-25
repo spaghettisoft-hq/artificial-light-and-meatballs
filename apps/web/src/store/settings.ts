@@ -21,6 +21,8 @@ export class StudioSettings {
   private next: Partial<Settings> = {};
   private sending = false;
   private asked = 0;
+  /** What this device remembers may be older than what the studio has. */
+  private hasAnswered = false;
   private shown: Settings;
 
   constructor(private readonly options: Options) {
@@ -31,6 +33,11 @@ export class StudioSettings {
   /** What counts, with his latest choice in it. The same object until something changes. */
   get now(): Settings {
     return this.shown;
+  }
+
+  /** What the studio itself has, without a choice that is on its way. Nothing until it has answered this page. */
+  get told(): Settings | null {
+    return this.hasAnswered ? (this.known?.settings ?? null) : null;
   }
 
   get models(): SettingsResponse["models"] {
@@ -48,6 +55,7 @@ export class StudioSettings {
     if (!answer || ask !== this.asked || this.sending) return;
     // It works by the defaults, whatever this device remembers of a newer one.
     this.known = answer === "none" ? null : answer;
+    this.hasAnswered = true;
     this.show();
   }
 
@@ -64,6 +72,7 @@ export class StudioSettings {
       this.next = {};
       try {
         this.known = await this.options.api.changeSettings(this.going);
+        this.hasAnswered = true;
       } catch (error) {
         // The studio says why in a sentence. Without an answer nobody does.
         this.options.onProblem(isTooOld(error) ? "The studio went back to an older version that has no settings, so that didn’t change." : error instanceof RequestError ? error.message : "The studio can’t be reached, so that didn’t change. Try it again in a moment.");

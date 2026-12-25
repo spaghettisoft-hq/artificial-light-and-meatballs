@@ -13,13 +13,15 @@ use crate::mcp::Agent;
 fn defaults() -> Value {
     json!({
         "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-        "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false
+        "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null
     })
 }
 
 /// What a job keeps.
 fn kept(mut settings: Value) -> Value {
-    settings.as_object_mut().unwrap().remove("talkKey");
+    let fields = settings.as_object_mut().unwrap();
+    fields.remove("talkKey");
+    fields.remove("onboarding");
     settings
 }
 
@@ -64,7 +66,7 @@ async fn two_devices_set_different_things_and_both_stay() {
     }
     let all = json!({
         "writers": ["openai"], "editor": "google", "drawingsAtOnce": 4, "roughVoices": "own",
-        "talkKey": "meta-right", "goAllTheWay": true
+        "talkKey": "meta-right", "goAllTheWay": true, "onboarding": null
     });
     assert_eq!(now(&alm).await["settings"], all);
     let answer: Value = ok(set(&alm, json!({ "editor": null })).await).await;
@@ -83,6 +85,47 @@ async fn two_devices_set_different_things_and_both_stay() {
     let agents = request.send().await.unwrap();
     assert_eq!(refusal(agents).await.0, "owner_decides");
     assert_eq!(now(&alm).await, answer, "a refusal changes nothing");
+}
+
+#[sqlx::test]
+async fn only_the_director_moves_through_the_first_steps_and_no_job_sees_them() {
+    let alm = Alm::start().await;
+    let steps = |status: &str, at: &str| {
+        json!({ "onboarding": { "version": 1, "status": status, "at": at,
+            "projectId": Uuid::nil(), "passed": ["writer"] } })
+    };
+    // The film doesn't have to be there yet. Where they are is written down first.
+    let open = steps("open", "change");
+    let answer: Value = ok(set(&alm, open.clone()).await).await;
+    assert_eq!(answer["settings"]["onboarding"], open["onboarding"]);
+    assert_eq!(answer["settings"]["editor"], "anthropic");
+
+    let request = alm.request(Method::PATCH, "/api/settings");
+    let request = request.header("X-ALM-Agent", "scout");
+    let agents = request.json(&steps("done", "shoot")).send().await.unwrap();
+    assert_eq!(agents.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refusal(agents).await.0, "owner_decides");
+    for (field, bad) in [
+        ("version", json!(2)),
+        ("status", json!("paused")),
+        ("at", json!("tools")),
+        ("projectId", json!("p1")),
+        ("passed", json!(["picture"])),
+    ] {
+        let mut new = steps("open", "change");
+        new["onboarding"][field] = bad;
+        let refused = refusal(set(&alm, new).await).await;
+        assert_eq!(refused.0, "invalid_data", "{field}");
+    }
+    assert_eq!(now(&alm).await, answer, "a refusal changes nothing");
+
+    let project = alm.project().await;
+    let made: Entities = ok(alm.post("/api/jobs", &pitch(project, None)).await).await;
+    let input = &made.entities[0].data["input"];
+    assert_eq!(input["settings"], kept(defaults()));
+
+    let over: Value = ok(set(&alm, json!({ "onboarding": null })).await).await;
+    assert_eq!(over["settings"], defaults());
 }
 
 #[sqlx::test]

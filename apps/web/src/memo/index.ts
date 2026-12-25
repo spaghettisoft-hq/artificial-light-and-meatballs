@@ -11,6 +11,8 @@ export { type Talk, type TalkField, useTalk } from "./use-talk";
 export { setTalkKey, TALK_KEYS, type TalkKey, useTalkKeyName } from "./key";
 export type { Words } from "./landing";
 export { clock } from "./spoken";
+export { askForMicrophone, MicrophoneError, type NoMicrophone } from "./microphone";
+export { SILENT } from "./memos";
 
 let open: Memos | undefined;
 /** Until it is known whether words from before are still on their way. */

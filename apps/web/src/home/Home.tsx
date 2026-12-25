@@ -1,6 +1,7 @@
 import "./home.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fly, useArrange, visualRect } from "../motion";
+import { continueSetup } from "../onboarding/setup";
 import { productOf } from "../products/products";
 import { runNews } from "../production/run";
 import { spendingLine } from "../production/spending";
@@ -36,6 +37,9 @@ export default function Home() {
   // Beside each other, films of several products say which one they are for.
   const isMixed = useSelect((store) => new Set(making.map((project) => productOf(store, project)?.id)).size > 1);
   const unplugged = useUnplugged();
+  const store = useStore();
+  // They left in the middle of it. Once it is skipped, Settings has the way back.
+  const isSettingUp = useSelect((each) => each.settings.now.onboarding?.status === "open");
   const grid = useRef<HTMLDivElement>(null);
   useArrange(grid, making.map(({ id }) => id).join());
 
@@ -51,6 +55,13 @@ export default function Home() {
       <div className="home-work" hidden={isPage} ref={work} data-needs={needs.length > 0 ? "" : undefined}>
         {needs.length > 0 ? <Needs needs={needs} spent={spent} /> : spent && <Spent words={spent} />}
         {unplugged && <Unplugged />}
+        {isSettingUp && (
+          <p className="home-setup">
+            <Button look="quiet" onClick={() => continueSetup(store)}>
+              Continue setup
+            </Button>
+          </p>
+        )}
         <section className="making" aria-label="In production" ref={grid}>
           {making.map(({ id }, index) => (
             <div key={id} data-arrange={id} data-lead={index === 0 ? "" : undefined}>
