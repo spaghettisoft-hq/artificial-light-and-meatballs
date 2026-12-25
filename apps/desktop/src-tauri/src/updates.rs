@@ -1,15 +1,18 @@
-//! Signed updates from a feed. This build names none in `tauri.conf.json`, so it never looks.
+//! Signed updates from a feed. `tauri.conf.json` names none, so only a release looks for them:
+//! `tauri.release.conf.json` gives it the one on GitHub. A copy from a package manager never looks.
 //!
 //! The updater checks the signature, and that the archive was signed as the version the feed
 //! names. This module keeps it to one folder on one server, and decides when to ask the director.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use reqwest::redirect::Policy;
 use tauri::menu::MenuItem;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
-use tauri::{AppHandle, Manager, Url, Wry};
+use tauri::{AppHandle, Config, Manager, Url, Wry};
 use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt};
 
 use crate::os::{self, Question};
@@ -20,6 +23,21 @@ const FIRST: Duration = Duration::from_secs(1);
 const EVERY: Duration = Duration::from_mins(5);
 /// Coming back to the window looks again, but not on every switch.
 const REST: Duration = Duration::from_secs(60);
+
+const GITHUB: &str = "github.com";
+/// Where ALM's releases are. Each has a folder of its own, named after its version.
+const RELEASES: &str = "/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v";
+/// GitHub sends a download from its own address to one of the others, which is where it keeps the files.
+const GITHUB_HOSTS: [&str; 3] = [
+    GITHUB,
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
+/// From the newest release to the one it is, from there to the file, and one to spare.
+const MOST_REDIRECTS: usize = 3;
+/// A file among the app's resources that says a package manager updates this copy. The `.deb` and the
+/// AUR package have it, and an `AppImage` beside them doesn't mind.
+const PACKAGED: &str = "no-self-update";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Why {
@@ -240,17 +258,24 @@ fn dock(app: &AppHandle, percent: Option<usize>) {
 }
 
 fn feed(app: &AppHandle) -> Option<Url> {
-    let config = app.config().plugins.0.get("updater")?;
-    Url::parse(config.get("endpoints")?.get(0)?.as_str()?).ok()
+    feed_of(app.config(), &app.path().resource_dir().ok()?)
+}
+
+fn feed_of(config: &Config, resources: &Path) -> Option<Url> {
+    if resources.join(PACKAGED).exists() {
+        return None;
+    }
+    let updater = config.plugins.0.get("updater")?;
+    Url::parse(updater.get("endpoints")?.get(0)?.as_str()?).ok()
 }
 
 /// The newer version the feed offers, if it is one this app may take. Errors are for the director.
 async fn find(updater: UpdaterBuilder, feed: Option<Url>) -> Result<Option<Update>, String> {
-    let feed = feed.ok_or("This copy has no update feed.")?;
+    let feed = feed
+        .ok_or("This copy does not update itself. Get the new version where you got this one.")?;
     let update = updater
         .timeout(Duration::from_secs(15))
-        // An address that sends the app elsewhere is not the feed.
-        .configure_client(|client| client.no_proxy().redirect(reqwest::redirect::Policy::none()))
+        .configure_client(|client| client.no_proxy().redirect(redirects()))
         .build()
         .map_err(|error| error.to_string())?
         .check()
@@ -259,7 +284,7 @@ async fn find(updater: UpdaterBuilder, feed: Option<Url>) -> Result<Option<Updat
     let Some(mut update) = update else {
         return Ok(None);
     };
-    if !trusted(&feed, &update.download_url) {
+    if !trusted(&feed, &update.version, &update.download_url) {
         return Err(
             "The update points outside the studio's own feed, so ALM refused it.".to_owned(),
         );
@@ -268,23 +293,65 @@ async fn find(updater: UpdaterBuilder, feed: Option<Url>) -> Result<Option<Updat
     Ok(Some(update))
 }
 
-/// An archive must sit in the feed's own folder, and be of a kind this system installs.
-fn trusted(feed: &Url, archive: &Url) -> bool {
-    let folder = feed
-        .path()
-        .rsplit_once('/')
-        .map_or("", |(folder, _)| folder);
+/// An address that sends the app elsewhere is not the feed. The app then gets the redirect itself as the
+/// answer, which is no update.
+fn redirects() -> Policy {
+    Policy::custom(|attempt| {
+        if may_follow(attempt.previous(), attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
+/// Only GitHub may send the app on, only to itself, and never back to where it has been. `so_far` are
+/// all the addresses it has asked, with the first one.
+fn may_follow(so_far: &[Url], next: &Url) -> bool {
+    so_far.len() <= MOST_REDIRECTS
+        && !so_far.contains(next)
+        && so_far.iter().all(on_github)
+        && on_github(next)
+}
+
+/// The query is GitHub's own signature for the file, so it may be there, and `%` in it too.
+fn on_github(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url
+            .host_str()
+            .is_some_and(|host| GITHUB_HOSTS.contains(&host))
+        && is_plain(url)
+}
+
+/// Nobody's name and password in it, and a path that says what it means.
+fn is_plain(url: &Url) -> bool {
+    url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && !url.path().contains(['%', '\\'])
+}
+
+/// An archive must sit in the feed's own folder, and be of a kind this system installs. On GitHub every
+/// release has its own folder, so there it must be the one of the version that the signature names.
+fn trusted(feed: &Url, version: &str, archive: &Url) -> bool {
+    let folder = if feed.host_str() == Some(GITHUB) {
+        format!("{RELEASES}{version}")
+    } else {
+        feed.path()
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder)
+            .to_owned()
+    };
     let inside = archive
         .path()
-        .strip_prefix(folder)
+        .strip_prefix(folder.as_str())
         .and_then(|rest| rest.strip_prefix('/'));
     archive.origin() == feed.origin()
-        && archive.username().is_empty()
-        && archive.password().is_none()
+        && is_plain(archive)
         && archive.query().is_none()
-        && archive.fragment().is_none()
         && inside.is_some_and(|name| {
-            os::UPDATES.iter().any(|kind| name.ends_with(kind)) && !name.contains(['/', '%', '\\'])
+            os::UPDATES.iter().any(|kind| name.ends_with(kind)) && !name.contains('/')
         })
 }
 

@@ -3,8 +3,12 @@
 // with the wrong key would leave every copy unable to update.
 //
 //   node check-update.mjs <archive> <signature file> <version>
+//   node check-update.mjs --feed <latest.json> <version>    all that a release offers, with the archives beside it
+//
+// The key is the one in `ALM_UPDATER_PUBKEY`, as when a release is built, or else the one in `tauri.conf.json`.
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The last bytes of a line of base64, in the layout minisign gives keys and signatures. */
@@ -25,13 +29,44 @@ export function checkUpdate({ archive, signature, version, pubkey }) {
   if (!comment.split("\t").includes(`version:${version}`)) throw new Error(`The signature does not name version ${version}`);
 }
 
+const RELEASES = "https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download";
+/** What each installed app looks for, and how the name of its archive has to end. */
+const PLATFORMS = {
+  "windows-x86_64": "windows_x86_64-setup.exe",
+  "darwin-aarch64": "macos_aarch64.app.tar.gz",
+  "darwin-x86_64": "macos_x86_64.app.tar.gz",
+  "linux-x86_64": "linux_x86_64.AppImage",
+  "linux-x86_64-deb": "linux_x86_64.deb",
+};
+
+/** Throws unless every installed app would take what the feed offers it. `read` gets an archive by its name. */
+export function checkFeed({ feed, version, pubkey, read }) {
+  if (feed.version !== version) throw new Error(`The feed offers ${feed.version}, and not ${version}`);
+  const [has, needs] = [Object.keys(feed.platforms), Object.keys(PLATFORMS)].map((names) => names.sort().join(", "));
+  if (has !== needs) throw new Error(`The feed is for ${has}, and not for ${needs}`);
+  for (const [platform, ending] of Object.entries(PLATFORMS)) {
+    const { url, signature } = feed.platforms[platform];
+    const name = `alm_${version}_${ending}`;
+    // The app refuses any other address: see `trusted` in src-tauri/src/updates.rs.
+    if (url !== `${RELEASES}/v${version}/${name}`) throw new Error(`${platform} would download ${url}`);
+    try {
+      checkUpdate({ archive: read(name), signature, version, pubkey });
+    } catch (error) {
+      throw new Error(`${name}: ${error.message}`, { cause: error });
+    }
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [archive, signature, version] = process.argv.slice(2);
   const config = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
-  checkUpdate({
-    archive: readFileSync(archive),
-    signature: readFileSync(signature, "utf8"),
-    version,
-    pubkey: config.plugins.updater.pubkey,
-  });
+  const pubkey = process.env.ALM_UPDATER_PUBKEY || config.plugins.updater.pubkey;
+  if (!pubkey) throw new Error("There is no key to check with. ALM_UPDATER_PUBKEY has it for a release.");
+  const args = process.argv.slice(2);
+  if (args[0] === "--feed") {
+    const [, path, version] = args;
+    checkFeed({ feed: JSON.parse(readFileSync(path, "utf8")), version, pubkey, read: (name) => readFileSync(join(dirname(path), name)) });
+  } else {
+    const [archive, signature, version] = args;
+    checkUpdate({ archive: readFileSync(archive), signature: readFileSync(signature, "utf8"), version, pubkey });
+  }
 }

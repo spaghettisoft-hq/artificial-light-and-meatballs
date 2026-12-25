@@ -20,7 +20,9 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  * - The server has `engines/tools/catalog.json` built in, and the desktop app has the server.
  * - `providers/` is the list of providers. The core has it built in, and with the core the server and the desktop app. The
  *   web app and the worker read it too.
- * - The desktop app has the server and the built web app in it, and the icons in `brand/icons`.
+ * - The desktop app has the server and the built web app in it, and the icons in `brand/icons`. Its tests read
+ *   the marker in `packaging/`, which the `.deb` gets too.
+ * - The web app's tests run the drawing in `brand/mark/build`.
  *
  * The desktop app also carries what `apps/web/src`, `apps/worker` and `engines` turn into. A pull request that only changes
  * those doesn't wait for a Mac, because `web` builds the page and the offline page, and `worker` runs the worker's bundle.
@@ -28,6 +30,7 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  */
 const RULES = [
   [/^brand\/icons\//, ["desktop"]],
+  [/^brand\/mark\/build\//, ["web"]],
   [/^(?:docs|brand|\.github\/ISSUE_TEMPLATE)\//, []],
   [/^(?:[^/]+\.md|LICENSE|\.gitignore|\.github\/(?:pull_request_template\.md|CODEOWNERS))$/, []],
   [/^crates\//, ["core", "server", "worker", "desktop"]],
@@ -39,6 +42,7 @@ const RULES = [
   [/^agents\//, ["worker"]],
   [/^providers\//, ["core", "server", "web", "worker", "desktop"]],
   [/^apps\/desktop\//, ["desktop"]],
+  [/^packaging\//, ["desktop"]],
   [/^(?:fixtures|seed)\//, ["server", "web"]],
   [/^(?:(?:Cargo|clippy|rustfmt|deny|rust-toolchain)\.toml|Cargo\.lock|\.cargo\/.*)$/, ["core", "server", "desktop", "worker"]],
   // The checks themselves. Listed only so that they don't count as unknown.

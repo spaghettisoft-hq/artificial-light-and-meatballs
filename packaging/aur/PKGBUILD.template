@@ -1,0 +1,38 @@
+# Maintainer: Spaghettisoft, LLC
+# Made from packaging/aur/PKGBUILD.template in ALM's repository. Change it there.
+
+pkgname=alm-bin
+pkgver=@PKGVER@
+pkgrel=1
+_version=@VERSION@
+_repository=https://github.com/spaghettisoft-hq/artificial-light-and-meatballs
+pkgdesc='Artificial Light and Meatballs, a studio for making films with AI'
+arch=('x86_64')
+url="$_repository"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1')
+optdepends=(
+  'gst-libav: play H.264 and AAC'
+  'gst-plugins-good: play films'
+  'gst-plugins-bad: play films'
+)
+provides=('alm')
+conflicts=('alm')
+# The app brings its own Node, which must stay as nodejs.org made it.
+options=('!strip' '!debug')
+source=(
+  "$_repository/releases/download/v$_version/alm_${_version}_linux_x86_64.deb"
+  "alm-LICENSE-$_version::https://raw.githubusercontent.com/spaghettisoft-hq/artificial-light-and-meatballs/v$_version/LICENSE"
+)
+sha256sums=(
+  '@DEB_SHA256@'
+  '@LICENSE_SHA256@'
+)
+
+package() {
+  bsdtar --no-same-owner -xf data.tar.* -C "$pkgdir"
+  # ALM never updates itself where it finds this file. pacman does it.
+  echo 'pacman updates this copy of ALM.' |
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/Artificial Light and Meatballs/no-self-update"
+  install -Dm644 "alm-LICENSE-$_version" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

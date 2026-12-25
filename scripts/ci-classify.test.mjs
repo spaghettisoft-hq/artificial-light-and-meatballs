@@ -16,7 +16,7 @@ const ALL = [...SCOPES];
 
 describe("a changed path", () => {
   const cases = [
-    [[], "docs/protocol.md", "README.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/lockup.svg", ".gitignore"],
+    [[], "docs/protocol.md", "README.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/lockup.svg", "brand/mark/README.md", ".gitignore"],
     [["core", "server", "worker", "desktop"], "crates/core/src/lib.rs", "crates/protocol/src/lib.rs"],
     [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql"],
     [["web", "worker"], "apps/web/src/main.tsx", "apps/web/src/art/Offline.tsx"],
@@ -26,6 +26,8 @@ describe("a changed path", () => {
     [["worker"], "agents/writer.md"],
     [["core", "server", "web", "worker", "desktop"], "providers/registry.json", "providers/fal/adapter.json"],
     [["desktop"], "apps/desktop/src-tauri/src/main.rs", "apps/desktop/scripts/smoke-package.mjs", "brand/icons/ALM.icns", "brand/icons/ALM.ico"],
+    [["desktop"], "packaging/aur/no-self-update", "packaging/aur/PKGBUILD.template", "packaging/aur/render.mjs"],
+    [["web"], "brand/mark/build/projectionist.mjs", "brand/mark/build/lib.mjs"],
     [["server", "web"], "fixtures/film/gaps.json", "seed/demo/last-fork.storyboard.json"],
     [["core", "server", "worker", "desktop"], "Cargo.toml", "Cargo.lock", "clippy.toml", "rustfmt.toml", "deny.toml", "rust-toolchain.toml", ".cargo/config.toml"],
     [ALL, "scripts/dev-stack.mjs", ".github/workflows/ci-merge-gate.yml", "mise.toml", ".gitattributes", ".gitleaks.toml"],
