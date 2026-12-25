@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use alm_core::settings::UpdateChannel;
 use axum::serve::Listener;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 
@@ -17,7 +19,7 @@ use crate::db::Db;
 use crate::media::serve::percent_encode;
 use crate::secrets::Secrets;
 use crate::session;
-use crate::{Fatal, Studio, diagnostics, jobs, keep_backing_up, recovery};
+use crate::{Fatal, Studio, diagnostics, jobs, keep_backing_up, recovery, settings};
 
 /// For the requests that are under way when the server stops. A change that hears no answer is sent
 /// again with the same id, so cutting one off loses nothing.
@@ -134,6 +136,17 @@ impl Server {
     /// The API keys, for whoever starts the worker.
     pub fn secrets(&self) -> Arc<Secrets> {
         self.studio.secrets()
+    }
+
+    /// Which updates the director wants, for the app around this server. It only reads, and says `Stable` when the
+    /// database is damaged or doesn't answer within two seconds.
+    pub async fn update_channel(&self) -> UpdateChannel {
+        settings::update_channel(&self.studio.app).await
+    }
+
+    /// Hears of every change to the settings, and of some that change nothing for the one who listens.
+    pub fn subscribe_settings(&self) -> watch::Receiver<()> {
+        self.studio.app.settings_changed.subscribe()
     }
 
     pub fn db(&self) -> &Db {

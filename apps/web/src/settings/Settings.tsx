@@ -10,6 +10,7 @@ import { does } from "../ui/is";
 import { Credits } from "./Credits";
 import { Providers } from "./Providers";
 import { Tools } from "./Tools";
+import { Updates } from "./Updates";
 
 /** What he sets once, for every film. */
 export default function Settings() {
@@ -37,6 +38,7 @@ export default function Settings() {
       <Credits connections={connections} settings={now} models={models} chatgpt={chatgpt} talkKeys={isTouch() ? [] : TALK_KEYS} onChange={(change) => settings.change(change)} splicey={{ isOn, onTurn: turnSplicey }} />
       <Providers models={models} />
       <Tools />
+      <Updates channel={now.updateChannel} onChange={(updateChannel) => settings.change({ updateChannel })} />
       <Diagnostics />
     </div>
   );

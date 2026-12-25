@@ -18,7 +18,7 @@ pub(crate) const NAME: &str = "windows";
 /// What a message calls the machine.
 pub(crate) const MACHINE: &str = "this PC";
 /// The kinds of file an update may be.
-pub(crate) const UPDATES: &[&str] = &[".exe"];
+pub(crate) const UPDATES: &[&str] = &["-setup.exe"];
 
 /// What Edge sends, with the version that is installed.
 pub(crate) fn browser() -> String {

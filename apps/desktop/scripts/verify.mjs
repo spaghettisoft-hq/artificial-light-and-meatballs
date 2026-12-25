@@ -721,7 +721,36 @@ const steps = {
     assert.deepEqual(readdirSync(work).filter((name) => name.endsWith(".app")), [`${NAME}.app`], "the app keeps the name it has");
     assert.equal(await page.js("location.href"), spot);
     await page.menu("update");
-    await sheet(page, "up to date");
+    await sheet(page, "newest on Stable");
+    await page.ask({ answer: 0 });
+
+    // The page only tells the studio. The app hears it from its server, and looks at once.
+    const choose = (updateChannel) =>
+      page.js(`fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-ALM": "1" }, body: '{ "updateChannel": "${updateChannel}" }' }); 0`);
+    manifest("0.1.2-nightly.20261225.4", archive);
+    await choose("nightly");
+    await sheet(page, "0.1.2-nightly.20261225.4 is ready");
+    await page.ask({ answer: 1 });
+    // "Later" was about Nightly, so another channel asks again.
+    await choose("stable");
+    await sheet(page, "0.1.2-nightly.20261225.4 is ready");
+    // The channel changes under the question. So its yes installs nothing, which would fail here, and the app asks anew.
+    await choose("nightly");
+    await until("the choice", async () => (await read("/api/settings")).settings.updateChannel === "nightly");
+    await page.ask({ answer: 0 });
+    await sheet(page, "0.1.2-nightly.20261225.4 is ready");
+    await page.ask({ answer: 1 });
+    manifest("0.1.1", archive);
+    await page.menu("update");
+    await sheet(page, "newest on Nightly");
+    await page.ask({ answer: 0 });
+    await quit(page);
+
+    // It is still Nightly after a start, and the first look waits for the studio to say so.
+    page = await open();
+    await page.see(USABLE);
+    await page.menu("update");
+    await sheet(page, "newest on Nightly");
     await page.ask({ answer: 0 });
     await quit(page);
   },

@@ -1,11 +1,16 @@
 //! What is set once for every film, and what a running one keeps of it.
 
+use std::time::Duration;
+
+use alm_api::UpdateChannel;
 use alm_protocol::Entities;
 use futures_util::future::join_all;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
+use tokio::time::timeout;
 use uuid::Uuid;
 
+use crate::diagnostics::break_table;
 use crate::events::Events;
 use crate::harness::{Alm, ok, refusal};
 use crate::mcp::Agent;
@@ -13,7 +18,8 @@ use crate::mcp::Agent;
 fn defaults() -> Value {
     json!({
         "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-        "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null
+        "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null,
+        "updateChannel": "stable"
     })
 }
 
@@ -22,6 +28,7 @@ fn kept(mut settings: Value) -> Value {
     let fields = settings.as_object_mut().unwrap();
     fields.remove("talkKey");
     fields.remove("onboarding");
+    fields.remove("updateChannel");
     settings
 }
 
@@ -66,7 +73,8 @@ async fn two_devices_set_different_things_and_both_stay() {
     }
     let all = json!({
         "writers": ["openai"], "editor": "google", "drawingsAtOnce": 4, "roughVoices": "own",
-        "talkKey": "meta-right", "goAllTheWay": true, "onboarding": null
+        "talkKey": "meta-right", "goAllTheWay": true, "onboarding": null,
+        "updateChannel": "stable"
     });
     assert_eq!(now(&alm).await["settings"], all);
     let answer: Value = ok(set(&alm, json!({ "editor": null })).await).await;
@@ -126,6 +134,109 @@ async fn only_the_director_moves_through_the_first_steps_and_no_job_sees_them() 
 
     let over: Value = ok(set(&alm, json!({ "onboarding": null })).await).await;
     assert_eq!(over["settings"], defaults());
+}
+
+/// The desktop app has the server in it, so it asks without a request.
+#[sqlx::test]
+async fn the_app_around_the_server_hears_which_updates_the_director_wants() {
+    let alm = Alm::start().await;
+    let mut news = alm.server.subscribe_settings();
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Stable);
+    assert_eq!(now(&alm).await["settings"]["updateChannel"], "stable");
+
+    let nightly = json!({ "updateChannel": "nightly" });
+    let answer: Value = ok(set(&alm, nightly.clone()).await).await;
+    assert_eq!(answer["settings"]["updateChannel"], "nightly");
+    assert!(news.has_changed().unwrap());
+    news.mark_unchanged();
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Nightly);
+
+    for bad in [json!("beta"), json!("Stable"), json!(""), json!(1)] {
+        let refused = set(&alm, json!({ "updateChannel": bad })).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal(refused).await.0, "invalid_data", "{bad}");
+    }
+    // Neither with the agents' own secret nor in the director's name.
+    let stable = json!({ "updateChannel": "stable" });
+    let own = alm.as_agent(Method::PATCH, "/api/settings");
+    let named = alm.request(Method::PATCH, "/api/settings");
+    for agent in [own, named] {
+        let request = agent.header("X-ALM-Agent", "scout").json(&stable);
+        let refused = request.send().await.unwrap();
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal(refused).await.0, "owner_decides");
+    }
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Nightly);
+    assert!(
+        !news.has_changed().unwrap(),
+        "a refusal is no news to anybody"
+    );
+
+    // The worker reads what is in a job, and there is nothing of it there.
+    let project = alm.project().await;
+    let made: Entities = ok(alm.post("/api/jobs", &pitch(project, None)).await).await;
+    let input = &made.entities[0].data["input"];
+    assert_eq!(input["settings"], kept(defaults()));
+    assert_eq!(input["settings"].get("updateChannel"), None);
+
+    ok::<Value>(set(&alm, stable).await).await;
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Stable);
+    assert!(news.has_changed().unwrap());
+
+    // What a newer release wrote there, and then no database at all.
+    ok::<Value>(set(&alm, nightly).await).await;
+    sqlx::query("update settings set chosen = $1")
+        .bind(json!({ "updateChannel": "hourly" }))
+        .execute(&alm.db.writer)
+        .await
+        .unwrap();
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Stable);
+    alm.server.stop().await;
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Stable);
+}
+
+/// The app around the server must never wait long for this, or it would look for no updates at all.
+#[sqlx::test]
+async fn the_app_hears_stable_when_the_database_is_busy_or_damaged() {
+    let alm = Alm::start().await;
+    let nightly = json!({ "updateChannel": "nightly" });
+    ok::<Value>(set(&alm, nightly).await).await;
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Nightly);
+
+    let mut busy = Vec::new();
+    while let Ok(Ok(reader)) = timeout(Duration::from_millis(200), alm.db.reader.acquire()).await {
+        busy.push(reader);
+    }
+    assert!(!busy.is_empty());
+    let asked = timeout(Duration::from_secs(5), alm.server.update_channel()).await;
+    assert_eq!(asked, Ok(UpdateChannel::Stable), "nobody can read it now");
+    drop(busy);
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Nightly);
+
+    // Another table is damaged, and SQLite's look at the whole file tells the server.
+    sqlx::query("pragma wal_checkpoint(truncate)")
+        .execute(&alm.db.writer)
+        .await
+        .unwrap();
+    break_table(&alm, "job_maps").await;
+    assert_eq!(alm.server.update_channel().await, UpdateChannel::Nightly);
+    let found = alm.post("/api/diagnostics", &json!({})).await;
+    assert_eq!(found.status(), StatusCode::OK);
+    let refused = alm.try_change(json!([])).await;
+    assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // The choice itself can still be read, and nobody asks for it.
+    let chosen: Value = sqlx::query_scalar("select chosen from settings")
+        .fetch_one(&alm.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(chosen["updateChannel"], "nightly");
+    let mut busy = Vec::new();
+    while let Ok(Ok(reader)) = timeout(Duration::from_millis(200), alm.db.reader.acquire()).await {
+        busy.push(reader);
+    }
+    let asked = timeout(Duration::from_millis(500), alm.server.update_channel()).await;
+    assert_eq!(asked, Ok(UpdateChannel::Stable), "it does not even look");
 }
 
 #[sqlx::test]

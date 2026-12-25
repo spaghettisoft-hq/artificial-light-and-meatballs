@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isNewer, nightlyVersion } from "./set-version.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const FILES = [
@@ -38,7 +39,7 @@ function copy(t) {
 test("every part gets the version, and nothing else changes", (t) => {
   const { all, read, run } = copy(t);
   const before = all();
-  for (const version of ["12.0.3-beta.10", "0.4.0"]) {
+  for (const version of ["12.0.3-beta.10", "0.1.1-nightly.20261225.42", "0.4.0"]) {
     assert.equal(run(version).status, 0);
     assert.deepEqual(run("--check", version), { status: 0, said: `Everything is version ${version}.\n` });
     assert.equal(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).version, version);
@@ -80,7 +81,7 @@ test("a workspace with a version of its own gets it too", (t) => {
 test("only a plain version is one, and a file without a place for it stops everything", (t) => {
   const { all, run, write } = copy(t);
   const before = all();
-  for (const bad of ["v0.4.0", "0.4", "0.4.0.1", "01.4.0", "0.4.0-beta", "0.4.0-beta.01", "0.4.0-rc.1", "0.4.0+1", '0.4.0"', "0.4.0\n", ""]) {
+  for (const bad of ["v0.4.0", "0.4", "0.4.0.1", "01.4.0", "0.4.0-beta", "0.4.0-beta.01", "0.4.0-rc.1", "0.4.0+1", "0.4.0-nightly", "0.4.0-nightly.20261225", "0.4.0-nightly.20261225.042", "0.4.0-nightly.20261225.4.2", "0.4.0-nightly.2026122.4", "0.4.0-nightly.20261325.4", "0.4.0-nightly.20261200.4", "0.4.0-nightly.02026122.4", "0.4.0-nightly.20261225.a", "0.4.0-nightly.20261225.-4", "0.4.0-beta.1.20261225", "0.4.0-Nightly.20261225.4", "v0.4.0-nightly.20261225.4", '0.4.0"', "0.4.0\n", ""]) {
     assert.equal(run(bad).status, 1, bad);
     assert.equal(run("--check", bad).status, 1, bad);
   }
@@ -92,4 +93,34 @@ test("only a plain version is one, and a file without a place for it stops every
   const without = all();
   assert.match(run("0.4.0").said, /engines\/package\.json has no version/);
   assert.deepEqual(all(), without);
+});
+
+test("a nightly build comes after what is out and before the next release", (t) => {
+  const { all, run } = copy(t);
+  for (const [current, nightly] of [
+    ["0.0.0", "0.0.1-nightly.20261225.42"],
+    ["0.1.0", "0.1.1-nightly.20261225.42"],
+    ["0.2.0-beta.1", "0.2.1-nightly.20261225.42"],
+    ["1.9.9", "1.9.10-nightly.20261225.42"],
+    ["0.1.1-nightly.20261224.41", "0.1.2-nightly.20261225.42"],
+  ]) {
+    assert.equal(run(current).status, 0);
+    const before = all();
+    assert.deepEqual(run("--nightly", "20261225", "42"), { status: 0, said: `${nightly}\n` });
+    assert.deepEqual(all(), before, "It only says it.");
+    assert(isNewer(nightly, current));
+    assert(isNewer(nightly.split("-")[0], nightly));
+  }
+  for (const bad of [[], ["20261225"], ["20261225", ""], ["20261225", "042"], ["20261225", "4.2"], ["20261225", "x"], ["2026-12-25", "42"], ["20261232", "42"], ["", "42"], ["20261225", "42", "1"]]) {
+    const { status, said } = run("--nightly", ...bad);
+    assert.equal(status, 1, bad.join(" "));
+    assert.doesNotMatch(said, /^0\./);
+  }
+  assert.throws(() => nightlyVersion("0.1", "20261225", "42"), /not a version/);
+});
+
+test("versions are in the order that installed copies go by", () => {
+  const order = ["0.0.9", "0.1.0-beta.2", "0.1.0-beta.10", "0.1.0", "0.1.1-beta.1", "0.1.1-nightly.20261224.99", "0.1.1-nightly.20261225.4", "0.1.1-nightly.20261225.42", "0.1.1", "0.1.10", "0.2.0-beta.1", "0.2.0", "0.10.0", "1.0.0"];
+  for (const [at, one] of order.entries()) for (const [other, two] of order.entries()) assert.equal(isNewer(one, two), at > other, `${one}, ${two}`);
+  assert.throws(() => isNewer("0.1.0", "latest"), /not a version/);
 });

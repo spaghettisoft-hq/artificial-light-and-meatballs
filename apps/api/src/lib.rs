@@ -63,6 +63,7 @@ use secrets::Secrets;
 use session::Session;
 use tools::ToolsManager;
 
+pub use alm_core::settings::UpdateChannel;
 pub use server::{Server, StartError};
 pub use session::COOKIE;
 

@@ -12,7 +12,7 @@ The whole studio in one app: its server, its database, one window on it, and the
 | `home.rs` | The folder with the director's films. |
 | `window.rs`, `memory.rs` | The window, and its place, zoom and color between launches. |
 | `quit.rs` | Hides the window, and ends the worker, the server and the app once the page has seen the last key and written it. |
-| `updates.rs` | Looks a second after launch, every 5 minutes, on coming back to the window and from the menu. |
+| `updates.rs` | Looks a second after launch, every 5 minutes, on coming back to the window, from the menu, and when the director changes the channel. |
 | `downloads.rs` | Files land in Downloads under their own name and are shown in the file manager. |
 | `os.rs` | What each system does its own way: questions, opening and showing files, one copy at a time, starting again. |
 | `os/mac.rs` | The only `unsafe` code in a release. Takes Tauri's bridge out of the page, and moves the window. |
@@ -39,7 +39,9 @@ The whole studio in one app: its server, its database, one window on it, and the
 
 **The page knows it is in the app** from ` ALMShell/<version> (mac|windows|linux)` in the user agent, which sets `data-shell` to that system. Only a Mac has no title bar. "The Mac app" in `apps/web/src/shell/shell.css` has the rest of the contract.
 
-**No update feed is set.** `plugins.updater` in `tauri.conf.json` has no address and no key, so the app never looks for one. With a feed, updates are signed, and a name that isn't in the feed's own folder is refused.
+**No update feed is set.** `plugins.updater` in `tauri.conf.json` has no address and no key, so the app never looks for one. With a feed, updates are signed, and a name that isn't in the feed's own folder is refused. Only a release has one, from `tauri.release.conf.json`.
+
+**The director chooses between Stable and Nightly in Settings, and the app asks its own server.** `updates.rs` waits for the server before it first looks, and hears of every change after that. The page takes no part in it. Without a server the app goes by Stable, so a release that repairs the studio still arrives. It asks the server again before it downloads an update and before it installs one, so a yes from before a change counts for nothing. Nightly has a feed of its own on the branch `feeds`, and both feeds only lead to signed files in the GitHub release of that version. No channel ever takes the app back to an older version, because that one may not be able to read the database.
 
 **An update never interrupts.** The timer only changes the menu item. The question comes at launch or when the director returns to the window, never in full screen, and "Later" lasts until the next launch.
 

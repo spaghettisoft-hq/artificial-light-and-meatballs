@@ -10,7 +10,7 @@ use crate::worker::{self, Worker};
 use crate::{quit, studio, window};
 
 const UPDATE: &str = "update";
-const UPDATE_TITLE: &str = "Check for Updates…";
+pub(crate) const UPDATE_TITLE: &str = "Check for Updates…";
 const WORKER: &str = "worker";
 const DIAGNOSTICS: &str = "diagnostics";
 
