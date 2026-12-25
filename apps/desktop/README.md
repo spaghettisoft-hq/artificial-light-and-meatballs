@@ -1,16 +1,17 @@
 # ALM for the desktop
 
-The whole studio in one app: its server, its database, one window on it, and the parts of an app a web page cannot be. Only the worker is still a program of its own. Mac is the finished one. The code for Windows and Linux compiles, and nobody has run it yet.
+The whole studio in one app: its server, its database, one window on it, and the parts of an app a web page cannot be. Only the worker is a program of its own, which the app starts and ends. Mac is the finished one. The code for Windows and Linux compiles, and nobody has run it yet.
 
 ## How it works
 
 | File in `src-tauri/src` | What it does |
 | --- | --- |
 | `studio.rs` | Starts `apps/api` in this process, gives the window its cookie, and opens the page. If the server can't start, the offline page says why. |
+| `worker.rs`, `worker/` | Starts the worker once the server is up, starts it again after a crash, and holds on to all that it starts. |
 | `place.rs` | The address of that server, what opens in the browser instead, and where `alm://` leads. |
 | `home.rs` | The folder with the director's films. |
 | `window.rs`, `memory.rs` | The window, and its place, zoom and color between launches. |
-| `quit.rs` | Hides the window, and ends the server and the app once the page has seen the last key and written it. |
+| `quit.rs` | Hides the window, and ends the worker, the server and the app once the page has seen the last key and written it. |
 | `updates.rs` | Looks a second after launch, every 5 minutes, on coming back to the window and from the menu. |
 | `downloads.rs` | Files land in Downloads under their own name and are shown in the file manager. |
 | `os.rs` | What each system does its own way: questions, opening and showing files, one copy at a time, starting again. |
@@ -26,7 +27,7 @@ The whole studio in one app: its server, its database, one window on it, and the
 
 **A damaged database is no reason to stay closed.** At each start the server looks it over, and comes back from its last whole backup by itself. The page then says what happened, and no money goes out until the director has seen it. Only when there is no backup to come back from does the offline page say so, and nothing is touched. "Coming back from a backup" in [the contract](../../docs/protocol.md#coming-back-from-a-backup) has the rest.
 
-**Quitting takes the server along.** The page writes the last words first. Then event streams and waiting workers end at once, other requests get a second, and the database goes back into its one file. A backup that isn't done is given up, and the next start makes one. An update does the same before it starts the new version.
+**Quitting takes the worker and the server along.** From the first moment no worker is started again. The page writes the last words first. Then the worker finishes, which takes up to two minutes in the middle of a paid job. After that, event streams and waiting workers end at once, other requests get a second, and the database goes back into its one file. A backup that isn't done is given up, and the next start makes one. An update does the same before it starts the new version.
 
 **The page cannot reach native code.** No permission is granted, and there are no commands to call. The test `the_page_may_call_nothing` keeps it so. On a Mac, Tauri's scripts and message channel are also removed before anything loads. Windows and Linux have only the first lock, so a Tauri plugin that puts a script in the page does not belong here. The app talks to the page, never the other way. It asks two things: how the page looks, and whether the spot under the pointer may move the window.
 

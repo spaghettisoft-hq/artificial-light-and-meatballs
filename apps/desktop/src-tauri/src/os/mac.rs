@@ -1,6 +1,6 @@
 //! macOS: the few things only `AppKit` and `WebKit` can do.
 //!
-//! The one file with `unsafe`. `objc2` marks a method unsafe when its author has not proved it
+//! The one file with `unsafe` on a Mac. `objc2` marks a method unsafe when its author has not proved it
 //! safe, so each use here says why it holds.
 #![expect(
     unsafe_code,
@@ -44,6 +44,11 @@ const LIGHTS: LogicalPosition<f64> = LogicalPosition::new(18.0, 28.0);
 const TOP_BAR: f64 = 52.0;
 /// Where the window's three buttons are, in points.
 const BUTTONS: (f64, f64) = (80.0, 44.0);
+
+/// A program to run in the background, such as the worker.
+pub(crate) fn program(name: impl AsRef<OsStr>) -> Command {
+    Command::new(name)
+}
 
 /// macOS keeps an app to one copy and brings it its links by itself.
 pub(crate) fn plugins(builder: Builder<Wry>) -> Builder<Wry> {

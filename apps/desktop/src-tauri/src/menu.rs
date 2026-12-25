@@ -6,10 +6,12 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, Wry};
 
 use crate::updates::{self, Updates};
+use crate::worker::{self, Worker};
 use crate::{quit, studio, window};
 
 const UPDATE: &str = "update";
 const UPDATE_TITLE: &str = "Check for Updates…";
+const WORKER: &str = "worker";
 
 pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, title: &str, keys: &str| item(app, id, title, keys);
@@ -71,6 +73,8 @@ fn alm_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     };
     let update = item(app, UPDATE, UPDATE_TITLE, "")?;
     app.state::<Updates>().set_menu_item(update.clone());
+    let background = MenuItem::with_id(app, WORKER, worker::START_AGAIN, false, None::<&str>)?;
+    app.state::<Worker>().set_menu_item(background.clone());
 
     let about = Standard::about(
         app,
@@ -81,6 +85,7 @@ fn alm_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     let alm: &[&dyn IsMenuItem<Wry>] = &[
         &about,
         &update,
+        &background,
         &line()?,
         #[cfg(target_os = "macos")]
         &Standard::services(app, None)?,
@@ -142,6 +147,7 @@ pub(crate) fn chosen(app: &AppHandle, event: MenuEvent) {
 pub(crate) fn run(app: &AppHandle, id: &str) {
     match id {
         UPDATE => updates::asked(app),
+        WORKER => worker::start(app),
         "quit" => quit::quit(app),
         "close" => window::close(app),
         "undo" => press(app, false),

@@ -85,6 +85,7 @@ dependencies = [
  "alm-api",
  "block2",
  "dispatch2",
+ "dunce",
  "gtk",
  "minisign",
  "objc2",
@@ -94,6 +95,7 @@ dependencies = [
  "objc2-web-kit",
  "reqwest",
  "rfd",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -106,6 +108,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

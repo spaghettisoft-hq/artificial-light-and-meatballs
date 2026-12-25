@@ -1,10 +1,14 @@
 //! Windows. The page is in `WebView2`, which is Edge.
 
+use std::ffi::OsStr;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{AppHandle, Wry};
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use super::Question;
 use crate::window;
@@ -87,6 +91,13 @@ fn number(question: &Question, pressed: &MessageDialogResult) -> usize {
         .iter()
         .position(|button| button == pressed)
         .unwrap_or(last)
+}
+
+/// A program to run in the background, such as the worker. It would open a black window otherwise.
+pub(crate) fn program(name: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(name);
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
 
 /// Opens an address in the app Windows picks for it.
