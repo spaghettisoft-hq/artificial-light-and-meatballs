@@ -4,11 +4,13 @@
 //! is the offline page, which says why.
 
 use std::error::Error;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use alm_api::config::Config;
+use alm_api::config::{Config, ConfigError};
 use alm_api::port::{self, PortError};
+use alm_api::secrets::{SecretBackend, Secrets};
 use alm_api::{Server, StartError};
 use tauri::path::BaseDirectory;
 use tauri::webview::Cookie;
@@ -82,6 +84,15 @@ impl Studio {
         let running = self.state().running.clone()?;
         running.server.ticket(path).ok()
     }
+
+    /// The API keys, for the worker. Nothing until the server is up.
+    pub(crate) fn secrets(&self) -> Option<Arc<Secrets>> {
+        let state = self.state();
+        state
+            .running
+            .as_ref()
+            .map(|running| running.server.secrets())
+    }
 }
 
 /// Starts the server and then opens the page, or the offline page.
@@ -107,6 +118,10 @@ pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
     let web = app.path().resolve("web", BaseDirectory::Resource);
     config.web_dir = Some(web.map_err(|error| error.to_string())?);
     config.revision = app.package_info().version.to_string();
+    let named = worker::setting("ALM_SECRETS");
+    let named = named.as_deref().map(Path::to_string_lossy);
+    let keys = place_for_keys(&config.data_dir, named.as_deref(), cfg!(feature = "drive"));
+    config.secrets = keys.map_err(|error| error.to_string())?;
 
     let listener = listen(app, &config).await?;
     let server = Server::start(config, listener).await;
@@ -125,6 +140,20 @@ pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
         return Err("ALM is closing.".to_owned());
     }
     Ok(())
+}
+
+/// The system's keychain, unless `ALM_SECRETS` says `file`. All copies of ALM share the keychain, so a test build never
+/// goes near it, whatever anybody says.
+fn place_for_keys(
+    data_dir: &Path,
+    named: Option<&str>,
+    is_test_build: bool,
+) -> Result<SecretBackend, ConfigError> {
+    match named {
+        None | Some("keychain") if !is_test_build => Ok(SecretBackend::system(data_dir)),
+        None | Some("keychain" | "file") => Ok(SecretBackend::file(data_dir)),
+        Some(other) => Err(ConfigError::Bad("ALM_SECRETS", other.to_owned())),
+    }
 }
 
 /// Puts the director's key to `server` into the window, and says which pages are the server's.
@@ -323,5 +352,27 @@ pub(crate) fn open_in_browser(app: &AppHandle) {
 pub(crate) fn open_path_in_browser(app: &AppHandle, path: &str) {
     if let Some(ticket) = app.state::<Studio>().ticket(path) {
         os::open(&ticket);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_real_app_that_is_not_told_otherwise_uses_the_keychain() {
+        let data = Path::new("/x");
+        let place = |named, is_test_build| place_for_keys(data, named, is_test_build);
+        let keychain = Ok(SecretBackend::system(data));
+        let file = Ok(SecretBackend::file(data));
+        assert_eq!(place(None, false), keychain);
+        assert_eq!(place(Some("keychain"), false), keychain);
+        assert_eq!(place(Some("file"), false), file);
+        for named in [None, Some("keychain"), Some("file")] {
+            assert_eq!(place(named, true), file, "{named:?}");
+        }
+        for is_test_build in [false, true] {
+            assert!(place(Some("File"), is_test_build).is_err(), "a typo");
+        }
     }
 }

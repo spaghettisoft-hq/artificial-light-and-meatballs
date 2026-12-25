@@ -4,12 +4,15 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
+use alm_api::secrets::{Key, Secrets};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Split};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
 #[cfg(unix)]
@@ -87,6 +90,11 @@ pub(super) const SURELY_GONE: Duration = Duration::from_secs(2);
 /// For what the worker said right before it ended.
 const LAST_WORDS: Duration = Duration::from_millis(250);
 
+/// This many questions for keys may wait at once. The worker asks for one key per provider, so one with more is broken.
+pub(super) const MAX_QUESTIONS: usize = 64;
+/// This many bytes may wait for the worker to read them. The longest key takes a few thousand.
+const MAX_UNSENT: usize = 64 * 1024;
+
 /// What the app wants of the worker. Each one asks for more than the one before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Wish {
@@ -110,6 +118,7 @@ pub(super) enum Ended {
 pub(super) async fn supervise(
     program: &Program,
     limits: &Limits,
+    secrets: &Arc<Secrets>,
     mut told: watch::Receiver<Wish>,
 ) -> Ended {
     let mut crashes = Crashes::default();
@@ -118,7 +127,7 @@ pub(super) async fn supervise(
         if *told.borrow() != Wish::Run {
             return Ended::Told;
         }
-        let worked = match run(program, limits, &mut told).await {
+        let worked = match run(program, limits, secrets, &mut told).await {
             End::Told => return Ended::Told,
             End::Crashed(worked) => worked,
         };
@@ -173,8 +182,15 @@ impl Crashes {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Message {
-    Hello { pid: i64 },
-    Group { pid: i64, state: GroupState },
+    Hello {
+        pid: i64,
+    },
+    Group {
+        pid: i64,
+        state: GroupState,
+    },
+    /// It needs an API key. `Secrets::answer` reads the rest of the line.
+    Secret,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -191,8 +207,13 @@ enum End {
 }
 
 /// Runs the worker once.
-async fn run(program: &Program, limits: &Limits, told: &mut watch::Receiver<Wish>) -> End {
-    let mut running = match Running::start(program, limits) {
+async fn run(
+    program: &Program,
+    limits: &Limits,
+    secrets: &Arc<Secrets>,
+    told: &mut watch::Receiver<Wish>,
+) -> End {
+    let mut running = match Running::start(program, limits, Arc::clone(secrets)) {
         Ok(running) => running,
         Err(error) => {
             tracing::error!("The worker did not start: {error}");
@@ -204,25 +225,47 @@ async fn run(program: &Program, limits: &Limits, told: &mut watch::Receiver<Wish
     end
 }
 
-struct Running {
+/// How far the worker is with its start.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    /// It has not said hello yet.
+    Waiting,
+    /// The `start` is on its way, and it may not have all of it yet.
+    Sending,
+    /// It was told to start, at this time.
+    Sent(Instant),
+}
+
+pub(super) struct Running {
     child: Child,
     /// Open for as long as the worker runs. To the worker, a closed one means that the app has gone.
     input: ChildStdin,
+    /// Whole lines that are on their way to `input`, one after the other. There may be keys in here, so nothing prints
+    /// it. `next` writes them beside everything else, so a worker that doesn't listen holds up nothing. No more than
+    /// `MAX_UNSENT`, and a `stop`.
+    unsent: VecDeque<u8>,
     output: Split<BufReader<ChildStdout>>,
+    secrets: Arc<Secrets>,
+    /// Its questions for keys that nobody has looked up yet, `MAX_QUESTIONS` at most.
+    questions: VecDeque<String>,
+    /// The one question that is being looked up. The system may ask the director to unlock the keychain first, so that
+    /// has a thread of its own, and never more than one.
+    lookup: JoinSet<Option<Key>>,
     /// Nothing before it has said hello.
     hold: Option<Hold>,
-    /// When it was told to start.
-    started: Option<Instant>,
+    start: Start,
     is_stopping: bool,
     /// Its output has ended, so there is nothing more to listen to.
     is_silent: bool,
-    /// When it has to have said hello, or to have finished. Nothing in between.
-    deadline: Option<Instant>,
+    /// When it has to have taken its `start`, or to have finished. Nothing in between.
+    pub(super) deadline: Option<Instant>,
 }
 
 /// What `Running` waits for.
-enum News {
+pub(super) enum News {
     Said(Vec<u8>),
+    /// The answer to one of its questions. Nothing when it can't be answered.
+    Found(Option<Key>),
     /// The app wants the worker to finish.
     Told,
     /// It has ended or has to be ended, and why.
@@ -230,7 +273,11 @@ enum News {
 }
 
 impl Running {
-    fn start(program: &Program, limits: &Limits) -> std::io::Result<Self> {
+    pub(super) fn start(
+        program: &Program,
+        limits: &Limits,
+        secrets: Arc<Secrets>,
+    ) -> std::io::Result<Self> {
         let mut child = program.command().spawn()?;
         let (Some(input), Some(output), Some(errors)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -241,9 +288,13 @@ impl Running {
         Ok(Self {
             child,
             input,
+            unsent: VecDeque::new(),
             output: BufReader::new(output).split(b'\n'),
+            secrets,
+            questions: VecDeque::new(),
+            lookup: JoinSet::new(),
             hold: None,
-            started: None,
+            start: Start::Waiting,
             is_stopping: false,
             is_silent: false,
             deadline: Some(Instant::now() + limits.hello),
@@ -254,8 +305,9 @@ impl Running {
     async fn follow(&mut self, limits: &Limits, told: &mut watch::Receiver<Wish>) -> End {
         let why = loop {
             let goes_on = match self.next(told).await {
-                News::Said(line) => self.hear(&line).await,
-                News::Told => self.finish(limits.drain).await,
+                News::Said(line) => self.hear(&line),
+                News::Found(answer) => self.pass_on(answer),
+                News::Told => self.finish(limits.drain),
                 News::Over(why) => Err(why),
             };
             if let Err(why) = goes_on {
@@ -266,17 +318,32 @@ impl Running {
         if self.is_stopping {
             End::Told
         } else {
-            End::Crashed(self.started.map_or(Duration::ZERO, |at| at.elapsed()))
+            End::Crashed(match self.start {
+                Start::Sent(at) => at.elapsed(),
+                Start::Waiting | Start::Sending => Duration::ZERO,
+            })
         }
     }
 
-    async fn next(&mut self, told: &mut watch::Receiver<Wish>) -> News {
+    pub(super) async fn next(&mut self, told: &mut watch::Receiver<Wish>) -> News {
         loop {
             tokio::select! {
                 line = self.output.next_segment(), if !self.is_silent => match line {
                     Ok(Some(line)) => return News::Said(line),
                     _ => self.is_silent = true,
                 },
+                sent = send(&mut self.input, &mut self.unsent), if !self.unsent.is_empty() => {
+                    // When it can't hear a `stop`, it is about to end anyway.
+                    if let Err(error) = sent && !self.is_stopping {
+                        return News::Over(format!("it can't be told anything: {error}"));
+                    }
+                    self.unsent.clear();
+                    if matches!(self.start, Start::Sending) {
+                        self.start = Start::Sent(Instant::now());
+                        self.deadline = None;
+                    }
+                }
+                Some(found) = self.lookup.join_next() => return News::Found(found.unwrap_or_default()),
                 () = until_told(told, Wish::Finish), if !self.is_stopping => return News::Told,
                 status = self.child.wait() => {
                     let how = status.map(|status| status.to_string());
@@ -290,27 +357,66 @@ impl Running {
     }
 
     /// The error says why it has to be ended at once.
-    async fn finish(&mut self, drain: Duration) -> Result<(), String> {
+    fn finish(&mut self, drain: Duration) -> Result<(), String> {
         self.is_stopping = true;
-        if self.started.is_none() {
+        if !matches!(self.start, Start::Sent(_)) {
             return Err("it had not started, so there is nothing to finish".to_owned());
         }
         self.deadline = Some(Instant::now() + drain);
-        // When it can't hear this, it is about to end anyway.
-        drop(self.say(b"{\"type\":\"stop\"}\n").await);
+        // However much waits already. Those may be keys that a paid job needs to finish.
+        self.queue(r#"{"type":"stop"}"#);
         Ok(())
     }
 
     /// The error says why it has to be ended at once.
-    async fn hear(&mut self, line: &[u8]) -> Result<(), String> {
+    pub(super) fn hear(&mut self, line: &[u8]) -> Result<(), String> {
         match serde_json::from_slice(line) {
             Ok(Message::Hello { pid }) => {
-                let welcomed = self.welcome(pid).await;
+                let welcomed = self.welcome(pid);
                 return welcomed.map_err(|error| error.to_string());
             }
             Ok(Message::Group { pid, state }) => self.keep_group(pid, state),
+            // Nobody looks up a key for one that may never take its `start`.
+            Ok(Message::Secret) if !matches!(self.start, Start::Sent(_)) => {
+                tracing::warn!("The worker asked for an API key before its start, and gets none.");
+            }
+            Ok(Message::Secret) if self.questions.len() >= MAX_QUESTIONS => {
+                return Err("it asked for too many keys at once".to_owned());
+            }
+            Ok(Message::Secret) => {
+                let question = String::from_utf8_lossy(line).into_owned();
+                self.questions.push_back(question);
+                self.look_up_next();
+            }
             Err(_) => tracing::warn!("The worker said something the app doesn't know."),
         }
+        Ok(())
+    }
+
+    fn look_up_next(&mut self) {
+        if !self.lookup.is_empty() {
+            return;
+        }
+        if let Some(question) = self.questions.pop_front() {
+            let secrets = Arc::clone(&self.secrets);
+            self.lookup
+                .spawn_blocking(move || secrets.answer(&question));
+        }
+    }
+
+    /// Hands the worker what it asked for, also while it finishes, because a job may still need it. The answer goes
+    /// nowhere else, and into no log. The error says why it has to be ended at once.
+    fn pass_on(&mut self, answer: Option<Key>) -> Result<(), String> {
+        if let Some(answer) = answer {
+            let line = answer.expose();
+            if self.unsent.len() + line.len() >= MAX_UNSENT {
+                return Err("it stopped listening to the app".to_owned());
+            }
+            self.queue(line);
+        } else {
+            tracing::warn!("The worker's question for an API key can't be answered.");
+        }
+        self.look_up_next();
         Ok(())
     }
 
@@ -323,7 +429,7 @@ impl Running {
 
     /// Takes hold of the worker, and only then lets it start. From its first moment on, nothing that it does can
     /// outlive it.
-    async fn welcome(&mut self, pid: i64) -> std::io::Result<()> {
+    fn welcome(&mut self, pid: i64) -> std::io::Result<()> {
         if self.hold.is_some() {
             return Ok(());
         }
@@ -334,15 +440,15 @@ impl Running {
             ));
         }
         self.hold = Some(Hold::on(&self.child)?);
-        self.say(b"{\"type\":\"start\"}\n").await?;
-        self.started = Some(Instant::now());
-        self.deadline = None;
+        self.queue(r#"{"type":"start"}"#);
+        // `next` goes on once it is written. The deadline stays until then.
+        self.start = Start::Sending;
         Ok(())
     }
 
-    async fn say(&mut self, line: &[u8]) -> std::io::Result<()> {
-        self.input.write_all(line).await?;
-        self.input.flush().await
+    /// The only way to the worker's input, so no line ever ends up inside another.
+    fn queue(&mut self, line: &str) {
+        self.unsent.extend(line.bytes().chain(*b"\n"));
     }
 
     /// Ends whatever still runs: the worker, and all that it started.
@@ -364,6 +470,12 @@ impl Running {
             hold.end(grace).await;
         }
     }
+}
+
+/// Takes what it has written out of `unsent`. So whoever drops this partway can go on later where it was.
+async fn send(input: &mut ChildStdin, unsent: &mut VecDeque<u8>) -> std::io::Result<()> {
+    input.write_all_buf(unsent).await?;
+    input.flush().await
 }
 
 /// Never without a time.

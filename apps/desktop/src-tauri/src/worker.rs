@@ -13,6 +13,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, Wry};
 use tokio::sync::watch;
 
+use crate::studio::Studio;
 use crate::{home, quit};
 use supervisor::{Ended, LIMITS, Program, Wish};
 
@@ -58,6 +59,9 @@ pub(crate) fn start(app: &AppHandle) {
     let Some(program) = find(app) else {
         return;
     };
+    let Some(secrets) = app.state::<Studio>().secrets() else {
+        return;
+    };
     let told = {
         let worker = app.state::<Worker>();
         let mut state = worker.state();
@@ -74,7 +78,7 @@ pub(crate) fn start(app: &AppHandle) {
     show_in_menu(app, false);
     let app = app.clone();
     drop(tauri::async_runtime::spawn(async move {
-        if supervisor::supervise(&program, &LIMITS, told).await == Ended::GaveUp {
+        if supervisor::supervise(&program, &LIMITS, &secrets, told).await == Ended::GaveUp {
             show_in_menu(&app, true);
         }
     }));
@@ -143,7 +147,7 @@ fn find(app: &AppHandle) -> Option<Program> {
     clippy::disallowed_methods,
     reason = "this is the one place that reads them"
 )]
-fn setting(name: &str) -> Option<PathBuf> {
+pub(crate) fn setting(name: &str) -> Option<PathBuf> {
     let value = std::env::var_os(name).filter(|value| !value.is_empty());
     value.map(PathBuf::from)
 }
