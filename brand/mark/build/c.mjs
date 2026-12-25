@@ -1,23 +1,28 @@
 // Take C, "Close-Up": he turns the lens on you. Big glass, dark room.
-import { Art, C, badge, beam, belt, eye, g, lens, lumpy, meatball, n, name, noodle, path, rad, reel, rivet, smallBadge, stars, STEEL, type } from "./lib.mjs";
+import { Art, C, PLAIN, badge, beam, belt, eye, g, lens, lumpy, meatball, n, name, noodle, path, rad, reel, rivet, smallBadge, stars, STEEL, type } from "./lib.mjs";
 
 const YAW = 56, TITLE = "Artificial Light and Meatballs";
-export function projector(a, R, { tilt = 13, filter = {}, lensR = 128, legs = true, shine = "" } = {}) {
+export const ball = (a, R, { flip = true, filter = {} } = {}) => meatball(a, R, { seed: 3, flip, filter: { seed: 23, ...filter } });
+/**
+ * `flip` says that the whole drawing is going to be mirrored, as the mark is. `part` can wrap the parts that move
+ * by name: legs, reel, pupil, lid and lens. `meat` stands in for the ball.
+ */
+export function projector(a, R, { tilt = 13, filter = {}, lensR = 128, legs = true, flip = true, part = PLAIN, meat } = {}) {
   const u = R / 200, st = a.lin(STEEL, 0, 0, 1, 0);
   const L = lens(a, lensR * u, { yaw: YAW, len: 1.0, knurl: 34 });
   const at = [R * 0.3, R * 0.12], t = rad(tilt);
   const post = (x0, y0, x1, y1, w) => `<path d="M${n(x0 * u)} ${n(y0 * u)}L${n(x1 * u)} ${n(y1 * u)}" stroke="#0B0E14" stroke-width="${n(w * u + 6 * u)}"/><path d="M${n(x0 * u)} ${n(y0 * u)}L${n(x1 * u)} ${n(y1 * u)}" stroke="#7C8793" stroke-width="${n(w * u)}"/>`;
   const d = (q) => q.replace(/-?\d+/g, (v) => n(v * u));
   const leg = legs ? noodle(a, d("M-112 140C-170 176 -188 256 -130 262C-88 264 -90 208 -126 218"), 27 * u) + noodle(a, d("M98 150C160 176 180 248 126 258C84 262 86 208 122 216"), 27 * u) + noodle(a, d("M-14 180C20 232 10 304 -40 304C-84 300 -72 248 -38 262"), 29 * u) : "";
-  const art = leg + post(-70, -300, -40, -180, 22) + post(84, -290, 60, -180, 18) +
-    reel(a, 96 * u, -262 * u, 98 * u, { yaw: 34, pack: 60, spin: -60, deep: 0.22 }) +
-    reel(a, -74 * u, -300 * u, 142 * u, { yaw: 34, pack: 86, spin: -90, deep: 0.22 }) +
-    meatball(a, R, { seed: 3, flip: true, filter: { seed: 23, ...filter } }) + belt(a, R, 74 * u, 24 * u, 34 * u) +
+  const art = part("legs", leg) + post(-70, -300, -40, -180, 22) + post(84, -290, 60, -180, 18) +
+    reel(a, 96 * u, -262 * u, 98 * u, { yaw: 34, pack: 60, spin: -60, deep: 0.22, part }) +
+    reel(a, -74 * u, -300 * u, 142 * u, { yaw: 34, pack: 86, spin: -90, deep: 0.22, part }) +
+    (meat ?? ball(a, R, { flip, filter })) + belt(a, R, 74 * u, 24 * u, 34 * u) +
     `<path d="M${n(-112 * u)} ${n(-178 * u)}A${n(210 * u)} ${n(210 * u)} 0 0 1 ${n(116 * u)} ${n(-176 * u)}L${n(100 * u)} ${n(-146 * u)}A${n(200 * u)} ${n(200 * u)} 0 0 0 ${n(-96 * u)} ${n(-148 * u)}Z" fill="${st}"/>` +
     [-84, -42, 0, 42, 84].map((x) => rivet(a, x * u, (-Math.sqrt(193 * 193 - x * x)) * u + 3 * u, 4.4 * u)).join("") +
-    g(`translate(${n(-104 * u)} ${n(-52 * u)})`, eye(a, 31 * u, { squash: 0.86, gaze: [0.28, 0.12], lid: 0.3, tilt: -6 })) +
+    g(`translate(${n(-104 * u)} ${n(-52 * u)})`, eye(a, 31 * u, { squash: 0.86, gaze: [0.28, 0.12], lid: 0.3, tilt: -6, part })) +
     "";
-  return { art, front: g(`translate(${n(at[0])} ${n(at[1])}) rotate(${tilt})`, L.svg), tilt, x: at[0] + L.x * Math.cos(t), y: at[1] + L.x * Math.sin(t), r: L.r, k: L.k };
+  return { art, front: g(`translate(${n(at[0])} ${n(at[1])}) rotate(${tilt})`, part("lens", L.svg)), tilt, x: at[0] + L.x * Math.cos(t), y: at[1] + L.x * Math.sin(t), r: L.r, k: L.k };
 }
 const glow = (a, r, k = 1) => `<circle r="${n(r * 3)}" fill="${a.rad([[0, "#EAF8FF", 0.95 * k], [0.16, "#BFE9FF", 0.6 * k], [0.34, "#5CBBFF", 0.28 * k], [0.65, "#2F86DC", 0.08 * k], [1, "#1766C4", 0]], 0, 0, r * 3)}"/>`;
 const shine = (a, p, len, spread, o) => g(`translate(${n(p.x)} ${n(p.y)}) rotate(${p.tilt})`, beam(a, p.r * 0.96, len, spread, o));

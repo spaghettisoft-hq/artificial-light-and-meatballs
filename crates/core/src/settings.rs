@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::providers::{self, Capability, canonical_id, written_name};
 use crate::{Fields, Refusal};
@@ -21,6 +22,8 @@ pub struct Settings {
     pub talk_key: TalkKey,
     /// A run doesn't wait for his yes to a pitch.
     pub go_all_the_way: bool,
+    /// How far they are with their first film. Nothing until the first start asks them.
+    pub onboarding: Option<Onboarding>,
 }
 
 /// Whose model. Never which one, so that a choice stays good when a newer one comes out.
@@ -133,6 +136,59 @@ pub enum TalkKey {
     Ctrl,
 }
 
+/// Where somebody is in the first run. Only the place is kept. What they made is in the film itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Onboarding {
+    /// Another number means that the steps are others too.
+    pub version: u8,
+    pub status: OnboardingStatus,
+    pub at: OnboardingStep,
+    /// The first film. It is written down before the film is made, so a crash in between makes no second one.
+    pub project_id: Uuid,
+    /// The steps that need an account and were passed over.
+    pub passed: BTreeSet<AccountStep>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingStatus {
+    Open,
+    Skipped,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingStep {
+    Picture,
+    Change,
+    Writer,
+    Iterate,
+    Shoot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccountStep {
+    Writer,
+    Shoot,
+}
+
+impl Onboarding {
+    const VERSION: u8 = 1;
+
+    fn check(&self) -> Result<(), Refusal> {
+        if self.version == Self::VERSION {
+            return Ok(());
+        }
+        Err(Refusal::invalid(format!(
+            "This release has version {} of the first steps.",
+            Self::VERSION
+        )))
+    }
+}
+
 const MOST_WRITERS: usize = 3;
 
 impl Default for Settings {
@@ -144,6 +200,7 @@ impl Default for Settings {
             rough_voices: RoughVoices::Own,
             talk_key: TalkKey::Alt,
             go_all_the_way: false,
+            onboarding: None,
         }
     }
 }
@@ -183,7 +240,8 @@ impl Settings {
         if !(1..=4).contains(&self.drawings_at_once) {
             return Err(Refusal::invalid("ALM makes 1 to 4 drawings at once."));
         }
-        self.rough_voices.check()
+        self.rough_voices.check()?;
+        self.onboarding.as_ref().map_or(Ok(()), Onboarding::check)
     }
 
     fn fields(&self) -> Result<Fields, Refusal> {
@@ -193,11 +251,13 @@ impl Settings {
         }
     }
 
-    /// What a job keeps, so that a running film goes on as it began. The key he talks with is no
-    /// business of a job.
+    /// What a job keeps, so that a running film goes on as it began. The key he talks with and his first
+    /// steps are no business of a job.
     pub fn for_job(&self) -> Result<Value, Refusal> {
         let mut fields = self.fields()?;
-        fields.remove("talkKey");
+        for name in ["talkKey", "onboarding"] {
+            fields.remove(name);
+        }
         Ok(Value::Object(fields))
     }
 }
@@ -359,7 +419,7 @@ mod tests {
     fn whatever_cannot_be_read_is_the_default() {
         let plan = json!({
             "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-            "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false
+            "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), plan);
         for bad in [
@@ -409,6 +469,51 @@ mod tests {
             let why = choose(&before, fields(bad.clone())).unwrap_err();
             assert_eq!(why.code, "invalid_data", "{bad}");
         }
+    }
+
+    #[test]
+    fn the_first_steps_are_checked_and_no_job_has_them() {
+        let film = "0198a5b0-0000-7000-8000-000000000001";
+        let steps = |change: Value| {
+            let mut steps = json!({ "version": 1, "status": "open", "at": "iterate", "projectId": film,
+                "passed": ["writer"] });
+            let fields = steps.as_object_mut().unwrap();
+            fields.extend(change.as_object().unwrap().clone());
+            json!({ "onboarding": steps })
+        };
+        for at in ["picture", "change", "writer", "iterate", "shoot"] {
+            for status in ["open", "skipped", "done"] {
+                let new = steps(json!({ "at": at, "status": status }));
+                let kept = Value::Object(choose(&json!({}), fields(new.clone())).unwrap());
+                assert_eq!(kept, new, "it is written as it came");
+                let read = Settings::read(&kept);
+                assert_eq!(
+                    serde_json::to_value(&read).unwrap()["onboarding"],
+                    new["onboarding"]
+                );
+                let job = read.for_job().unwrap();
+                assert_eq!(job.get("onboarding"), None);
+                assert_eq!(job, Settings::default().for_job().unwrap());
+            }
+        }
+        for bad in [
+            json!({ "version": 2 }),
+            json!({ "version": "1" }),
+            json!({ "status": "paused" }),
+            json!({ "at": "tools" }),
+            json!({ "projectId": "p1" }),
+            json!({ "projectId": null }),
+            json!({ "passed": ["picture"] }),
+            json!({ "passed": "writer" }),
+            json!({ "sparkle": true }),
+        ] {
+            let why = choose(&json!({}), fields(steps(bad.clone()))).unwrap_err();
+            assert_eq!(why.code, "invalid_data", "{bad}");
+            assert_eq!(Settings::read(&steps(bad)), Settings::default());
+        }
+        // Starting over is the default, as with every other setting.
+        let again = choose(&steps(json!({})), fields(json!({ "onboarding": null }))).unwrap();
+        assert_eq!(Value::Object(again), json!({}));
     }
 
     #[test]

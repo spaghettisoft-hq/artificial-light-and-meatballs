@@ -97,6 +97,17 @@ export async function openMicrophone({ onSound, onLost }: Hearing): Promise<Micr
   return { stop };
 }
 
+/** Asks whether ALM may use the microphone, and lets go of it at once. Nothing is recorded, and nobody listens. */
+export async function askForMicrophone(): Promise<void> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new MicrophoneError("unsupported");
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) track.stop();
+  } catch (error) {
+    throw new MicrophoneError(reasonFor(error));
+  }
+}
+
 function reasonFor(error: unknown): NoMicrophone {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") return "refused";

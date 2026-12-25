@@ -6,6 +6,21 @@ export const VENDORS = ["anthropic", "openai", "google"] as const;
 export type Vendor = string;
 const vendor = z.string().check(z.minLength(1));
 
+/** The steps of the first run, in order. */
+export const ONBOARDING_STEPS = ["picture", "change", "writer", "iterate", "shoot"] as const;
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+/** Where they are in it. What they made is in the film, and `onboarding/flow.ts` compares the two. */
+export const onboarding = z.object({
+  version: z.literal(1),
+  status: z.enum(["open", "skipped", "done"]),
+  at: z.enum(ONBOARDING_STEPS),
+  /** Written down before the film is made, so the film may not be there. */
+  projectId: z.string().check(z.minLength(1)),
+  /** The steps that need an account and were passed over. */
+  passed: z.array(z.enum(["writer", "shoot"])),
+});
+export type Onboarding = z.infer<typeof onboarding>;
+
 /**
  * What the director set once, for every film. It is no entity, so an older release that has never heard of it
  * still syncs. What this page can't read counts as never set.
@@ -22,6 +37,8 @@ export const settings = z.object({
   talkKey: z.catch(z.string(), "alt"),
   /** From the idea to the storyboard without asking. */
   goAllTheWay: z.catch(z.boolean(), false),
+  /** Null until the first run begins. */
+  onboarding: z.catch(z.nullable(onboarding), null),
 });
 export type Settings = z.infer<typeof settings>;
 

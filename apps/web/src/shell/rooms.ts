@@ -82,6 +82,11 @@ export const pages: readonly Page[] = [
   { id: "settings", label: "Settings", icon: SlidersHorizontal, load: () => import("../settings/Settings"), isAside: true },
 ];
 
+/** The first run, at /welcome. It has the window for itself, so it is no page of the rail. */
+export const welcome: Loader<object> = () => import("../onboarding/Welcome");
+
+export const isWelcome = (place: Place): boolean => place.kind === "page" && place.page === "welcome";
+
 /**
  * The player and the film strip. Both stay mounted while the director moves between rooms, so a room
  * change never loses the frame.
@@ -112,6 +117,7 @@ export async function preload<Props>(load: Loader<Props>): Promise<void> {
 export async function preloadPlace(place: Place): Promise<void> {
   const page = place.kind === "page" ? pages.find(({ id }) => id === place.page) : undefined;
   const room = place.kind === "project" ? (rooms.find(({ id }) => id === place.room) ?? rooms[0]) : undefined;
+  if (isWelcome(place)) await Promise.allSettled([preload(welcome), ...filmCode()]);
   // A file that doesn't come is for the room itself to say.
   await Promise.allSettled([page && preload(page.load), ...(room ? [preload(room.load), ...filmCode()] : [])]);
 }

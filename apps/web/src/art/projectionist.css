@@ -1,0 +1,38 @@
+/*
+ * The Projectionist at work. Only transform and opacity move, and nothing in the drawing has a filter, so Safari has
+ * little to draw again. `art.css` stops all of it for whoever asked for less motion.
+ */
+.projectionist {
+  display: block;
+  /* The light runs on past the drawing. Whoever shows it cuts it off where the screen begins. */
+  overflow: visible;
+}
+
+.projectionist :is(.pj-body, .pj-reel, .pj-lid, .pj-pupil, .pj-lens, .pj-legs, .pj-shutter, .pj-light) {
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 240ms ease;
+}
+
+.pj-reel { animation: alm-spin 7s linear infinite paused; }
+.pj-light { opacity: 0; }
+.pj-lid { animation: pj-blink 5.2s linear infinite; }
+.pj-body { animation: alm-bob 5s ease-in-out infinite; --by: 5px; }
+
+.projectionist[data-state="looking"] .pj-pupil { transform: translate(5px, 2px); }
+
+.projectionist[data-state="threading"] .pj-reel { animation-duration: 1.6s; animation-play-state: running; }
+.projectionist[data-state="threading"] .pj-pupil { transform: translate(-6px, -9px); }
+
+.projectionist[data-state="projecting"] .pj-reel { animation-play-state: running; }
+.projectionist:is([data-state="projecting"], [data-state="done"]) .pj-shutter { opacity: 0; }
+.projectionist:is([data-state="projecting"], [data-state="done"]) .pj-light { opacity: 1; }
+.projectionist[data-state="projecting"] .pj-light { animation: alm-flicker 3.1s linear infinite; }
+.projectionist[data-state="projecting"] .pj-pupil { transform: translate(5px, 0); }
+
+/* Half asleep. */
+.projectionist[data-state="waiting"] .pj-lid { animation: none; transform: translateY(17px); }
+.projectionist[data-state="waiting"] .pj-reel { animation-duration: 16s; animation-play-state: running; }
+
+.projectionist[data-state="done"] .pj-body { animation: pj-bow 900ms cubic-bezier(0.3, 0, 0.3, 1) both; }
+
+@keyframes pj-blink { 0%, 95.5%, 100% { transform: none; } 97.5% { transform: translateY(44px); } }
+@keyframes pj-bow { 0%, 100% { transform: none; } 45% { transform: translateY(14px) rotate(4deg); } }

@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Runs all of ALM on this machine with a throwaway database and media folder.
 //
-//   node scripts/dev-stack.mjs [--json] [--web dev|built|none] [--worker <file>] [--no-seed]
+//   node scripts/dev-stack.mjs [--json] [--web dev|built|none] [--worker <file>] [--no-seed] [--onboarding]
 //
 // With --json it prints one line when everything is up:
 //   { "url", "api", "direct", "sessionFile", "dataDir", "mediaDir", "pids": { "api", "web"?, "worker"? } }
 // `url` and `api` sign in for whoever calls them, see signing-proxy.mjs. `direct` is the server itself. It
 // takes only a secret of its own, and the one for agents is in `sessionFile`.
+// An empty studio opens on /welcome the first time. Here that counts as skipped, unless --onboarding asks for it.
 // SIGTERM or Ctrl-C stops what this script started, and nothing else. Every port and folder is
 // its own, so any number of stacks can run at once.
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,6 +27,7 @@ const { values: options } = parseArgs({
     web: { type: "string", default: "dev" },
     worker: { type: "string" },
     "no-seed": { type: "boolean", default: false },
+    onboarding: { type: "boolean", default: false },
   },
 });
 if (!["dev", "built", "none"].includes(options.web)) throw new Error("--web is dev, built or none");
@@ -122,6 +125,12 @@ try {
     pids: { api: api.pid },
   };
 
+  if (!options.onboarding) {
+    const onboarding = { version: 1, status: "skipped", at: "picture", projectId: randomUUID(), passed: [] };
+    const headers = { "Content-Type": "application/json", "X-ALM": "1" };
+    const answer = await fetch(`${proxy.url}/api/settings`, { method: "PATCH", headers, body: JSON.stringify({ onboarding }) });
+    if (!answer.ok) throw new Error(`The first run can't be skipped: ${answer.status}`);
+  }
   if (!options["no-seed"]) {
     for (const name of ["last-fork", "nine-oclock"]) {
       const file = join(repo, "seed/demo", `${name}.storyboard.json`);

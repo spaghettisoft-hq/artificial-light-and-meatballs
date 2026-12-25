@@ -1,5 +1,6 @@
 /** Every icon in ALM comes from Lucide through this file, at one weight. Add names as you need them. */
 export {
+  ArrowDown,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,

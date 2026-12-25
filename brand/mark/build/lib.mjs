@@ -1,7 +1,6 @@
 // Drawing kit for the ALM mark. Everything returns SVG strings.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import opentype from "opentype.js";
 
 const require = createRequire(import.meta.url);
 const { sin, cos, PI, sqrt, hypot, atan2 } = Math;
@@ -55,6 +54,8 @@ export class Art {
 }
 
 // ------------------------------------------------------------------ shapes
+/** What `part` does unless somebody wants to move the parts: nothing, so the mark has no names in it. */
+export const PLAIN = (_name, svg) => svg;
 /** Smooth closed path through points. */
 export function smooth(pts) {
   const m = pts.length, at = (i) => pts[(i + m) % m];
@@ -96,10 +97,18 @@ export function stars(seed, w, h, count, ok, big = 4) {
 }
 
 // ------------------------------------------------------------------ type
-const font = opentype.parse(new Uint8Array(readFileSync(require.resolve("@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff"))).buffer);
-const CAP = font.charToGlyph("H").getMetrics().yMax;
+let face;
+/** Read for the first word, so that a drawing without words needs none of the packages. */
+function bebas() {
+  if (!face) {
+    const font = require("opentype.js").parse(new Uint8Array(readFileSync(require.resolve("@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff"))).buffer);
+    face = { font, CAP: font.charToGlyph("H").getMetrics().yMax };
+  }
+  return face;
+}
 /** Outline a line of Bebas Neue. Fit by width or cap height. `map` bends every point (u 0..1 across, v 0..1 up). */
 export function type(text, { x = 0, y = 0, width, cap, track = 0.02, map } = {}) {
+  const { font, CAP } = bebas();
   const em = font.unitsPerEm, glyphs = font.stringToGlyphs(text), pen = [];
   let at = 0;
   glyphs.forEach((gl, i) => { pen.push(at); at += gl.advanceWidth + track * em + (glyphs[i + 1] ? font.getKerningValue(gl, glyphs[i + 1]) : 0); });
@@ -208,7 +217,7 @@ export function reelFace(a, { holes = 5, pack = 82, spin = -90, hub = 1 } = {}) 
       circ(0, 0, 13, a.lin([[0, "#39414C"], [0.6, "#A7B2BE"], [1, "#F4F9FF"]], 0, 0, 1, 1)) + circ(0, 0, 6.5, "#0B0E14") + circ(-0.8, -0.8, 4, a.lin([[0, "#E8EFF7"], [1, "#4B545F"]], 0, 0, 1, 1)) : ""));
 }
 /** A reel in space: face squashed by the camera turn, film and back flange behind it. */
-export function reel(a, x, y, r, { yaw = 25, deep = 0.2, side = 1, ...o } = {}) {
+export function reel(a, x, y, r, { yaw = 25, deep = 0.2, side = 1, part = PLAIN, ...o } = {}) {
   const k = cos(rad(yaw)), t = r * deep * side, s = r / 100;
   const rim = (dx, rr, f) => `<ellipse cx="${n(dx)}" rx="${n(rr * k)}" ry="${n(rr)}" fill="${f}"/>`;
   const steel = a.lin([[0, "#E9F0F8"], [0.3, "#77828E"], [0.6, "#262C35"], [0.85, "#6F6259"], [1, "#1A1D23"]]);
@@ -216,7 +225,7 @@ export function reel(a, x, y, r, { yaw = 25, deep = 0.2, side = 1, ...o } = {}) 
   let edges = ""; for (let i = 1; i < 6; i++) edges += `<ellipse cx="${n(t * (0.12 + i * 0.13))}" rx="${n(pk * k)}" ry="${n(pk)}"/>`;
   return `<g transform="translate(${n(x)} ${n(y)})">` + rim(t, r, steel) + rim(t * 0.9, r * 0.97, "#0A0D13") +
     `<path d="M0 ${n(-pk)}H${n(t * 0.85)}A${n(pk * k)} ${n(pk)} 0 0 ${side > 0 ? 1 : 0} ${n(t * 0.85)} ${n(pk)}H0Z" fill="${film}"/><g fill="none" stroke="#C08A58" stroke-width="${n(r * 0.008)}" opacity=".45">${edges}</g>` +
-    rim(t * 0.08, r, steel) + `<g transform="scale(${n(1)}) matrix(${(k * s).toFixed(3)} 0 0 ${s.toFixed(3)} 0 0)">${reelFace(a, o)}</g></g>`;
+    rim(t * 0.08, r, steel) + `<g transform="scale(${n(1)}) matrix(${(k * s).toFixed(3)} 0 0 ${s.toFixed(3)} 0 0)">${part("reel", reelFace(a, o))}</g></g>`;
 }
 
 // ------------------------------------------------------------------ lens
@@ -257,7 +266,7 @@ export function lens(a, r, { yaw = 25, len = 1, x0 = 0, on = 1, knurl = 26 } = {
 
 // ------------------------------------------------------------------ eye
 /** The small red eye: a porthole with a steel lid, never a light source. gaze and lid are 0..1 style numbers. */
-export function eye(a, r, { squash = 0.92, gaze = [0.2, 0.05], lid = 0.3, tilt = -8 } = {}) {
+export function eye(a, r, { squash = 0.92, gaze = [0.2, 0.05], lid = 0.3, tilt = -8, part = PLAIN } = {}) {
   const lidY = -r + 2 * r * lid;
   return `<g transform="rotate(${tilt}) scale(${squash} 1)">` +
     circ(r * 0.05, r * 0.16, r * 1.36, "#140403", `opacity=".6" filter="${a.blur(n(r * 0.12))}"`) +
@@ -266,9 +275,9 @@ export function eye(a, r, { squash = 0.92, gaze = [0.2, 0.05], lid = 0.3, tilt =
     [0, 1, 2, 3, 4, 5].map((i) => rivet(a, r * 1.23 * cos(rad(i * 60 + 30)), r * 1.23 * sin(rad(i * 60 + 30)), r * 0.06)).join("") +
     `<g clip-path="${a.clip(`<circle r="${n(r)}"/>`)}">` +
     circ(0, 0, r, a.rad([[0, "#FF6A4D"], [0.35, "#E5231C"], [0.7, "#98100F"], [1, "#3A0406"]], r * gaze[0], r * gaze[1], r * 1.05)) +
-    circ(r * gaze[0], r * gaze[1], r * 0.42, "#1D0204") + circ(r * gaze[0], r * gaze[1], r * 0.62, "none", `stroke="#FF8A6B" stroke-width="${n(r * 0.05)}" opacity=".55"`) +
-    `<path d="M${n(-r * 1.1)} ${n(-r * 1.1)}H${n(r * 1.1)}V${n(lidY)}Q0 ${n(lidY + r * 0.2)} ${n(-r * 1.1)} ${n(lidY)}Z" fill="#160304" opacity=".55" transform="translate(0 ${n(r * 0.14)})"/>` +
-    `<path d="M${n(-r * 1.1)} ${n(-r * 1.1)}H${n(r * 1.1)}V${n(lidY)}Q0 ${n(lidY + r * 0.2)} ${n(-r * 1.1)} ${n(lidY)}Z" fill="${a.lin([[0, "#6B7581"], [0.45, "#C9D3DE"], [0.8, "#7A8490"], [1, "#3B434E"]])}"/>` +
+    part("pupil", circ(r * gaze[0], r * gaze[1], r * 0.42, "#1D0204") + circ(r * gaze[0], r * gaze[1], r * 0.62, "none", `stroke="#FF8A6B" stroke-width="${n(r * 0.05)}" opacity=".55"`)) +
+    part("lid", `<path d="M${n(-r * 1.1)} ${n(-r * 1.1)}H${n(r * 1.1)}V${n(lidY)}Q0 ${n(lidY + r * 0.2)} ${n(-r * 1.1)} ${n(lidY)}Z" fill="#160304" opacity=".55" transform="translate(0 ${n(r * 0.14)})"/>` +
+    `<path d="M${n(-r * 1.1)} ${n(-r * 1.1)}H${n(r * 1.1)}V${n(lidY)}Q0 ${n(lidY + r * 0.2)} ${n(-r * 1.1)} ${n(lidY)}Z" fill="${a.lin([[0, "#6B7581"], [0.45, "#C9D3DE"], [0.8, "#7A8490"], [1, "#3B434E"]])}"/>`) +
     `</g>` + ell(r * (gaze[0] - 0.26), r * (gaze[1] - 0.12), r * 0.13, r * 0.17, "#fff", 'opacity=".95"') + `</g>`;
 }
 

@@ -10,13 +10,13 @@ import {
   parseEntity,
   type Recovery,
 } from "../protocol";
-import { type Settings, type SettingsResponse, settings } from "../protocol/settings";
+import { type Onboarding, type Settings, type SettingsResponse, settings } from "../protocol/settings";
 import type { ToolEntry, ToolsChoice, ToolsOrder, ToolsState } from "../protocol/tools";
 import { same } from "../store/same";
 
 type Fields = Record<string, unknown>;
 type Applied = { contents: string; seq: number; label: string; author: Author; before: Map<string, Entity | null>; after: Map<string, Entity> };
-type Upload = { sha256: string; name: string; mime: string; bytes: number; projectId: string | null; workspace: string; parts: Uint8Array[]; offset: number };
+type Upload = { sha256: string; name: string; mime: string; bytes: number; projectId: string | null; workspace: string; rights?: string; parts: Uint8Array[]; offset: number };
 
 /**
  * docs/protocol.md in memory. For unit tests only, where a real server would be slow. It keeps the rules a client
@@ -29,7 +29,7 @@ export class FakeStudio {
   readonly memos = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly requests: string[] = [];
   /** What he set for every film, and what the worker said about the models. */
-  settings: SettingsResponse = { settings: settings.parse({}), models: [], chatgpt: null, allowances: {} };
+  settings: SettingsResponse = { settings: settings.parse({ onboarding: SKIPPED }), models: [], chatgpt: null, allowances: {} };
   /** What works on its computer. Nothing is here yet, and nobody has chosen. */
   tools: ToolsState = { platform: "mac-arm64", decided: false, selection: { tts: "recommended", stt: "recommended" }, entries: TOOLS, wanted: [] };
   /** The release it runs. */
@@ -414,7 +414,7 @@ export class FakeStudio {
     const projectId = typeof body.projectId === "string" ? body.projectId : null;
     if (projectId && (this.entities.get(projectId)?.deleted ?? true)) return refuse(422, "bad_reference", "That project isn't in ALM any more.");
     const { name, mime, bytes } = body;
-    const upload = { sha256, name: String(name), mime: String(mime), bytes: Number(bytes), projectId, workspace: String(body.workspace), parts: [], offset: 0 };
+    const upload = { sha256, name: String(name), mime: String(mime), bytes: Number(bytes), projectId, workspace: String(body.workspace), ...(typeof body.rights === "string" && { rights: body.rights }), parts: [], offset: 0 };
     this.uploads.set(uploadId, upload);
     return json({ uploadId, offset: 0 });
   }
@@ -436,7 +436,7 @@ export class FakeStudio {
     name: string,
     mime: string,
     body: Uint8Array<ArrayBuffer> | string,
-    info: { sha256: string; projectId: string | null; workspace?: string; width?: number; height?: number; id?: string },
+    info: { sha256: string; projectId: string | null; workspace?: string; rights?: string; width?: number; height?: number; id?: string },
   ): string {
     this.media.set(info.sha256, { mime, body });
     const id = info.id ?? newId();
@@ -449,7 +449,7 @@ export class FakeStudio {
       mime,
       bytes: body.length,
       media,
-      rights: "unknown",
+      rights: info.rights ?? "unknown",
       origin: "upload",
       silentOnly: false,
       workspace: info.workspace ?? "studio",
@@ -467,6 +467,9 @@ export class FakeStudio {
     return new Response(file.body, { headers: { "Content-Type": file.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
   }
 }
+
+/** Without it an empty studio would open on the first run in every test. One that is about it sets this to null. */
+const SKIPPED: Onboarding = { version: 1, status: "skipped", at: "picture", projectId: "00000000-0000-7000-8000-000000000000", passed: [] };
 
 const tool = (id: string, kind: ToolEntry["kind"], name: string, sizeBytes: number, license: string, more: Partial<ToolEntry> = {}): ToolEntry =>
   ({ id, kind, version: "1", name, description: `What ${name} does.`, recommended: false, requires: [], sizeBytes, license: { name: license, url: `https://example.com/${id}` }, custom: false, installed: false, status: "idle", ...more }) as ToolEntry;

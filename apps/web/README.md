@@ -10,6 +10,7 @@ What to reach for when you build a room. `docs/experience.md` is the bar and `DE
 | `src/store` | Every read and write of ALM data. See below. |
 | `src/shell` | `rooms.ts` lists what exists. `commands.ts` is the one registry behind keys, `?` and Cmd+K. `EditableText` is the field for anything the director writes. |
 | `src/story` | What can happen to a script: split, join, paste, replace, timing, shots, history. Each is one `store.change`, and none of it knows about React. A new room, or the crew, calls these and does not write its own. |
+| `src/onboarding` | The first run, at `/welcome`. `flow.ts` says what the next step is and goes back when the film lacks something, `starter.ts` makes the first film once whatever crashes, and `edits.ts` is the first change with no model. Only the place is kept, in the settings. |
 | `src/script` | Script text on screen. Put `BeatRow` and `Field` inside a `ScriptSurface` and they get the same keys, menus, speakers and alternates everywhere. |
 | `src/cards` | One scene at a time. So far: they draw on a picture, and what they draw and say share one clock and stay on this device until it is sent. |
 | `src/board` | The wall, the outline, the shot list and one opened scene. `BeforeScenes` is the wall before there is a script, and `RunLine` says how far ALM is and what the one way on is. |
@@ -85,6 +86,7 @@ player.setScore("score-id");                     // under what is playing, with 
 - `targetAt` and `noteFrame` in `src/film` turn a frame into what a note points at, and back.
 - Extra keys for a room go through `useCommands`. Playback already has its own.
 - `npm run dev`, then `/player-lab.html`, plays every kind of film with made-up media. Run `npm run lab:media` first. It is not in the build.
+- `npm run e2e:onboarding` opens a studio that nobody has ever used and goes through the first run in WebKit and Chromium, with no worker, no model and no download.
 - `npm run e2e:memes` drops a clip and takes away the file in WebKit and Chromium, with the real worker and writers that follow a script.
 - `npm run e2e:journey` makes a whole commercial, from one line to exported files, in about a minute for each browser. The writers follow a script and the provider is free. It counts steps as `docs/experience.md` does, prints them, and fails when a job takes more than its budget.
 - `npm run e2e:production` shoots a small film in WebKit and Chromium, with the real worker and a provider that costs nothing.
