@@ -15,7 +15,7 @@ use crate::harness::{beat_data, create, patch, project_data, scene_data, strange
 const EDITS: i64 = 80;
 
 /// The real program, so that a kill is a real kill, and a browser that it let in.
-async fn start(folder: &Path) -> (Child, String, reqwest::Client) {
+pub(crate) async fn start(folder: &Path) -> (Child, String, reqwest::Client) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_alm-api"))
         .env("ALM_BIND", "127.0.0.1:0")
         .env("ALM_DATA_DIR", folder.join("data"))

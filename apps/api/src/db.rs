@@ -19,6 +19,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::Fatal;
+use crate::diagnostics;
 use crate::integrity::is_damage;
 
 /// Its name in the data folder. SQLite keeps two more files beside it while it is open.
@@ -147,7 +148,8 @@ impl Db {
             "the database is damaged, so ALM writes nothing more until it is restarted"
         );
         if let Err(error) = std::fs::write(&self.damage.marker, "") {
-            tracing::error!("could not leave a note about the damage: {error}");
+            let class = diagnostics::class(&error);
+            tracing::error!(%error, error_class = class, "could not leave a note about the damage");
         }
     }
 
@@ -166,7 +168,8 @@ impl Db {
         };
         if let Err(error) = tidied {
             self.note(&error);
-            tracing::warn!("could not tidy up the database: {error}");
+            let class = diagnostics::class(&error);
+            tracing::warn!(%error, error_class = class, "could not tidy up the database");
         }
     }
 

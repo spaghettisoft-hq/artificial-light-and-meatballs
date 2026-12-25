@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::diagnostics;
 use crate::integrity::is_damage;
 
 /// Every way a request can fail.
@@ -139,12 +140,14 @@ impl IntoResponse for ApiError {
                 "ALM is closing. Try again once it is open.".to_owned(),
             ),
             Self::Database(error) if is_damage(&error) => {
-                tracing::error!("the database failed: {error}");
+                let class = diagnostics::class(&error);
+                tracing::error!(%error, error_class = class, "a request failed");
                 return Self::Damaged.into_response();
             }
             Self::Damaged => return damaged(),
             Self::Database(_) | Self::File(_) => {
-                tracing::error!("{self}");
+                let class = diagnostics::class(&self);
+                tracing::error!(error = %self, error_class = class, "a request failed");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "server",

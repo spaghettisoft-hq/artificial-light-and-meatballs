@@ -174,10 +174,8 @@ pub(crate) async fn settle(
     if let Some(charged) = charge.charged.filter(|charged| *charged > charge.estimate) {
         let at = |hundredths| Money::at(&provider.id, hundredths);
         let (label, most) = (&provider.label, at(charge.estimate));
-        tracing::warn!(
-            "{label} charged {}, and {most} was the most it should have",
-            at(charged)
-        );
+        let charged = at(charged);
+        tracing::warn!(label, %charged, %most, "a call cost more than the most it should have");
     }
     Ok(done)
 }

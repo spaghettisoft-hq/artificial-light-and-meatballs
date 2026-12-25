@@ -471,6 +471,33 @@ The server and the worker have to look in the same folder: `ALM_TOOLS_DIR`, then
 - A `tools` event with the data `{}` says that `GET /api/tools` has a new answer. It has no `id` and isn't sent again.
 - While `selection.tts` is `none`, the web app asks for no `voice` job by itself.
 
+## Diagnostics
+
+**`POST /api/diagnostics`** makes a ZIP for a bug report, about how ALM is doing and with nothing in it about the director or their films. It has no body. The answer is `application/zip` with `Content-Disposition: attachment; filename="alm-diagnostics-YYYYMMDD-HHMMSS.zip"`, in UTC, and `Cache-Control: no-store`. It is the director's, and agents get 403. It writes nothing to the database, and neither writes nor moves an API key, so unlike every other `POST` it also works while [the database is damaged](#coming-back-from-a-backup). If it is the first to come upon that damage, the server refuses every write from then on, as it does whenever it finds some.
+
+*Help → Export Diagnostics…* in the desktop app makes the same ZIP without this address, so it needs no page, no running server and no whole database. It puts it into Downloads.
+
+| File | What is in it |
+| --- | --- |
+| `README.txt` | What is in the ZIP and what never is, for whoever opens it |
+| `system.json` | `{ version, revision, commit, os, arch, package }` |
+| `tools.json` | `[{ id, version, installed }]`. A model that the director added is only `{ id: "custom", installed }` |
+| `database.json` | `integrityCheck: "ok"\|"damaged"\|"unreadable"\|"unfinished"\|"missing"`, the size of each file, migrations, how many entities of each kind are live and deleted, how old and large each backup is, the last recovery, and how many damaged databases were set aside |
+| `providers.json` | `[{ id, state, checkedAt, unit, hasCap, connected? }]` for each provider in the registry. Only one that needs a key has `connected` |
+| `jobs.json` | `[{ type, status, paidState, count }]` |
+| `logs/api-YYYYMMDD.N.jsonl` | The server's log of the last 7 days, 2 MB at the most and the newest first to stay. A line has only `time`, `level`, `message`, `job`, `jobType`, `attempt`, `durationMs`, `errorClass`, `target` and `file` |
+| `redaction.json` | `{ redactions: { [rule]: count }, omitted: [{ file, rule }] }` |
+
+What can't be read is `null`, and a name that this release doesn't know is `unknown`.
+
+Three things keep it clean, one behind the other:
+
+1. **Only what is on a list gets in.** Each file is put together from numbers, states and names that are in ALM's code. A log line whose sentence, module or file isn't one of them loses it. A job's id becomes `job-1`, the same everywhere in the ZIP.
+2. **Whatever looks private is taken out:** keys, tokens, addresses with a query, email and IP addresses, host names, home folders, and the names of the account and the computer.
+3. **Each finished file is read once more,** also behind URL, JSON and base64 encoding. One that still has a secret of this start, the name of the account or the computer, or the home folder in it is left out as a whole, and `redaction.json` says so.
+
+**The log** is in `logs` in the data folder: a new file each day and after 512 KB, 8 files and 7 days at the most, which only this user can read. It never has more than what a line above may have, so what an error said, a prompt or a path is only on the standard output. In code, say what happened in one fixed sentence, put the rest into fields, and add the sentence, and a file that logs for the first time, to the lists in `apps/api/src/diagnostics/journal.rs`. Tests look for any that is missing there.
+
 ## Providers
 
 `providers/registry.json` is the only list of who ALM can work with: what each can do, whether what it is sent leaves this machine, and how it is paid. It is built into the server, the web app and the worker, and Settings lists everybody from it. The server goes by its own copy, so no worker or agent can call a paid provider free or an outside one local. Whoever isn't in it is outside and costs money.
@@ -701,7 +728,7 @@ The server makes two secrets of 256 random bits each time it starts, and they en
 - **`GET /enter?ticket=<ticket>&to=<path>`** lets a browser in. The desktop app makes such a link for *Open in Browser*, and `alm-api` prints one when it starts. A ticket is good for 30 seconds and one use, and is no secret itself. The answer is 303 to `to` with the cookie and `Cache-Control: no-store`. A ticket that is used or too old gets 401. `to` has to be a path in ALM: one that begins with `//`, or has a scheme, a backslash or a space or control character in it, gets 400. So neither secret is ever in an address or a log.
 - Every write needs `X-ALM: 1`, except at `/mcp`. A browser counts every port of this machine as the same site, so a page of another program here sends the cookie along. It can't send this header.
 - `/mcp` takes only the agents' secret, never the cookie, and refuses any request with an `Origin` with 403.
-- **What only the director does,** such as deciding about money (`decide`, `settle`, `resume`), a monthly cap, API keys, choosing and installing [tools](#tools-on-this-computer), and reading or acknowledging [a recovery](#coming-back-from-a-backup), is refused with 403 for the agents' secret, whatever else the request says, and for any request with `X-ALM-Agent`.
+- **What only the director does,** such as deciding about money (`decide`, `settle`, `resume`), a monthly cap, API keys, [diagnostics](#diagnostics), choosing and installing [tools](#tools-on-this-computer), and reading or acknowledging [a recovery](#coming-back-from-a-backup), is refused with 403 for the agents' secret, whatever else the request says, and for any request with `X-ALM-Agent`.
 - This keeps web pages, other users of the machine and an agent with only its own secret out. A program that runs as the director can read everything they can, and nothing here stops that one.
 - **Only this machine's names get in.** `Host` has to be `127.0.0.1`, `localhost` or `[::1]`, with or without a port. Anything else gets 403, also at `/mcp` and `/api/health`, so a web page that points its own name at this machine reads nothing.
 - That is the whole security model. ALM has one user, on their own machine.

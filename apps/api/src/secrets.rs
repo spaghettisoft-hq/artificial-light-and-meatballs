@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::access::ByHand;
 use crate::error::ApiError;
-use crate::{App, Shared, hold, small_file};
+use crate::{App, Shared, diagnostics, hold, small_file};
 
 /// Its name in the data folder.
 const FILE: &str = "secrets.json";
@@ -328,6 +328,34 @@ impl Secrets {
         Ok(found.and_then(|text| Key::new(text).ok()))
     }
 
+    /// Which places for a key have one, for somebody who only looks. One that can't be looked into isn't here.
+    ///
+    /// Everything else here first gives the keychain what is still in the file, and this never does. So it also tells
+    /// what counts while that is still to come: a key in the file, or that it was forgotten there.
+    pub(crate) fn connected_readonly(&self) -> BTreeMap<&'static str, bool> {
+        let kept = {
+            let _turn = self.take_turn();
+            self.read_file()
+        };
+        let Ok(kept) = kept else {
+            return BTreeMap::new();
+        };
+        let keychain = self.keychain.as_deref();
+        let keychain = keychain.filter(|keychain| self.is_there(*keychain));
+        let find = |slot: &str| match (kept.keys.get(slot), keychain) {
+            (Some(key), _) => Some(key.clone()),
+            (None, Some(keychain)) => keychain.get(slot).ok(),
+            (None, None) => (!kept.in_keychain).then_some(None),
+        };
+        let slots = providers::api_key_slots();
+        slots
+            .filter_map(|slot| {
+                let key = find(slot)?;
+                Some((slot, key.is_some_and(|text| Key::new(text).is_ok())))
+            })
+            .collect()
+    }
+
     /// Which providers have a key, and where such keys go.
     pub fn status(&self) -> Result<SecretsStatus, SecretError> {
         let slots = providers::api_key_slots();
@@ -351,7 +379,8 @@ impl Secrets {
         }
         let (id, slot) = (text("id")?, text("slot")?);
         let key = self.get(slot).unwrap_or_else(|error| {
-            tracing::warn!("the worker asked for a key and gets none: {error}");
+            let class = diagnostics::class(&error);
+            tracing::warn!(%error, error_class = class, "the worker asked for a key and gets none");
             None
         });
         let value = key.as_ref().map(Key::expose);
@@ -454,6 +483,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
+    use crate::clock::Clock;
+    use crate::config::Config;
 
     const KEY: &str = "sk-very-secret 1";
 
@@ -572,6 +603,73 @@ mod tests {
         assert!(with.has("fal").unwrap(), "nobody touched this one");
         let file = std::fs::read_to_string(&path).unwrap();
         assert!(!file.contains("secret"), "it is in one place only: {file}");
+    }
+
+    /// Whoever sends diagnostics asked for a file, and not for their keys to go anywhere.
+    #[sqlx::test]
+    async fn diagnostics_move_no_key_and_write_no_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = folder.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        let path = data.join(FILE);
+        let fake = Fake::default();
+        let export = async |secrets: Secrets| {
+            let mut config = Config::new(data.clone(), folder.path().join("media"));
+            config.person = Some(diagnostics::Person::default());
+            let now = Clock::default().now();
+            let made = diagnostics::make(config, Arc::new(secrets), None, None, now).await;
+            String::from_utf8_lossy(&made.unwrap().bytes).into_owned()
+        };
+        let shown = |zip: &str, slot: &str| {
+            let (_, about) = zip.split_once(&format!("\"id\": \"{slot}\"")).unwrap();
+            // The fields of one provider are in the order of the alphabet.
+            let (before, _) = zip.split_at(zip.len() - about.len());
+            let (_, connected) = before.rsplit_once("\"connected\": ").unwrap();
+            connected.split(',').next().unwrap().to_owned()
+        };
+
+        // One that only the keychain has. Any other call notes in the file that it is there.
+        fake.set("openai", "only there").unwrap();
+        let zip = export(fake.start(&path)).await;
+        assert_eq!(
+            (shown(&zip, "openai"), shown(&zip, "xai")),
+            ("true".to_owned(), "false".to_owned())
+        );
+        assert!(!path.exists());
+
+        // These wait in the file for the keychain, which still has others.
+        Fake::is(&fake.is_gone, true);
+        fake.start(&path).set("fal", &key(KEY)).unwrap();
+        fake.start(&path).delete("xai").unwrap();
+        Fake::is(&fake.is_gone, false);
+        fake.set("xai", "stale").unwrap();
+        fake.set("fal", "stale").unwrap();
+        let before = (std::fs::read(&path).unwrap(), fake.keys().unwrap().clone());
+        for (is_gone, is_locked, openai) in [
+            (false, false, "true"),
+            (false, true, "null"),
+            // The file doesn't know of any in the keychain.
+            (true, false, "false"),
+        ] {
+            Fake::is(&fake.is_gone, is_gone);
+            Fake::is(&fake.is_locked, is_locked);
+            let zip = export(fake.start(&path)).await;
+            assert_eq!(shown(&zip, "openai"), openai);
+            assert_eq!(shown(&zip, "fal"), "true");
+            assert_eq!(shown(&zip, "xai"), "false");
+            Fake::is(&fake.is_gone, false);
+            Fake::is(&fake.is_locked, false);
+            let after = (std::fs::read(&path).unwrap(), fake.keys().unwrap().clone());
+            assert!(after == before, "it moved or wrote something");
+        }
+        assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
+
+        // From here on only the keychain has them, and nobody can say which while it is gone.
+        assert!(fake.start(&path).has("fal").unwrap());
+        let before = std::fs::read(&path).unwrap();
+        Fake::is(&fake.is_gone, true);
+        assert!(fake.start(&path).connected_readonly().is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]

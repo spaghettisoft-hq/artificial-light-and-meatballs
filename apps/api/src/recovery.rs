@@ -27,7 +27,7 @@ use crate::db::{At, BESIDE, Db, FILE, Id, PATIENCE, SUSPECT};
 use crate::error::{ApiError, Body};
 use crate::integrity::{self, Depth, Found, Place};
 use crate::session::Session;
-use crate::{App, Fatal, Shared, metered, spending};
+use crate::{App, Fatal, Shared, diagnostics, metered, spending};
 
 const LOCK: &str = "studio.lock";
 const QUARANTINE: &str = "quarantine";
@@ -49,7 +49,8 @@ impl Drop for Lock {
     /// Closing the file isn't enough at once. A program that is being started has a copy of it for a moment.
     fn drop(&mut self) {
         if let Err(error) = self.file.unlock() {
-            tracing::warn!("the studio may stay locked for a moment: {error}");
+            let class = diagnostics::class(&error);
+            tracing::warn!(%error, error_class = class, "the studio may stay locked for a moment");
         }
     }
 }
@@ -220,7 +221,12 @@ impl Desk<'_> {
             }
             .into());
         };
-        tracing::error!("{why}, so ALM comes back from {}", backup.name());
+        let from = backup.name();
+        tracing::error!(
+            why,
+            from,
+            "the database can't be used, so ALM comes back from a backup"
+        );
         let case = self.set_aside(why, &backup)?;
         let next = folder.join(NEXT);
         self.build(&next, &case, &backup).await?;
@@ -347,7 +353,7 @@ impl Desk<'_> {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        tracing::warn!("{salvaged} later changes could still be read, and money is frozen");
+        tracing::warn!(salvaged, "ALM came back from a backup, and money is frozen");
         Ok(())
     }
 }

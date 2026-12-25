@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::App;
 use crate::changes;
 use crate::db::Id;
+use crate::diagnostics;
 use crate::error::ApiError;
 use crate::store::{self, EntityRow};
 
@@ -258,7 +259,8 @@ pub(super) fn explain(error: &ApiError) -> String {
         | ApiError::Stopping
         | ApiError::Damaged => error.to_string(),
         ApiError::Database(_) | ApiError::File(_) => {
-            tracing::error!("{error}");
+            let class = diagnostics::class(error);
+            tracing::error!(%error, error_class = class, "an agent's request failed");
             "Something broke on the ALM server. Try again in a moment.".to_owned()
         }
     }

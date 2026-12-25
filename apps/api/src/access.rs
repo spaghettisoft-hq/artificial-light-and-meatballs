@@ -14,6 +14,7 @@ use axum::response::Response;
 use serde_json::Value;
 
 use crate::Shared;
+use crate::diagnostics;
 use crate::error::{ApiError, Damaged};
 use crate::session::Who;
 
@@ -66,7 +67,8 @@ pub(crate) async fn check(
     if !is_mcp && !request.method().is_safe() && !has_mark {
         return Err(ApiError::Forbidden("Writes need the X-ALM header."));
     }
-    if !request.method().is_safe() {
+    let is_write = !request.method().is_safe() && request.uri().path() != diagnostics::PATH;
+    if is_write {
         if app.db.is_damaged() {
             return Err(ApiError::Damaged);
         }

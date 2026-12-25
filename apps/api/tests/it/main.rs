@@ -13,6 +13,7 @@
 
 mod changes;
 mod crash;
+mod diagnostics;
 mod drawing;
 mod events;
 mod harness;

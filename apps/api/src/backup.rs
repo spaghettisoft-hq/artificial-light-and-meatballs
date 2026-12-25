@@ -290,7 +290,7 @@ impl Backups {
         for backup in self.list()?.into_iter().filter(is_wanted) {
             match backup.what_is_wrong().await? {
                 None => return Ok(Some(backup)),
-                Some(why) => tracing::error!("the backup {} isn't whole: {why}", backup.name()),
+                Some(why) => tracing::error!(why, backup = backup.name(), "a backup isn't whole"),
             }
         }
         Ok(None)

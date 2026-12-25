@@ -1259,7 +1259,10 @@ impl Open {
         release(accounts, unsettled);
         if self.account.stops_provider() {
             let provider = &self.account.approval.provider;
-            tracing::warn!("{provider} charged more than it quoted, so ALM sends it nothing");
+            tracing::warn!(
+                provider,
+                "a provider charged more than it quoted, so ALM sends it nothing"
+            );
         }
 
         let mut changed = Vec::new();

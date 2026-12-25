@@ -4,15 +4,18 @@
 //! is the offline page, which says why.
 
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use alm_api::config::{Config, ConfigError};
+use alm_api::diagnostics::{self, Archive};
 use alm_api::port::{self, PortError};
 use alm_api::secrets::{SecretBackend, Secrets};
-use alm_api::{Server, StartError};
+use alm_api::{Fatal, Server, StartError};
+use tauri::async_runtime::spawn_blocking;
 use tauri::path::BaseDirectory;
+use tauri::utils::platform::bundle_type;
 use tauri::webview::Cookie;
 use tauri::webview::cookie::SameSite;
 use tauri::{AppHandle, Manager, Url};
@@ -21,7 +24,7 @@ use tokio::net::TcpListener;
 use crate::memory::Memory;
 use crate::os::{self, Question};
 use crate::place::{self, Site};
-use crate::{home, quit, window, worker};
+use crate::{downloads, home, quit, window, worker};
 
 /// A copy of ALM that is closing keeps the port for a moment, as after an update.
 const TRIES: u32 = 8;
@@ -113,14 +116,10 @@ pub(crate) fn start(app: &AppHandle) {
 /// Starts the server and gives the window the director's key to it. The error is a sentence for the
 /// director.
 pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
-    let folder = home::folder(app).map_err(|error| error.to_string())?;
-    let mut config = Config::new(folder.join("data"), folder.join("media"));
+    let mut config = config(app).map_err(|error| error.to_string())?;
     let web = app.path().resolve("web", BaseDirectory::Resource);
     config.web_dir = Some(web.map_err(|error| error.to_string())?);
-    config.revision = app.package_info().version.to_string();
-    let named = worker::setting("ALM_SECRETS");
-    let named = named.as_deref().map(Path::to_string_lossy);
-    let keys = place_for_keys(&config.data_dir, named.as_deref(), cfg!(feature = "drive"));
+    let keys = keys(&config.data_dir);
     config.secrets = keys.map_err(|error| error.to_string())?;
 
     let listener = listen(app, &config).await?;
@@ -142,6 +141,13 @@ pub(crate) async fn plug_in(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Where this app keeps API keys.
+fn keys(data_dir: &Path) -> Result<SecretBackend, ConfigError> {
+    let named = worker::setting("ALM_SECRETS");
+    let named = named.as_deref().map(Path::to_string_lossy);
+    place_for_keys(data_dir, named.as_deref(), cfg!(feature = "drive"))
+}
+
 /// The system's keychain, unless `ALM_SECRETS` says `file`. All copies of ALM share the keychain, so a test build never
 /// goes near it, whatever anybody says.
 fn place_for_keys(
@@ -154,6 +160,16 @@ fn place_for_keys(
         None | Some("keychain" | "file") => Ok(SecretBackend::file(data_dir)),
         Some(other) => Err(ConfigError::Bad("ALM_SECRETS", other.to_owned())),
     }
+}
+
+/// Where the studio is and what this app is, which is all there is to know without a page.
+fn config(app: &AppHandle) -> tauri::Result<Config> {
+    let folder = home::folder(app)?;
+    let mut config = Config::new(folder.join("data"), folder.join("media"));
+    config.version = app.package_info().version.to_string();
+    config.revision.clone_from(&config.version);
+    config.package = bundle_type().map_or_else(|| "app".to_owned(), |kind| kind.to_string());
+    Ok(config)
 }
 
 /// Puts the director's key to `server` into the window, and says which pages are the server's.
@@ -185,8 +201,47 @@ pub(crate) async fn stop(app: &AppHandle) {
 fn report(error: &StartError) -> String {
     let details =
         std::iter::successors(error.source(), |&error| error.source()).map(ToString::to_string);
-    tracing::error!("{error} {}", details.collect::<Vec<_>>().join(": "));
+    let details = details.collect::<Vec<_>>().join(": ");
+    let class = diagnostics::class(error);
+    tracing::error!(%error, details, error_class = class, "the server did not start");
     error.to_string()
+}
+
+/// Puts a ZIP about how ALM is doing into Downloads and shows it. It asks neither the page nor the server's address,
+/// so it is there when both are gone and the database is damaged.
+pub(crate) fn export_diagnostics(app: &AppHandle) {
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        match save_diagnostics(&app).await {
+            Ok(file) => os::reveal(&file),
+            Err(error) => {
+                let class = diagnostics::class(&*error);
+                tracing::error!(%error, error_class = class, "the diagnostics could not be saved");
+                let detail = format!(
+                    "ALM could not put the file into Downloads. Check that {} has space left and that the folder is yours, and try it again.",
+                    os::MACHINE
+                );
+                os::tell(
+                    &app,
+                    Question::note("The diagnostics were not saved.", &detail),
+                );
+            }
+        }
+    }));
+}
+
+async fn save_diagnostics(app: &AppHandle) -> Result<PathBuf, Fatal> {
+    let mut config = config(app)?;
+    // Without a server it looks for the keys itself. A bad `ALM_SECRETS` may be why there is none.
+    if let Ok(keys) = keys(&config.data_dir) {
+        config.secrets = keys;
+    }
+    let running = app.state::<Studio>().state().running.clone();
+    let server = running.as_ref().map(|running| &*running.server);
+    let Archive { name, bytes } = diagnostics::export(&config, server).await?;
+    let folder = app.path().download_dir()?;
+    let kept = spawn_blocking(move || downloads::keep(&folder, &name, &bytes));
+    Ok(kept.await??)
 }
 
 /// Listens on the port that this computer's edits are kept under. Another one needs the director's word,
@@ -199,7 +254,8 @@ async fn listen(app: &AppHandle, config: &Config) -> Result<TcpListener, String>
             Err(blocked) => blocked,
         };
         if let PortError::Folder(error) = blocked {
-            tracing::error!("{error}");
+            let class = diagnostics::class(&error);
+            tracing::error!(%error, error_class = class, "the studio's folder can't be used");
             let folder = config.data_dir.display();
             return Err(format!(
                 "ALM can't write to its own folder, {folder}. Check that it is yours and not locked."

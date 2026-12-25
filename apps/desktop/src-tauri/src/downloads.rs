@@ -1,7 +1,8 @@
-//! Files go to Downloads under their own name, and the file manager shows them. A file has its real name
-//! only once all of it is there.
+//! Files go to Downloads under their own name, and the file manager shows them. A download has its real name
+//! only once all of it is there. One that ALM makes itself is in memory already, and is written under its real name.
 
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -64,6 +65,40 @@ pub(crate) fn handle(webview: Webview, event: DownloadEvent<'_>) -> bool {
         _ => {}
     }
     true
+}
+
+/// Puts a file that ALM made itself into `folder`, and says where it is.
+pub(crate) fn keep(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    fs::create_dir_all(folder)?;
+    let (done, mut file) = claim(folder, name)?;
+    let written = file.write_all(bytes);
+    // Windows keeps the name of a removed file until nobody has it open.
+    drop(file);
+    if let Err(error) = written {
+        // Half of one is worth nothing, and why it failed says more than a failure to tidy up.
+        drop(fs::remove_file(&done));
+        return Err(error);
+    }
+    Ok(done)
+}
+
+/// Takes the first name that is free, and opens the file. The system makes it only if it isn't there yet, so of two at
+/// the same moment only one gets a name, and nothing that is there is ever replaced.
+///
+/// It never makes a file just to see whether it can. Windows refuses a name for a moment after its file is removed, and
+/// whoever tries that name next would fail.
+fn claim(folder: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+    for done in names(folder, name) {
+        // A download is on its way there, or a crash left it behind.
+        if part_of(&done).try_exists()? {
+            continue;
+        }
+        match OpenOptions::new().write(true).create_new(true).open(&done) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            file => return Ok((done, file?)),
+        }
+    }
+    Err(ErrorKind::AlreadyExists.into())
 }
 
 fn part_of(done: &Path) -> PathBuf {
@@ -172,20 +207,20 @@ fn is_device(name: &str) -> bool {
         .any(|kind| stem.strip_prefix(kind).is_some_and(port))
 }
 
-/// "Cut.mp4", then "Cut 2.mp4", as Finder does it.
 fn free_path(folder: &Path, name: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    let free = names(folder, name).find(|path| !taken(path));
+    free.unwrap_or_else(|| folder.join(name))
+}
+
+/// "Cut.mp4", then "Cut 2.mp4", as Finder does it.
+fn names(folder: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
     let (stem, dot, extension) = match name.rsplit_once('.') {
         Some((stem, extension)) => (stem, ".", extension),
         None => (name, "", ""),
     };
-    let first = folder.join(name);
-    if !taken(&first) {
-        return first;
-    }
-    (2_u32..=9999)
-        .map(|count| folder.join(format!("{stem} {count}{dot}{extension}")))
-        .find(|path| !taken(path))
-        .unwrap_or(first)
+    let more =
+        (2_u32..=9999).map(move |count| folder.join(format!("{stem} {count}{dot}{extension}")));
+    std::iter::once(folder.join(name)).chain(more)
 }
 
 #[cfg(test)]
@@ -289,6 +324,58 @@ mod tests {
         );
         assert_eq!(free_path(folder, "new.png", taken), Path::new("/d/new.png"));
         assert_eq!(free_path(folder, "notes", taken), Path::new("/d/notes 2"));
+    }
+
+    #[test]
+    fn a_file_that_alm_makes_never_takes_the_place_of_another() {
+        let folder = tempfile::tempdir().unwrap();
+        // It may be the first thing that ever goes there.
+        let downloads = folder.path().join("Downloads");
+        let first = keep(&downloads, "a.zip", b"one").unwrap();
+        let second = keep(&downloads, "a.zip", b"two").unwrap();
+        assert_eq!(first, downloads.join("a.zip"));
+        assert_eq!(second, downloads.join("a 2.zip"));
+        assert_eq!(fs::read(first).unwrap(), b"one");
+        assert_eq!(fs::read(second).unwrap(), b"two");
+        assert_eq!(fs::read_dir(&downloads).unwrap().count(), 2);
+        // There is a file where the folder should be.
+        assert!(keep(&downloads.join("a.zip"), "b.zip", b"").is_err());
+    }
+
+    const AT_ONCE: usize = 16;
+
+    /// What each of so many was given to keep, all under one name and from the same moment on, and where it went.
+    fn keep_at_once(folder: &Path, round: usize) -> Vec<(PathBuf, String)> {
+        let start = std::sync::Barrier::new(AT_ONCE);
+        let one = &|each: usize| {
+            let bytes = format!("{round} {each} ").repeat(5_000);
+            start.wait();
+            (keep(folder, "a.zip", bytes.as_bytes()).unwrap(), bytes)
+        };
+        std::thread::scope(|scope| {
+            // An array, because all have to be there before anybody waits for the first.
+            let all: [_; AT_ONCE] = std::array::from_fn(|each| scope.spawn(move || one(each)));
+            all.map(|each| each.join().unwrap()).into()
+        })
+    }
+
+    /// Two exports in one second have one name.
+    #[test]
+    fn files_that_alm_makes_at_the_same_moment_all_stay() {
+        let folder = tempfile::tempdir().unwrap();
+        // A crash left this one behind, and it isn't theirs either.
+        let left = folder.path().join("a 3.zip.download");
+        fs::write(&left, "left").unwrap();
+        for round in 1..=10 {
+            for (done, bytes) in keep_at_once(folder.path(), round) {
+                assert!(fs::read_to_string(&done).unwrap() == bytes, "{done:?}");
+            }
+            // Each has one of its own, and nobody left a part or an empty one.
+            let there = fs::read_dir(folder.path()).unwrap().count();
+            assert_eq!(there, round * AT_ONCE + 1);
+        }
+        assert_eq!(fs::read_to_string(left).unwrap(), "left");
+        assert!(!folder.path().join("a 3.zip").exists());
     }
 
     #[test]

@@ -24,6 +24,7 @@ alm-protocol.workspace = true
 getrandom.workspace = true
 keyring = { workspace = true, optional = true }
 libsqlite3-sys.workspace = true
+regex.workspace = true
 reqwest = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true
@@ -39,6 +40,7 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+whoami.workspace = true
 
 [[test]]
 name = "it"

@@ -1,11 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useId, useState } from "react";
 import { TALK_KEYS } from "../memo";
 import { continueSetup, isUnfinished } from "../onboarding/setup";
 import { useKeptScroll } from "../shell/scroll";
 import { isTouch } from "../shell/touch";
 import { turnSplicey, useSpliceyOn } from "../splicey/switch";
 import { useSelect, useStore } from "../store";
-import { Button } from "../ui";
+import { Button } from "../ui/Button";
+import { does } from "../ui/is";
 import { Credits } from "./Credits";
 import { Providers } from "./Providers";
 import { Tools } from "./Tools";
@@ -36,6 +37,49 @@ export default function Settings() {
       <Credits connections={connections} settings={now} models={models} chatgpt={chatgpt} talkKeys={isTouch() ? [] : TALK_KEYS} onChange={(change) => settings.change(change)} splicey={{ isOn, onTurn: turnSplicey }} />
       <Providers models={models} />
       <Tools />
+      <Diagnostics />
     </div>
   );
+}
+
+/** A file about how ALM is doing, for a bug report. Only the director's own finger makes one, because it is there to be passed on. */
+function Diagnostics() {
+  const id = useId();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const save = async (): Promise<void> => {
+    setState("busy");
+    try {
+      await saveDiagnostics();
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <section className="tools" aria-labelledby={id}>
+      <h2 id={id}>When something is broken</h2>
+      <p className="settings-line">Diagnostics are a ZIP to attach to a bug report. It says how ALM is doing, and has none of your films, keys or names in it. Have a look inside before you share it.</p>
+      <div className="tools-quick">
+        <div>
+          <Button disabled={state === "busy"} onClick={() => void save()} {...does("Saves a file about how ALM is doing, for the director to attach to a bug report", { isFinal: true })}>
+            Export diagnostics…
+          </Button>
+          {state === "failed" && <p role="alert">That didn’t work. Try it again, or choose Export Diagnostics in the Help menu of the app. That one works without the studio.</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+async function saveDiagnostics(): Promise<void> {
+  const response = await fetch("/api/diagnostics", { method: "POST", headers: { "X-ALM": "1" } });
+  if (!response.ok) throw new Error(`The studio answered ${response.status}.`);
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  const address = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = address;
+  link.download = name ?? "alm-diagnostics.zip";
+  link.click();
+  // The browser reads it after this, and nothing says when it is done.
+  setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }
