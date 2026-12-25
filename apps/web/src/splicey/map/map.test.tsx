@@ -92,7 +92,7 @@ it("adds what can be done without a button, but not under a sheet", () => {
   const stop = registerCommands([{ id: "redo", title: "Redo", group: "Studio", run: () => undefined }, { id: "more", title: "Shoot more", group: "Studio", spends: true, run: () => undefined }, { id: "step", title: "One frame", group: "Studio", keyOnly: true, run: () => undefined }]);
   const { rerender } = render(<button type="button" data-at="0,0,10,10">Redo</button>);
   const commands = () => lookAround(store).map.things.filter(({ is: what }) => what === "command").map(({ press }) => press);
-  expect(commands()).toEqual(["Shoot more. It costs credits"]);
+  expect(commands()).toEqual(["Shoot more. It costs money"]);
   rerender(<dialog open><button type="button" data-at="0,0,10,10">Cancel</button></dialog>);
   vi.spyOn(Element.prototype, "matches").mockReturnValueOnce(true);
   expect(commands()).toEqual([]);

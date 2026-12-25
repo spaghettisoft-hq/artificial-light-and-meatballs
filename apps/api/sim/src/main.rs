@@ -189,6 +189,7 @@ impl About {
                 ("came-back-with-a-job-out", 2.0),
                 ("money-was-frozen", 5.0),
                 ("called", 20.0),
+                ("called-again", 5.0),
                 ("a-cap-was-reached", 5.0),
                 ("an-older-file", 5.0),
                 ("came-back-with-a-call-out", 2.0),
@@ -304,6 +305,7 @@ impl About {
             for end in End::ALL {
                 add(Act::EndCall { end }, 1);
             }
+            add(Act::CallAgain, 4);
         }
     }
 

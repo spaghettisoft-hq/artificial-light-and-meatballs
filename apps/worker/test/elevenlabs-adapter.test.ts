@@ -57,7 +57,7 @@ it("keeps every adapter's promises, loaded the way the worker does, and stays sw
   const { url, spent } = await open();
   const adapter = await loadAdapter(at(url), { secret: SECRET });
   assert.deepEqual(await verifyAdapterContract(entry, adapter, { spent, secret: SECRET, orders: { refused: line("[refuse]"), lost: line("[lost]") } }), []);
-  assert.equal(entry.enabledByDefault, false);
+  assert.equal(entry.enabledByDefault, true);
 });
 
 it("speaks a line once, finds it in the history, and brings it home", async () => {

@@ -1,5 +1,6 @@
 import { StatusWord } from "../ui";
 import { BareButton } from "../ui/Button";
+import { does } from "../ui/is";
 import { RIGHTS, type Rights } from "./rights";
 
 type RightsChoiceProps = {
@@ -22,6 +23,7 @@ export function RightsChoice({ value, onChoose, explain = false }: RightsChoiceP
           data-tip={explain ? undefined : each.means}
           data-tip-keys={explain ? undefined : String(index + 1)}
           data-tip-side="top"
+          {...does(`Says about the rights: ${each.label}. ${each.means}`, { isFinal: true })}
           onClick={() => onChoose(each.value)}
         >
           <StatusWord status={each.label} />

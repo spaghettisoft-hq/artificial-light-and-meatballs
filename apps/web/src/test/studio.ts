@@ -10,7 +10,8 @@ import {
   parseEntity,
   type Recovery,
 } from "../protocol";
-import { type Onboarding, type Settings, type SettingsResponse, settings } from "../protocol/settings";
+import { PROVIDERS } from "../protocol/providers";
+import { type Onboarding, type ProviderCap, type SecretsStatus, type Settings, type SettingsResponse, settings } from "../protocol/settings";
 import type { ToolEntry, ToolsChoice, ToolsOrder, ToolsState } from "../protocol/tools";
 import { same } from "../store/same";
 
@@ -30,6 +31,11 @@ export class FakeStudio {
   readonly requests: string[] = [];
   /** What he set for every film, and what the worker said about the models. */
   settings: SettingsResponse = { settings: settings.parse({ onboarding: SKIPPED }), models: [], chatgpt: null, allowances: {} };
+  /** The API keys it has. Only the director may ask which, and nobody gets one back. */
+  readonly keys = new Map<string, string>();
+  storage: SecretsStatus["storage"] = "keychain";
+  /** What may be spent this month at whoever is paid by use. */
+  caps: ProviderCap[] = [...PROVIDERS.values()].filter(({ billing }) => billing === "metered").map(({ id }) => ({ provider: id, unit: "usd", month: "2026-12", capHundredths: null, spentHundredths: 0, reservedHundredths: 0, remainingHundredths: 0 }));
   /** What works on its computer. Nothing is here yet, and nobody has chosen. */
   tools: ToolsState = { platform: "mac-arm64", decided: false, selection: { tts: "recommended", stt: "recommended" }, entries: TOOLS, wanted: [] };
   /** The release it runs. */
@@ -73,6 +79,9 @@ export class FakeStudio {
     if (route === "GET sync") return json(this.sync(url.searchParams));
     if (route === "GET settings") return json(this.settings);
     if (route === "PATCH settings") return this.set((await request.json()) as Partial<Settings>);
+    if (name === "secrets") return this.secret(request, id);
+    if (route === "GET providers" && id === "caps") return json({ caps: this.caps });
+    if (route === "PUT providers" && action === "cap") return this.setCap(id, ((await request.json()) as { capHundredths: number | null }).capHundredths);
     if (route === "GET tools") return json(this.tools);
     if (route === "GET events") return this.follow(request);
     if (route === "GET entities" && action === "history") {
@@ -163,6 +172,26 @@ export class FakeStudio {
     this.settings = { ...this.settings, ...more, settings: { ...this.settings.settings, ...change } };
     for (const send of [...this.streams.keys()]) send("event: settings\ndata: {}\n\n");
     return json(this.settings);
+  }
+
+  private async secret(request: Request, slot: string): Promise<Response> {
+    if (authorOf(request).type !== "owner") return refuse(403, "forbidden", "Only the director does this, in ALM itself.");
+    if (request.method === "PUT") this.keys.set(slot, ((await request.json()) as { value: string }).value);
+    if (request.method === "DELETE") this.keys.delete(slot);
+    if (request.method !== "GET") this.set({});
+    const slots = [...PROVIDERS.values()].flatMap(({ auth }) => auth.slot ?? []);
+    return json({ storage: this.storage, connected: Object.fromEntries(slots.map((each) => [each, this.keys.has(each)])) } satisfies SecretsStatus);
+  }
+
+  /** Spending counts as well, for a test that wants some. */
+  setCap(provider: string, capHundredths: number | null, spent: Partial<ProviderCap> = {}): Response {
+    this.caps = this.caps.map((cap) => {
+      if (cap.provider !== provider) return cap;
+      const next = { ...cap, ...spent, capHundredths };
+      return { ...next, remainingHundredths: Math.max(0, (capHundredths ?? 0) - next.spentHundredths - next.reservedHundredths) };
+    });
+    this.set({});
+    return json(this.caps.find((cap) => cap.provider === provider));
   }
 
   /** The worker or another page changed something about the tools. An entry that is wanted waits, unless `entries` says more. */

@@ -1,4 +1,4 @@
-import { credits } from "../../../web/src/protocol/index.ts";
+import { money } from "../../../web/src/protocol/credits.ts";
 import type { Marked, ScreenMap, Thing, UiControl } from "../../../web/src/protocol/splicey.ts";
 import type { Names } from "./names.ts";
 
@@ -55,7 +55,7 @@ export class Screen {
     return `[${name}] ${[
       `${one.is}${known && known !== name ? ` of ${known}` : ""}`, one.label && `“${this.names.short(one.label)}”`, one.state,
       one.time && span(one.time), one.assetId && `picture ${this.names.of(one.assetId)}`,
-      one.press && `press: ${one.press}`, one.centicredits !== undefined && `costs ${credits(one.centicredits)}`, one.takes && `takes ${one.takes}`, one.isFinal && "only the director presses this",
+      one.press && `press: ${one.press}`, one.centicredits !== undefined && `costs ${money(one.unit ?? "credits", one.centicredits)}`, one.takes && `takes ${one.takes}`, one.isFinal && "only the director presses this",
       one.box.map(Math.round).join(","),
     ].filter(Boolean).join(" · ")}`;
   }

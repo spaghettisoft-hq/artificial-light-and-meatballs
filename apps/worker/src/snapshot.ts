@@ -5,6 +5,7 @@ import { kitOf } from "../../web/src/kit/kit-of.ts";
 import { type DataOf, type Entity, type EntityOf, type Kind, parseEntities, syncResponse } from "../../web/src/protocol/index.ts";
 import type { Http } from "./http.ts";
 import { JobError } from "./job.ts";
+import { heldTo } from "./providers/local.ts";
 
 /** A project and the shared library as they were at one moment, notes and old jobs too. */
 export class Snapshot {
@@ -128,8 +129,8 @@ export function filesIn(section: Section): string[] {
   return section.background && !section.background.startsWith("#") ? [section.background] : [];
 }
 
-/** What the file says about itself. For a render that isn't the whole story. */
-export const isShareable = (data: DataOf<"asset">): boolean => data.rights !== "blocked" && !data.silentOnly;
+/** What the file says about itself. For a render that isn't the whole story. One of the `private` workspace is only for a job that stays here. */
+export const isShareable = (data: DataOf<"asset">): boolean => data.rights !== "blocked" && !data.silentOnly && (data.workspace !== "private" || heldTo() !== undefined);
 const belongs = (one: Entity, projectId: string): boolean => one.projectId === null ? one.kind !== "project" || one.id === projectId : one.projectId === projectId;
 const byOrder = (a: { id: string; data: { order: string } }, b: { id: string; data: { order: string } }): number =>
   a.data.order < b.data.order ? -1 : a.data.order > b.data.order ? 1 : a.id < b.id ? -1 : 1;

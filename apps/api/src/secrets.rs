@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::access::ByHand;
 use crate::error::ApiError;
-use crate::{Shared, hold, small_file};
+use crate::{App, Shared, hold, small_file};
 
 /// Its name in the data folder.
 const FILE: &str = "secrets.json";
@@ -391,6 +391,11 @@ async fn apart<T: Send + 'static>(
     work: impl FnOnce(&Secrets) -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, ApiError> {
     Ok(hold::blocking(move || Ok(work(&secrets))).await??)
+}
+
+/// Whether there is a key in this slot.
+pub(crate) async fn is_connected(app: &App, slot: String) -> Result<bool, ApiError> {
+    apart(Arc::clone(&app.secrets), move |secrets| secrets.has(&slot)).await
 }
 
 /// `GET /api/secrets`

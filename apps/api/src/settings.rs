@@ -1,9 +1,12 @@
 //! What the director sets once for every film, and what the worker says about its models. Neither is an
 //! entity, because an older release can't read a new kind.
 
+use std::collections::BTreeSet;
+
 use alm_core::author::AuthorType;
 use alm_core::job::JobType;
-use alm_core::settings::{Settings, WorkerStatus, choose};
+use alm_core::providers::{self, BillingKind};
+use alm_core::settings::{ProviderId, Settings, WorkerStatus, choose};
 use alm_core::{Author, Fields, Refusal};
 use alm_protocol::Studio;
 use axum::extract::State;
@@ -12,10 +15,11 @@ use axum::{Extension, Json};
 use serde_json::Value;
 use sqlx::SqliteConnection;
 use sqlx::types::Json as Jsonb;
+use uuid::Uuid;
 
-use crate::Shared;
 use crate::error::{ApiError, Body};
 use crate::store::Write;
+use crate::{App, Shared, metered, policy, secrets};
 
 /// Where a job keeps the settings it started with.
 const SETTINGS: &str = "settings";
@@ -46,6 +50,7 @@ pub(crate) async fn change(
         let why = "Only the director changes the settings.";
         return Err(Refusal::new("owner_decides", why).into());
     }
+    check_connected(&app, &new).await?;
     // There is one writer at a time, so two devices never lose each other's choice.
     let mut write = Write::begin(&app).await?;
     let mut row = Row::load(&mut write.tx).await?;
@@ -57,6 +62,37 @@ pub(crate) async fn change(
         app.settings_changed.send_replace(());
     }
     Ok(Json(row.studio()))
+}
+
+/// Whether everybody new in here can be asked from now on. Whoever costs money with every use needs an API key and a
+/// monthly cap first. One that lost either stays chosen, and then every call is refused before it goes out.
+///
+/// The keychain may ask the director to unlock it, so this is done before anybody else has to wait for the database.
+async fn check_connected(app: &App, new: &Fields) -> Result<(), ApiError> {
+    let mut db = app.db.reader.acquire().await?;
+    let chosen = Row::load(&mut db).await?.chosen;
+    let before = Settings::read(&chosen);
+    let after = Settings::read(&Value::Object(choose(&chosen, new.clone())?));
+    // Each part by itself. One that wrote before it lost its cap doesn't become the editor without one.
+    let writers = after.writers.iter();
+    let writers = writers.filter(|one| !before.writers.contains(one));
+    let editor = Some(&after.editor).filter(|one| **one != before.editor);
+    let added: BTreeSet<&str> = writers.chain(editor).map(ProviderId::id).collect();
+    let added = added.into_iter().filter_map(providers::by_id);
+    for provider in added.filter(|one| one.billing.kind == BillingKind::Metered) {
+        let label = &provider.label;
+        if let Some(slot) = provider.auth.slot.clone()
+            && !secrets::is_connected(app, slot).await?
+        {
+            let why = format!("{label} needs an API key before it can write.");
+            return Err(Refusal::new("needs_key", why).into());
+        }
+        if !metered::has_cap(&mut db, provider).await? {
+            let why = format!("{label} needs a monthly cap before it can write.");
+            return Err(Refusal::new("needs_cap", why).into());
+        }
+    }
+    Ok(())
 }
 
 /// `PUT /api/worker/status`
@@ -136,11 +172,32 @@ impl Row {
     }
 }
 
+/// The input of a job that may not leave this machine, with whoever does the work for it here. A job that follows the
+/// settings says that itself, and goes by what it began with. For any other it is the director's choice of today.
+pub(crate) async fn kept_here(
+    db: &mut SqliteConnection,
+    r#type: JobType,
+    input: &Fields,
+) -> Result<Fields, ApiError> {
+    let mut input = input.clone();
+    if FOLLOW.contains(&r#type) {
+        return Ok(input);
+    }
+    input.remove(SETTINGS);
+    let settings = Settings::read(&Row::load(db).await?.chosen);
+    if let Some(here) = settings.only_local() {
+        input.insert(SETTINGS.to_owned(), here.for_job()?);
+    }
+    Ok(input)
+}
+
 /// Writes today's settings into a new job that has none. It may bring some along only from another
-/// job of its run, so a running film goes on as it began and nobody makes any up.
+/// job of its run, so a running film goes on as it began and nobody makes any up. For a `private` film they name only
+/// the models on this machine, if the director chose any.
 pub(crate) async fn keep(
     db: &mut SqliteConnection,
     r#type: JobType,
+    project: Option<Uuid>,
     input: &mut Fields,
 ) -> Result<(), ApiError> {
     let follows = FOLLOW.contains(&r#type);
@@ -148,7 +205,12 @@ pub(crate) async fn keep(
         if !follows {
             return Ok(());
         }
-        let settings = Settings::read(&Row::load(db).await?.chosen);
+        let mut settings = Settings::read(&Row::load(db).await?.chosen);
+        if policy::is_private(db, project).await?
+            && let Some(here) = settings.only_local()
+        {
+            settings = here;
+        }
         input.insert(SETTINGS.to_owned(), settings.for_job()?);
         return Ok(());
     };

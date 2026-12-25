@@ -42,6 +42,7 @@ pub(super) async fn list_projects(desk: &Desk<'_>, _: Nothing) -> Result<String,
         let item = Item::try_from(alm_protocol::Entity::from(row))?;
         if let Data::Project(project) = &item.data
             && !project.archived
+            && !desk.stays_here(item.id).await?
         {
             let about = about(project)?;
             text.line(format_args!(
@@ -361,6 +362,9 @@ pub(super) async fn find(desk: &Desk<'_>, args: Find) -> Result<String, ApiError
     let found = search::find(pool, &args.query, args.project_id).await?;
     let mut text = String::new();
     for result in found {
+        if desk.stays_here(result.id).await? {
+            continue;
+        }
         text.add(format_args!(
             "{} {}: {}",
             result.kind,

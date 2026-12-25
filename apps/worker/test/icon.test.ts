@@ -219,7 +219,7 @@ describe("the job", async () => {
     const jobId = asked ?? (await ask(brandId, url));
     const signal = new AbortController().signal;
     const ctx: JobContext = {
-      http, library, files, speaker: {} as Speaker, listener: {} as JobContext["listener"], stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(join(folder, "sections")), signal, projectId: null, jobId, lease: "", folder: await mkdtemp(join(folder, "job-")), providers: new Map(), confirmedProviders: new Set(), drawUntil: 80,
+      http, library, files, speaker: {} as Speaker, listener: {} as JobContext["listener"], stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(join(folder, "sections")), signal, projectId: null, jobId, attempt: 1, lease: "", folder: await mkdtemp(join(folder, "job-")), providers: new Map(), confirmedProviders: new Set(), drawUntil: 80,
       writes: new Writes(library, jobId, { signal }), confirm: async () => undefined, progress: () => undefined, handOver: () => undefined,
     };
     return (await iconJob(fake).run(ctx, { brandId, url })) as { assetId: string };

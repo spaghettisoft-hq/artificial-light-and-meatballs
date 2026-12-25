@@ -11,6 +11,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use serde_json::json;
 use sqlx::types::Json as Jsonb;
 use sqlx::{FromRow, SqliteConnection};
 use time::OffsetDateTime;
@@ -20,7 +21,7 @@ use uuid::Uuid;
 use crate::access::ByHand;
 use crate::db::{At, Id};
 use crate::error::{ApiError, Body};
-use crate::{App, Shared, jobs, splicey};
+use crate::{App, Shared, jobs, policy, splicey};
 
 /// How long the page has to take it, and then to do it.
 const TO_TAKE: Duration = Duration::from_secs(8);
@@ -215,6 +216,19 @@ pub(crate) async fn answer(
 ) -> Result<StatusCode, ApiError> {
     check_size(&request.answer)?;
     let mut db = app.db.begin().await?;
+    let mut answer = request.answer;
+    if let Some(map) = answer.get("map") {
+        match policy::check_screen(&mut db, map).await {
+            Ok(()) => {}
+            // It was done, and Splicey hears that. He doesn't get to see where it led.
+            Err(ApiError::Refused(refusal)) => {
+                answer.retain(|field, _| field == "isDone");
+                let says = format!("{} So you can't see that page.", refusal.message);
+                answer.insert("says".to_owned(), json!(says));
+            }
+            Err(error) => return Err(error),
+        }
+    }
     let now = app.clock.now();
     let answered = sqlx::query(
         "update asks set answer = $3, words = $4, answered_at = coalesce(answered_at, $5)
@@ -223,7 +237,7 @@ pub(crate) async fn answer(
     )
     .bind(Id(id))
     .bind(request.page)
-    .bind(Jsonb(request.answer))
+    .bind(Jsonb(answer))
     .bind(request.words)
     .bind(At(now))
     .bind(At(now - TO_ANSWER))

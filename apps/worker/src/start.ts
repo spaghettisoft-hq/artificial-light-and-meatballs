@@ -12,7 +12,8 @@ import type { JobType } from "./job.ts";
 import { jobs } from "./jobs/index.ts";
 import { Library } from "./library.ts";
 import { capLog, detail, log } from "./log.ts";
-import { connect, type Providers } from "./providers/index.ts";
+import { connect, type Providers, signIns } from "./providers/index.ts";
+import { meterAt, useMeter } from "./providers/meter.ts";
 import { Runner } from "./runner.ts";
 import { sessionIn } from "./session.ts";
 import { reportStandings } from "./standing-report.ts";
@@ -25,6 +26,7 @@ export type Worker = { stop: () => Promise<void> };
 /** Once `told` aborts it takes no job, also when that happens before it is up. Whoever started it still has to stop it. */
 export async function startWorker(config: Config, types: readonly JobType[] = jobs, providers: Providers = connect(config), told?: AbortSignal): Promise<Worker> {
   const http = new Http(sessionIn(config.sessionFile), config.name);
+  const uncounted = useMeter(meterAt(http));
   const downloads = new FileCache(join(config.workDir, "downloads"));
   const sections = new FileCache(join(config.workDir, "sections"));
   const speaker = new Speaker();
@@ -49,6 +51,7 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
       await runner.stop();
       clearInterval(trimming);
       await Promise.all([speaker.close(), listener.close(), stacks.closeAll(), splicey.close()]);
+      uncounted();
     },
   };
 }
@@ -74,7 +77,7 @@ export async function main(providers?: Providers, told?: AbortSignal): Promise<v
   let installing: Promise<void> | undefined;
   if (!signal.aborted) {
     const http = new Http(sessionIn(config.sessionFile), config.name);
-    reportStandings({ http, workDir: config.workDir, drawUntil: config.drawUntil, signal });
+    reportStandings({ http, workDir: config.workDir, drawUntil: config.drawUntil, signal, signIns: signIns(config) });
     installing = installWanted({ http, signal });
     await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   }

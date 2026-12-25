@@ -6,7 +6,8 @@ import { isGoing, workOf } from "../crew/jobs";
 import { carry } from "../media";
 import { landings, listening } from "../memo";
 import { Booking } from "../production/booking";
-import { credits } from "../protocol/credits";
+import { money } from "../protocol/credits";
+import { unitOf } from "../protocol/providers";
 import type { Ask, AskAnswer, AskEvent } from "../protocol/splicey";
 import { commandsNow, isKeyboardHeld, runCommand } from "../shell/commands";
 import { go, here } from "../shell/router";
@@ -17,6 +18,7 @@ import { controlsNow } from "./controls";
 import { tryLook } from "./map";
 import type { Seen } from "./map/look";
 import { type Known, mayPress } from "./price";
+import { isPrivateHere, STAYS } from "./private";
 
 /** What the director said that an ask is about, and what he knew by then. */
 export type Told = { words: string; known: Known };
@@ -84,7 +86,7 @@ export class Hands {
     });
     this.host.did(jobId, this.made);
     const news = this.store.notice?.id !== notice ? this.store.notice?.text : undefined;
-    const map = ask.do === "price" || ask.do === "snapshot" ? undefined : tryLook(this.store)?.map;
+    const map = ask.do === "price" || ask.do === "snapshot" || isPrivateHere(this.store) ? undefined : tryLook(this.store)?.map;
     await this.tell(id, { ...answer, says: news ? `${answer.says} ALM says: ${news}` : answer.says, ...(map && { map }) }, told.words);
   }
 
@@ -100,6 +102,8 @@ export class Hands {
   }
 
   private async act(ask: Ask, told: Told): Promise<AskAnswer> {
+    // He may lead the director away from there.
+    if (ask.do !== "goTo" && isPrivateHere(this.store)) return no(STAYS);
     if (ask.do === "price") return this.price(ask.shotIds);
     // A film is on for other people, and nothing of the director's work may show there.
     if (isKeyboardHeld()) return no("The director is showing something to other people right now, so nothing on the page is touched.");
@@ -128,7 +132,7 @@ export class Hands {
     return this.follow(() => executeUiAction({ ref, action, ...(value !== undefined && { args: [value] }) }, words));
   }
 
-  private async press({ name, centicredits, text, pictures = [] }: Extract<Ask, { do: "press" }>, { words, known }: Told): Promise<AskAnswer> {
+  private async press({ name, centicredits, unit, text, pictures = [] }: Extract<Ask, { do: "press" }>, { words, known }: Told): Promise<AskAnswer> {
     const find = () => tryLook(this.store)?.seen.get(name);
     const there = find();
     if (!there) return no(`There is no “${name}” on the screen now. Here is what there is.`);
@@ -146,15 +150,18 @@ export class Hands {
     const { thing } = seen;
     const target = seen.press ?? seen.element;
     const isCommand = thing.is === "command";
+    const isTheirs = thing.isFinal === true || seen.element?.closest("[data-final]") != null;
+    // A field or a place for pictures is changed without a press.
+    if (isTheirs && (text !== undefined || pictures.length > 0)) return no(`Only the director can do this: ${thing.press ?? thing.label ?? name}.`);
     if (text !== undefined) return this.write(seen, text);
     if (pictures.length > 0) return this.drop(seen, pictures);
     if (!thing.press || (!isCommand && !target)) return no(`“${thing.label ?? name}” can’t be pressed now${thing.state ? `. It is ${thing.state}` : ""}.`);
-    const verdict = mayPress(thing, spends(seen), centicredits, known);
+    const verdict = mayPress({ ...thing, isFinal: isTheirs }, spends(seen), centicredits === undefined ? undefined : { centicredits, unit }, known);
     if (!verdict.isFine) {
       const { isFine: _, ...answer } = verdict;
       return { isDone: false, ...answer };
     }
-    await this.run(() => pressAs({ limit: verdict.limit, words }, () => (isCommand ? runCommand(commandOf(seen)) : target?.click())));
+    await this.run(() => pressAs({ limit: verdict.limit, words, unit: verdict.unit }, () => (isCommand ? runCommand(commandOf(seen)) : target?.click())));
     return { isDone: true, says: `Pressed “${thing.label ?? name}”.` };
   }
 
@@ -273,6 +280,7 @@ export class Hands {
     if (!/^\/(?![/\\])/.test(page)) return no("That is no page of ALM. A page is a path such as /projects.");
     if (page === location.pathname + location.search) return { isDone: true, says: "The director is there already." };
     await this.run(() => go(page, { isHere: true }));
+    if (isPrivateHere(this.store)) return { isDone: true, says: STAYS };
     return { isDone: true, says: "There now. This is what is on the screen." };
   }
 
@@ -283,8 +291,9 @@ export class Hands {
     // Not the one the page has, where the director may be choosing.
     const found = await Promise.race([new Booking(this.store, first.projectId).askPrice(shotIds), wait(PRICE_MS).then(() => ({ why: "The Mac that asks for prices isn’t answering. It may be asleep." }))]);
     if ("why" in found) return no(found.why);
-    const { total } = found.price;
-    return { isDone: true, says: `${shots.length === 1 ? "That shot" : `These ${shots.length} shots`} would cost ${credits(total)}. Nothing is bought.`, centicredits: total };
+    const { total, provider } = found.price;
+    const unit = unitOf(provider);
+    return { isDone: true, says: `${shots.length === 1 ? "That shot" : `These ${shots.length} shots`} would cost ${money(unit, total)}. Nothing is bought.`, centicredits: total, ...(unit === "usd" && { unit }) };
   }
 
   private async again({ characterId, change = "", pictures = [] }: Extract<Ask, { do: "again" }>): Promise<AskAnswer> {

@@ -2,6 +2,7 @@ import {
   changeResponse, type Entity, type EntityOf, history, type HistoryEntry, type Kind, type Op, parseEntities, type PatchOf, syncResponse,
 } from "../../web/src/protocol/index.ts";
 import type { Hold, Http } from "./http.ts";
+import { heldTo } from "./providers/local.ts";
 
 /** A change that can be sent: what to patch, and the version the decision was made on. */
 export function patchOf<K extends Kind>(entity: EntityOf<K>, patch: PatchOf<K>): Op {
@@ -51,9 +52,14 @@ export class Library {
     return found as EntityOf<K>;
   }
 
-  /** Everything a film of this project can use, the studio's shared things too. */
+  /**
+   * Everything a film of this project can use, the studio's shared things too. A film of the `private` workspace is empty
+   * for a job that may ask somebody outside, such as one about a kit or a person that looks through the films they are in.
+   */
   async project(projectId: string, signal?: AbortSignal): Promise<Entity[]> {
     await this.refreshAll([null, projectId], signal);
+    const film = this.entities.get(projectId);
+    if (film?.kind === "project" && film.data.workspace === "private" && !heldTo()) return this.studio(signal);
     return [...this.entities.values()].filter((one) => !one.deleted && (one.projectId === null || one.projectId === projectId));
   }
 

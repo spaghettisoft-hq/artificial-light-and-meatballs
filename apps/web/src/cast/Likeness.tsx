@@ -35,6 +35,7 @@ export function Likeness({ character: { id, data } }: { character: EntityOf<"cha
           id: each,
           label: LIKENESS[each].label,
           checked: each === data.likeness,
+          isTheirs: `Says about ${data.name || "this person"}: ${LIKENESS[each].label}`,
           onSelect: () => set(each),
         }))}
       />

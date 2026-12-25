@@ -13,6 +13,7 @@ use alm_protocol::{
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use sqlx::SqliteConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::access::ByHand;
@@ -73,8 +74,9 @@ pub(crate) async fn set_cap(
 
 /// `POST /api/providers/{provider}/metered/reserve`
 ///
-/// A 200 is the only permission to call the provider, once. Asking again with the same id, because the answer got
-/// lost, sets nothing more aside, and is a new look at the cap.
+/// A 200 is the only permission to call the provider, once. When the same try of the job asks again with the same id,
+/// because the answer got lost, that sets nothing more aside, and is a new look at the cap. Another try never gets a
+/// yes: the one before may have sent it, so from then on the call is unclear.
 pub(crate) async fn reserve(
     State(app): Shared,
     Extension(author): Extension<Author>,
@@ -85,14 +87,23 @@ pub(crate) async fn reserve(
     let provider = metered::provider(&id)?;
     let ReserveRequest {
         charge_id,
+        attempt,
         estimate_hundredths,
     } = request;
+    metered::check_attempt(attempt)?;
     let mut tx = app.db.begin().await?;
     recovery::check_thawed(&mut tx).await?;
-    if let Some((charge, month)) = load(&mut tx, charge_id).await? {
-        charge
-            .check_again(&provider.id, estimate_hundredths)
-            .map_err(as_answer)?;
+    if let Some((mut charge, month)) = load(&mut tx, charge_id).await? {
+        let before = charge.state;
+        let answered = charge.ask_again(provider, attempt, estimate_hundredths);
+        if charge.state != before {
+            // The no is kept, so it is written down before anybody hears it.
+            end(&mut tx, charge_id, &charge, app.clock.now()).await?;
+            tx.commit().await?;
+            app.metered_changed.send_replace(());
+            return Err(answered.map_or_else(as_answer, |()| odd("a yes to a call that is over")));
+        }
+        answered.map_err(as_answer)?;
         // The director may have taken the cap back since the first answer. The call stays set aside, because
         // nobody here knows that it never went out. Its worker does, and settles it as `notSent`.
         let meter = add_up(&mut tx, provider, month).await?;
@@ -107,13 +118,14 @@ pub(crate) async fn reserve(
         .map_err(as_answer)?;
     let charge = Charge {
         provider: provider.id.clone(),
+        attempt,
         estimate: estimate_hundredths,
         state: ChargeState::Reserved,
         charged: None,
     };
     sqlx::query(
-        "insert into metered_charges (id, provider, month, estimate, state, reserved_at)
-         values ($1, $2, $3, $4, $5, $6)",
+        "insert into metered_charges (id, provider, month, estimate, state, reserved_at, attempt)
+         values ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(Id(charge_id))
     .bind(&charge.provider)
@@ -121,6 +133,7 @@ pub(crate) async fn reserve(
     .bind(stored(charge.estimate)?)
     .bind(charge.state.name())
     .bind(At(now))
+    .bind(charge.attempt)
     .execute(&mut *tx)
     .await?;
     advance(&mut tx).await?;
@@ -135,27 +148,23 @@ pub(crate) async fn settle(
     State(app): Shared,
     Extension(author): Extension<Author>,
     Path(id): Path<String>,
-    Body(MeteredSettle { charge_id, outcome }): Body<MeteredSettle>,
+    Body(request): Body<MeteredSettle>,
 ) -> Result<Json<MeteredCharge>, ApiError> {
     only_worker(&author)?;
     let provider = metered::provider(&id)?;
+    let MeteredSettle {
+        charge_id,
+        attempt,
+        outcome,
+    } = request;
     let mut tx = app.db.begin().await?;
     let found = load(&mut tx, charge_id).await?;
     let (mut charge, month) = found
         .filter(|(charge, _)| charge.provider == provider.id)
         .ok_or(ApiError::NotFound)?;
-    let is_new = charge.settle(outcome).map_err(as_answer)?;
+    let is_new = charge.settle(attempt, outcome).map_err(as_answer)?;
     if is_new {
-        sqlx::query(
-            "update metered_charges set state = $2, charged = $3, settled_at = $4 where id = $1",
-        )
-        .bind(Id(charge_id))
-        .bind(charge.state.name())
-        .bind(charge.charged.map(stored).transpose()?)
-        .bind(At(app.clock.now()))
-        .execute(&mut *tx)
-        .await?;
-        advance(&mut tx).await?;
+        end(&mut tx, charge_id, &charge, app.clock.now()).await?;
     }
     let done = answer(&mut tx, provider, month, (charge_id, &charge)).await?;
     tx.commit().await?;
@@ -173,6 +182,26 @@ pub(crate) async fn settle(
     Ok(done)
 }
 
+/// Writes down how a call ended.
+async fn end(
+    db: &mut SqliteConnection,
+    id: Uuid,
+    charge: &Charge,
+    now: OffsetDateTime,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "update metered_charges set state = $2, charged = $3, settled_at = $4 where id = $1",
+    )
+    .bind(Id(id))
+    .bind(charge.state.name())
+    .bind(charge.charged.map(stored).transpose()?)
+    .bind(At(now))
+    .execute(&mut *db)
+    .await?;
+    advance(db).await?;
+    Ok(())
+}
+
 /// The director sets a cap, and only the worker spends under it. He never says what a call cost.
 fn only_worker(author: &Author) -> Result<(), ApiError> {
     if author.r#type == AuthorType::Agent {
@@ -187,7 +216,7 @@ fn only_worker(author: &Author) -> Result<(), ApiError> {
 fn as_answer(refusal: Refusal) -> ApiError {
     if matches!(
         refusal.code,
-        "needs_approval" | "cap_reached" | "already_settled"
+        "needs_approval" | "cap_reached" | "already_sent" | "already_settled" | "other_attempt"
     ) {
         ApiError::NotNow(refusal)
     } else {
@@ -202,6 +231,19 @@ async fn advance(db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         .execute(db)
         .await?;
     Ok(())
+}
+
+/// Whether the director allowed anything at all.
+pub(crate) async fn has_cap(
+    db: &mut SqliteConnection,
+    provider: &Provider,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists (select 1 from provider_caps where provider = $1 and cap > 0)",
+    )
+    .bind(&provider.id)
+    .fetch_one(db)
+    .await
 }
 
 /// How many changes to caps and calls there were.
@@ -268,11 +310,11 @@ async fn add_up(
     })
 }
 
-type Row = (String, String, i64, String, Option<i64>);
+type Row = (String, String, u32, i64, String, Option<i64>);
 
 async fn load(db: &mut SqliteConnection, id: Uuid) -> Result<Option<(Charge, Month)>, ApiError> {
     let row: Option<Row> = sqlx::query_as(
-        "select provider, month, estimate, state, charged from metered_charges where id = $1",
+        "select provider, month, attempt, estimate, state, charged from metered_charges where id = $1",
     )
     .bind(Id(id))
     .fetch_optional(db)
@@ -282,10 +324,11 @@ async fn load(db: &mut SqliteConnection, id: Uuid) -> Result<Option<(Charge, Mon
     Ok(Some(read))
 }
 
-fn read_row((provider, month, estimate, state, charged): Row) -> Option<(Charge, Month)> {
+fn read_row((provider, month, attempt, estimate, state, charged): Row) -> Option<(Charge, Month)> {
     let state = ChargeState::read(&state)?;
     let charge = Charge {
         provider,
+        attempt,
         estimate: u64::try_from(estimate).ok()?,
         state,
         charged: charged.map(u64::try_from).transpose().ok()?,
@@ -315,22 +358,39 @@ pub(crate) async fn salvage(
     from: &mut SqliteConnection,
     into: &mut SqliteConnection,
 ) -> Result<(), sqlx::Error> {
-    type Whole = (Id, String, String, i64, String, Option<i64>, At, Option<At>);
-    let calls: Vec<Whole> = sqlx::query_as(
-        "select id, provider, month, estimate, state, charged, reserved_at, settled_at
-         from metered_charges",
-    )
-    .fetch_all(from)
-    .await
-    .unwrap_or_default();
-    for (id, provider, month, estimate, state, charged, reserved_at, settled_at) in calls {
-        let Some((charge, month)) = read_row((provider, month, estimate, state, charged)) else {
+    type Whole = (
+        Id,
+        String,
+        String,
+        u32,
+        i64,
+        String,
+        Option<i64>,
+        At,
+        Option<At>,
+    );
+    const CALLS: &str =
+        "select id, provider, month, attempt, estimate, state, charged, reserved_at, settled_at
+         from metered_charges";
+    // In a file from before tries were counted, each call was made by a first one.
+    const OLDER_CALLS: &str =
+        "select id, provider, month, 1, estimate, state, charged, reserved_at, settled_at
+         from metered_charges";
+    let mut calls: Result<Vec<Whole>, _> = sqlx::query_as(CALLS).fetch_all(&mut *from).await;
+    if calls.is_err() {
+        calls = sqlx::query_as(OLDER_CALLS).fetch_all(from).await;
+    }
+    for (id, provider, month, attempt, estimate, state, charged, reserved_at, settled_at) in
+        calls.unwrap_or_default()
+    {
+        let row = (provider, month, attempt, estimate, state, charged);
+        let Some((charge, month)) = read_row(row) else {
             continue;
         };
         sqlx::query(
             "insert into metered_charges
-                 (id, provider, month, estimate, state, charged, reserved_at, settled_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8)
+                 (id, provider, month, estimate, state, charged, reserved_at, settled_at, attempt)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              on conflict (id) do update set
                  state = excluded.state, charged = excluded.charged, settled_at = excluded.settled_at
              where state = 'reserved'",
@@ -343,6 +403,7 @@ pub(crate) async fn salvage(
         .bind(charged)
         .bind(reserved_at)
         .bind(settled_at)
+        .bind(charge.attempt)
         .execute(&mut *into)
         .await?;
     }

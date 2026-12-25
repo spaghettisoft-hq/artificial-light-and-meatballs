@@ -1,7 +1,9 @@
 import * as z from "zod/mini";
-import { adapterFor, toolName } from "../providers/registry.ts";
+import { adapterFor, providersByCategory, toolName } from "../providers/registry.ts";
+import type { Adapter } from "../providers/types.ts";
 import { detail, log } from "../log.ts";
-import { HOUSE } from "./models.ts";
+import { HOUSE, writerAt } from "./models.ts";
+import { asAgentError } from "./trouble.ts";
 import type { AgentError } from "./types.ts";
 
 /** How a provider's model did when it was last used or looked at. `says` is a plain sentence, never what the tool printed. */
@@ -42,9 +44,56 @@ export function noteLeft(said: unknown): void {
   tell();
 }
 
-/** Asks each tool whether somebody is signed in. None of these uses any of a subscription. */
-export async function lookAtAll(folder: string, signal: AbortSignal): Promise<void> {
-  await Promise.all(HOUSE.map(({ provider }) => look(provider, folder, signal)));
+/**
+ * Asks each tool whether somebody is signed in, and each program on this machine whether it runs. None of it costs
+ * anything. Whoever has an API key is heard of only when they are used, because looking at one would ask the director to
+ * unlock their keychain for nothing.
+ */
+export async function lookAtAll(folder: string, signal: AbortSignal, signIns: ReadonlyMap<string, Adapter["probe"]> = new Map()): Promise<void> {
+  await Promise.all([
+    ...HOUSE.map(({ provider }) => look(provider, folder, signal)),
+    ...[...signIns].map(([id, probe]) => lookAtSignIn(id, probe, signal)),
+    lookAtLocal(signal),
+  ]);
+}
+
+/** Only the programs on this machine, which come and go while the director sets them up. */
+export async function lookAtLocal(signal: AbortSignal): Promise<void> {
+  await Promise.all(providersByCategory("llm").flatMap(({ id, locality }) => (locality === "loopback" ? [lookHere(id, signal)] : [])));
+}
+
+async function lookAtSignIn(provider: string, probe: Adapter["probe"], stopped: AbortSignal): Promise<void> {
+  const signal = AbortSignal.any([stopped, AbortSignal.timeout(LOOK_MS)]);
+  try {
+    const { checkedAt: _, ...found } = await probe(signal);
+    set(provider, found);
+  } catch (error) {
+    if (!signal.aborted) log("could not look at a sign-in", { provider, error: detail(error) });
+  }
+}
+
+/** The model that a program on this machine would write with, while it runs. */
+const running = new Map<string, string>();
+export const modelHere = (provider: string): string | undefined => running.get(provider);
+
+/** One that was never seen isn't news. One that was there and is gone is. */
+async function lookHere(provider: string, stopped: AbortSignal): Promise<void> {
+  const signal = AbortSignal.any([stopped, AbortSignal.timeout(LOOK_MS)]);
+  try {
+    const writer = await writerAt(provider, signal);
+    if (!writer) return;
+    // It was there with the same model a moment ago, so there is nothing to tell.
+    if (running.get(provider) === writer.model && standings.get(provider)?.state === "ready") return;
+    running.set(provider, writer.model);
+    set(provider, { state: "ready", says: `${toolName(provider)} works.`, until: null });
+  } catch (error) {
+    if (stopped.aborted) return;
+    const failure = asAgentError(error, provider);
+    if (failure.trouble !== "signIn" && !running.has(provider)) return;
+    running.delete(provider);
+    if (standings.get(provider)?.says === failure.message) return;
+    set(provider, { state: failure.trouble === "signIn" ? "signIn" : "broken", says: failure.message, until: null });
+  }
 }
 
 const LOOK_MS = 60_000;

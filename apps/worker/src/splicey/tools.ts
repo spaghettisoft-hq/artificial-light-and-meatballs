@@ -48,7 +48,7 @@ export const TOOLS = [
   {
     name: "press",
     description: "Presses something on the director's screen as if they did it themselves, by its name in the list of their screen. That is how they approve, spend and decide, so press such a button only when their own words now were a clear yes to it. What costs needs its price in `price`, and is refused when they haven't been told that price before. `text` is typed into a field. `pictures` are dropped on a thing that takes them.",
-    inputSchema: shape({ name: words("Its name in square brackets."), price: { type: "number", description: "In credits, for a button that costs." }, text: words("Words to type there."), pictures: list("Names of pictures to drop there.") }, ["name"]),
+    inputSchema: shape({ name: words("Its name in square brackets."), price: { type: "number", description: "For a button that costs: the number in its price, in credits or in dollars as the screen has it." }, text: words("Words to type there."), pictures: list("Names of pictures to drop there.") }, ["name"]),
   },
   {
     name: "snapshot",

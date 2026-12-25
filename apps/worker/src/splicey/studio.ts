@@ -21,6 +21,8 @@ export class Studio {
   /** The newest version of each thing that he has seen. A change he makes is made on that one. */
   private readonly seen = new Map<string, number>();
   private entities: readonly Entity[] = [];
+  /** The films and the kits of the `private` workspace. He is a model outside, so for him there are none. */
+  private hidden: ReadonlySet<string> = new Set();
 
   constructor(http: Http) {
     this.library = new Library(http, true);
@@ -30,7 +32,7 @@ export class Studio {
   /** Everything as it is now. `projectId` is a film to know from here on. */
   async refresh(signal: AbortSignal, projectId?: string): Promise<void> {
     const isNew = projectId !== undefined && !this.films.has(projectId);
-    this.entities = await this.library.everything(projectId ? new Set([...this.films, projectId]) : this.films, signal);
+    this.take(await this.library.everything(projectId ? new Set([...this.films, projectId]) : this.films, signal));
     // A name that means no film ends up here too. It is known only once it was read, or nothing could be read after it.
     if (projectId) this.films.add(projectId);
     if (isNew) this.number(projectId);
@@ -40,7 +42,7 @@ export class Studio {
   async refreshAll(signal: AbortSignal): Promise<void> {
     const films = this.entities.flatMap((one) => (one.kind === "project" && !one.data.archived && !this.films.has(one.id) ? [one.id] : []));
     if (films.length === 0) return;
-    this.entities = await this.library.everything(new Set([...this.films, ...films]), signal);
+    this.take(await this.library.everything(new Set([...this.films, ...films]), signal));
     for (const id of films) this.films.add(id);
     for (const id of films) this.number(id);
   }
@@ -56,7 +58,21 @@ export class Studio {
   }
 
   get(id: string): Entity | undefined {
-    return this.library.known(id);
+    const one = this.library.known(id);
+    return one && !this.isHidden(one) ? one : undefined;
+  }
+
+  private take(all: readonly Entity[]): void {
+    const kits = new Set(all.flatMap((one) => (one.kind === "brand" && one.data.workspace === "private" ? [one.id] : [])));
+    for (const one of all) if (one.kind === "brand" && kits.has(one.data.productId ?? "")) kits.add(one.id);
+    for (const one of all) if (one.kind === "campaign" && kits.has(one.data.productId)) kits.add(one.id);
+    const films = all.flatMap((one) => (one.kind === "project" && (one.data.workspace === "private" || [one.data.brandId, one.data.productId, one.data.campaignId].some((id) => id !== undefined && kits.has(id))) ? [one.id] : []));
+    this.hidden = new Set([...kits, ...films]);
+    this.entities = all.filter((one) => !this.isHidden(one));
+  }
+
+  private isHidden(one: Entity): boolean {
+    return this.hidden.has(one.id) || this.hidden.has(one.projectId ?? "") || (one.kind === "asset" && one.data.workspace === "private");
   }
 
   /** This job was begun before, and nobody heard how it ended. */

@@ -109,6 +109,7 @@
   }
 
   .credit-standing::before {
+    flex: none;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -196,6 +197,59 @@
     letter-spacing: -0.02em;
   }
 
+  .providers .credit > ul {
+    min-width: 0;
+  }
+
+  .tool.provider {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  }
+
+  .provider-now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .provider-now .credit-standing {
+    margin-top: 0;
+    line-height: 1.5;
+  }
+
+  /* What is typed takes the room that the buttons leave. */
+  .provider-form {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+    width: 100%;
+  }
+
+  .provider-form label {
+    display: flex;
+    flex: 1;
+    gap: var(--alm-space-2);
+    align-items: center;
+    justify-content: end;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .provider-form input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    height: var(--alm-control);
+    padding-inline: var(--alm-space-3);
+    border: 1px solid var(--alm-border-strong);
+    border-radius: var(--alm-radius-xs);
+    background: none;
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-small);
+  }
+
+  .provider-form label input {
+    flex: 0 1 84px;
+    width: 84px;
+  }
+
   .tools > h3 {
     margin-top: var(--alm-space-8);
     font: 600 var(--alm-text-lead) / 1.3 var(--alm-font-display);
@@ -233,7 +287,7 @@
     flex-wrap: nowrap;
   }
 
-  .tools input {
+  .tools input:is([type="radio"], [type="checkbox"]) {
     flex: none;
     width: 16px;
     height: 16px;
@@ -330,13 +384,18 @@
 
   @media (max-width: 700px) {
     .tools-quick,
-    .tool {
+    .tool,
+    .tool.provider {
       grid-template-columns: minmax(0, 1fr);
     }
 
     .tool-now {
       justify-items: start;
       text-align: left;
+    }
+
+    .provider-form label {
+      justify-content: start;
     }
 
     .credits {

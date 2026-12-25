@@ -1,4 +1,4 @@
-// The four providers that are switched on, behind their adapters. Fakes play every tool, so nothing here costs anything.
+// The providers behind their adapters. Fakes play every tool, so nothing here costs anything.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -89,7 +89,10 @@ describe("the names the API uses", () => {
       note("anthropic", new AgentError("broken", "The API stopped."));
       reportStandings({ http: new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "worker"), workDir: folder, drawUntil: 80, signal: stop.signal, togetherMs: 10 });
       const [first] = await until(() => heard.length > 0 && heard, "the report");
-      assert.deepEqual(first?.models.map(({ vendor, state }) => [vendor, state]), [["anthropic", "ready"], ["openai", "ready"], ["google", "ready"], ["anthropic-api", "broken"], ["xai", "ready"]]);
+      assert(first);
+      // Whoever runs these tests may have a model of their own on this machine.
+      const outside = first.models.filter(({ vendor }) => !["ollama", "lmstudio"].includes(vendor));
+      assert.deepEqual(outside.map(({ vendor, state }) => [vendor, state]), [["anthropic", "ready"], ["openai", "ready"], ["google", "ready"], ["anthropic-api", "broken"], ["xai", "ready"]]);
       assert(first.chatgpt);
       assert.deepEqual(first.allowances, { codex: first.chatgpt });
     } finally {
@@ -126,12 +129,13 @@ describe("who plays which part", () => {
     assert.deepEqual(names(withStandIns(MODELS.critic, "images")), ["claude", "codex"]);
   });
 
-  it("follows what the API asks for by its own names", () => {
-    const asked = writersFor(1, [{ vendor: "openai", model: "" }, { vendor: "google", model: "other" }, { vendor: "codex", model: "m" }], []);
+  it("follows what the API asks for by its own names", async () => {
+    const asked = await writersFor(1, [{ vendor: "openai", model: "" }, { vendor: "google", model: "other" }, { vendor: "codex", model: "m" }], [], never);
     assert.deepEqual(asked.map(({ model }) => signed(model)), [{ vendor: "openai", model: MODELS.writerCodex.model }, { vendor: "google", model: "other" }, { vendor: "openai", model: "m" }]);
-    // Nobody who isn't one of the house's own writers gets a part, whatever is asked for.
-    assert.deepEqual(writersFor(1, [{ vendor: "openai-api", model: "" }, { vendor: "xai", model: "" }, { vendor: "nobody", model: "" }], []), []);
-    assert.deepEqual(writersFor(1, [], ["google", "anthropic"]).map(({ model }) => providerIn(model)), ["claude", "google"]);
+    // Everybody in the registry who writes can have a part. Whoever doesn't, or isn't in it, gets none.
+    const others = await writersFor(1, [{ vendor: "openai-api", model: "" }, { vendor: "xai", model: "" }, { vendor: "nobody", model: "" }, { vendor: "fal", model: "" }], [], never);
+    assert.deepEqual(others.map(({ model }) => `${providerIn(model)}/${model.model}`), ["openai/gpt-6.2-astra", "xai/grok-4.7"]);
+    assert.deepEqual((await writersFor(1, [], ["xai", "google", "anthropic"], never)).map(({ model }) => providerIn(model)), ["claude", "google", "xai"]);
     assert.deepEqual(HOUSE.map((one) => signed(one).vendor), ["anthropic", "openai", "google"]);
   });
 });
@@ -414,7 +418,8 @@ describe("the adapter of higgsfield", { skip: notOnWindows }, () => {
 
   it("is the only one who can be paid, and runs the program from the settings", async () => {
     const at = (program: string) => connect(readConfig({ ALM_HIGGSFIELD: program }));
-    assert.deepEqual([...at(command).keys()], ["higgsfield"]);
+    // The other two work with a key, and connecting asks for none.
+    assert.deepEqual([...at(command).keys()], ["higgsfield", "fal", "elevenlabs"]);
     assert.equal(await at(command).get("higgsfield")?.submit(order("good")), "00000000-0000-4000-8000-00000000000a");
     assert(await failure(at(join(folder, "missing")).get("higgsfield")!.submit(order("good"))) instanceof NotSent);
   });
@@ -428,11 +433,15 @@ it("can be bundled, with every adapter in it", async () => {
   const { metafile, warnings } = await build({ entryPoints, bundle: true, platform: "node", format: "esm", outdir: out, outExtension: { ".js": ".mjs" }, metafile: true, logLevel: "silent" });
   assert.deepEqual(warnings, []);
   for (const { inputs } of Object.values(metafile.outputs)) {
-    for (const name of ["codex-cli", "claude-cli", "agy-cli", "higgsfield"]) assert(Object.keys(inputs).some((path) => path.endsWith(`providers/adapters/${name}.ts`)), name);
+    assert.equal(registry.adapters.length, 9);
+    for (const name of registry.adapters) assert(Object.keys(inputs).some((path) => path.endsWith(`providers/adapters/${name}.ts`)), name);
   }
   // Read from the bundle alone, away from the source.
   const bundled = (await import(pathToFileURL(join(out, "registry.mjs")).href)) as { adapterFor: typeof adapterFor };
-  for (const id of ["codex", "claude", "google", "higgsfield"]) assert.equal((await bundled.adapterFor(id)).id, id);
-  const sellers = (await import(pathToFileURL(join(out, "index.mjs")).href)) as { connect: typeof connect };
-  assert.deepEqual([...sellers.connect(readConfig({})).keys()], ["higgsfield"]);
+  const used = new Set<string>();
+  for (const { id, adapter } of registry.providers) {
+    assert.equal((await bundled.adapterFor(id)).id, id);
+    used.add(adapter);
+  }
+  assert.deepEqual([...used].sort(), registry.adapters.toSorted(), "each of them was loaded");
 });

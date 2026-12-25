@@ -27,6 +27,7 @@ mod memos;
 mod metered;
 mod newer;
 mod policy;
+mod private;
 mod products;
 mod provider;
 mod recovery;

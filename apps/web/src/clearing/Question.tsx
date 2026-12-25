@@ -7,6 +7,7 @@ import { same, useSelect, useStore } from "../store";
 import { Button } from "../ui";
 import { BareButton } from "../ui/Button";
 import { FileText, Music } from "../ui/icons";
+import { does } from "../ui/is";
 import { sayYes } from "./answer";
 import { isOnTheShelf, sortOpen, type Source } from "./sort";
 
@@ -29,6 +30,9 @@ type QuestionProps = {
 };
 
 const MOST_SHOWN = 14;
+
+/** Nobody else can say who agreed or what is ours, so only the director's own finger does. */
+const only = (what: string) => does(what, { isFinal: true });
 
 /** Everything that waits for his word, as one question. What is ours takes one press, and each source from outside one more. */
 export function Question({ problems, title, music, workspace, onCleared, waysOut, isCalm = false }: QuestionProps) {
@@ -83,6 +87,7 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
           {ownFiles.length + ownPeople.length > 0 && (
             <Button
               {...(!isCalm && { look: "primary" })}
+              {...only("Says that these files are ours, and that these people agreed")}
               onClick={() => {
                 setAnswered(true);
                 say("Say what is ours", { files: ownFiles, friends: ownPeople, words: "this is ours." });
@@ -100,7 +105,7 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
             <li key={source.id}>
               <Outside source={source} />
               <div>
-                <Button onClick={() => say(`Say yes to ${source.title.toLowerCase()}`, { files: source.files, words: "we may use it." })}>{source.files.length === 1 ? "We may use it" : "We may use them"}</Button>
+                <Button {...only("Says that we may use this in a film for everyone")} onClick={() => say(`Say yes to ${source.title.toLowerCase()}`, { files: source.files, words: "we may use it." })}>{source.files.length === 1 ? "We may use it" : "We may use them"}</Button>
                 {waysOutOf(source)}
               </div>
             </li>
@@ -111,9 +116,9 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
                 <Face person={person} /> <b>{person.data.name}</b> is somebody real. In a film for everyone, that is a parody you sign off.
               </p>
               <div>
-                <Button onClick={() => say(`Sign off ${person.data.name}`, { parodies: [person], words: "" })}>Sign off {person.data.name}</Button>
+                <Button {...only(`Signs off that this parody of ${person.data.name} may be shown`)} onClick={() => say(`Sign off ${person.data.name}`, { parodies: [person], words: "" })}>Sign off {person.data.name}</Button>
                 {workspace && canJoin(person) && (
-                  <BareButton type="button" onClick={() => say(`Put ${person.data.name} in ${workspace.data.name}’s cast`, { friends: [person], joining: workspace, words: "" })}>
+                  <BareButton type="button" {...only(`Says that ${person.data.name} agreed to be shown`)} onClick={() => say(`Put ${person.data.name} in ${workspace.data.name}’s cast`, { friends: [person], joining: workspace, words: "" })}>
                     They said yes, and they’re in {workspace.data.name}’s cast
                   </BareButton>
                 )}
@@ -133,10 +138,10 @@ export function Question({ problems, title, music, workspace, onCleared, waysOut
   );
 }
 
-/** One thing of his. A press takes it out of the answer, and another puts it back. */
+/** One thing of his. A press takes it out of the answer, and another puts it back. What the answer is about is the director's to say, too. */
 function Thing({ name, isOn, onFlip, children }: { name: string; isOn: boolean; onFlip: () => void; children: ReactNode }) {
   return (
-    <BareButton type="button" className="clearing-thing" role="checkbox" aria-checked={isOn} aria-label={name} data-tip={isOn ? `${name}. Press to leave it out` : `${name} is left out`} onClick={onFlip}>
+    <BareButton type="button" className="clearing-thing" {...only(isOn ? `Leaves ${name} out of what is ours or agreed` : `Puts ${name} back into what is ours or agreed`)} role="checkbox" aria-checked={isOn} aria-label={name} data-tip={isOn ? `${name}. Press to leave it out` : `${name} is left out`} onClick={onFlip}>
       {children}
     </BareButton>
   );

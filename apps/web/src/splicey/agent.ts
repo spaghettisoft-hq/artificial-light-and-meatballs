@@ -121,7 +121,7 @@ const onlyDirector = (what: string): string => `Only the director can do this: $
 /** What costs or can't be undone, also where the page forgot to say so to the SDK. */
 function whyOnlyDirector(element: Element): string | undefined {
   const marked = element.closest("[data-agent-confirm], [data-cost], [data-final]");
-  return marked ? onlyDirector(marked.getAttribute("data-agent-confirm") || marked.getAttribute("data-press") || "It costs credits or can’t be undone.") : undefined;
+  return marked ? onlyDirector(marked.getAttribute("data-agent-confirm") || marked.getAttribute("data-press") || "It costs money or can’t be undone.") : undefined;
 }
 
 /** Splicey is no part of the page they look at. */

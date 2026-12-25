@@ -4,7 +4,8 @@
 //! for each month instead, and it holds until they change it. Three promises hold, whatever crashes:
 //!
 //! 1. Without a cap nothing is called. Before a call its most is set aside, and never past the cap.
-//! 2. Each call has an id of its own, and counts once however often it is reported.
+//! 2. Each call has an id of its own, and counts once however often it is reported. The id stays the same when its
+//!    job runs again, and only the try that got the yes may hear it a second time. So nobody pays for it twice.
 //! 3. When nobody can say whether a call was charged, what was set aside for it stays so for that month. No
 //!    worker can take that back.
 //!
@@ -152,6 +153,8 @@ impl Meter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Charge {
     pub provider: String,
+    /// Which try of its job asked first, counted from 1. Only that one may send it.
+    pub attempt: u32,
     /// The most it was said to cost. This much is set aside.
     pub estimate: u64,
     pub state: ChargeState,
@@ -210,9 +213,24 @@ pub enum Outcome {
     Unknown,
 }
 
+/// Tries are counted from 1.
+pub fn check_attempt(attempt: u32) -> Result<(), Refusal> {
+    if attempt > 0 {
+        return Ok(());
+    }
+    Err(Refusal::invalid("`attempt` counts from 1."))
+}
+
 impl Charge {
-    /// Ends the call once. Hearing the same again changes nothing, and says so.
-    pub fn settle(&mut self, outcome: Outcome) -> Result<bool, Refusal> {
+    /// Ends the call once. Hearing the same again changes nothing, and says so. Only the try that was allowed to send
+    /// it knows how it ended.
+    pub fn settle(&mut self, attempt: u32, outcome: Outcome) -> Result<bool, Refusal> {
+        if attempt != self.attempt {
+            return Err(Refusal::new(
+                "other_attempt",
+                "Another try of that job made this call, so only that one can say how it ended.",
+            ));
+        }
         let (state, charged) = match outcome {
             Outcome::Charged { actual_hundredths } => {
                 check_amount(actual_hundredths)?;
@@ -231,26 +249,53 @@ impl Charge {
         Ok(true)
     }
 
-    /// The same call asked about again, because the first answer got lost. One that is over is never made twice.
-    /// Whether it may go out is for [`Meter::check_held`] to say.
-    pub fn check_again(&self, provider: &str, estimate: u64) -> Result<(), Refusal> {
-        if self.provider != provider || self.estimate != estimate {
-            return Err(Refusal::new(
+    /// The same call asked about again. The try that got the yes may have lost the answer, and whether the call may
+    /// still go out is then for [`Meter::check_held`] to say. Any other try hears a no: the first one may have sent it
+    /// before it went away. From then on nobody knows how that ended, so this can change the state.
+    pub fn ask_again(
+        &mut self,
+        provider: &Provider,
+        attempt: u32,
+        estimate: u64,
+    ) -> Result<(), Refusal> {
+        let reused = || {
+            Refusal::new(
                 "id_reused",
                 "That id already belongs to another call, so nothing was set aside.",
-            ));
+            )
+        };
+        if self.provider != provider.id {
+            return Err(reused());
         }
-        if self.state == ChargeState::Reserved {
-            return Ok(());
+        match self.state {
+            ChargeState::Charged | ChargeState::Unknown => Err(already_sent(provider)),
+            ChargeState::Released => Err(already_settled()),
+            // Its question may be another one by now, because the film went on.
+            ChargeState::Reserved if self.attempt != attempt => {
+                self.state = ChargeState::Unknown;
+                Err(already_sent(provider))
+            }
+            ChargeState::Reserved if self.estimate != estimate => Err(reused()),
+            ChargeState::Reserved => Ok(()),
         }
-        Err(already_settled())
     }
+}
+
+fn already_sent(provider: &Provider) -> Refusal {
+    let who = &provider.label;
+    Refusal::new(
+        "already_sent",
+        format!(
+            "{who} may already have been paid for this, so ALM won't send it again by itself. Start it again if you \
+             still want it."
+        ),
+    )
 }
 
 fn already_settled() -> Refusal {
     Refusal::new(
         "already_settled",
-        "That call is over. A new one needs an id of its own.",
+        "That call is over, so it isn't made again. Start it again if you still want it.",
     )
 }
 
@@ -264,6 +309,7 @@ mod tests {
     fn charge(estimate: u64) -> Charge {
         Charge {
             provider: "openai".to_owned(),
+            attempt: 1,
             estimate,
             state: ChargeState::Reserved,
             charged: None,
@@ -337,26 +383,66 @@ mod tests {
             Outcome::NotSent,
             Outcome::Unknown,
         ];
+        let openai = provider("openai").unwrap();
         for first in ends {
             for next in ends {
                 let mut one = charge(10);
-                assert_eq!(one.settle(first), Ok(true));
+                assert_eq!(one.settle(1, first), Ok(true));
                 let after = one.clone();
-                let again = one.settle(next);
+                let again = one.settle(1, next);
                 assert_eq!(again.is_ok(), first == next, "{first:?} and then {next:?}");
                 assert_eq!(one, after, "the first word stays");
-                assert_eq!(
-                    one.check_again("openai", 10).unwrap_err().code,
-                    "already_settled"
-                );
             }
         }
-        let one = charge(10);
-        assert!(one.check_again("openai", 10).is_ok());
-        for (provider, estimate) in [("openai", 11), ("xai", 10)] {
-            let other = one.check_again(provider, estimate).unwrap_err();
-            assert_eq!(other.code, "id_reused");
+        let [charged, never, unclear] = ends;
+        for (end, attempt, code) in [
+            (charged, 1, "already_sent"),
+            (charged, 2, "already_sent"),
+            (unclear, 1, "already_sent"),
+            (unclear, 2, "already_sent"),
+            (never, 1, "already_settled"),
+            (never, 2, "already_settled"),
+        ] {
+            let mut one = charge(10);
+            one.settle(1, end).unwrap();
+            let after = one.clone();
+            let refused = one.ask_again(openai, attempt, 10).unwrap_err();
+            assert_eq!(refused.code, code, "{end:?}, try {attempt}");
+            assert_eq!(one, after);
         }
+        let mut one = charge(10);
+        assert!(one.ask_again(openai, 1, 10).is_ok());
+        for (id, estimate) in [("openai", 11), ("xai", 10)] {
+            let other = one.ask_again(provider(id).unwrap(), 1, estimate);
+            assert_eq!(other.unwrap_err().code, "id_reused");
+        }
+        assert_eq!(one, charge(10));
+    }
+
+    #[test]
+    fn only_the_try_that_got_the_yes_may_send_it() {
+        let openai = provider("openai").unwrap();
+        // The film went on meanwhile, so the same question may be a longer one.
+        for (attempt, estimate) in [(2, 10), (2, 25), (3, 10)] {
+            let mut one = charge(10);
+            let refused = one.settle(attempt, Outcome::NotSent).unwrap_err();
+            assert_eq!(refused.code, "other_attempt");
+            assert_eq!(
+                one,
+                charge(10),
+                "nobody gives back what another try may use"
+            );
+            let refused = one.ask_again(openai, attempt, estimate).unwrap_err();
+            assert_eq!(refused.code, "already_sent");
+            assert!(refused.message.starts_with("OpenAI API may"), "{refused}");
+            assert_eq!((one.state, one.estimate), (ChargeState::Unknown, 10));
+            assert_eq!(
+                one.ask_again(openai, 1, 10).unwrap_err().code,
+                "already_sent",
+                "also for the first one, from then on"
+            );
+        }
+        assert!(check_attempt(0).is_err() && check_attempt(1).is_ok());
     }
 
     proptest! {
@@ -385,7 +471,7 @@ mod tests {
                         1 => Outcome::NotSent,
                         _ => Outcome::Charged { actual_hundredths: actual },
                     };
-                    drop(call.settle(outcome));
+                    drop(call.settle(1, outcome));
                 }
                 let over: u64 = calls
                     .iter()

@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use alm_core::data::library::{Character, Origin, Rights};
 use alm_core::data::{Beat, Data, Kind};
 use alm_core::job::{JobType, SpliceyInput};
-use alm_core::policy::{self, Destination, Parcel, Said};
+use alm_core::policy::{self, Destination, Parcel, Private, Said};
 use alm_core::speaker::Name;
 use alm_core::{Fields, Refusal};
-use alm_protocol::{Entity, ExportCheck, ExportProblem, ExportProblems};
+use alm_protocol::{Entity, ExportCheck, ExportProblem, ExportProblems, Local};
 use axum::Json;
 use axum::extract::State;
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::db::{Id, uuids};
 use crate::error::{ApiError, Body};
-use crate::{Shared, drawing, jobs, making, store};
+use crate::{Shared, drawing, jobs, making, settings, store};
 
 /// `POST /api/exports/check`
 pub(crate) async fn check_export(
@@ -87,31 +87,17 @@ async fn pack(
     // Everything somebody uses, as opposed to what is only behind it.
     let mut used = ids;
     let found = named_by(db, project, r#type, &used, prompt_in(input)).await?;
-    let mut has_cut = false;
-    let is_paid = matches!(r#type, JobType::Quote | JobType::Draw | JobType::Generate);
-    let is_needed = |kind| matches!(kind, Kind::Shot | Kind::Cut) || kind == Kind::Beat && is_paid;
-    for entity in found.values() {
-        // A project is its own home.
-        let own = (entity.kind == Kind::Project).then_some(entity.id);
-        let home = entity.project_id.or(own);
-        // Splicey belongs to no film, and the director may show him a picture from any.
-        let refused = if home.is_some() && home != project && !is_splicey {
-            format!("That {} belongs to another project.", entity.kind)
-        } else if entity.deleted && is_needed(entity.kind) {
-            format!("That {} isn't in ALM any more.", entity.kind)
-        } else {
-            has_cut |= entity.kind == Kind::Cut;
-            continue;
-        };
-        return Err(Refusal::new("bad_reference", refused).into());
-    }
+    check_belongs(&found, project, r#type, is_splicey)?;
     if let Some(project) = project {
         jobs::live_project(db, project).await?;
     }
     let to = policy::destination(r#type, input);
+    let has_cut = found.values().any(|entity| entity.kind == Kind::Cut);
     if to == Destination::Public && !has_cut {
         return Err(Refusal::new("bad_reference", "That cut isn't in ALM.").into());
     }
+    let named = found.keys().copied().collect();
+    let (to, private) = keep_here(db, project, (r#type, input), named, to).await?;
     if to == Destination::Inside {
         return Ok((to, Parcel::default()));
     }
@@ -137,8 +123,151 @@ async fn pack(
     people.extend(parcel.named.keys());
     people.retain(|id| !seen.contains_key(id));
     parcel.characters = characters(db, people).await?;
+    // What it names may be free to go, and still be made from something that isn't.
+    parcel.private = private.or_else(|| seen.iter().find_map(|(id, data)| Private::of(*id, data)));
     fill(&mut parcel, seen, &used);
     Ok((to, parcel))
+}
+
+/// The first of these things that belongs to a `private` workspace: a film or anything in one, a file, a kit, or a
+/// film that is made with such a kit. The film of the job comes before what the job names.
+pub(crate) async fn private_among(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    ids: BTreeSet<Uuid>,
+) -> Result<Option<Private>, ApiError> {
+    let film = first_private(db, BTreeSet::from_iter(project)).await?;
+    if film.is_some() {
+        return Ok(film);
+    }
+    first_private(db, ids).await
+}
+
+async fn first_private(
+    db: &mut SqliteConnection,
+    mut next: BTreeSet<Uuid>,
+) -> Result<Option<Private>, ApiError> {
+    let mut seen = BTreeSet::new();
+    while !next.is_empty() {
+        seen.extend(&next);
+        let mut homes = BTreeSet::new();
+        for (id, entity) in store::load(db, &Vec::from_iter(next)).await? {
+            homes.extend(entity.project_id);
+            let data = Data::parse(entity.kind, entity.data)?;
+            if let Some(private) = Private::of(id, &data) {
+                return Ok(Some(private));
+            }
+            homes.extend(made_with(&data));
+        }
+        next = &homes - &seen;
+    }
+    Ok(None)
+}
+
+/// The kit and the campaign that say how something looks and sounds. Their words are in every prompt for it.
+fn made_with(data: &Data) -> Vec<Uuid> {
+    if let Data::Project(film) = data {
+        let kits = [film.brand_id, film.product_id, film.campaign_id];
+        return kits.into_iter().flatten().collect();
+    }
+    if let Data::Campaign(campaign) = data {
+        return vec![campaign.product_id];
+    }
+    if let Data::Brand(kit) = data {
+        return kit.product_id.into_iter().collect();
+    }
+    Vec::new()
+}
+
+/// Whether nothing of this film may leave this machine.
+pub(crate) async fn is_private(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+) -> Result<bool, ApiError> {
+    let private = private_among(db, project, BTreeSet::new()).await?;
+    Ok(private.is_some())
+}
+
+/// What the worker is held to in this job. Nothing when it may ask whoever the studio usually asks.
+pub(crate) async fn local(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    r#type: JobType,
+    input: &Fields,
+) -> Result<Option<Local>, ApiError> {
+    let (ids, people) = ids_in(r#type, input);
+    let is_private = private_among(db, project, &ids | &people).await?.is_some();
+    let provider = if is_private {
+        let input = settings::kept_here(db, r#type, input).await?;
+        policy::local_model(r#type, &input)
+    } else {
+        policy::local_model(r#type, input)
+    };
+    Ok((is_private || provider.is_some()).then_some(Local { provider }))
+}
+
+/// Refuses a screen that shows something of a `private` workspace. Splicey is an outside model, and gets to read it.
+pub(crate) async fn check_screen(db: &mut SqliteConnection, map: &Value) -> Result<(), ApiError> {
+    let mut ids = BTreeSet::new();
+    find_ids(map, &mut ids);
+    // The address of a page has the film in it.
+    let page = map.get("page").and_then(Value::as_str).unwrap_or_default();
+    let parts = page.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '-');
+    ids.extend(parts.filter_map(|part| part.parse::<Uuid>().ok()));
+    let parcel = Parcel {
+        private: private_among(db, None, ids).await?,
+        ..Parcel::default()
+    };
+    Ok(policy::allow(
+        &Destination::Outside("Splicey".to_owned()),
+        &parcel,
+    )?)
+}
+
+/// Refuses what is of another project, and what a paid job is about and isn't there any more.
+fn check_belongs(
+    found: &BTreeMap<Uuid, Entity>,
+    project: Option<Uuid>,
+    r#type: JobType,
+    is_splicey: bool,
+) -> Result<(), Refusal> {
+    let is_paid = matches!(r#type, JobType::Quote | JobType::Draw | JobType::Generate);
+    let is_needed = |kind| matches!(kind, Kind::Shot | Kind::Cut) || kind == Kind::Beat && is_paid;
+    for entity in found.values() {
+        // A project is its own home.
+        let own = (entity.kind == Kind::Project).then_some(entity.id);
+        let home = entity.project_id.or(own);
+        // Splicey belongs to no film, and the director may show him a picture from any.
+        let refused = if home.is_some() && home != project && !is_splicey {
+            format!("That {} belongs to another project.", entity.kind)
+        } else if entity.deleted && is_needed(entity.kind) {
+            format!("That {} isn't in ALM any more.", entity.kind)
+        } else {
+            continue;
+        };
+        return Err(Refusal::new("bad_reference", refused));
+    }
+    Ok(())
+}
+
+/// Where a job goes when something private is in it: to the model on this machine that the director chose for that, or
+/// else still outside, and then the private thing says why it may not.
+async fn keep_here(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    (r#type, input): (JobType, &Fields),
+    named: BTreeSet<Uuid>,
+    to: Destination,
+) -> Result<(Destination, Option<Private>), ApiError> {
+    if to == Destination::Inside {
+        return Ok((to, None));
+    }
+    let private = private_among(db, project, named).await?;
+    if private.is_none() {
+        return Ok((to, None));
+    }
+    let input = settings::kept_here(db, r#type, input).await?;
+    Ok((policy::destination(r#type, &input), private))
 }
 
 type Followed = (Parcel, BTreeMap<Uuid, Data>, BTreeSet<Uuid>);
@@ -380,9 +509,10 @@ pub(crate) async fn people_in(
     Ok(people)
 }
 
-/// Refuses when one of these people may not go to an outside provider. `then` were there before.
+/// Refuses when this film or one of these people may not go to this provider. `then` were there before.
 pub(crate) async fn check_people(
     db: &mut SqliteConnection,
+    project: Option<Uuid>,
     now: People,
     then: BTreeSet<Uuid>,
     provider: &str,
@@ -391,10 +521,8 @@ pub(crate) async fn check_people(
     let people = now.by_subject.into_values().flatten().chain(then);
     parcel.characters = characters(db, people.collect()).await?;
     parcel.named = now.named;
-    Ok(policy::allow(
-        &Destination::Outside(provider.to_owned()),
-        &parcel,
-    )?)
+    parcel.private = private_among(db, project, BTreeSet::new()).await?;
+    Ok(policy::allow(&Destination::of(provider), &parcel)?)
 }
 
 async fn characters(

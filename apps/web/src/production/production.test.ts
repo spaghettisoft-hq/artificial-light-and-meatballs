@@ -471,7 +471,7 @@ describe("paying", () => {
       const { store } = film;
       await add("approval", "standing", approval({ standing: true, capCenticredits: 100_000 }), null);
       vi.spyOn(store.api, "quote").mockImplementation(async ({ id, items }) => {
-        await add("job", id, { type: "quote", input: {}, status: "succeeded", attempt: 1, result: { centicredits: items.map(() => 1875) } });
+        await add("job", id, { type: "quote", input: { items }, status: "succeeded", attempt: 1, result: { centicredits: items.map(() => 1875) } });
         return [];
       });
       const spends = { add: vi.spyOn(store.api, "addToApproval").mockResolvedValue([]), decide: vi.spyOn(store.api, "decideApproval").mockResolvedValue([]) };
@@ -513,7 +513,7 @@ describe("paying", () => {
     it("asks what shots cost without touching what the director chose", async () => {
       const { store, booking, now, add: spend } = await covered();
       booking.choose([now().id]);
-      expect(await new Booking(store, PROJECT).askPrice([now().id])).toEqual({ price: { total: 1875, left: undefined } });
+      expect(await new Booking(store, PROJECT).askPrice([now().id])).toEqual({ price: { provider: "higgsfield", total: 1875, left: undefined } });
       expect([...booking.get().chosen]).toEqual([now().id]);
       expect(spend).not.toHaveBeenCalled();
     });

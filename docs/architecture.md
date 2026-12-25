@@ -34,6 +34,7 @@ flowchart LR
 - **One film.** `apps/web/src/film` turns a project into a timeline. The player and the render worker run the same code, so what plays is what gets rendered.
 - **Jobs are leased.** A worker that dies loses its lease, and the job runs again. Paid jobs are the exception: when nobody knows whether one went through, it stays `unknown` until the director decides.
 - **Money has one door.** Only the API records an approval or a monthly cap, and no agent can make one. It goes by its own copy of `providers/registry.json` for who costs money and who is outside.
+- **What is private stays.** `crates/core/src/policy.rs` decides whether a job leaves this machine, by who would do the work, and refuses it for anything in the `private` workspace. The worker checks again at the one place where a question goes out.
 - **Keys have one way in and none out.** `apps/api/src/secrets.rs` keeps API keys in the system's keychain or a private file, never in both, and refuses when it can't get at the one that has them. The worker gets one only from the app that started it, over a pipe.
 - **It stays on this machine.** The API binds to loopback or a Unix socket, and answers only when `Host` names this machine.
 - **It knows who asks.** Each start makes one secret for the director and one for agents, and an agent's never counts as the director's. `apps/api/src/session.rs` has both.

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::events::Events;
 use crate::harness::{Alm, ok, refusal};
+use crate::jobs::{expire, wait_for};
 
 const RESERVE: &str = "/api/providers/openai/metered/reserve";
 const SETTLE: &str = "/api/providers/openai/metered/settle";
@@ -25,14 +26,40 @@ async fn by_worker(alm: &Alm, path: &str, body: &Value) -> Response {
 }
 
 async fn reserve(alm: &Alm, id: Uuid, estimate: u64) -> Response {
-    let body = json!({ "chargeId": id, "estimateHundredths": estimate });
+    reserve_as(alm, (id, 1), estimate).await
+}
+
+/// By this try of its job.
+async fn reserve_as(alm: &Alm, (id, attempt): (Uuid, u64), estimate: u64) -> Response {
+    let body = json!({ "chargeId": id, "attempt": attempt, "estimateHundredths": estimate });
     by_worker(alm, RESERVE, &body).await
 }
 
 async fn settle(alm: &Alm, id: Uuid, how: Value) -> Response {
+    settle_as(alm, (id, 1), how).await
+}
+
+async fn settle_as(alm: &Alm, (id, attempt): (Uuid, u64), how: Value) -> Response {
     let mut body = how;
     body["chargeId"] = json!(id);
+    body["attempt"] = json!(attempt);
     by_worker(alm, SETTLE, &body).await
+}
+
+/// How far the metered changes are, which is how a backup knows that it is behind.
+async fn progress(alm: &Alm) -> i64 {
+    sqlx::query_scalar("select seq from metered_progress")
+        .fetch_one(&alm.db.reader)
+        .await
+        .unwrap()
+}
+
+async fn stored(alm: &Alm, id: Uuid) -> (String, i64) {
+    sqlx::query_as("select state, attempt from metered_charges where id = $1")
+        .bind(id.to_string())
+        .fetch_one(&alm.db.reader)
+        .await
+        .unwrap()
 }
 
 fn charged(hundredths: u64) -> Value {
@@ -118,8 +145,8 @@ async fn only_the_director_sets_a_cap_and_only_the_worker_spends_under_it() {
     let raise = json!({ "capHundredths": 9999 });
     let his = |path: &str| alm.request(Method::POST, path);
     let id = Uuid::now_v7();
-    let one = json!({ "chargeId": id, "estimateHundredths": 1 });
-    let end = json!({ "chargeId": id, "outcome": "notSent" });
+    let one = json!({ "chargeId": id, "attempt": 1, "estimateHundredths": 1 });
+    let end = json!({ "chargeId": id, "attempt": 1, "outcome": "notSent" });
     let refused: [RequestBuilder; 4] = [
         alm.as_agent(Method::PUT, CAP).json(&raise),
         alm.request(Method::PUT, CAP)
@@ -132,6 +159,18 @@ async fn only_the_director_sets_a_cap_and_only_the_worker_spends_under_it() {
         let status = request.send().await.unwrap().status();
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
+    // Whoever doesn't say which try it is could be any, so nothing is set aside.
+    for bad in [
+        json!({ "chargeId": id, "estimateHundredths": 1 }),
+        json!({ "chargeId": id, "attempt": 0, "estimateHundredths": 1 }),
+        json!({ "chargeId": id, "attempt": -1, "estimateHundredths": 1 }),
+    ] {
+        let refused = by_worker(&alm, RESERVE, &bad).await;
+        assert_eq!(refusal(refused).await.0, "invalid_data", "{bad}");
+    }
+    let bad = json!({ "chargeId": id, "outcome": "notSent" });
+    let refused = by_worker(&alm, SETTLE, &bad).await;
+    assert_eq!(refusal(refused).await.0, "invalid_data");
     assert_eq!(openai(&alm).await, (0, 0, 1234));
     let agents = alm.as_agent(Method::GET, "/api/providers/caps");
     assert_eq!(agents.send().await.unwrap().status(), StatusCode::OK);
@@ -217,8 +256,15 @@ async fn a_call_counts_once_and_an_unclear_one_until_the_month_is_over() {
         let again: Value = ok(settle(&alm, *id, how.clone()).await).await;
         assert_eq!(again, first);
         // None of them goes out again, and none becomes something else.
-        let refused = reserve(&alm, *id, 20).await;
-        assert_eq!(not_now(refused).await, "already_settled");
+        let code = if *id == never {
+            "already_settled"
+        } else {
+            "already_sent"
+        };
+        for attempt in [1, 2] {
+            let refused = reserve_as(&alm, (*id, attempt), 20).await;
+            assert_eq!(not_now(refused).await, code, "{how}, try {attempt}");
+        }
         for (_, other) in ends.iter().filter(|(other, _)| other != id) {
             let refused = settle(&alm, *id, other.clone()).await;
             assert_eq!(not_now(refused).await, "already_settled", "{how} {other}");
@@ -228,7 +274,8 @@ async fn a_call_counts_once_and_an_unclear_one_until_the_month_is_over() {
 
     let nobodys = settle(&alm, Uuid::now_v7(), charged(1)).await;
     assert_eq!(nobodys.status(), StatusCode::NOT_FOUND);
-    let body = json!({ "chargeId": sent, "outcome": "charged", "actualHundredths": 13 });
+    let body = json!({ "chargeId": sent, "attempt": 1, "outcome": "charged",
+        "actualHundredths": 13 });
     let elsewhere = by_worker(&alm, "/api/providers/xai/metered/settle", &body).await;
     assert_eq!(elsewhere.status(), StatusCode::NOT_FOUND);
     for bad in [
@@ -289,6 +336,59 @@ async fn asking_again_after_the_cap_was_taken_back_or_lowered_gets_a_no() {
     ok::<Value>(settle(&alm, first, never).await).await;
     ok::<Value>(reserve(&alm, second, 30).await).await;
     assert_eq!(openai(&alm).await, (0, 30, 0));
+}
+
+/// The worker sends a question, and dies before anybody hears how it went. Its job is handed out again, and the next
+/// one may not send it a second time.
+#[sqlx::test]
+async fn a_call_from_before_a_crash_is_never_sent_again() {
+    let alm = Alm::start().await;
+    let project = alm.project().await;
+    ok::<Value>(set_cap(&alm, json!(100)).await).await;
+    let id = Uuid::now_v7();
+    let job = json!({ "id": id, "type": "pitch", "projectId": project,
+        "input": { "round": 1, "writers": [] } });
+    ok::<Value>(alm.post("/api/jobs", &job).await).await;
+    let claim = async || {
+        let ask = json!({ "worker": "mini", "types": ["pitch"] });
+        let claimed: Value = ok(alm.post_as("mini", "/api/worker/claim", &ask).await).await;
+        assert_eq!(claimed["job"]["id"], json!(id));
+        claimed["job"]["data"]["attempt"].as_u64().unwrap()
+    };
+    let call = Uuid::now_v7();
+    let first = claim().await;
+    ok::<Value>(reserve_as(&alm, (call, first), 30).await).await;
+    let before = progress(&alm).await;
+
+    expire(&alm).await;
+    wait_for(&alm, id, "queued").await;
+    let second = claim().await;
+    assert_eq!((first, second), (1, 2));
+    // It can't give back what the first one may have used, not even by mistake.
+    let never = json!({ "outcome": "notSent" });
+    let refused = settle_as(&alm, (call, second), never.clone()).await;
+    assert_eq!(not_now(refused).await, "other_attempt");
+    assert_eq!(stored(&alm, call).await, ("reserved".to_owned(), 1));
+    assert_eq!(progress(&alm).await, before);
+
+    // The film went on meanwhile, so the question is a longer one now. It is the same call all the same.
+    let refused = reserve_as(&alm, (call, second), 45).await;
+    assert_eq!(not_now(refused).await, "already_sent");
+    assert_eq!(stored(&alm, call).await, ("unknown".to_owned(), 1));
+    assert_eq!(progress(&alm).await, before + 1, "a backup is due");
+    assert_eq!(openai(&alm).await, (0, 30, 70), "all of it stays set aside");
+
+    // Nobody gets a yes from here on, whoever asks and however large the cap is.
+    ok::<Value>(set_cap(&alm, json!(5000)).await).await;
+    for attempt in [first, second, 3] {
+        let refused = reserve_as(&alm, (call, attempt), 30).await;
+        assert_eq!(not_now(refused).await, "already_sent", "try {attempt}");
+    }
+    assert_eq!(
+        not_now(settle_as(&alm, (call, first), never).await).await,
+        "already_settled"
+    );
+    assert_eq!(openai(&alm).await, (0, 30, 4970));
 }
 
 #[sqlx::test]

@@ -200,7 +200,7 @@ Everything it takes to make somebody again. All of it is optional, and each is a
 - Changing a cut's `sections`, `mix`, `signs`, `captions` or `look` clears its `renderAssetId`, and so does undoing such a change. Attach a new render with the `rev` it was made from. If one of those changed since, it gets a 409 on that field.
 - Changing `sections` or `mix` also clears `soundCheck`, and one set on an older `rev` gets the same 409. The server lets the director approve a cut without a sound check. The room asks for it.
 - **The director's calls.** An agent can't approve or unlock a scene or a cut, set a cut's `soundCheck`, loosen a character's `likeness` or an asset's `rights`, delete one that isn't at its loosest, take photos away from a blocked or unsigned character, or create a `consented` or `parodySigned` character. In an approved scene it can't delete a shot, move one to another scene or change its `pickedTakeId`. It also can't add or move in a shot that has a `pickedTakeId`, or let one that has it cover more beats, because a picked take wins its lines. Once a shot there has a take with a file, it can't uncover its beats or change its `order` either. It can't delete such a take or change its `status`, or delete a file or an imported cut that the scene uses. It can't change the `sections`, `mix`, `signs`, `captions`, `look` or `format` of that cut, or the render of one with no sections. It makes a new version instead. In a project with an approved scene or cut, it can't change the `fps` or delete the project. Undoing counts too. It gets 422 `owner_decides`. It can only undo a change that an agent made, and gets `not_yours` for any other. Making any of it stricter is fine.
-- **`workspace: studio|private`** is on projects, kits and files. A new one has `studio`. No rule reads it yet.
+- **`workspace: studio|private`** is on projects, kits and files. A new one has `studio`. What is `private` never leaves this machine, see ["The private workspace"](#the-private-workspace). Only the director takes a project or a kit out of it again, and an agent gets 422 `owner_decides`.
 
 ## The live film
 
@@ -289,7 +289,7 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | `icon` | `{ brandId, url }`, with a whole `http` or `https` address. `projectId` is the kit's own, so null for one in the studio. | `{ assetId }`. Free. Only the director starts it, and an agent gets 422 `owner_decides`. The file gets the address as `sourceUrl`, the kit's `workspace` and `rights: "unknown"`. It becomes `iconAssetId`, unless the director asked for another address since or put a picture there themselves. A kit has the icon of the address they asked for last. |
 | `transcribe` | `{ memoId, from, to }`, a phrase of a memo in samples, up to a minute long and all of it here. `projectId` is null. | `{ text }`, empty when nobody spoke. Free, and made on the worker's own machine. The names of products, of the studio's cast, and Splicey, ALM and Higgsfield are spelled as they are in ALM. Only the director starts one, and an agent gets 422 `owner_decides`. |
 
-**Jobs keep the settings they started with.** A new `pitch`, `write`, `draw`, `mockup` or `develop` gets `input.settings` from ALM: `{ writers, editor, drawingsAtOnce, roughVoices, goAllTheWay }`, as they are at that moment. A step of a run hands them to the next one, so a running film goes on as it began. `settings` that no other of these in the same `run` has are refused, and so are any on a job of another type. A job that is sent again without them is still the same job.
+**Jobs keep the settings they started with.** A new `pitch`, `write`, `draw`, `mockup` or `develop` gets `input.settings` from ALM: `{ writers, editor, drawingsAtOnce, roughVoices, goAllTheWay }`, as they are at that moment. A step of a run hands them to the next one, so a running film goes on as it began. `settings` that no other of these in the same `run` has are refused, and so are any on a job of another type. A job that is sent again without them is still the same job. For a `private` film they name only the models on this machine that the director chose, if there are any.
 
 **A run** goes from an idea to a drawn storyboard by itself. Every job in it carries the same `run`, a UUID that the page makes. Without one, a job does its one step and stops.
 
@@ -327,7 +327,7 @@ Two more presets make slides from the live film, with one slide for each click, 
 
 An export takes those presets and five more. `captions` gives an SRT and a VTT. `stems` gives dialogue, effects and music as 24-bit FLAC, each as long as the film. They add up to the mix before its final limiter, all turned up or down by the same amount. `poster` is a JPEG of the first frame that isn't black, and `poster@480` is one of frame 480. `page` packs an approved cut into a ZIP: one web page that plays it, with its poster and captions. `page@480` picks the poster. The page loads nothing from anywhere else, it needs the audience `public`, and ALM never publishes it. `picture` is the first section of the cut as a PNG, once everything on it has come in. `picture-1080x1350` draws it at another size, and `-jpg` or `-pdf` at the end makes another kind of file. A PDF keeps letters as letters. When words on it can't be read where they lie, the file is made and `warnings` says so in a sentence, such as "picture: The headline can’t be read on what is behind it." Pass that on. An `export` may carry the cut's `rev`. Then it makes files of that version only, and fails if the cut has changed since. A client can also find the files again by it. Everything in one export shows the same version of the cut, and `assetIds` follow the order of `presets`. Captions are left out when nobody speaks.
 
-The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up to 25 seconds and returns `{ lease, job: Entity }` with a 60 second lease, or 204. `POST /api/worker/jobs/{id}` `{ lease, status, progress?, result?, error? }` renews (`running`), finishes (`succeeded`) or fails (`failed`) it, and returns the job. With `later`, an `until` and an `error` that says why, it goes back in line until then and keeps all its attempts. A lost lease gets 409, and the worker stops. Sending the last report again is harmless. The worker writes what a job makes through `/api/uploads` and `/api/changes`, then reports. An unpaid job whose lease runs out is queued again, three times at most.
+The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up to 25 seconds and returns `{ lease, job: Entity, local? }` with a 60 second lease, or 204. With `local: { provider? }` nothing in the job may leave this machine: the worker asks no model and no provider outside, and `provider`, an id in the registry, does everything that a model is needed for. Without a `provider` nobody may be asked. `POST /api/worker/jobs/{id}` `{ lease, status, progress?, result?, error? }` renews (`running`), finishes (`succeeded`) or fails (`failed`) it, and returns the job. With `later`, an `until` and an `error` that says why, it goes back in line until then and keeps all its attempts. A lost lease gets 409, and the worker stops. Sending the last report again is harmless. The worker writes what a job makes through `/api/uploads` and `/api/changes`, then reports. An unpaid job whose lease runs out is queued again, three times at most.
 
 ## Splicey
 
@@ -366,18 +366,20 @@ One assistant over the whole app. The shapes are in `apps/web/src/protocol/splic
 - `{ do: "snapshot" }` answers with `controls`, a list of `UiControl`, and `hasMore` when they don't all fit. It has no `map` and changes nothing. What is hidden or behind an open sheet isn't in it, and neither is Splicey.
 - `{ do: "act", ref, action, value? }` uses one of them: `press`, `setValue` or `setOpen`. The answer has the `map`, as after a press.
 
-`act` always has a limit of 0 credits, and there is no price it can be given. The page refuses it, whatever the director said, for anything that costs, is `isFinal` or has `data-agent-confirm`, for anything behind a sheet, and for `setValue` while the director is typing. What it changed goes with the turn's Undo and with Cmd+Z, as after a press. So does what follows a moment later, unless the director touched the page meanwhile, or words they said came in: then it may be theirs, and only Cmd+Z takes it back. A refused `act` puts nothing in the turn's Undo but what a press had changed already. The page is never handed to the browser's own agent.
+`act` always has a limit of 0, and there is no price it can be given. The page refuses it, whatever the director said, for anything that costs, is `isFinal` or has `data-agent-confirm`, for anything behind a sheet, and for `setValue` while the director is typing. What it changed goes with the turn's Undo and with Cmd+Z, as after a press. So does what follows a moment later, unless the director touched the page meanwhile, or words they said came in: then it may be theirs, and only Cmd+Z takes it back. A refused `act` puts nothing in the turn's Undo but what a press had changed already. The page is never handed to the browser's own agent.
 
 **Cards.** A `reply` can have cards in it, as `apps/web/src/genui/catalog.ts` describes them. They name things by id only. The worker turns the short names in their `…Id` and `…Ids` props into ids before the reply leaves, and touches no other JSON or words.
 
 **Money.** The page decides this in code, whatever Splicey says. It presses something with a price only when all of this holds, and otherwise answers with the reason and the right price:
 
-- The ask has `centicredits`, and they are what the button costs right now.
-- The director had that number before the words that started this turn: it was on the map sent with them, or an earlier `reply` of Splicey's in this conversation said it, exactly as `credits()` writes it: "18.75 credits", "1 credit". What they say in this turn doesn't count.
+- The ask has `centicredits` and their `unit`, and they are what the button costs right now. A price on the map, in an ask and in an answer is in hundredths of its `unit`, `credits` or `usd`, and in credits when it has none. The same number in the other one is another price.
+- The director had that price before the words that started this turn: it was on the map sent with them, or an earlier `reply` of Splicey's in this conversation said it, exactly as `money()` writes it: "18.75 credits", "1 credit", "$1.23", and "$31" for whole dollars. What they say in this turn doesn't count.
 
 The quote, the cap and the approval are the ones of the button. The page sends the director's words with its yes, as `words` in `decide`, and the approval keeps them.
 
-**What can't be undone.** Splicey can open what leads to it, such as the question before something is deleted. The last button is `isFinal`, and the page refuses to press it for them.
+**What can't be undone.** Splicey can open what leads to it, such as the question before something is deleted. The last button is `isFinal`, and the page refuses to press it for them. So is everything that only the director can say: who agreed to be shown and which files they may use, and in Settings the API keys, the caps and who writes, edits and speaks. A field that is `isFinal` takes no words from Splicey either.
+
+**The private workspace.** Splicey is a model outside, so nothing `private` reaches them. The page leaves such things out of its map, and on a page of a private film it answers every ask but `goTo` with a no. ALM refuses a map with anything private on it with 422 `private_workspace`, and takes it out of an answer. In what the worker reads for them there is none of it.
 
 ## Settings
 
@@ -388,13 +390,17 @@ How the studio works is set once, for every film. It is no entity, so it isn't i
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `writers` | One to three who write and are switched on in this release, each once. Today that is `anthropic`, `openai` and `google`. See the names below | All three |
+| `writers` | One to three who can do `text` and `json` by [the registry](#providers), each once. See the names below | `anthropic`, `openai`, `google` |
 | `editor` | One of them | `anthropic` |
 | `drawingsAtOnce` | 1 to 4. A run starts as many, and the worker never draws more at once for all films together | 2 |
 | `roughVoices` | `own`, or the id of a provider that speaks for nothing. One that costs money is refused until ALM can ask for a limit first | `own` |
 | `talkKey` | `alt`, `alt-right`, `meta-right`, `ctrl` | `alt` |
 | `goAllTheWay` | Whether a run goes on without their yes to a pitch | `false` |
 | `onboarding` | Where they are in their first steps, or null when nobody has begun. See below | `null` |
+
+**Whoever is `metered` needs an API key and a monthly cap above 0 before they can be chosen.** Without them a new choice gets 422 `needs_key` or `needs_cap`. One that is chosen already stays when either goes, so that everything else can still be set, and then every call is refused before it goes out. That holds for each part by itself: a writer that lost its cap can't become the editor.
+
+A model on this machine is whichever the program there lists first, because the registry can't know what the director installed.
 
 A setting that is missing, or that this release can't read, is the default and never an error. What a newer release wrote stays in the row.
 
@@ -419,7 +425,7 @@ ALM always answers with the first name of each. A name that nobody knows is refu
 
 **`PUT /api/worker/status`** is how the worker says what its models can do. It takes `{ models, chatgpt, allowances }`, replaces what it said before and answers 204. It needs `X-ALM-Agent`. ALM can't tell the worker from another agent.
 
-- `models: [{ vendor, model, state: ready|limit|signIn|broken, says, until, checkedAt }]`. `says` is a sentence for the director, one line of at most 200 characters, and never what a tool printed. `says` and `until` may be null.
+- `models: [{ vendor, model, state: ready|limit|signIn|broken, says, until, checkedAt }]`. A program on this machine is in it while it runs, with the model it would write with, and `higgsfield` with an empty `model` and whether it is signed in. Whoever has an API key is only in it once they were used. `says` is a sentence for the director, one line of at most 200 characters, and never what a tool printed. `says` and `until` may be null.
 - `allowances: { [providerId]: { windows: [{ usedPercent, resetsAt, minutes }], drawUntil, checkedAt } }` is how much of each subscription is used. Drawings wait once `drawUntil` percent of a window is used. `resetsAt` and `minutes` may be null.
 - `chatgpt` is `allowances.codex` under its older name, or null. A report may leave either out, and ALM always returns both.
 - A report in which only a `checkedAt` is new sends no `settings` event.
@@ -467,7 +473,7 @@ The server and the worker have to look in the same folder: `ALM_TOOLS_DIR`, then
 
 ## Providers
 
-`providers/registry.json` is the only list of who ALM can work with: what each can do, whether what it is sent leaves this machine, and how it is paid. It is built into the server, the web app and the worker. The server goes by its own copy, so no worker or agent can call a paid provider free or an outside one local. Whoever isn't in it is outside and costs money.
+`providers/registry.json` is the only list of who ALM can work with: what each can do, whether what it is sent leaves this machine, and how it is paid. It is built into the server, the web app and the worker, and Settings lists everybody from it. The server goes by its own copy, so no worker or agent can call a paid provider free or an outside one local. Whoever isn't in it is outside and costs money.
 
 | `billing.kind` | What it means | What allows a call |
 | --- | --- | --- |
@@ -511,24 +517,27 @@ type MeteredCharge = { chargeId: string, state: "reserved"|"charged"|"released"|
 
 - **`GET /api/providers/caps`** returns `{ caps: ProviderCap[] }`, with every metered provider in the registry. An agent may read it too.
 - **`PUT /api/providers/{provider}/cap`** `{ capHundredths: number | null }` is the director's and gets 403 from agents. It returns the `ProviderCap` and sends a `settings` event. `null` takes the cap away. It may be lower than what is spent, and then nothing more goes out this month.
-- **`POST /api/providers/{provider}/metered/reserve`** `{ chargeId, estimateHundredths }` returns the `MeteredCharge`. Only an agent may, and the director gets 403. `estimateHundredths` is the most that the call can cost, rounded up and at least 1. **Call the provider only after a 200, and once.** Adding up and setting aside are one step, so calls at the same moment never pass the cap together.
-- **`POST /api/providers/{provider}/metered/settle`** `{ chargeId, outcome, actualHundredths? }` ends the call and returns the same, also only for an agent. `cap` is the month that the call belongs to.
+- **`POST /api/providers/{provider}/metered/reserve`** `{ chargeId, attempt, estimateHundredths }` returns the `MeteredCharge`. Only an agent may, and the director gets 403. `estimateHundredths` is the most that the call can cost, rounded up and at least 1. **Call the provider only after a 200, and once.** Adding up and setting aside are one step, so calls at the same moment never pass the cap together.
+- **`POST /api/providers/{provider}/metered/settle`** `{ chargeId, attempt, outcome, actualHundredths? }` ends the call and returns the same, also only for an agent. `cap` is the month that the call belongs to.
 
 | `outcome` | When | After |
 | --- | --- | --- |
 | `charged`, with `actualHundredths` | The provider answered, and this is what it cost, rounded up. A call that failed may have cost something too. | `charged`. What it didn't use is free again |
-| `notSent` | It certainly never reached the provider. | `released` |
+| `notSent` | It certainly never reached the provider, or the provider turned it down before any work began: a 400, 401, 402, 403, 404, 413, 422 or 429. | `released` |
 | `unknown` | It may have reached the provider, or nobody can say what it cost. | `unknown`. The estimate stays set aside for the rest of that month |
 
-- **409 `needs_approval`** means there is no cap, or it is 0. **409 `cap_reached`** means the estimate doesn't fit into what is left. Its sentence says how much that is. Do nothing, and tell the director.
-- **`chargeId` is a new UUID for each call.** Sending `reserve` again with the same contents, because the answer got lost, sets nothing more aside. **It looks at the cap again,** so when the director took the cap away or lowered it below what is spent and set aside since, it gets the 409 of a new call. The estimate stays set aside, because the server can't know that the call never went out. The worker does, and settles it as `notSent`. With other contents it gets 422 `id_reused`. Sending `settle` again is harmless.
-- **A call ends once.** After that, `reserve` with its id and any other outcome get 409 `already_settled`. So nobody makes an unclear call again, and no worker can talk one away.
-- A worker that vanishes leaves its call `reserved`, and the estimate set aside for that month.
+- **409 `needs_approval`** means there is no cap, or it is 0. **409 `cap_reached`** means the estimate doesn't fit into what is left. Its sentence says how much that is. Do nothing, and tell the director. Nobody else is asked instead, and the same holds for `already_sent`.
+- **`chargeId` names the call, and is the same each time its job runs.** The worker makes that UUID from the job, the provider and the step in the job, never at random. `attempt` is the job's own and counts from 1.
+- **409 `already_sent`** means that the provider may already have been paid for this call. It comes for a call that is `charged` or `unknown`, and when a call is still `reserved` by another `attempt`. That one may have sent it before its worker went away, so the call becomes `unknown` in the same step, and its estimate stays set aside for that month. Never send it. The director starts it again if they still want it, as a new job with a new `chargeId`.
+- **Only the same `attempt` may ask again.** Sending `reserve` again with the same contents, because the answer got lost, sets nothing more aside. **It looks at the cap again,** so when the director took the cap away or lowered it below what is spent and set aside since, it gets the 409 of a new call. The estimate stays set aside, because the server can't know that the call never went out. The worker does, and settles it as `notSent`. With other contents it gets 422 `id_reused`. Sending `settle` again is harmless.
+- **A call ends once.** After that, any other outcome gets 409 `already_settled`, and so does `reserve` for one that was `released`. Only the `attempt` that has the yes may settle it, and any other gets 409 `other_attempt`. So nobody makes an unclear call again, and no worker can talk one away.
+- A worker that vanishes leaves its call `reserved`, and the estimate set aside for that month, until its job runs again and finds out.
 - When a call cost more than its estimate, that is what counts, and it may pass the cap by the difference.
 - The worker never asks a metered provider a second time by itself, also not when the answer can't be used.
+- **`billing.prices`** in the registry has what each model costs, in dollars for a million tokens: `input`, `cached`, `written`, `output`, and the same again in `long` for a question of `long.from` tokens or more. The estimate counts a token for every byte of the question and all of the longest answer it allows. A model without a price is never asked. The bill is worked out from the tokens in the answer, or is what the provider says it cost (`saysCost`), and is the whole estimate when neither is there.
 - A provider that isn't metered gets 422 `not_metered`. A call that nobody knows, or that another provider got, gets 404.
 
-`crates/core/src/metered.rs` decides all of it. No provider that is paid by use is switched on in this release.
+`crates/core/src/metered.rs` decides all of it, and `apps/worker/src/providers/meter.ts` is the one place in the worker that asks. An adapter that has nobody to ask sends nothing.
 
 ## Spending
 
@@ -638,6 +647,29 @@ These two calls and `decide` get 403 from agents. A job that needs them stays in
 | A provider, a model or an agent | Blocked people, blocked files |
 | The public | all of that, plus files marked `temp` or `unknown` and any `parodyPending` person |
 
+Nothing of the `private` workspace goes to the last two, whoever is in it and whatever its rights are.
+
+### The private workspace
+
+**A film, a kit or a file with `workspace: "private"` never leaves this machine.** Neither does a film that is made with such a kit. A job that would send any of it outside gets 422 `private_workspace` when it is made, fails when a worker claims it, and isn't sent when it is paid for, also when the film became private in between. An approval for it can't be given. The check for a public export has the same code as a problem.
+
+Where a job goes depends on who does the work, and that is read from the registry. Whoever isn't in it is outside.
+
+| Job | Who does it |
+| --- | --- |
+| `derive`, `render`, `icon`, `transcribe`, an `export` for `private`, a scratch `voice` | This machine |
+| `voice`, `draw`, `generate`, `quote` | The provider in the voice, the recipe or the items |
+| `pitch` | The `writers` it names, or else `settings.writers` |
+| `write` | Everybody in `settings.writers`, and `settings.editor` |
+| `crew`, `notes`, `panel`, `produce`, `kit` | The studio's usual models, which are outside. For something private it is the director's model on this machine |
+| `place`, `mockup`, `develop`, `proof` | Whoever draws for nothing. Today that is `codex`, so these are never done for anything private |
+
+For something private, ALM goes by the settings with everybody outside left out: of `writers: ["anthropic", "ollama"]` only `ollama` stays, and does what the editor would have done too. When nobody is left, the job is refused with "This film is in your Private workspace, so it can only use a local model on this computer." A writer outside that the job names itself is refused the same way.
+
+The claim says so in `local`, and the worker holds itself to that at the one place where each question goes out. A job of any other film gets a `local` too when everybody it may ask is on this machine. A model here that can't do something, such as use ALM's tools or look at pictures, says so, and nobody outside stands in.
+
+Nobody knows where an MCP client runs, so for `/mcp` there is nothing private: its lists and `find` leave it out, and reading it gives the same sentence. The worker's REST calls can read it, because a local model needs it. In a job for something else the worker passes over private films and files.
+
 A finished film, a poster or a set of slides carries `madeFrom`: the files, scenes, lines and characters that were in it. Every check follows them, so using a render again is judged like using what is in it. A frame or a still that an image project or a meme takes from a film carries the file and everything in its scene. So does a picture from the library that was the picture of a scene, by the time it is taken. One copied from another project carries the one it was copied from.
 
 `POST /api/exports/check` `{ cutId, audience: "private"|"public" }` returns `{ problems: [{ code, message, kind, id }] }`. Show each `message` as it is, and link it to the entity. An empty list means the export may start. A muted track and a score that isn't active don't count. Somebody whose picture only showed how things are made isn't in the film, and nobody asks about them: the last `params.look` pictures of a take's recipe, and whatever a character's own drawing or an empty place was drawn from. Such a picture still needs its own rights, and a blocked person or file behind it still stops the export. An `unknown` render passes as its own cut's `renderAssetId`, because everything in the cut is checked, and so does a `temp` one that names what it was made from. Any other render that is a clip, a track or a score needs clear rights like any other file.
@@ -652,6 +684,7 @@ A finished film, a poster or a set of slides carries `madeFrom`: the files, scen
 
 - Every write goes through the changes path, signed by the agent. Its name is `X-ALM-Agent`, then the client's own name.
 - Reads give each item as `kind=<id> rev=<n>`. Writes take the `rev` back, and a conflict shows both texts.
+- Nothing of [the private workspace](#the-private-workspace) can be read or found here.
 - Agents can't approve a scene or a cut, here or through `/api/changes`. No tool approves spending, unlocks a scene, or undoes a change that the director made.
 
 ## Requests

@@ -3,6 +3,7 @@ import * as z from "zod/mini";
 import type { DataOf, Recipe } from "../../../web/src/protocol/index.ts";
 import { type JobContext, JobError } from "../job.ts";
 import type { Order, Provider, Reference } from "../providers/provider.ts";
+import { checkStays } from "../providers/registry.ts";
 
 type Context = Pick<JobContext, "library" | "files" | "signal" | "providers">;
 
@@ -13,6 +14,7 @@ const roles = z.record(z.string(), z.string());
 const READY_WITHIN_MS = 20_000;
 
 export function providerOf({ providers }: Pick<Context, "providers">, { provider }: Recipe): Provider {
+  checkStays(provider);
   const found = providers.get(provider);
   if (!found) throw new JobError(`ALM can't send anything to ${provider} yet.`);
   return found;

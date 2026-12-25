@@ -58,6 +58,8 @@ pub mod bugs {
     pub const KEEP_CAP: &str = "keep-cap";
     /// A metered call that was out when the studio came back waits as if nothing had happened.
     pub const KEEP_CALLS: &str = "keep-calls";
+    /// Nobody knows any more which try of a job made a metered call.
+    pub const FORGET_WHO_CALLED: &str = "forget-who-called";
     /// Backups don't say how far the metered calls are.
     pub const FORGET_METERED: &str = "forget-metered";
 }

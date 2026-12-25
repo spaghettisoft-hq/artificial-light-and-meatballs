@@ -49,9 +49,14 @@ export const pitch = defineJob({
   result: z.object({ pitchIds: z.array(z.string()), problems: z.array(z.string()) }),
   async run(ctx, { round, writers: wanted, run, settings: set }) {
     const now = await Snapshot.read(ctx.http, ctx.projectId, ctx.signal);
-    const writers = writersFor(round, wanted, settingsIn({ settings: set }).writers, isWholeFilm(now)).map((writer) => {
+    const seated = await writersFor(round, wanted, settingsIn({ settings: set }).writers, ctx.signal, isWholeFilm(now)).catch((error: unknown) => {
+      throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
+    });
+    const writers = seated.map((writer, index) => {
       const { vendor, model } = signed(writer.model);
-      return { ...writer, id: ctx.writes.idFor(`pitch/${vendor}/${model}`) };
+      // By their place among those of one provider. What a provider writes with can change before the job runs again.
+      const before = seated.slice(0, index).filter((one) => providerIn(one.model) === providerIn(writer.model));
+      return { ...writer, id: ctx.writes.idFor(`pitch/${vendor}/${model}`), step: `pitch/${before.length}` };
     });
     if (writers.length === 0) throw new JobError("None of those writers work here.");
     const missing = writers.filter(({ id }) => !now.has(id));
@@ -109,7 +114,7 @@ class NextStep {
 const blank = (round: number, { model, lens }: Writer): Pitch => ({ round, writer: signed(model), title: "", premise: "", lines: [], why: lens ? LENSES[lens] : NO_LENS, status: "writing" });
 
 /** One writer from start to finish. It answers with what went wrong, if anything did. */
-async function write(ctx: JobContext, { id, model, lens }: Writer & { id: string }, brief: string, kit: Kit, images: readonly string[]): Promise<string | undefined> {
+async function write(ctx: JobContext, { id, model, lens, step }: Writer & { id: string; step: string }, brief: string, kit: Kit, images: readonly string[]): Promise<string | undefined> {
   const card = new Card(ctx, id, (written) => {
     const read = partial.safeParse(written);
     if (!read.success) return undefined;
@@ -122,7 +127,7 @@ async function write(ctx: JobContext, { id, model, lens }: Writer & { id: string
     const pictures = hasCapability(providerIn(model), "images") ? { images } : {};
     const written = await askFor(
       { model, role, prompt: brief, shape: answer, check: (written) => checkSwearing(kit, written.parts.flatMap(({ lines }) => lines)), ...pictures, onPart: (written) => card.show(written) },
-      { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES },
+      { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES, call: { jobId: ctx.jobId, attempt: ctx.attempt, step } },
     );
     await card.finish({ ...toPitch(ctx, id, written), status: "ready" });
     return undefined;

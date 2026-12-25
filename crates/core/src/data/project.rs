@@ -119,7 +119,8 @@ pub enum Stage {
     Done,
 }
 
-/// Whose work something is. Projects, kits and files carry it, and no rule reads it yet.
+/// Whose work something is. Projects, kits and files carry it. What is `Private` never leaves this machine, and
+/// [`crate::policy`] sees to that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Workspace {

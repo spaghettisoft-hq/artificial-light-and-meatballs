@@ -27,14 +27,14 @@ async fn report(alm: &Alm, job: Uuid, body: Value) -> Response {
     alm.post(&format!("/api/worker/jobs/{job}"), &body).await
 }
 
-async fn expire(alm: &Alm) {
+pub(crate) async fn expire(alm: &Alm) {
     sqlx::query("update job_leases set expires_at = 0")
         .execute(&alm.db.writer)
         .await
         .unwrap();
 }
 
-async fn wait_for(alm: &Alm, job: Uuid, status: &str) -> Value {
+pub(crate) async fn wait_for(alm: &Alm, job: Uuid, status: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let data: Value = sqlx::query_scalar("select data from entities where id = $1")

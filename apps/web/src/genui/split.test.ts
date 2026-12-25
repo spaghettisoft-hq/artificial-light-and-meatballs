@@ -69,9 +69,9 @@ describe("a reply with cards", () => {
 
   it("tells the director no price, unless he said it in words", () => {
     const button = { name: "shoot", is: "button", press: "Shoots it", centicredits: 3_100, box: [0, 0, 1, 1] as [number, number, number, number] };
-    const press = (reply: string) => mayPress(button, true, 3_100, { map: undefined, replies: [wordsOf(reply)] }).isFine;
+    const press = (reply: string) => mayPress(button, true, { centicredits: 3_100 }, { map: undefined, replies: [wordsOf(reply)] }).isFine;
     // With the raw reply the rule would think so.
-    expect(mayPress(button, true, 3_100, { map: undefined, replies: [MIXED] }).isFine).toBe(true);
+    expect(mayPress(button, true, { centicredits: 3_100 }, { map: undefined, replies: [MIXED] }).isFine).toBe(true);
     expect(press(MIXED)).toBe(false);
     expect(press(MIXED.slice(0, MIXED.indexOf('31 credits"') + 11))).toBe(false);
     expect(press(`It is 31 credits.\n${QUOTE}`)).toBe(true);

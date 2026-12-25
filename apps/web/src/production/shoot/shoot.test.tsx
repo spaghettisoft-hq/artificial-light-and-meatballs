@@ -50,7 +50,7 @@ it("opens with the whole film as one sentence, one number and one press, and buy
   });
   vi.spyOn(store.api, "quote").mockImplementation(async (quote) => {
     asked.push(quote);
-    await job(quote.id, { type: "quote", input: { items: [] }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 125_050 } });
+    await job(quote.id, { type: "quote", input: { items: quote.items }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 125_050 } });
     return [];
   });
   const want = vi.spyOn(store.api, "askApproval").mockResolvedValue([]);
@@ -71,7 +71,7 @@ it("doesn't offer what he can't pay, and is not in the way before every scene is
   const store = await film();
   vi.spyOn(store.api, "createJob").mockRejectedValue(new Error("Nobody there."));
   vi.spyOn(store.api, "quote").mockImplementation(async (quote) => {
-    await job(quote.id, { type: "quote", input: { items: [] }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 5_000 } });
+    await job(quote.id, { type: "quote", input: { items: quote.items }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 5_000 } });
     return [];
   });
   show();
@@ -114,7 +114,7 @@ it("shows the whole film and its price again after he looked at single shots", a
   const store = await film();
   vi.spyOn(store.api, "createJob").mockRejectedValue(new Error("Nobody there."));
   vi.spyOn(store.api, "quote").mockImplementation(async (quote) => {
-    await job(quote.id, { type: "quote", input: { items: [] }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 100_000 } });
+    await job(quote.id, { type: "quote", input: { items: quote.items }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 100_000 } });
     return [];
   });
   show();
@@ -132,7 +132,7 @@ it("never sells one shot as the whole film while the plan is still being made", 
   const store = await film();
   vi.spyOn(store.api, "createJob").mockResolvedValue([]);
   vi.spyOn(store.api, "quote").mockImplementation(async (quote) => {
-    await job(quote.id, { type: "quote", input: { items: [] }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 100_000 } });
+    await job(quote.id, { type: "quote", input: { items: quote.items }, result: { centicredits: quote.items.map(() => 2_000), balanceCenticredits: 100_000 } });
     return [];
   });
   // The price of one shot, from before everything was Ready.

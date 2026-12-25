@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 import type { Standing } from "../agents/standing.ts";
 import type { Ask, Asking, Model } from "../agents/types.ts";
+import type { Call, Meter } from "./meter.ts";
 import type { Made, Order, Provider } from "./provider.ts";
 
 export type { Standing };
@@ -12,6 +13,12 @@ export type Capability = (typeof CAPABILITIES)[number];
 /** What a provider counts in. Amounts in two units are never added up. */
 const billingUnit = z.enum(["none", "credits", "usd"]);
 export type BillingUnit = z.infer<typeof billingUnit>;
+
+const rate = z.number().check(z.positive());
+/** In dollars for a million tokens. `cached` is what came out of a cache, and `written` what was put in one. */
+const rates = { input: rate, cached: z.optional(rate), written: z.optional(rate), output: rate };
+/** Rounded up it is never too little, so a model that costs more for a long question has both prices. */
+const prices = z.strictObject({ ...rates, long: z.optional(z.strictObject({ from: z.int().check(z.positive()), ...rates })) });
 
 const name = z.string().check(z.regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/));
 const words = z.string().check(z.regex(/^\S(.*\S)?$/));
@@ -34,13 +41,18 @@ const providerEntry = z
     /** `loopback` never leaves this machine. */
     locality: z.enum(["outside", "loopback"]),
     /** `metered` costs something with every use. `quoted` names its price first, so the director can approve it. */
-    billing: z.strictObject({ kind: z.enum(["free", "subscription", "metered", "quoted"]), unit: billingUnit }),
+    billing: z.strictObject({
+      kind: z.enum(["free", "subscription", "metered", "quoted"]),
+      unit: billingUnit,
+      /** What each model costs, for one that is `metered`. A model that isn't here is never asked, because nobody could say what to set aside. */
+      prices: z.optional(z.record(words, prices)),
+    }),
     limits: z.strictObject({ concurrent: z.int().check(z.positive()) }),
     /** `dialect` is what the adapter has to do differently for this one. */
     http: z.optional(z.strictObject({ baseUrl: z.url(), dialect: z.optional(z.record(z.string(), z.unknown())) })),
     /** What each part is played by until somebody chooses. */
     models: z.optional(z.partialRecord(z.enum(["writer", "editor", "fast", "draw", "video", "voice"]), words)),
-    /** False while its adapter isn't there yet. */
+    /** False while a release can't use it yet. */
     enabledByDefault: z.boolean(),
   })
   .check((ctx) => {
@@ -85,6 +97,11 @@ function* problemsOf({ category, auth, capabilities, locality, billing, http, mo
   // Nobody can approve a price they never saw.
   if (billing.kind === "metered" && can(...FILES)) yield "Pictures, video and sound that cost money have to be quoted.";
 
+  if ((billing.kind === "metered") !== (billing.prices !== undefined)) yield "Something metered needs prices, and nothing else has any.";
+  const priced = Object.keys(billing.prices ?? {});
+  if (billing.kind === "metered" && Object.values(models ?? {}).some((model) => !priced.includes(model))) yield "It has a model without a price.";
+  if (billing.prices && billing.unit !== "usd") yield "Prices are in dollars.";
+
   if ((auth.kind === "apiKey") !== (auth.slot !== undefined)) yield "An API key needs a slot, and nothing else has one.";
   if (auth.kind === "apiKey" && !http) yield "An API key needs an address in http.";
   if (auth.kind === "cli" && http) yield "A command line tool has no address in http.";
@@ -100,7 +117,8 @@ function* problemsOf({ category, auth, capabilities, locality, billing, http, mo
   if (locality === "outside" && url && url.protocol !== "https:") yield "Anything outside needs https.";
 }
 
-export type Limits = { folder: string; signal: AbortSignal };
+/** `call` says which call of a job this is. Whoever is paid by use is never asked without it. */
+export type Limits = { folder: string; signal: AbortSignal; call?: Call };
 /** A question for a model of this provider. It is `Ask` without the vendor, because the adapter knows who it is. */
 export type ModelAsk = Omit<Ask, "model"> & { model: Pick<Model, "model" | "effort"> };
 
@@ -127,6 +145,8 @@ export type ModelRunner = {
   run: (ask: ModelAsk, limits: Limits) => Promise<string>;
   /** For somebody who can stay open between two questions, which is quicker. `agents/session.ts` does without it. */
   openSession?: (start: SessionStart) => Session;
+  /** The models that are there, for somebody on this machine. The registry can't know what the director installed. */
+  installed?: (signal: AbortSignal) => Promise<string[]>;
 };
 
 /** Somebody who makes pictures and clips, at a price that is known first. Amounts are hundredths of the adapter's `unit`, whatever the field is called. */
@@ -167,6 +187,8 @@ export type Adapter = {
 /** What an adapter gets from outside. */
 export type Access = {
   secret?: string;
+  /** Who is asked before something metered is called. Without one it is never called. */
+  meter?: Meter;
   /** The program to start, when it isn't the usual name on the `PATH`. */
   command?: string;
 };

@@ -1,7 +1,8 @@
 import { providerIn } from "../providers/legacy.ts";
-import { getProvider, hasCapability } from "../providers/registry.ts";
+import { heldTo } from "../providers/local.ts";
+import { adapterFor, checkStays, getProvider, hasCapability, isLocalProvider, toolName } from "../providers/registry.ts";
 import type { Capability, ProviderEntry } from "../providers/types.ts";
-import type { Model } from "./types.ts";
+import { AgentError, type Model } from "./types.ts";
 
 type Played = Model & { provider: string };
 
@@ -59,8 +60,37 @@ export type Role = keyof typeof MODELS;
 /** The studio's own writers, one from each provider that is switched on today. */
 export const HOUSE: readonly Played[] = [MODELS.writerClaude, MODELS.writerCodex, MODELS.writerGemini];
 
-/** Who is asked, in order: this one, and then every other house writer who can do as much. */
+/** Somebody the director chose to write or to choose, whoever it is. Nobody when they can't do it. */
+export async function writerAt(provider: string, signal: AbortSignal, model = ""): Promise<Played | undefined> {
+  const house = HOUSE.find((one) => one.provider === provider);
+  if (house) return { ...house, model: model || house.model };
+  if (!hasCapability(provider, "text") || !hasCapability(provider, "json")) return undefined;
+  return { provider, model: model || (await modelAt(provider, signal)), effort: "medium" };
+}
+
+/** What a provider writes with. Of what the director installed on this machine it is the first that the program there lists. */
+async function modelAt(provider: string, signal: AbortSignal): Promise<string> {
+  const listed = getProvider(provider)?.models?.writer;
+  if (listed) return listed;
+  const { models } = await adapterFor(provider);
+  const [first] = (await models?.installed?.(signal)) ?? [];
+  if (!first) throw new AgentError("signIn", `${toolName(provider)} has no model yet. Download one there first.`);
+  return first;
+}
+
+/** Who really gets a question. In a job that stays on this machine that is the model on it, whoever usually does this. */
+export async function whoAnswers(model: Model, signal: AbortSignal): Promise<Model> {
+  const held = heldTo();
+  if (!held || isLocalProvider(providerIn(model))) return model;
+  checkStays(held.provider ?? providerIn(model));
+  const own = held.provider === undefined ? undefined : await writerAt(held.provider, signal);
+  if (!own) throw new AgentError("broken", "This has to stay on this computer, and no model here can do it.");
+  return { ...own, effort: model.effort };
+}
+
+/** Who is asked, in order: this one, and then every other house writer who can do as much. Nobody stands in for a model on this machine. */
 export function withStandIns(first: Model, ...needs: Capability[]): Model[] {
+  if (heldTo()) return [first];
   const provider = providerIn(first);
   return [first, ...HOUSE.filter((one) => one.provider !== provider && needs.every((need) => hasCapability(one.provider, need)))];
 }

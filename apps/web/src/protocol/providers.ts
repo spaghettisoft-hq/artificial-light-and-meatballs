@@ -2,12 +2,34 @@ import registry from "../../../../providers/registry.json" with { type: "json" }
 
 /** What a provider counts in. Amounts in two units are never added up. */
 export type Unit = "none" | "credits" | "usd";
-export type ProviderInfo = { id: string; label: string; capabilities: readonly string[]; unit: Unit; billing: "free" | "subscription" | "metered" | "quoted" };
+export type ProviderInfo = {
+  id: string;
+  label: string;
+  category: "llm" | "media" | "voice";
+  capabilities: readonly string[];
+  unit: Unit;
+  billing: "free" | "subscription" | "metered" | "quoted";
+  /** How the director connects it. `slot` is where its API key goes. */
+  auth: { kind: "cli" | "apiKey" | "inAppLogin" | "none"; slot?: string | undefined; helpUrl?: string | undefined };
+  /** What it is sent never leaves this computer. */
+  isLocal: boolean;
+  /** Where it answers, for one on this computer. */
+  baseUrl?: string | undefined;
+};
 
 /** Everybody ALM can work with, by their id. `providers/registry.json` is the only list. */
 export const PROVIDERS: ReadonlyMap<string, ProviderInfo> = new Map(
-  registry.providers.map(({ id, label, capabilities, billing }) => [id, { id, label, capabilities, unit: billing.unit as Unit, billing: billing.kind as ProviderInfo["billing"] }]),
+  registry.providers.map(({ id, label, category, capabilities, billing, auth, locality, http }): [string, ProviderInfo] => [
+    id,
+    {
+      id, label, capabilities, category: category as ProviderInfo["category"], unit: billing.unit as Unit, billing: billing.kind as ProviderInfo["billing"],
+      auth: auth as ProviderInfo["auth"], isLocal: locality === "loopback", baseUrl: http?.baseUrl,
+    },
+  ]),
 );
+
+/** Whether somebody can write and choose, by what their entry says. */
+export const canWrite = ({ capabilities }: ProviderInfo): boolean => capabilities.includes("text") && capabilities.includes("json");
 
 /** Somebody who isn't in the registry is from before it, and everything was in credits then. */
 export const unitOf = (provider: string): Unit => PROVIDERS.get(provider)?.unit ?? "credits";

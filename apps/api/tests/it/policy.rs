@@ -244,14 +244,13 @@ async fn another_projects_things_and_blocked_people_never_reach_a_provider() {
             .is_none()
     );
 
-    // The private workspace is one like any other.
+    // The private workspace keeps its own things from outsiders too.
     let panel = job("panel", Some(private), json!({ "cutId": cut }));
-    ok::<Value>(alm.post("/api/jobs", &panel).await).await;
-    ok::<Value>(
-        alm.post("/api/quotes", &quote(private, shot, json!([picture])))
-            .await,
-    )
-    .await;
+    let refused = alm.post("/api/jobs", &panel).await;
+    assert_eq!(refusal(refused).await.0, "private_workspace");
+    let refused = quote(private, shot, json!([picture]));
+    let refused = alm.post("/api/quotes", &refused).await;
+    assert_eq!(refusal(refused).await.0, "private_workspace");
 }
 
 #[sqlx::test]

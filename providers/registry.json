@@ -48,11 +48,18 @@
       "auth": { "kind": "apiKey", "slot": "openai", "helpUrl": "https://platform.openai.com/api-keys" },
       "capabilities": ["text", "json", "images"],
       "locality": "outside",
-      "billing": { "kind": "metered", "unit": "usd" },
+      "billing": {
+        "kind": "metered",
+        "unit": "usd",
+        "prices": {
+          "gpt-6.2-astra": { "input": 8, "cached": 0.4, "written": 10, "output": 40, "long": { "from": 272000, "input": 16, "cached": 0.8, "written": 20, "output": 60 } },
+          "gpt-6-luna": { "input": 0.1, "cached": 0.01, "written": 0.125, "output": 0.5, "long": { "from": 272000, "input": 0.2, "cached": 0.02, "written": 0.25, "output": 0.75 } }
+        }
+      },
       "limits": { "concurrent": 4 },
       "http": { "baseUrl": "https://api.openai.com/v1", "dialect": { "maxTokensField": "max_completion_tokens", "effortField": "reasoning_effort", "body": { "store": false } } },
       "models": { "writer": "gpt-6.2-astra", "editor": "gpt-6.2-astra", "fast": "gpt-6-luna" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "anthropic",
@@ -62,11 +69,18 @@
       "auth": { "kind": "apiKey", "slot": "anthropic", "helpUrl": "https://platform.claude.com/settings/keys" },
       "capabilities": ["text", "json", "images"],
       "locality": "outside",
-      "billing": { "kind": "metered", "unit": "usd" },
+      "billing": {
+        "kind": "metered",
+        "unit": "usd",
+        "prices": {
+          "claude-opus-5-5": { "input": 4, "output": 20 },
+          "claude-haiku-5-5": { "input": 0.1, "output": 0.5, "long": { "from": 100000, "input": 0.5, "output": 2.5 } }
+        }
+      },
       "limits": { "concurrent": 4 },
       "http": { "baseUrl": "https://api.anthropic.com/v1" },
       "models": { "writer": "claude-opus-5-5", "editor": "claude-opus-5-5", "fast": "claude-haiku-5-5" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "gemini-api",
@@ -76,11 +90,18 @@
       "auth": { "kind": "apiKey", "slot": "gemini-api", "helpUrl": "https://aistudio.google.com/apikey" },
       "capabilities": ["text", "json", "images"],
       "locality": "outside",
-      "billing": { "kind": "metered", "unit": "usd" },
+      "billing": {
+        "kind": "metered",
+        "unit": "usd",
+        "prices": {
+          "gemini-4-neon": { "input": 3, "output": 15 },
+          "gemini-4-hydrogen": { "input": 1.5, "output": 7.5 }
+        }
+      },
       "limits": { "concurrent": 4 },
       "http": { "baseUrl": "https://generativelanguage.googleapis.com/v1beta" },
       "models": { "writer": "gemini-4-neon", "editor": "gemini-4-neon", "fast": "gemini-4-hydrogen" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "openrouter",
@@ -90,11 +111,18 @@
       "auth": { "kind": "apiKey", "slot": "openrouter", "helpUrl": "https://openrouter.ai/settings/keys" },
       "capabilities": ["text", "json", "images"],
       "locality": "outside",
-      "billing": { "kind": "metered", "unit": "usd" },
+      "billing": {
+        "kind": "metered",
+        "unit": "usd",
+        "prices": {
+          "anthropic/claude-opus-5.5": { "input": 8, "output": 40 },
+          "openai/gpt-6-luna": { "input": 0.25, "output": 0.75 }
+        }
+      },
       "limits": { "concurrent": 4 },
-      "http": { "baseUrl": "https://openrouter.ai/api/v1", "dialect": { "probePath": "/key" } },
+      "http": { "baseUrl": "https://openrouter.ai/api/v1", "dialect": { "probePath": "/key", "saysCost": true } },
       "models": { "writer": "anthropic/claude-opus-5.5", "editor": "anthropic/claude-opus-5.5", "fast": "openai/gpt-6-luna" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "xai",
@@ -104,11 +132,17 @@
       "auth": { "kind": "apiKey", "slot": "xai", "helpUrl": "https://console.x.ai" },
       "capabilities": ["text", "json", "images"],
       "locality": "outside",
-      "billing": { "kind": "metered", "unit": "usd" },
+      "billing": {
+        "kind": "metered",
+        "unit": "usd",
+        "prices": {
+          "grok-4.7": { "input": 2, "cached": 0.5, "output": 6, "long": { "from": 200000, "input": 4, "cached": 1, "output": 12 } }
+        }
+      },
       "limits": { "concurrent": 4 },
       "http": { "baseUrl": "https://api.x.ai/v1" },
       "models": { "writer": "grok-4.7", "editor": "grok-4.7", "fast": "grok-4.7" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "ollama",
@@ -121,7 +155,7 @@
       "billing": { "kind": "free", "unit": "none" },
       "limits": { "concurrent": 1 },
       "http": { "baseUrl": "http://127.0.0.1:11434/v1" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "lmstudio",
@@ -134,7 +168,7 @@
       "billing": { "kind": "free", "unit": "none" },
       "limits": { "concurrent": 1 },
       "http": { "baseUrl": "http://127.0.0.1:1234/v1" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "higgsfield",
@@ -221,7 +255,7 @@
         }
       },
       "models": { "draw": "google/nano-banana-3", "video": "kling/v4/image-to-video" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     },
     {
       "id": "elevenlabs",
@@ -235,7 +269,7 @@
       "limits": { "concurrent": 2 },
       "http": { "baseUrl": "https://api.elevenlabs.io/v1" },
       "models": { "voice": "eleven_v3" },
-      "enabledByDefault": false
+      "enabledByDefault": true
     }
   ]
 }

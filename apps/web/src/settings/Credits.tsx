@@ -1,11 +1,16 @@
 import "./settings.css";
 import { type ReactNode, useId } from "react";
-import { type Allowance, type ModelStanding, type Settings, type Vendor, VENDORS } from "../protocol/settings";
-import { vendorName } from "../protocol/providers";
+import { canonicalId, PROVIDERS, vendorName } from "../protocol/providers";
+import type { Allowance, ModelStanding, Settings, Vendor } from "../protocol/settings";
+import type { Connections } from "../store/providers";
+import { does } from "../ui/is";
+import { hasKey, missingFor, MOST_WRITERS, standingOfApi, WRITERS } from "./connections";
 import { COUNTS, listed, type Standing, standingOf, weekOf } from "./words";
 
 type CreditsProps = {
   settings: Settings;
+  /** Who has an API key and a cap. */
+  connections: Connections;
   models: readonly ModelStanding[];
   chatgpt: Allowance | null;
   /** None on a device without a keyboard. */
@@ -16,26 +21,43 @@ type CreditsProps = {
 };
 
 /** The settings, as the credits every film from here on will have. */
-export function Credits({ settings, models, chatgpt, talkKeys, onChange, splicey }: CreditsProps) {
+export function Credits({ settings, connections, models, chatgpt, talkKeys, onChange, splicey }: CreditsProps) {
   const { writers, editor, drawingsAtOnce, roughVoices, talkKey } = settings;
-  const standing = (vendor: Vendor) => standingOf(models.find((each) => each.vendor === vendor));
+  const standing = (vendor: Vendor): Standing => {
+    const heard = standingOf(models.find((each) => each.vendor === vendor));
+    const info = PROVIDERS.get(canonicalId(vendor));
+    if (info?.billing === "metered") return standingOfApi(info, connections, heard);
+    // Nothing is ever heard of a program that doesn't run.
+    if (info?.isLocal && (heard.words === "Nothing heard yet" || !models.some(({ vendor: one, state }) => one === vendor && state === "ready"))) return { tone: "quiet", words: "Not running", isAble: false };
+    return heard;
+  };
+  // One that is chosen stays here whatever became of it, so that it can be taken out. Of the rest there are only those that
+  // could write with one step more. "Providers" below has everybody, and what they need.
+  const chosen = [...new Set([...writers, editor])];
+  const isNear = ({ vendor, info }: (typeof WRITERS)[number]): boolean =>
+    info.billing === "metered" ? hasKey(connections, info) : info.isLocal ? models.some((each) => each.vendor === vendor && each.state === "ready") : true;
+  const names = [...WRITERS.filter((one) => chosen.includes(one.vendor) || isNear(one)).map(({ vendor }) => vendor), ...chosen.filter((vendor) => !WRITERS.some((one) => one.vendor === vendor))];
+  const isShut = (vendor: Vendor): boolean => {
+    const info = PROVIDERS.get(canonicalId(vendor));
+    return info !== undefined && missingFor(info, connections) !== undefined;
+  };
   const week = weekOf(chatgpt);
   const toggle = (vendor: Vendor) => {
-    const others = writers.filter((each) => !VENDORS.some((one) => one === each));
-    const next = [...VENDORS.filter((each) => (each === vendor ? !writers.includes(each) : writers.includes(each))), ...others];
+    const next = names.filter((each) => (each === vendor ? !writers.includes(each) : writers.includes(each)));
     // Somebody has to write it.
-    if (next.length > 0) onChange({ writers: next });
+    if (next.length > 0 && next.length <= MOST_WRITERS) onChange({ writers: next });
   };
   return (
     <div className="credits">
       <Credit role="Written by" note={writersNote(writers, standing)}>
-        {VENDORS.map((vendor) => (
-          <Name key={vendor} text={vendorName(vendor)} standing={standing(vendor)} on={writers.includes(vendor)} isOnly={writers.length === 1 && writers.includes(vendor)} onPick={() => toggle(vendor)} />
-        ))}
+        {names.map((vendor) => {
+          const isIn = writers.includes(vendor);
+          return <Name key={vendor} text={vendorName(vendor)} standing={standing(vendor)} on={isIn} isOnly={writers.length === 1 && isIn} isOff={!isIn && (writers.length >= MOST_WRITERS || isShut(vendor))} onPick={() => toggle(vendor)} says={`Says whether ${vendorName(vendor)} writes`} />;
+        })}
       </Credit>
       <Credit role="Edited by" isOne note={standing(editor).isAble ? "Reads every take and makes one script from them." : `${vendorName(editor)} can’t work right now.${standing(editor).needsSignIn ? ` Sign in to ${vendorName(editor)} on the worker’s Mac.` : ""}`}>
-        {VENDORS.map((vendor) => (
-          <Name key={vendor} among="editor" text={vendorName(vendor)} standing={standing(vendor)} on={vendor === editor} onPick={() => onChange({ editor: vendor })} />
+        {names.map((vendor) => (
+          <Name key={vendor} among="editor" text={vendorName(vendor)} standing={standing(vendor)} on={vendor === editor} isOff={vendor !== editor && isShut(vendor)} onPick={() => onChange({ editor: vendor })} says={`Has ${vendorName(vendor)} choose and edit`} />
         ))}
       </Credit>
       <Credit role="Drawn by" isOne note={`This many at once, for all projects together. More is faster and uses up the ChatGPT week sooner.${week ? ` At ${week.floor}% drawings wait, so your other agents have room.` : ""}`}>
@@ -62,7 +84,7 @@ export function Credits({ settings, models, chatgpt, talkKeys, onChange, splicey
         </div>
       </Credit>
       <Credit role="Voiced by" isOne note="For rough versions, before anybody real speaks a line.">
-        <Name among="voices" text="Our own voices" standing={{ tone: "done", words: "Free", isAble: true }} on={roughVoices === "own"} onPick={() => onChange({ roughVoices: "own" })} />
+        <Name among="voices" text="Our own voices" standing={{ tone: "done", words: "Free", isAble: true }} on={roughVoices === "own"} onPick={() => onChange({ roughVoices: "own" })} says="Has ALM’s own voices speak rough versions" />
         <Name among="voices" text="ElevenLabs" standing={{ tone: "quiet", words: "Costs credits. It needs a cap first.", isAble: false }} on={roughVoices === "elevenlabs"} isOff />
       </Credit>
       {talkKeys.length > 0 && (
@@ -88,6 +110,7 @@ function writersNote(writers: readonly Vendor[], standing: (vendor: Vendor) => S
     const missing = `${named(away)} can’t write right now${rest.length > 0 ? `, so ${named(rest)} ${rest.length > 1 ? "write" : "writes"} without it` : ", so nobody would write"}.`;
     return signedOut.length > 0 ? `${missing} Sign in to ${named(signedOut)} on the worker’s Mac.` : missing;
   }
+  if (writers.length >= MOST_WRITERS) return "Each writes their take on your idea. Three is the most, so take one out to let another in.";
   return writers.length === 1 ? "Writes a take on your idea. Somebody has to, so the last one stays." : "Each writes their take on your idea.";
 }
 
@@ -117,14 +140,16 @@ type NameProps = {
   isOnly?: boolean;
   isOff?: boolean;
   onPick?: () => void;
+  /** What it does, for a choice that only the director makes: who gets their films. */
+  says?: string;
 };
 
 /** A name in the credits, lit when it's in. A real radio button or checkbox underneath, so arrow keys and screen readers just work. */
-function Name({ among, text, standing, on, isOnly, isOff, onPick }: NameProps) {
+function Name({ among, text, standing, on, isOnly, isOff, onPick, says }: NameProps) {
   const id = useId();
   return (
     <label className="credit-name" data-off={isOff ? "" : undefined}>
-      <input type={among ? "radio" : "checkbox"} {...(among && { name: among })} aria-label={text} aria-describedby={standing && id} checked={on} aria-disabled={isOnly || undefined} disabled={isOff} onChange={() => onPick?.()} />
+      <input type={among ? "radio" : "checkbox"} {...(among && { name: among })} aria-label={text} aria-describedby={standing && id} checked={on} aria-disabled={isOnly || undefined} disabled={isOff} onChange={() => onPick?.()} {...(says && does(says, { isFinal: true }))} />
       <span className="credit-word" data-lit={on ? "" : undefined}>
         {text}
       </span>

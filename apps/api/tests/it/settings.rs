@@ -223,11 +223,96 @@ async fn an_old_studio_keeps_its_choices_and_never_ends_up_on_a_paid_api() {
     let same = json!({ "writers": ["codex", "claude"], "editor": "codex" });
     let answer: Value = ok(set(&alm, same).await).await;
     assert_eq!(answer["settings"], old);
-    for paid in ["openai-api", "anthropic-api", "xai", "fal", "nobody"] {
+    for (paid, code) in [
+        ("openai-api", "needs_key"),
+        ("anthropic-api", "needs_key"),
+        ("xai", "needs_key"),
+        ("fal", "invalid_data"),
+        ("nobody", "invalid_data"),
+    ] {
         let refused = refusal(set(&alm, json!({ "editor": paid })).await).await;
-        assert_eq!(refused.0, "invalid_data", "{paid}");
+        assert_eq!(refused.0, code, "{paid}");
     }
     assert_eq!(now(&alm).await["settings"], old);
+}
+
+/// Whoever costs money with every use is chosen only once it has a key and a cap, and in any order.
+#[sqlx::test]
+async fn a_paid_api_writes_only_with_a_key_and_a_cap() {
+    let alm = Alm::start().await;
+    let put = async |path: &str, body: Value| {
+        let request = alm.request(Method::PUT, path).json(&body);
+        ok::<Value>(request.send().await.unwrap()).await
+    };
+    let choose = async || set(&alm, json!({ "writers": ["openai-api", "ollama"] })).await;
+    put(
+        "/api/providers/openai/cap",
+        json!({ "capHundredths": 2000 }),
+    )
+    .await;
+    assert_eq!(refusal(choose().await).await.0, "needs_key");
+    put("/api/secrets/openai", json!({ "value": "sk-made-up" })).await;
+    for none in [json!(0), Value::Null] {
+        put(
+            "/api/providers/openai/cap",
+            json!({ "capHundredths": none }),
+        )
+        .await;
+        let (code, why) = refusal(choose().await).await;
+        assert_eq!(code, "needs_cap");
+        assert_eq!(why, "OpenAI API needs a monthly cap before it can write.");
+    }
+    put(
+        "/api/providers/openai/cap",
+        json!({ "capHundredths": 2000 }),
+    )
+    .await;
+    let answer: Value = ok(choose().await).await;
+    let writers = json!(["openai-api", "ollama"]);
+    assert_eq!(answer["settings"]["writers"], writers);
+
+    // Without its cap it stays chosen, so that everything else can still be set. The next call is refused.
+    put(
+        "/api/providers/openai/cap",
+        json!({ "capHundredths": null }),
+    )
+    .await;
+    let answer: Value = ok(set(&alm, json!({ "drawingsAtOnce": 2 })).await).await;
+    assert_eq!(answer["settings"]["writers"], writers);
+    let another = set(&alm, json!({ "editor": "anthropic-api" })).await;
+    assert_eq!(refusal(another).await.0, "needs_key");
+    // Being a writer from before is no way to become the editor, and the other way round.
+    let set_cap = async |cap: Value| {
+        let body = json!({ "capHundredths": cap });
+        put("/api/providers/openai/cap", body).await;
+    };
+    let promote = async || set(&alm, json!({ "editor": "openai-api" })).await;
+    for both in [
+        json!({ "editor": "openai-api" }),
+        json!({ "editor": "openai-api", "writers": ["openai-api"] }),
+        json!({ "editor": "openai-api", "writers": ["ollama"] }),
+    ] {
+        assert_eq!(refusal(set(&alm, both).await).await.0, "needs_cap");
+    }
+    let now = now(&alm).await["settings"].clone();
+    assert_eq!(
+        (&now["writers"], &now["editor"]),
+        (&writers, &json!("anthropic"))
+    );
+    set_cap(json!(2000)).await;
+    ok::<Value>(promote().await).await;
+    set_cap(Value::Null).await;
+    // Who stays in their part stays, and anybody can go.
+    for fine in [
+        json!({ "editor": "openai-api", "writers": ["openai-api", "ollama"] }),
+        json!({ "writers": ["ollama"] }),
+    ] {
+        ok::<Value>(set(&alm, fine).await).await;
+    }
+    let back = set(&alm, json!({ "writers": ["openai-api"] })).await;
+    assert_eq!(refusal(back).await.0, "needs_cap");
+    ok::<Value>(set(&alm, json!({ "editor": "anthropic" })).await).await;
+    assert_eq!(refusal(promote().await).await.0, "needs_cap");
 }
 
 #[sqlx::test]
