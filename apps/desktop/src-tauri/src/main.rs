@@ -15,6 +15,7 @@ mod quit;
 mod studio;
 mod updates;
 mod window;
+mod worker;
 
 use tauri::RunEvent;
 
@@ -34,6 +35,7 @@ fn main() -> tauri::Result<()> {
         .manage(updates::Updates::default())
         .manage(downloads::Downloads::default())
         .manage(quit::Leaving::default())
+        .manage(worker::Worker::default())
         .menu(menu::build)
         .on_menu_event(menu::chosen)
         .on_window_event(window::changed)

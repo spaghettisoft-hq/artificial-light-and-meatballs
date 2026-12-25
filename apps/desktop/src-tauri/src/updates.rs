@@ -196,7 +196,7 @@ async fn install(app: &AppHandle, update: Update) {
     dock(app, None);
     if let Ok(archive) = downloaded {
         // The installer for Windows ends the app on the spot, so the last words go to disk before it, and
-        // the server ends. Elsewhere `quit::restart` does both.
+        // the worker and the server end. Elsewhere `quit::restart` does all of it.
         #[cfg(windows)]
         if !quit::put_down(app).await {
             return;

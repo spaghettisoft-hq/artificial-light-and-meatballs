@@ -137,9 +137,9 @@ pub(crate) fn reopen(app: &AppHandle) -> Option<Command> {
     Some(command)
 }
 
-/// A program of the system, to run with the system's own libraries. Every child that ALM did not
-/// bring along starts here, or in an `AppImage` it would load the wrong ones and fail.
-pub(crate) fn program(name: &str) -> Command {
+/// A program to run with the system's own libraries. Every child starts here, or in an `AppImage` it would
+/// load the wrong ones and fail. The worker does too, because it starts the system's browser and `FFmpeg`.
+pub(crate) fn program(name: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(name);
     let vars: Vec<_> = std::env::vars_os().collect();
     for (name, value) in outside(&vars) {

@@ -19,7 +19,7 @@ use tokio::net::TcpListener;
 use crate::memory::Memory;
 use crate::os::{self, Question};
 use crate::place::{self, Site};
-use crate::{home, quit, window};
+use crate::{home, quit, window, worker};
 
 /// A copy of ALM that is closing keeps the port for a moment, as after an update.
 const TRIES: u32 = 8;
@@ -89,7 +89,11 @@ pub(crate) fn start(app: &AppHandle) {
     let app = app.clone();
     drop(tauri::async_runtime::spawn(async move {
         match plug_in(&app).await {
-            Ok(()) => show(&app),
+            Ok(()) => {
+                show(&app);
+                // It looks for the server in `session.json`, which is there now.
+                worker::start(&app);
+            }
             Err(why) => unplug(&app, &why),
         }
     }));

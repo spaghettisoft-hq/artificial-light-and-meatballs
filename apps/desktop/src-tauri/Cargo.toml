@@ -25,13 +25,14 @@ tauri-build = { version = "2.8.0", features = [] }
 [dependencies]
 # The server, without its importer. It has its own workspace, so it brings its own versions along.
 alm-api = { path = "../../api", default-features = false }
+dunce = "1.0.5"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23.47", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
-tokio = { version = "1.54.1", features = ["net", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing = "0.1.44"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -55,19 +56,23 @@ gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["process"] }
 
 [dev-dependencies]
 minisign = "0.9"
 tauri = { version = "2.13.0", features = ["test"] }
 tempfile = "3.27.0"
-tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt"] }
 
 [profile.release]
 codegen-units = 1
 lto = "thin"
 strip = "symbols"
 
-# The same as the root Cargo.toml, except that unsafe_code is only denied. src/os/mac.rs says why it needs it.
+# The same as the root Cargo.toml, except that unsafe_code is only denied. src/os/mac.rs and src/worker/windows.rs
+# say why they need it.
 [lints.rust]
 unsafe_code = "deny"
 non_ascii_idents = "forbid"
