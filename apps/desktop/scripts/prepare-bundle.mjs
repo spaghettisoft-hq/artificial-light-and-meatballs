@@ -2,7 +2,7 @@
 // Puts together what the desktop app carries besides itself, in `src-tauri/staged`: a Node of its own in `runtime`, and
 // the worker with its packages in `worker`. `tauri.bundle.conf.json` packs both.
 //
-//   node apps/desktop/scripts/prepare-bundle.mjs [--target darwin-arm64|darwin-x64|win-x64|linux-x64] [--use-local-node]
+//   node apps/desktop/scripts/prepare-bundle.mjs [--target darwin-arm64|win-x64|linux-x64] [--use-local-node]
 //
 // `--use-local-node` copies the Node that runs this instead of downloading one, for tests. A release never uses it,
 // because only the download is checked against the checksum of nodejs.org.
@@ -21,7 +21,6 @@ const NODE = "24.18.1";
  */
 const TARGETS = {
   "darwin-arm64": { os: "darwin", cpu: "arm64", archive: "tar.gz", sha256: "eb02f7fab96d3d67de40c5ec8566096fcb4c2026728787683ae5a97eb612b941" },
-  "darwin-x64": { os: "darwin", cpu: "x64", archive: "tar.gz", sha256: "6fb20fceacbb157c2f95825b80df4a454a0f6d81cdcd7bb81eeae9147e0e76ec" },
   "win-x64": { os: "win32", cpu: "x64", archive: "zip", sha256: "ec56b84a7551893ab2324ebdfdc4ab974a63b4781162600b68a1293cc3e53765" },
   "linux-x64": { os: "linux", cpu: "x64", archive: "tar.gz", sha256: "9f5eb6ac21845a66c493c91a253b1da32fd684e89e9b7202d4936982336be4ca" },
 };

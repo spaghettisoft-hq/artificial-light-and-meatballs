@@ -213,7 +213,7 @@ jobs:
           fi
           echo "pubkey=$PUBKEY" >> "$GITHUB_OUTPUT"
 
-  # One Mac makes both kinds of Mac app, for the reason that ci-merge-gate.yml gives.
+  # The Mac app is for Apple silicon only. docs/decisions.md says why.
   build:
     needs: check
     if: needs.check.outputs.should-build == 'true'
@@ -242,7 +242,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.0
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
       - name: Give every part the version of this nightly build
         if: needs.check.outputs.channel == 'nightly'
         run: node scripts/set-version.mjs "$VERSION"
@@ -321,15 +321,13 @@ jobs:
           node apps/desktop/scripts/smoke-package.mjs --resources $folder
 
       # ---- Mac ----
-      - name: Compile both kinds of Mac app
+      - name: Compile for Mac
         if: runner.os == 'macOS'
         run: |
-          for arch in aarch64 x86_64; do
-            node apps/desktop/scripts/prepare-bundle.mjs --target "darwin-$([ "$arch" = aarch64 ] && echo arm64 || echo x64)"
-            # shellcheck disable=SC2086
-            (cd apps/desktop && npm run tauri build -- --ci --no-bundle --target "$arch-apple-darwin" $SETTINGS -- --locked)
-            mv apps/desktop/src-tauri/staged "$RUNNER_TEMP/staged-$arch"
-          done
+          node apps/desktop/scripts/prepare-bundle.mjs --target darwin-arm64
+          cd apps/desktop
+          # shellcheck disable=SC2086
+          npm run tauri build -- --ci --no-bundle --target aarch64-apple-darwin $SETTINGS -- --locked
       - name: Get the Mac's certificate ready, when there is one
         if: runner.os == 'macOS' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main'))
         env:
@@ -351,7 +349,7 @@ jobs:
           [ -n "$identity" ] || { echo "::error::APPLE_CERTIFICATE is not a Developer ID Application certificate."; exit 1; }
           # Tauri takes this one instead of the ad hoc one in tauri.conf.json.
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-      - name: Pack both kinds of Mac app
+      - name: Pack for Mac
         if: runner.os == 'macOS'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly')) && github.ref == 'refs/heads/main')) && secrets.TAURI_SIGNING_PRIVATE_KEY || needs.check.outputs.throwaway-key }}
@@ -362,43 +360,33 @@ jobs:
         run: |
           # Tauri takes an empty one for an answer. And Apple only notarizes what is signed with its certificate.
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] || [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
-          for arch in aarch64 x86_64; do
-            rm -rf apps/desktop/src-tauri/staged
-            mv "$RUNNER_TEMP/staged-$arch" apps/desktop/src-tauri/staged
-            # Tauri signs the app and nothing in its resources, and Apple wants every program in it signed.
-            if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-              while IFS= read -r -d '' file; do
-                if [[ "$(file --brief "$file")" == *Mach-O* ]]; then
-                  codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "$APPLE_SIGNING_IDENTITY" "$file"
-                fi
-              done < <(find apps/desktop/src-tauri/staged -type f -print0)
-            fi
-            # shellcheck disable=SC2086
-            (cd apps/desktop && npm run tauri bundle -- --ci --target "$arch-apple-darwin" --bundles app,dmg $SETTINGS)
-            bundle="apps/desktop/src-tauri/target/$arch-apple-darwin/release/bundle"
-            name="alm_${VERSION}_macos_$arch"
-            cp "$bundle/macos/$PRODUCT.app.tar.gz" "out/$name.app.tar.gz"
-            cp "$bundle/macos/$PRODUCT.app.tar.gz.sig" "out/$name.app.tar.gz.sig"
-            cp "$bundle/dmg/${PRODUCT}_${VERSION}_$([ "$arch" = aarch64 ] && echo aarch64 || echo x64).dmg" "out/$name.dmg"
-          done
-      - name: Unpack both kinds of Mac app and try them
+          # Tauri signs the app and nothing in its resources, and Apple wants every program in it signed.
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            while IFS= read -r -d '' file; do
+              if [[ "$(file --brief "$file")" == *Mach-O* ]]; then
+                codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "$APPLE_SIGNING_IDENTITY" "$file"
+              fi
+            done < <(find apps/desktop/src-tauri/staged -type f -print0)
+          fi
+          # shellcheck disable=SC2086
+          (cd apps/desktop && npm run tauri bundle -- --ci --target aarch64-apple-darwin --bundles app,dmg $SETTINGS)
+          bundle="apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle"
+          name="alm_${VERSION}_macos_aarch64"
+          cp "$bundle/macos/$PRODUCT.app.tar.gz" "out/$name.app.tar.gz"
+          cp "$bundle/macos/$PRODUCT.app.tar.gz.sig" "out/$name.app.tar.gz.sig"
+          cp "$bundle/dmg/${PRODUCT}_${VERSION}_aarch64.dmg" "out/$name.dmg"
+      - name: Unpack the Mac app and try it
         if: runner.os == 'macOS'
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/desktop/src-tauri/target
         run: |
-          for arch in aarch64 x86_64; do
-            mkdir "$RUNNER_TEMP/$arch"
-            tar -xzf "out/alm_${VERSION}_macos_$arch.app.tar.gz" -C "$RUNNER_TEMP/$arch"
-            app="$RUNNER_TEMP/$arch/$PRODUCT.app"
-            codesign --verify --deep --strict "$app"
-            [[ "$(lipo -archs "$app/Contents/MacOS/alm")" == "${arch/aarch64/arm64}" ]]
-            xcrun stapler validate --quiet "$app" || touch out/unsigned-macos
-            if [ "$arch" = x86_64 ] && ! arch -x86_64 /usr/bin/true; then
-              echo "::warning::This Mac has no Rosetta, so nobody tried the app for Intel."
-              continue
-            fi
-            node apps/desktop/scripts/smoke-package.mjs --resources "$app/Contents/Resources"
-          done
+          mkdir "$RUNNER_TEMP/mac"
+          tar -xzf "out/alm_${VERSION}_macos_aarch64.app.tar.gz" -C "$RUNNER_TEMP/mac"
+          app="$RUNNER_TEMP/mac/$PRODUCT.app"
+          codesign --verify --deep --strict "$app"
+          [[ "$(lipo -archs "$app/Contents/MacOS/alm")" == arm64 ]]
+          xcrun stapler validate --quiet "$app" || touch out/unsigned-macos
+          node apps/desktop/scripts/smoke-package.mjs --resources "$app/Contents/Resources"
 
       # ---- Linux ----
       - name: Pack for Linux
@@ -473,7 +461,6 @@ jobs:
           {
             entry windows-x86_64 windows_x86_64-setup.exe
             entry darwin-aarch64 macos_aarch64.app.tar.gz
-            entry darwin-x86_64 macos_x86_64.app.tar.gz
             entry linux-x86_64 linux_x86_64.AppImage
             # Only for a .deb that somebody repacked without its marker. Ours never asks.
             entry linux-x86_64-deb linux_x86_64.deb
@@ -518,7 +505,6 @@ jobs:
             echo "| --- | --- |"
             echo "| Windows 10 and 11 | \`alm_${VERSION}_windows_x86_64-setup.exe\` |"
             echo "| Mac with an M chip, macOS 14 or newer | \`alm_${VERSION}_macos_aarch64.dmg\` |"
-            echo "| Mac with an Intel chip, macOS 14 or newer | \`alm_${VERSION}_macos_x86_64.dmg\` |"
             echo "| Most kinds of Linux | \`alm_${VERSION}_linux_x86_64.AppImage\`. Allow it to run as a program first |"
             echo "| Debian and Ubuntu | \`alm_${VERSION}_linux_x86_64.deb\`. It doesn't update itself |"
             if [ -e packages/unsigned-windows ]; then
@@ -542,9 +528,9 @@ jobs:
           cd release/assets
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
-          # Five installers, two updates for Macs, the feed and the checksums. All but a nightly build have the package for Arch.
+          # Four installers, the update for Macs, the feed and the checksums. All but a nightly build have the package for Arch.
           ls -l
-          expected=$([ "$CHANNEL" = nightly ] && echo 9 || echo 10)
+          expected=$([ "$CHANNEL" = nightly ] && echo 7 || echo 8)
           [ "$(find . -type f | wc -l)" -eq "$expected" ] || { echo "::error::The release has not the files it should have."; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

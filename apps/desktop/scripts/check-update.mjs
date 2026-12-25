@@ -34,7 +34,6 @@ const RELEASES = "https://github.com/spaghettisoft-hq/artificial-light-and-meatb
 const PLATFORMS = {
   "windows-x86_64": "windows_x86_64-setup.exe",
   "darwin-aarch64": "macos_aarch64.app.tar.gz",
-  "darwin-x86_64": "macos_x86_64.app.tar.gz",
   "linux-x86_64": "linux_x86_64.AppImage",
   "linux-x86_64-deb": "linux_x86_64.deb",
 };

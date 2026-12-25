@@ -7,7 +7,7 @@
 **Binary / Bundle ID / URL Scheme / Data Dir:** `alm` · `com.spaghettisoft.alm` · `alm://` · `spaghettisoft/alm/` *(no spaces in our own names)*  
 **License:** MIT (with on-demand FFmpeg & model downloads into `spaghettisoft/alm/tools/` on first run)  
 **Independence:** Artificial Light and Meatballs is an independent open-source project and is not affiliated with OpenAI, Anthropic, Google, xAI, Higgsfield, fal.ai, or ElevenLabs. Users are responsible for complying with their providers' terms.  
-**Target Platforms:** Windows 10/11 (`x64`), macOS 14+ (`arm64` + `x64`), Linux (`x64` — AppImage, `.deb`, AUR `alm-bin` for Arch/Omarchy)
+**Target Platforms:** Windows 10/11 (`x64`), macOS 14+ on Apple silicon (`arm64`), Linux (`x64` — AppImage, `.deb`, AUR `alm-bin` for Arch/Omarchy)
 
 ---
 
