@@ -16,6 +16,8 @@ use tokio::sync::watch;
 use crate::{home, quit};
 use supervisor::{Ended, LIMITS, Program, Wish};
 
+#[cfg(target_os = "macos")]
+mod path;
 mod supervisor;
 #[cfg(test)]
 mod tests;
@@ -114,17 +116,21 @@ fn show_in_menu(app: &AppHandle, has_stopped: bool) {
 fn find(app: &AppHandle) -> Option<Program> {
     let folder = home::folder(app).ok()?;
     let resources = app.path().resolve("", BaseDirectory::Resource).ok()?;
-    let binary = tauri::utils::platform::current_exe().ok()?;
-    let places = Places {
-        // Windows may name them in a way that Node can't read.
-        resources: dunce::simplified(&resources),
-        beside: dunce::simplified(binary.parent()?),
-    };
     let named = Named {
         node: setting("ALM_WORKER_NODE"),
         entry: setting("ALM_WORKER_ENTRY"),
     };
-    match choose(&places, named, &folder) {
+    // Windows may name that folder in a way that Node can't read.
+    match choose(dunce::simplified(&resources), named, &folder) {
+        #[cfg(target_os = "macos")]
+        Ok(mut program) => {
+            let path = setting("PATH").unwrap_or_default();
+            let home = app.path().home_dir().ok()?;
+            let all = path::enrich_path(path.as_os_str(), &path::usual_folders(&home));
+            program.env.push(("PATH", all));
+            Some(program)
+        }
+        #[cfg(not(target_os = "macos"))]
         Ok(program) => Some(program),
         Err(why) => {
             tracing::warn!("There is no worker, so nothing runs in the background. {why}");
@@ -142,12 +148,6 @@ fn setting(name: &str) -> Option<PathBuf> {
     value.map(PathBuf::from)
 }
 
-struct Places<'a> {
-    resources: &'a Path,
-    /// The folder of the app's own program, where Tauri puts others that come along.
-    beside: &'a Path,
-}
-
 #[derive(Default)]
 struct Named {
     /// `ALM_WORKER_NODE`: the Node to run the worker with.
@@ -156,16 +156,12 @@ struct Named {
     entry: Option<PathBuf>,
 }
 
-fn choose(places: &Places<'_>, named: Named, folder: &Path) -> Result<Program, &'static str> {
-    let bundle = places.resources.join("worker");
-    let carried = [
-        bundle.join(NODE),
-        places.resources.join(NODE),
-        places.beside.join(NODE),
-    ];
-    let mut node = named
-        .node
-        .or_else(|| carried.into_iter().find(|path| path.is_file()));
+/// `resources` is where a package has its `runtime` and its `worker`. Its Node is only ever looked for there. On Linux
+/// the app's own program lies in `/usr/bin`, and a Node beside it is somebody else's.
+fn choose(resources: &Path, named: Named, folder: &Path) -> Result<Program, &'static str> {
+    let bundle = resources.join("worker");
+    let carried = resources.join("runtime").join(NODE);
+    let mut node = named.node.or_else(|| carried.is_file().then_some(carried));
     let mut env = settings(folder);
     let entry = if let Some(entry) = named.entry {
         // Whoever works on ALM has a Node.

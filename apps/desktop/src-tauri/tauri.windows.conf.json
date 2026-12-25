@@ -2,7 +2,11 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "targets": ["nsis"],
-    "icon": ["icons/alm.ico"]
+    "icon": ["../../../brand/icons/ALM.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": { "installMode": "currentUser", "installerIcon": "../../../brand/icons/ALM.ico" }
+    }
   },
   "plugins": {
     "deep-link": {
