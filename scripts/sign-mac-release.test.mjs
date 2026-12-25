@@ -48,6 +48,10 @@ describe("the parts of a signed release", () => {
     assert.deepEqual(chooseIdentity(listed(OURS)), ours);
     assert.deepEqual(chooseIdentity(listed(OURS, OTHER, "Apple Development: Somebody (TEAM000003)")), ours);
     for (const identity of [OURS, HASHES[0], HASHES[0].toLowerCase()]) assert.deepEqual(chooseIdentity(listed(OURS, OURS.replace("1)", "9)")), { identity }), ours);
+    // Apple writes the company's name with a capital S in the middle.
+    const issued = OURS.replace("Spaghettisoft", "SpaghettiSoft");
+    assert.deepEqual(chooseIdentity(listed(OTHER, issued)), { hash: HASHES[1], name: issued });
+    assert.throws(() => chooseIdentity(listed(OTHER, issued), { identity: OTHER }), /not Spaghettisoft's/);
     // The same one in two keychains.
     assert.deepEqual(chooseIdentity(`${listed(OURS)}${listed(OURS)}`), ours);
 
