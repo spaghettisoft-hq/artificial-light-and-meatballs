@@ -116,7 +116,7 @@ impl ToolsManager {
         catalog::load(&self.folder, &self.own)
     }
 
-    fn state(&self) -> ToolsState {
+    pub(crate) fn state(&self) -> ToolsState {
         let chosen = catalog::read_selection(&self.folder);
         let entries = self.entries().into_iter().map(|entry| {
             let installed = entry.is_installed(&self.folder);

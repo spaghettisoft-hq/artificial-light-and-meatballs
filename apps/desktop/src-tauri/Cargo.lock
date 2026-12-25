@@ -61,6 +61,7 @@ dependencies = [
  "getrandom 0.4.4",
  "keyring",
  "libsqlite3-sys",
+ "regex",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -75,6 +76,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "whoami",
 ]
 
 [[package]]

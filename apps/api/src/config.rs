@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::Barrier;
 
+use crate::diagnostics::Person;
 use crate::secrets::SecretBackend;
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -37,6 +38,13 @@ pub struct Config {
     pub secrets: SecretBackend,
     /// `ALM_REVISION`: the commit this release was built from.
     pub revision: String,
+    /// The version of the app. Whoever starts the server as a library sets it to its own.
+    pub version: String,
+    /// What it was installed as, such as `dmg` or `nsis`. A server by itself is a `server`.
+    pub package: String,
+    /// Whose computer this is, which no diagnostics may say. Only a test names somebody, and otherwise the system
+    /// does.
+    pub person: Option<Person>,
 }
 
 /// Burns down a little at each step that a crash could come between.
@@ -100,6 +108,9 @@ impl Config {
             sync_pause: None,
             fuse: Fuse::default(),
             revision: "dev".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            package: "server".to_owned(),
+            person: None,
         }
     }
 

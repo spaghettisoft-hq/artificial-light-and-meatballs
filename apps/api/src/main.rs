@@ -1,6 +1,7 @@
 //! `alm-api` serves ALM. `alm-api import-storyboard` sends a storyboard to a running server.
 //! `alm-api grant` records a spending approval that the director gave somewhere else.
 
+use std::io;
 use std::process::ExitCode;
 
 use alm_api::config::{Bind, Config};
@@ -51,7 +52,9 @@ async fn main() -> ExitCode {
                 story = format!("{story}: {reason}");
                 cause = reason.source();
             }
-            tracing::error!("{story}");
+            // The file has only what kind of error it was. The story may name a folder.
+            let class = alm_api::diagnostics::class(&*error);
+            tracing::error!(error_class = class, "{story}");
             ExitCode::FAILURE
         }
     }
@@ -59,12 +62,15 @@ async fn main() -> ExitCode {
 
 /// Serves until told to stop.
 async fn serve(config: Config, bind: Bind) -> Result<(), Fatal> {
+    // Before anybody hears where it is, also from `session.json`, which is there before the start is over. Whoever does
+    // may tell it to stop right away.
+    let stopped = told_to_stop()?;
     let server = start(config, bind).await?;
     // The secret itself is in no log. The link lets in one browser, and is worth nothing after that.
     let (origin, door) = (server.origin(), server.ticket("/")?);
     tracing::info!("listening on {origin}");
     tracing::info!("open this within 30 seconds to be the director: {door}");
-    told_to_stop().await?;
+    stopped.await?;
     server.stop().await;
     Ok(())
 }
@@ -77,18 +83,29 @@ async fn start(config: Config, bind: Bind) -> Result<Server, Fatal> {
     })
 }
 
+/// Listens from the moment this returns. What it returns ends with the first word to stop.
 #[cfg(unix)]
-async fn told_to_stop() -> std::io::Result<()> {
+fn told_to_stop() -> io::Result<impl Future<Output = io::Result<()>>> {
     use tokio::signal::unix::{SignalKind, signal};
 
-    let mut stop = signal(SignalKind::terminate())?;
-    tokio::select! {
-        _ = stop.recv() => Ok(()),
-        result = tokio::signal::ctrl_c() => result,
-    }
+    let (mut stop, mut interrupt) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+    );
+    Ok(async move {
+        tokio::select! {
+            _ = stop.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        Ok(())
+    })
 }
 
-#[cfg(not(unix))]
-async fn told_to_stop() -> std::io::Result<()> {
-    tokio::signal::ctrl_c().await
+#[cfg(windows)]
+fn told_to_stop() -> io::Result<impl Future<Output = io::Result<()>>> {
+    let mut stop = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        stop.recv().await;
+        Ok(())
+    })
 }

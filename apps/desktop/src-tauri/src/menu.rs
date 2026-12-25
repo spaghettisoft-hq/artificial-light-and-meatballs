@@ -12,6 +12,7 @@ use crate::{quit, studio, window};
 const UPDATE: &str = "update";
 const UPDATE_TITLE: &str = "Check for Updates…";
 const WORKER: &str = "worker";
+const DIAGNOSTICS: &str = "diagnostics";
 
 pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, title: &str, keys: &str| item(app, id, title, keys);
@@ -56,8 +57,18 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &Submenu::with_items(app, "Edit", true, &edit)?,
             &Submenu::with_items(app, "View", true, &view)?,
             &windows,
+            &help_menu(app)?,
         ],
     )
+}
+
+/// What is in here works without the page, the server and the database, because that is when somebody needs it.
+fn help_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    let export = item(app, DIAGNOSTICS, "Export Diagnostics…", "")?;
+    let help = Submenu::with_items(app, "Help", true, &[&export])?;
+    #[cfg(target_os = "macos")]
+    help.set_as_help_menu_for_nsapp()?;
+    Ok(help)
 }
 
 fn item(app: &AppHandle, id: &str, title: &str, keys: &str) -> tauri::Result<MenuItem<Wry>> {
@@ -148,6 +159,7 @@ pub(crate) fn run(app: &AppHandle, id: &str) {
     match id {
         UPDATE => updates::asked(app),
         WORKER => worker::start(app),
+        DIAGNOSTICS => studio::export_diagnostics(app),
         "quit" => quit::quit(app),
         "close" => window::close(app),
         "undo" => press(app, false),

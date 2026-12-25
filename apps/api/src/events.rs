@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 use crate::error::ApiError;
-use crate::{App, Shared, access, asks, store};
+use crate::{App, Shared, access, asks, diagnostics, store};
 
 const PING: Duration = Duration::from_secs(15);
 
@@ -99,7 +99,8 @@ impl Feed {
             }
             if let Err(error) = self.fill().await {
                 self.app.db.note(&error);
-                tracing::error!("an event stream stopped: {error}");
+                let class = diagnostics::class(&error);
+                tracing::error!(%error, error_class = class, "an event stream stopped");
                 return None;
             }
         }

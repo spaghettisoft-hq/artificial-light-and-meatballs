@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newId } from "../protocol";
 import type { ModelStanding } from "../protocol/settings";
 import { Api, Store, StoreProvider } from "../store";
@@ -32,6 +32,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   for (const store of opened.splice(0)) store.close();
 });
 
@@ -154,4 +156,33 @@ it("reads a model's name, and a limit that is over is no limit", () => {
   const limit: ModelStanding = { vendor: "openai", model: "gpt-6.2-astra", state: "limit", until: "2026-12-24T03:00:00Z" };
   expect(standingOf(limit, new Date("2026-12-23T03:00:00Z"))).toMatchObject({ isAble: false, words: expect.stringMatching(/^Used up until \w+day/) as string });
   expect(standingOf(limit, new Date("2026-12-24T03:00:01Z"))).toMatchObject({ isAble: true });
+});
+
+it("saves the diagnostics under their own name, and only for the director", async () => {
+  show(await openStore());
+  const saved: { name: string; href: string }[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push({ name: this.download, href: this.href });
+  });
+  const blobs: Blob[] = [];
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (blob: Blob) => `blob:${blobs.push(blob)}`, revokeObjectURL: () => undefined }));
+  const answers = [
+    new Response("broken", { status: 500 }),
+    new Response("PK", { headers: { "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="alm-diagnostics-20261224-183000.zip"' } }),
+  ];
+  const asked = vi.fn(async () => answers.shift() ?? Response.error());
+  vi.stubGlobal("fetch", asked);
+
+  const button = screen.getByRole("button", { name: "Export diagnostics…" });
+  // Splicey sees it and leaves it alone.
+  expect(button.dataset).toMatchObject({ final: "", agentConfirm: expect.stringContaining("bug report") });
+  await userEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Help menu"));
+  expect(saved).toEqual([]);
+
+  await userEvent.click(button);
+  await waitFor(() => expect(saved).toEqual([{ name: "alm-diagnostics-20261224-183000.zip", href: "blob:1" }]));
+  expect(await blobs[0]?.text()).toBe("PK");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(asked).toHaveBeenLastCalledWith("/api/diagnostics", { method: "POST", headers: { "X-ALM": "1" } });
 });

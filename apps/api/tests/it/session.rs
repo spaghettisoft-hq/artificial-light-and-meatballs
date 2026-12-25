@@ -531,3 +531,33 @@ async fn the_program_opens_a_door_and_writes_no_secret_down() {
     assert_eq!(owner.len(), 64);
     assert!(!said.contains(&owner) && !said.contains(agent), "{said}");
 }
+
+/// Whoever waits for `session.json` finds the server a little earlier than whoever reads its output.
+#[cfg(unix)]
+#[sqlx::test]
+async fn the_program_ends_well_when_it_is_told_to_as_soon_as_its_file_is_there() {
+    use tokio::process::Command;
+
+    for signal in ["TERM", "INT"].repeat(5) {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("data/session.json");
+        let mut program = Command::new(env!("CARGO_BIN_EXE_alm-api"))
+            .env("ALM_BIND", "127.0.0.1:0")
+            .env("ALM_DATA_DIR", folder.path().join("data"))
+            .env("ALM_MEDIA_DIR", folder.path().join("media"))
+            .stdout(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        while !file.exists() {
+            assert!(program.try_wait().unwrap().is_none(), "it stopped");
+            tokio::task::yield_now().await;
+        }
+        let pid = program.id().unwrap().to_string();
+        let told = Command::new("kill").args(["-s", signal, &pid]).status();
+        assert!(told.await.unwrap().success());
+        let ended = program.wait().await.unwrap();
+        assert!(ended.success(), "{signal}: {ended}");
+        assert!(!file.exists(), "it left its file behind");
+    }
+}

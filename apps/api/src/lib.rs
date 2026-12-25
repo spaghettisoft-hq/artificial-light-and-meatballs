@@ -7,6 +7,7 @@ mod changes;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod diagnostics;
 mod drawing;
 mod error;
 mod events;
@@ -47,7 +48,9 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
 use time::OffsetDateTime;
 use tokio::sync::{Mutex, Notify, broadcast, watch};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
 
 use backup::{Backup, Backups};
 use clock::Clock;
@@ -138,7 +141,8 @@ impl Studio {
         listen: impl Future<Output = Result<(L, String), Fatal>>,
         clock: Clock,
     ) -> Result<(Self, L, String), Fatal> {
-        // Before anything else. `session.json` belongs to whoever has the lock, and so does the database.
+        diagnostics::keep_in(&config.data_dir);
+        // Before anything else is done there. `session.json` belongs to whoever has the lock, and so does the database.
         let lock = Lock::take(&config.data_dir).await?;
         let lock = lock.ok_or(recovery::Taken)?;
         // One that is still here is of a server that died.
@@ -168,6 +172,7 @@ impl Studio {
             last: Mutex::new(None),
             hold: Hold::new(lock),
         };
+        tracing::info!("the studio is open");
         Ok((studio, listener, origin))
     }
 
@@ -202,6 +207,7 @@ impl Studio {
     /// under way.
     async fn close(&self) {
         self.app.db.close().await;
+        tracing::info!("the studio is closed");
         // Another server may come right after this.
         self.hold.let_go().await;
     }
@@ -239,8 +245,11 @@ impl Studio {
             ends: None,
             at: now,
         });
+        let begun = Instant::now();
         match self.backups.take(now, false).await {
             Ok(Backup { manifest, .. }) => {
+                let took = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+                tracing::info!(duration_ms = took, "ALM made a backup");
                 *last = Some(LastBackup {
                     ends: Some((manifest.seq, manifest.metered_seq)),
                     at: now,
@@ -268,7 +277,8 @@ async fn keep_backing_up(studio: Weak<Studio>) {
         if let Err(error) = made
             && !open.app.is_stopping()
         {
-            tracing::error!("could not make a backup: {error}");
+            let class = diagnostics::class(&*error);
+            tracing::error!(%error, error_class = class, "could not make a backup");
         }
         let app = Arc::downgrade(&open.app);
         drop(open);
@@ -290,9 +300,16 @@ async fn pause(app: &Weak<App>, time: Duration) {
 
 type Shared = State<Arc<App>>;
 
-/// Writes what happens to the standard output. A program calls this once.
+/// Writes what happens to the standard output, and once there is a studio also into the `logs` in its data folder. A
+/// program calls this once.
+///
+/// Say what happened in one fixed sentence, and put everything else into fields. Only the sentence and the fields that
+/// `diagnostics/journal.rs` knows get into the file.
 pub fn log() {
-    tracing_subscriber::fmt().with_ansi(false).init();
+    let out = tracing_subscriber::fmt().with_ansi(false);
+    // Whoever started ALM may not read on, and an app has no output at all.
+    let out = out.log_internal_errors(false).finish();
+    out.with(diagnostics::journal()).init();
 }
 
 impl App {
@@ -359,6 +376,7 @@ fn router(app: &Arc<App>) -> Router {
         )
         .route("/secrets", get(secrets::read))
         .route("/secrets/{slot}", put(secrets::put).delete(secrets::remove))
+        .route("/diagnostics", post(diagnostics::create))
         .route("/exports/check", post(policy::check_export))
         .route("/recovery", get(recovery::read))
         .route("/recovery/acknowledge", post(recovery::acknowledge))

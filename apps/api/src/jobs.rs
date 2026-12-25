@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use crate::access::ByHand;
 use crate::db::{At, Id, uuids};
+use crate::diagnostics;
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
 use crate::{
@@ -476,7 +477,17 @@ async fn try_claim(app: &App, request: &ClaimRequest) -> Result<Option<Claim>, A
         }
     };
     write.commit().await?;
+    if let Some(Claim { job, .. }) = &claim {
+        log_job(job, "a job started");
+    }
     Ok(claim)
+}
+
+/// Leaves out what a job is about, and what went wrong with it.
+fn log_job(job: &Entity, happened: &'static str) {
+    let job_type = job.data.get("type").and_then(Value::as_str);
+    let attempt = job.data.get("attempt").and_then(Value::as_u64);
+    tracing::info!(job = %job.id, job_type, attempt, "{happened}");
 }
 
 /// Gives the worker the map where the page had put it.
@@ -552,6 +563,8 @@ async fn refuse(
 ) -> Result<(), ApiError> {
     let author = Author::system("ALM");
     let error = refusal.message.into_owned();
+    let (job_type, attempt) = (job.r#type.name(), job.attempt);
+    tracing::warn!(job = %id, job_type, attempt, "a job can't go out");
     if job.paid.is_some() {
         return spending::refuse(write, id, &author, error).await;
     }
@@ -652,6 +665,12 @@ pub(crate) async fn report(
     };
     let entity = step(&mut write, id, label, &author, |job| job.report(outcome)).await?;
     write.commit().await?;
+    match report.status {
+        ReportStatus::Running => {}
+        ReportStatus::Succeeded => log_job(&entity, "a job succeeded"),
+        ReportStatus::Failed => log_job(&entity, "a job failed"),
+        ReportStatus::Later => log_job(&entity, "a job waits"),
+    }
     Ok(Json(entity))
 }
 
@@ -780,7 +799,8 @@ pub(crate) async fn reclaim_lost(app: Weak<App>) {
             continue;
         }
         if let Err(error) = look_after(&app).await {
-            tracing::error!("could not check on jobs and approvals: {error}");
+            let class = diagnostics::class(&error);
+            tracing::error!(%error, error_class = class, "could not check on jobs and approvals");
         }
     }
 }

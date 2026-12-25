@@ -17,7 +17,7 @@ use crate::db::Db;
 use crate::media::serve::percent_encode;
 use crate::secrets::Secrets;
 use crate::session;
-use crate::{Fatal, Studio, jobs, keep_backing_up, recovery};
+use crate::{Fatal, Studio, diagnostics, jobs, keep_backing_up, recovery};
 
 /// For the requests that are under way when the server stops. A change that hears no answer is sent
 /// again with the same id, so cutting one off loses nothing.
@@ -109,7 +109,8 @@ impl Server {
             .with_graceful_shutdown(async move { over.app.stopped().await });
         let served = tokio::spawn(async move {
             if let Err(error) = serve.await {
-                tracing::error!("the server ended: {error}");
+                let class = diagnostics::class(&error);
+                tracing::error!(%error, error_class = class, "the server ended");
             }
         });
         Self {
