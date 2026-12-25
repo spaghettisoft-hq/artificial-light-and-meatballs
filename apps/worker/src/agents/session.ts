@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { adapterFor, toolName } from "../providers/registry.ts";
 import { providerIn } from "../providers/legacy.ts";
 import type { ModelRunner, Session, SessionStart } from "../providers/types.ts";
+import { whoAnswers } from "./models.ts";
 import { page, part } from "./prompts.ts";
 import { note } from "./standing.ts";
 import { asAgentError } from "./trouble.ts";
@@ -12,7 +13,8 @@ import { AgentError, type Asking, type Model, Overtaken } from "./types.ts";
  * Somebody who is asked again and again and remembers what was said. Where the provider can't stay open, each
  * question is a run of its own that is told the last of the conversation. That is slower and works the same.
  */
-export async function openSession(model: Model, start: Omit<SessionStart, "model">): Promise<Session> {
+export async function openSession(wanted: Model, start: Omit<SessionStart, "model">): Promise<Session> {
+  const model = await whoAnswers(wanted, AbortSignal.timeout(PATIENCE_MS));
   const provider = providerIn(model);
   const { models } = await adapterFor(provider);
   if (!models) throw new AgentError("broken", `${toolName(provider)} can't write.`);

@@ -16,6 +16,7 @@ if (args[1] === "create" && prompt !== "unknown setting" && process.env.HIGGSFIE
 
 if (args[0] === "account" && process.env.HIGGSFIELD_FAKE_SIGNED_OUT) end(1, "", "Not authenticated. Run auth login");
 else if (args[0] === "account") end(0, '{"credits": 12.5}\n');
+else if (args[1] === "cost" && prompt === "good") end(0, '{"credits": 18.75}\n');
 else if (prompt === "id then error") end(3, `["${ID}"]\n`, "Failed to read the result");
 else if (prompt === "id in broken json") end(1, `{"id": "${ID}", "sta`, "unexpected EOF");
 else if (prompt === "two ids then error") end(3, JSON.stringify([ID, ID.replace(/a$/, "b")]), "Something else");

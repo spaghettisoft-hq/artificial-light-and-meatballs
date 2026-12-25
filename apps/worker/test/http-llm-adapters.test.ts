@@ -13,10 +13,13 @@ import { inspect } from "node:util";
 import * as z from "zod/mini";
 import registry from "../../../providers/registry.json" with { type: "json" };
 import { AgentError } from "../src/agents/types.ts";
-import { isSafeBaseUrl } from "../src/providers/adapters/http-llm.ts";
+import { isSafeBaseUrl } from "../src/providers/address.ts";
 import { fitSchema } from "../src/providers/adapters/llm-schema.ts";
 import { adapterFor, getProvider, listProviders, loadAdapter, verifyAdapterContract } from "../src/providers/registry.ts";
-import { type Adapter, type ModelAsk, type ProviderEntry, RegistrySchema } from "../src/providers/types.ts";
+import { type Bill, type Call, type Meter, MeterRefused } from "../src/providers/meter.ts";
+import { mostItCosts, whatItCost } from "../src/providers/tokens.ts";
+import { type Access, type Adapter, type ModelAsk, type ProviderEntry, RegistrySchema } from "../src/providers/types.ts";
+import { nobodyThere } from "./fake-service.ts";
 
 // A slash, a plus and a quote travel differently in an address, in base64 and in JSON.
 const SECRET = 'made-up/key+"0123456789';
@@ -62,14 +65,31 @@ const sse = (...events: unknown[]): string => events.map((event) => `data: ${typ
 const stream = (text: string): Play => (response) => response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" }).end(text);
 
 const entryOf = (id: string): ProviderEntry => getProvider(id) ?? assert.fail(`There is no ${id}.`);
+/** What the made-up models cost, in dollars for a million tokens. */
+const PRICES = { "a-model": { input: 2, cached: 1, written: 4, output: 10, long: { from: 500_000, input: 20, output: 100 } } };
 /** The entry as it is in the registry, at the fake's address. */
-const at = (id: string, baseUrl = `${address}/v1`): ProviderEntry => ({ ...entryOf(id), http: { ...entryOf(id).http, baseUrl } });
-const load = (entry: ProviderEntry, secret: string | undefined = SECRET): Promise<Adapter> => loadAdapter(entry, entry.auth.kind === "none" ? {} : { secret });
+const at = (id: string, baseUrl = `${address}/v1`): ProviderEntry => {
+  const { billing, ...entry } = entryOf(id);
+  return { ...entry, billing: billing.kind === "metered" ? { ...billing, prices: PRICES } : billing, http: { ...entry.http, baseUrl } };
+};
+/** Counts what is spent, without ALM. */
+type Counted = { provider: string; estimate: number; asked: number; bills: Bill[] };
+const counted: Counted[] = [];
+beforeEach(() => void (counted.length = 0));
+const paidCall: Call = { jobId: "019b0000-0000-7000-8000-000000000001", attempt: 1, step: "pitch/0" };
+const meter: Meter = {
+  reserve: async (provider, estimate) => {
+    const one: Counted = { provider, estimate, asked: heard.length, bills: [] };
+    counted.push(one);
+    return { settle: async (bill) => void one.bills.push(bill) };
+  },
+};
+const load = (entry: ProviderEntry, secret: string | undefined = SECRET): Promise<Adapter> => loadAdapter(entry, entry.auth.kind === "none" ? {} : { secret, meter });
 const ask = (more: Partial<ModelAsk> = {}): ModelAsk => ({ model: { model: "a-model", effort: "low" }, role: "You write films.", prompt: "A toaster.", ...more });
 const never = new AbortController().signal;
 const run = async (entry: ProviderEntry, more: Partial<ModelAsk> = {}, signal = never): Promise<string> => {
   const { models } = await load(entry);
-  return (models ?? assert.fail("It can't write.")).run(ask(more), { folder, signal });
+  return (models ?? assert.fail("It can't write.")).run(ask(more), { folder, signal, call: paidCall });
 };
 const failure = async (work: Promise<unknown>): Promise<AgentError> => {
   const error = await work.then(() => assert.fail("It worked."), (one: unknown) => one);
@@ -342,7 +362,7 @@ describe("somebody else who speaks like OpenAI", () => {
   it("is one entry, and no code", async () => {
     const deepseek = {
       id: "deepseek", label: "DeepSeek", category: "llm", adapter: "openai-compatible", auth: { kind: "apiKey", slot: "deepseek" }, capabilities: ["text", "json"], locality: "outside",
-      billing: { kind: "metered", unit: "usd" }, limits: { concurrent: 2 }, http: { baseUrl: "https://api.deepseek.com", dialect: { json: "json_object", maxTokens: 8000 } }, enabledByDefault: false,
+      billing: { kind: "metered", unit: "usd", prices: PRICES }, limits: { concurrent: 2 }, http: { baseUrl: "https://api.deepseek.com", dialect: { json: "json_object", maxTokens: 8000 } }, enabledByDefault: false,
     };
     const { providers } = RegistrySchema.parse({ ...registry, providers: [...registry.providers, deepseek] });
     const entry = providers.at(-1) ?? assert.fail();
@@ -442,10 +462,172 @@ describe("where a key may go", () => {
   });
 });
 
-it("leaves every API switched off, and gives a metered one no key", async () => {
+it("switches every API on, and probes none without a key", async () => {
   const apis = listProviders().filter(({ category, http }) => category === "llm" && http);
-  assert.deepEqual(apis.map(({ id, enabledByDefault }) => [id, enabledByDefault]), ["openai", "anthropic", "gemini-api", "openrouter", "xai", "ollama", "lmstudio"].map((id) => [id, false]));
+  assert.deepEqual(apis.map(({ id, enabledByDefault }) => [id, enabledByDefault]), ["openai", "anthropic", "gemini-api", "openrouter", "xai", "ollama", "lmstudio"].map((id) => [id, true]));
   for (const { id, billing } of apis) if (billing.kind === "metered") assert.equal((await (await adapterFor(id)).probe(never)).state, "signIn");
+});
+
+/** What each of them says that an answer took, in its own words: 1,000 tokens read, 200 of them from a cache, and 300 written. */
+const USED: Record<string, string> = {
+  openai: `${sse({ choices: [{ delta: { content: "Toast." }, finish_reason: null }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 300, total_tokens: 1300, prompt_tokens_details: { cached_tokens: 200 } } }, "[DONE]")}`,
+  // It leaves what it only thought out of `completion_tokens`.
+  xai: `${sse({ choices: [{ delta: { content: "Toast." }, finish_reason: "stop" }] }, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1300, prompt_tokens_details: { cached_tokens: 200 } } }, "[DONE]")}`,
+  anthropic: sse({ type: "message_start", message: { usage: { input_tokens: 800, cache_read_input_tokens: 200, cache_creation_input_tokens: 0, output_tokens: 1 } } }, claude("Toast."), { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 300 } }, { type: "message_stop" }),
+  "gemini-api": sse({ ...gemini("Toa"), usageMetadata: { promptTokenCount: 1000 } }, { ...gemini("st.", "STOP"), usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 100, thoughtsTokenCount: 200 } }),
+};
+
+describe("what costs money with every use", () => {
+  const metered = KINDS.filter(({ id }) => entryOf(id).billing.kind === "metered");
+  const bill = (): Bill | undefined => {
+    assert.equal(counted.length, 1);
+    assert.equal(counted[0]?.bills.length, 1, "it ends once");
+    return counted[0]?.bills[0];
+  };
+
+  it("is counted before it goes out, and settled at what it really used", async () => {
+    for (const [id, text] of Object.entries(USED)) {
+      counted.length = 0;
+      heard.length = 0;
+      play = stream(text);
+      assert.equal(await run(at(id)), "Toast.");
+      // 800 at 2, 200 at 1 and 300 at 10 dollars for a million is 0.48 cents.
+      assert.deepEqual(bill(), { outcome: "charged", actualHundredths: 1 }, id);
+      assert.deepEqual([counted[0]?.provider, counted[0]?.asked], [id, 0], "nothing had been sent by then");
+      const most = { openai: 32_000, xai: 32_000 }[id] ?? 64_000;
+      const estimate = counted[0]?.estimate ?? 0;
+      assert.ok(estimate >= most / 1000 && estimate < most / 1000 + 3, `${id}: ${estimate}`);
+    }
+  });
+
+  it("adds up exactly, in whole cents, and by the long price where that counts", () => {
+    const prices = PRICES["a-model"];
+    assert.equal(whatItCost(prices, { input: 100_000, cached: 50_000, written: 10_000, output: 20_000 }), 20 + 5 + 4 + 20);
+    assert.equal(whatItCost(prices, { input: 100_000, output: 20_001 }), 41, "rounded up");
+    assert.equal(whatItCost(prices, { input: 400_000, cached: 100_000, output: 1_000 }), 1000 + 10, "all of it costs more, also what was cached");
+    assert.equal(whatItCost(prices, { input: 400_000, cached: 99_999, output: 0 }), 90);
+    assert.equal(whatItCost(prices, { cost: 0.0123 }), 2);
+    assert.equal(whatItCost(prices, { cost: 0.000_001 }), 1, "a little is never nothing");
+    assert.equal(whatItCost(prices, { cost: 0 }), 0, "and nothing is never a little");
+    for (const some of [{}, { input: 5 }, { output: 5 }]) assert.equal(whatItCost(prices, some), undefined);
+    // Never less than it can cost: a byte is at most one token.
+    const text = "Ein Toaster 🍞";
+    assert.ok(mostItCosts(prices, { text: text.repeat(1000), pictures: 2, mostOutput: 1000 }) >= (whatItCost(prices, { written: text.length * 1000 + 20_000, input: 0, output: 1000 }) ?? 0));
+  });
+
+  it("takes OpenRouter's word for what it cost", async () => {
+    play = stream(sse({ choices: [{ delta: { content: "Toast." }, finish_reason: "stop" }] }, { choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.0721 } }));
+    await run(at("openrouter"));
+    assert.deepEqual(bill(), { outcome: "charged", actualHundredths: 8 });
+  });
+
+  it("takes OpenRouter's word without a count of tokens, and when it cost nothing", async () => {
+    const price = (usage: object): Play => stream(sse({ choices: [{ delta: { content: "Toast." }, finish_reason: "stop" }] }, { choices: [], usage }));
+    for (const [usage, cents] of [
+      [{ cost: 0.02 }, 2],
+      [{ cost: 0 }, 0],
+      [{ prompt_tokens: 10, completion_tokens: null, cost: 0.0004 }, 1],
+      [{ prompt_tokens: 100_000, completion_tokens: 20_000, cost: 0 }, 0],
+    ] as const) {
+      counted.length = 0;
+      play = price(usage);
+      assert.equal(await run(at("openrouter")), "Toast.");
+      assert.deepEqual(bill(), { outcome: "charged", actualHundredths: cents }, JSON.stringify(usage));
+    }
+    // One that makes no sense is no price, and somebody who never says a price isn't believed when they do.
+    for (const [id, usage] of [["openrouter", { cost: -1 }], ["openai", { cost: 0 }]] as const) {
+      counted.length = 0;
+      play = price(usage);
+      await run(at(id));
+      assert.deepEqual(bill(), { outcome: "charged", actualHundredths: counted[0]?.estimate }, id);
+    }
+  });
+
+  it("costs what was set aside when nobody says what it used", async () => {
+    for (const kind of metered) {
+      counted.length = 0;
+      play = stream(kind.say("Toast."));
+      await run(at(kind.id));
+      assert.deepEqual(bill(), { outcome: "charged", actualHundredths: counted[0]?.estimate }, kind.id);
+    }
+  });
+
+  it("is paid for when ALM can't use the answer, too", async () => {
+    for (const { id, long, refused, say } of metered) {
+      for (const [text, more] of [[long, {}], [refused, {}], [say("no JSON"), { schema }]] as const) {
+        counted.length = 0;
+        play = stream(text);
+        await failure(run(at(id), more));
+        assert.equal(bill()?.outcome, "charged", id);
+      }
+    }
+  });
+
+  it("is given back only when it certainly never began", async () => {
+    const outcome = async (id: string, entry = at(id), signal = never): Promise<string | undefined> => {
+      counted.length = 0;
+      await run(entry, {}, signal).then(() => assert.fail("It worked."), () => undefined);
+      return bill()?.outcome;
+    };
+    for (const { id, cutOff, late } of metered) {
+      for (const status of [400, 401, 402, 403, 404, 413, 422, 429]) {
+        play = json(status, {});
+        assert.equal(await outcome(id), "notSent", `${id} ${status}`);
+      }
+      assert.equal(await outcome(id, at(id, `${await nobodyThere()}/v1`)), "notSent", "nobody was there");
+      for (const status of [408, 409, 500, 502, 503, 529]) {
+        play = json(status, {});
+        assert.equal(await outcome(id), "unknown", `${id} ${status}`);
+      }
+      const before = heard.length;
+      for (const answer of [stream(cutOff), stream(sse(late[0]?.[0])), stream(sse("{oops")), (response: ServerResponse) => void response.destroy()]) {
+        play = answer;
+        assert.equal(await outcome(id), "unknown", id);
+      }
+      play = () => undefined;
+      assert.equal(await outcome(id, at(id), AbortSignal.timeout(40)), "unknown", "it may still be answering");
+      assert.equal(heard.length, before + 5, "each was asked once");
+    }
+  });
+
+  it("is never sent when it can't be counted", async () => {
+    const no = new MeterRefused("needs_approval", "OpenAI API needs a monthly cap first.");
+    const refusing: Meter = { reserve: () => Promise.reject(no) };
+    for (const { id } of metered) {
+      const entry = at(id);
+      const using = async (access: Access, model = "a-model"): Promise<AgentError> => failure((await loadAdapter(entry, { secret: SECRET, ...access })).models?.run(ask({ model: { model, effort: "low" } }), { folder, signal: never, call: paidCall }) ?? assert.fail());
+      assert.equal(await using({ meter: refusing }), no);
+      assert.match((await using({})).message, /Nobody is counting/);
+      assert.match((await using({ meter }, "constructor")).message, /Nobody knows what constructor costs/);
+      const { models } = await load(entry);
+      assert.match((await failure(models?.run(ask(), { folder, signal: never }) ?? assert.fail())).message, /nothing says which call this is/);
+    }
+    assert.deepEqual([heard.length, counted.length], [0, 0]);
+  });
+
+  it("keeps a whole answer when what comes after it makes no sense", async () => {
+    play = stream(`${sse({ choices: [{ delta: { content: "Toast." }, finish_reason: "stop" }] })}data: {oops\n\n`);
+    assert.equal(await run(at("openai")), "Toast.");
+    assert.deepEqual(bill(), { outcome: "charged", actualHundredths: counted[0]?.estimate });
+  });
+
+  it("waits only a moment for the count after the end", async () => {
+    play = (response) => void response.writeHead(200, { "content-type": "text/event-stream" }).write(sse({ choices: [{ delta: { content: "Toast." }, finish_reason: "stop" }] }));
+    const started = performance.now();
+    assert.equal(await run(at("openai")), "Toast.");
+    assert.ok(performance.now() - started < 8_000);
+    assert.equal(bill()?.outcome, "charged");
+  });
+});
+
+describe("somebody on this machine", () => {
+  it("says which models are there, and never one that can't write", async () => {
+    play = json(200, { object: "list", data: [{ id: "nomic-embed-text:latest" }, { id: "llama5:8b" }, { id: "qwen4" }] });
+    assert.deepEqual(await (await load(at("ollama"))).models?.installed?.(never), ["llama5:8b", "qwen4"]);
+    play = json(200, {});
+    await assert.rejects((await load(at("lmstudio"))).models?.installed?.(never) ?? Promise.resolve(), AgentError);
+    assert.equal((await load(at("openai"))).models?.installed, undefined);
+  });
 });
 
 it("is still there after a bundler was here", async () => {

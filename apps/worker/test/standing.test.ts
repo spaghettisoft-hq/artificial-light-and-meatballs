@@ -29,7 +29,7 @@ after(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 const http = new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "worker");
-const states = (): string => (heard.at(-1)?.body.models ?? []).map(({ vendor, state }) => `${vendor} ${state}`).join(", ");
+const states = (): string => (heard.at(-1)?.body.models ?? []).filter(({ vendor }) => !["ollama", "lmstudio"].includes(vendor)).map(({ vendor, state }) => `${vendor} ${state}`).join(", ");
 const WEEK = { rateLimits: { primary: { usedPercent: 42, resetsAt: 1_798_322_338, windowDurationMins: 10_080 }, secondary: null } };
 
 it("says who is signed in without asking anybody anything, and follows what happens later", async () => {

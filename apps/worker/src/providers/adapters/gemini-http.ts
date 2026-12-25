@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import { AgentError } from "../../agents/types.ts";
+import type { Usage } from "../tokens.ts";
 import type { MakeAdapter } from "../types.ts";
 import { httpLlm, type Piece } from "./http-llm.ts";
 import { fitSchema, promptWithSchema } from "./llm-schema.ts";
@@ -9,7 +10,10 @@ const RULES = {
   keywords: new Set(["type", "enum", "items", "prefixItems", "anyOf", "properties", "additionalProperties", "required", "$ref", "$defs", "title", "description", "format", "minItems", "maxItems", "minimum", "maximum"]),
 };
 
+const count = z.nullish(z.number());
+
 const event = z.object({
+  usageMetadata: z.nullish(z.object({ promptTokenCount: count, cachedContentTokenCount: count, candidatesTokenCount: count, thoughtsTokenCount: count })),
   error: z.optional(z.unknown()),
   promptFeedback: z.nullish(z.object({ blockReason: z.nullish(z.string()) })),
   candidates: z.nullish(z.array(z.object({
@@ -22,9 +26,18 @@ const ENDS: ReadonlyMap<string, Piece["end"]> = new Map([
   ...["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].map((reason) => [reason, "refused"] as const),
 ]);
 
+/** Each piece has the count so far. The first ones don't have the answer in it yet. */
+function countIn(said: z.infer<typeof event>["usageMetadata"]): Usage | undefined {
+  if (said?.promptTokenCount == null) return undefined;
+  const cached = said.cachedContentTokenCount ?? 0;
+  const [spoken, thought] = [said.candidatesTokenCount, said.thoughtsTokenCount];
+  return { input: Math.max(0, said.promptTokenCount - cached), cached, ...((spoken != null || thought != null) && { output: (spoken ?? 0) + (thought ?? 0) }) };
+}
+
 /** Gemini, through Google's own API with a key of the director's. The subscription is `agy-cli.ts`. */
 const make: MakeAdapter = (entry, access) =>
   httpLlm(entry, access, {
+    mostOutput: MAX_TOKENS,
     // Google also takes the key in the address, and an address ends up in logs.
     sign: (secret) => ({ "x-goog-api-key": secret }),
     probePath: "/models",
@@ -48,11 +61,12 @@ const make: MakeAdapter = (entry, access) =>
       };
     },
     read(said) {
-      const { error, promptFeedback, candidates } = event.parse(said);
-      if (promptFeedback?.blockReason) return { end: "refused" };
+      const { error, promptFeedback, candidates, usageMetadata } = event.parse(said);
+      const usage = countIn(usageMetadata);
+      if (promptFeedback?.blockReason) return { end: "refused", usage };
       const [first] = candidates ?? [];
       const text = first?.content?.parts?.filter(({ thought }) => !thought).map((part) => part.text ?? "").join("");
-      return { error, text, end: first?.finishReason ? (ENDS.get(first.finishReason) ?? "other") : undefined };
+      return { error, text, usage, end: first?.finishReason ? (ENDS.get(first.finishReason) ?? "other") : undefined };
     },
   });
 export default make;

@@ -7,9 +7,11 @@ use uuid::Uuid;
 
 use crate::data::cut::{Score, Section};
 use crate::data::library::{Asset, Character, Likeness, Rights, Voice, VoiceEngine};
+use crate::data::project::Workspace;
 use crate::data::{Cut, Data, Kind, Recipe};
 use crate::job::JobType;
-use crate::providers::{self, Locality};
+use crate::providers::{self, Capability, Locality};
+use crate::settings::{ProviderId, Settings};
 use crate::{Fields, Refusal};
 
 /// Where a step sends things.
@@ -31,6 +33,23 @@ impl Destination {
             Locality::Outside => Self::Outside(providers::label_of(provider).to_owned()),
         }
     }
+
+    /// Where something goes that all of these get. One of them outside is enough, and so is nobody at all, because
+    /// then nobody knows who gets it.
+    fn of_all<'a>(providers: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut all = providers.into_iter().map(Self::of);
+        let Some(first) = all.next() else {
+            return Self::unknown();
+        };
+        let mut outside = std::iter::once(first).chain(all);
+        outside
+            .find(|to| *to != Self::Inside)
+            .unwrap_or(Self::Inside)
+    }
+
+    fn unknown() -> Self {
+        Self::Outside("an outside model".to_owned())
+    }
 }
 
 /// Everything a step would send, or show.
@@ -40,6 +59,57 @@ pub struct Parcel {
     /// The line that brought somebody here by its speaker's name alone.
     pub named: BTreeMap<Uuid, Said>,
     pub assets: Vec<(Uuid, Asset)>,
+    /// Something of a `private` workspace that is in it, or that it is for.
+    pub private: Option<Private>,
+}
+
+/// Something that never leaves this machine, whoever is in it and whatever its rights are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Private {
+    pub kind: Kind,
+    pub id: Uuid,
+    /// A film needs none, because everybody knows which one is meant.
+    pub name: String,
+}
+
+impl Private {
+    /// A film, a kit or a file that says so itself. Nothing else has a workspace of its own.
+    pub fn of(id: Uuid, data: &Data) -> Option<Self> {
+        let (workspace, name) = if let Data::Project(film) = data {
+            (film.workspace, String::new())
+        } else if let Data::Brand(kit) = data {
+            (kit.workspace?, kit.name.clone())
+        } else if let Data::Asset(file) = data {
+            (file.workspace, file.name.clone())
+        } else {
+            return None;
+        };
+        (workspace == Workspace::Private).then(|| Self {
+            kind: data.kind(),
+            id,
+            name,
+        })
+    }
+
+    /// Why it stays, for somebody who wants to send it or show it to everybody.
+    fn problem(&self, public: bool) -> Problem {
+        let what = if self.kind == Kind::Project {
+            "This film".to_owned()
+        } else {
+            format!("“{}”", self.name)
+        };
+        let end = if public {
+            "so it can only be exported for yourself"
+        } else {
+            "so it can only use a local model on this computer"
+        };
+        Problem {
+            code: "private_workspace",
+            message: format!("{what} is in your Private workspace, {end}."),
+            kind: self.kind,
+            id: Some(self.id),
+        }
+    }
 }
 
 /// A line, and who the script says says it.
@@ -82,8 +152,11 @@ pub enum Audience {
 }
 
 /// Where a job sends what it works on. Input that can't be read counts as going outside.
+///
+/// It goes by who does the work, and the worker is held to the answer: from a job that stays inside it asks nobody
+/// outside. So a job of the writers stays only when everybody it may ask is on this machine. The others name nobody,
+/// and the studio's usual models are outside. In a `private` film they have the `settings` that keep them here.
 pub fn destination(r#type: JobType, input: &Fields) -> Destination {
-    let outside = || Destination::Outside("an outside model".to_owned());
     match r#type {
         // An icon job reads an address that the director typed, and sends nothing of ours to it.
         // His voice is turned into text by a model on our own machine.
@@ -97,36 +170,96 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
         JobType::Voice => match read::<Voice>(input, "voice").map(|voice| voice.engine) {
             Some(VoiceEngine::Scratch) => Destination::Inside,
             Some(VoiceEngine::Provider(provider)) => Destination::of(&provider),
-            None => outside(),
+            None => Destination::unknown(),
         },
         JobType::Draw | JobType::Generate => match read::<Recipe>(input, "recipe") {
             Some(recipe) => Destination::of(&recipe.provider),
-            None => outside(),
+            None => Destination::unknown(),
         },
-        JobType::Pitch
-        | JobType::Write
+        JobType::Quote => match read::<Vec<Priced>>(input, "items") {
+            Some(items) => Destination::of_all(items.iter().map(|item| &*item.recipe.provider)),
+            None => Destination::unknown(),
+        },
+        JobType::Pitch => pitched_by(input),
+        JobType::Write
         | JobType::Crew
         | JobType::Notes
         | JobType::Panel
-        | JobType::Place
         | JobType::Produce
-        | JobType::Mockup
-        | JobType::Develop
-        | JobType::Kit
-        | JobType::Proof
-        | JobType::Quote => outside(),
+        | JobType::Kit => match input.get("settings") {
+            Some(settings) => Destination::of_all(Settings::read(settings).asks()),
+            None => Destination::unknown(),
+        },
+        // Who draws these isn't a setting. It is whoever draws for nothing, and today nobody on this machine does.
+        JobType::Place | JobType::Mockup | JobType::Develop | JobType::Proof => {
+            let draws = |one: &&providers::Provider| {
+                one.can(Capability::Draw) && one.billing.kind.is_free()
+            };
+            Destination::of_all(providers::all().iter().filter(draws).map(|one| &*one.id))
+        }
     }
+}
+
+#[derive(Deserialize)]
+struct Priced {
+    recipe: Recipe,
+}
+
+/// Who a pitch is by: the ones it names, or else the ones the director set.
+fn pitched_by(input: &Fields) -> Destination {
+    #[derive(Deserialize)]
+    struct Writer {
+        vendor: ProviderId,
+    }
+    let named = match input.get("writers") {
+        Some(writers) => serde_json::from_value::<Vec<Writer>>(writers.clone()),
+        None => Ok(Vec::new()),
+    };
+    let Ok(named) = named else {
+        return Destination::unknown();
+    };
+    if !named.is_empty() {
+        return Destination::of_all(named.iter().map(|writer| writer.vendor.id()));
+    }
+    match input.get("settings") {
+        Some(settings) => {
+            let settings = Settings::read(settings);
+            Destination::of_all(settings.writers.iter().map(ProviderId::id))
+        }
+        None => Destination::unknown(),
+    }
+}
+
+/// Who does what a model is needed for in a job that stays here, by the registry's id. Nobody when it needs none, and
+/// then it can't ask anybody at all.
+pub fn local_model(r#type: JobType, input: &Fields) -> Option<String> {
+    let asks = matches!(
+        r#type,
+        JobType::Pitch
+            | JobType::Write
+            | JobType::Crew
+            | JobType::Notes
+            | JobType::Panel
+            | JobType::Produce
+            | JobType::Kit
+    );
+    if !asks || destination(r#type, input) != Destination::Inside {
+        return None;
+    }
+    let here = Settings::read(input.get("settings")?).only_local()?;
+    Some(here.editor.id().to_owned())
 }
 
 /// Everything that keeps this parcel here, and nothing when it may go.
 ///
-/// Blocked people and files stay here. The public gets only cleared files and people who agreed or whose parody he signed off.
+/// Blocked people and files stay here, and so does everything of a `private` workspace. The public gets only cleared files and people who agreed or whose parody he signed off.
 pub fn check(to: &Destination, parcel: &Parcel) -> Vec<Problem> {
     if *to == Destination::Inside {
         return Vec::new();
     }
     let public = *to == Destination::Public;
-    let mut problems = Vec::new();
+    let private = parcel.private.iter();
+    let mut problems: Vec<Problem> = private.map(|private| private.problem(public)).collect();
     problems.extend(parcel.characters.iter().filter_map(|(id, character)| {
         check_character(*id, character, parcel.named.get(id), public)
     }));
@@ -391,6 +524,112 @@ mod tests {
             assert_eq!(to(r#type, draw("nobody")), outside("nobody"));
             assert_ne!(to(r#type, json!({})), Destination::Inside);
         }
+    }
+
+    #[test]
+    fn whoever_is_asked_decides_whether_a_job_leaves() {
+        use JobType::{Crew, Kit, Notes, Panel, Pitch, Produce, Write};
+        let to = |r#type, input| destination(r#type, &fields(input));
+        let set = |writers: &[&str], editor: &str| json!({ "writers": writers, "editor": editor });
+        let here = set(&["ollama", "lmstudio"], "ollama");
+        for r#type in [Pitch, Write, Crew, Notes, Panel, Produce, Kit] {
+            let with = |settings: Value| to(r#type, json!({ "settings": settings }));
+            assert_eq!(with(here.clone()), Destination::Inside, "{type:?}");
+            let leaves = |settings: Value| {
+                let to = with(settings);
+                assert!(matches!(to, Destination::Outside(_)), "{type:?} is {to:?}");
+            };
+            for outside in [
+                "anthropic",
+                "codex",
+                "google",
+                "openai-api",
+                "anthropic-api",
+            ] {
+                leaves(set(&[outside], outside));
+                leaves(set(&["ollama", outside], "ollama"));
+            }
+            // What can't be read is what every studio starts with, and that is outside.
+            leaves(set(&["nobody"], "ollama"));
+            leaves(json!({ "editor": "ollama" }));
+            leaves(json!("ollama"));
+            assert_ne!(to(r#type, json!({})), Destination::Inside, "{type:?}");
+            let model = local_model(r#type, &fields(json!({ "settings": here })));
+            assert_eq!(model.as_deref(), Some("ollama"));
+        }
+        // Whoever only writes isn't asked for more than that, and one that is named goes before the settings.
+        let writers = set(&["ollama"], "anthropic");
+        assert_eq!(
+            to(Pitch, json!({ "settings": writers })),
+            Destination::Inside
+        );
+        assert_ne!(
+            to(Write, json!({ "settings": writers })),
+            Destination::Inside
+        );
+        let named = |vendor: &str| json!({ "writers": [{ "vendor": vendor, "model": "m" }], "settings": here });
+        assert_eq!(to(Pitch, named("lmstudio")), Destination::Inside);
+        for outside in ["openai", "openai-api", "xai", "nobody"] {
+            assert_ne!(to(Pitch, named(outside)), Destination::Inside, "{outside}");
+        }
+        let odd = json!({ "writers": [{}], "settings": here });
+        assert_ne!(to(Pitch, odd), Destination::Inside);
+    }
+
+    #[test]
+    fn nobody_draws_or_names_a_price_on_this_machine_yet() {
+        let local = json!({ "settings": { "writers": ["ollama"], "editor": "ollama" } });
+        for r#type in [
+            JobType::Place,
+            JobType::Mockup,
+            JobType::Develop,
+            JobType::Proof,
+        ] {
+            let to = destination(r#type, &fields(local.clone()));
+            assert_eq!(to, Destination::Outside("Codex".to_owned()), "{type:?}");
+            assert_eq!(local_model(r#type, &fields(local.clone())), None);
+        }
+        let quote = |providers: &[&str]| {
+            let item = |provider: &&str| {
+                json!({ "shotId": Uuid::nil(), "recipe": { "provider": provider, "model": "m",
+                    "prompt": "", "params": {}, "referenceAssetIds": [] } })
+            };
+            let items: Vec<Value> = providers.iter().map(item).collect();
+            destination(JobType::Quote, &fields(json!({ "items": items })))
+        };
+        assert_eq!(quote(&["fal"]), Destination::Outside("fal.ai".to_owned()));
+        assert_eq!(quote(&["ollama"]), Destination::Inside);
+        assert_ne!(quote(&["ollama", "higgsfield"]), Destination::Inside);
+        assert_ne!(quote(&[]), Destination::Inside);
+    }
+
+    #[test]
+    fn nothing_of_a_private_workspace_leaves() {
+        let private = |kind, name: &str| Parcel {
+            private: Some(Private {
+                kind,
+                id: Uuid::nil(),
+                name: name.to_owned(),
+            }),
+            ..Parcel::default()
+        };
+        let whole = private(Kind::Project, "");
+        assert!(check(&Destination::Inside, &whole).is_empty());
+        let refused = allow(&provider(), &whole).unwrap_err();
+        assert_eq!(refused.code, "private_workspace");
+        assert_eq!(
+            refused.message,
+            "This film is in your Private workspace, so it can only use a local model on this computer."
+        );
+        let shown = allow(&Destination::Public, &whole).unwrap_err();
+        assert!(shown.message.contains("only be exported for yourself"));
+        let file = private(Kind::Asset, "me.png");
+        let refused = allow(&provider(), &file).unwrap_err();
+        assert!(
+            refused
+                .message
+                .starts_with("“me.png” is in your Private workspace")
+        );
     }
 
     #[test]

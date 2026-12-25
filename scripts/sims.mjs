@@ -27,6 +27,7 @@ const SIMS = {
       ["spending", "submit-twice", "sent-at-most-once"],
       ["spending", "forget-sent", "restore-leaves-unknown"],
       ["spending", "forget-calls", "metered-within-cap"],
+      ["spending", "forget-who-called", "metered-sent-once"],
       ["spending", "keep-cap", "restore-freezes-money"],
       ["spending", "keep-calls", "restore-leaves-unknown"],
       ["spending", "forget-metered", "an-older-file-is-noticed"],

@@ -25,8 +25,13 @@ describe("the registry", () => {
     assert.equal(getProvider("nobody"), undefined);
   });
 
-  it("switches on only what works today", () => {
-    assert.deepEqual(ids(listProviders().filter(({ enabledByDefault }) => enabledByDefault)), ["codex", "claude", "google", "higgsfield"]);
+  it("has everybody switched on, now that each has its key, its cap and its price", () => {
+    assert.deepEqual(ids(listProviders().filter(({ enabledByDefault }) => !enabledByDefault)), []);
+    for (const { id, billing, auth, models } of listProviders()) {
+      if (billing.kind !== "metered") continue;
+      assert.ok(auth.slot, id);
+      for (const model of Object.values(models ?? {})) assert.ok(billing.prices?.[model], `${id} has no price for ${model}`);
+    }
     assert.deepEqual([entryOf("codex").models?.writer, entryOf("codex").models?.draw], [MODELS.writerCodex.model, MODELS.drawing.model]);
     assert.equal(entryOf("claude").models?.writer, MODELS.writerClaude.model);
     assert.equal(entryOf("google").models?.writer, MODELS.writerGemini.model);
@@ -78,6 +83,10 @@ describe("a wrong entry", () => {
     ["a writer without text", "fal", { models: { writer: "m" } }, /model to write with/],
     ["an editor without text", "fal", { models: { editor: "m" } }, /model to write with/],
     ["a fast model without text", "fal", { models: { fast: "m" } }, /model to write with/],
+    ["something paid by use without prices", "openai", { billing: { kind: "metered", unit: "usd" } }, /needs prices/],
+    ["a subscription with prices", "claude", { billing: { kind: "subscription", unit: "none", prices: {} } }, /nothing else has any/],
+    ["a model nobody has a price for", "xai", { models: { writer: "grok-next" } }, /model without a price/],
+    ["a price of nothing", "xai", { billing: { kind: "metered", unit: "usd", prices: { "grok-4.7": { input: 0, output: 6 } } } }, /Invalid/],
     ["a key without a place", "openai", { auth: { kind: "apiKey" } }, /needs a slot/],
     ["a key without an address", "openai", { http: undefined }, /needs an address/],
     ["an address that isn't one", "openai", { http: { baseUrl: "api.openai.com" } }, /Invalid/],

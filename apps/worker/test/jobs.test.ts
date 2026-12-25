@@ -30,7 +30,7 @@ function runHere(input: object, project: string | null): Promise<unknown> {
   const speaker = { speak: () => assert.fail("It spoke.") } as unknown as Speaker;
   const signal = new AbortController().signal;
   const ctx: JobContext = {
-    http, library, files, speaker, listener: new Listener(), stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(at("sections")), signal, projectId: project, jobId: newId(), lease: "", folder, providers: new Map(), confirmedProviders: new Set(),
+    http, library, files, speaker, listener: new Listener(), stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(at("sections")), signal, projectId: project, jobId: newId(), attempt: 1, lease: "", folder, providers: new Map(), confirmedProviders: new Set(),
     writes: new Writes(library, newId(), { signal }), confirm: async () => undefined, progress: () => undefined, handOver: () => undefined, drawUntil: 80,
   };
   return voice.run(ctx, input as Record<string, unknown>);

@@ -255,6 +255,17 @@ fn known_types<'de, D: Deserializer<'de>>(types: D) -> Result<Vec<JobType>, D::E
 pub struct Claim {
     pub lease: Uuid,
     pub job: Entity,
+    /// Nothing in this job may leave the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<Local>,
+}
+
+/// What a worker is held to in a job that stays on this machine: it asks no model and no provider outside.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Local {
+    /// Who does everything that a model is needed for, by the registry's id. Without one, nobody may be asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// `POST /api/worker/jobs/{id}/said`: all of Splicey's answer so far.
@@ -446,8 +457,10 @@ pub struct CapRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReserveRequest {
-    /// A new one for each call to the provider.
+    /// The same for one call each time its job runs, and never for another call.
     pub charge_id: Uuid,
+    /// Which try of its job this is, counted from 1.
+    pub attempt: u32,
     /// The most that the call can cost, rounded up.
     pub estimate_hundredths: u64,
 }
@@ -457,6 +470,8 @@ pub struct ReserveRequest {
 #[serde(rename_all = "camelCase")]
 pub struct MeteredSettle {
     pub charge_id: Uuid,
+    /// The one that `reserve` said yes to.
+    pub attempt: u32,
     #[serde(flatten)]
     pub outcome: Outcome,
 }

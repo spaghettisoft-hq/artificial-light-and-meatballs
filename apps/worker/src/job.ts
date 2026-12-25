@@ -51,6 +51,8 @@ export type Tools = {
 /** Everything a job may use. */
 export type JobContext = Tools & {
   jobId: string;
+  /** How many times a worker has started it, with this one. */
+  attempt: number;
   projectId: string | null;
   /** The money behind a paid job, as it was when this worker got it. */
   paid?: DataOf<"job">["paid"];

@@ -3,7 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
 import { drawnFrom, freeDrawings, isDrawing } from "../../../web/src/production/drawing.ts";
 import { shotsInOrder, takeInFilm } from "../../../web/src/production/read.ts";
-import { CREDIT, credits, type EntityOf, type JobInputs, type JobType, type Kind, newId, type Op } from "../../../web/src/protocol/index.ts";
+import { money } from "../../../web/src/protocol/credits.ts";
+import { CREDIT, type EntityOf, type JobInputs, type JobType, type Kind, newId, type Op } from "../../../web/src/protocol/index.ts";
 import { type Ask, askAnswer, type AskAnswer } from "../../../web/src/protocol/splicey.ts";
 import { scenesOf, timesOf } from "../../../web/src/story/read.ts";
 import { Refused } from "../http.ts";
@@ -328,9 +329,9 @@ export class Hands {
     const thing = this.screen?.find(name);
     if (!thing) throw new No(`Nothing on the director's screen is called ${name}.`);
     if (thing.isFinal) throw new No("That can't be undone, so only the director presses it. Tell them where it is.");
-    if (thing.centicredits !== undefined && price === undefined) throw new No(`That costs ${credits(thing.centicredits)}. Say the price in \`price\`, and only when the director knew it and said yes.`);
+    if (thing.centicredits !== undefined && price === undefined) throw new No(`That costs ${money(thing.unit ?? "credits", thing.centicredits)}. Say the price in \`price\`, and only when the director knew it and said yes.`);
     if (!thing.press && !thing.takes) throw new No(`${name} can't be pressed.`);
-    return this.askPage({ do: "press", name: thing.name, ...(price !== undefined && { centicredits: Math.round(price * CREDIT) }), ...more });
+    return this.askPage({ do: "press", name: thing.name, ...(price !== undefined && { centicredits: Math.round(price * CREDIT), ...(thing.unit && { unit: thing.unit }) }), ...more });
   }
 
   private snapshot(): Promise<string> {
@@ -370,7 +371,7 @@ export class Hands {
       this.screen = new Screen(answer.map, this.studio.names);
       this.studio.sawOn(answer.map);
     }
-    const price = answer.centicredits === undefined ? "" : credits(answer.centicredits);
+    const price = answer.centicredits === undefined ? "" : money(answer.unit ?? "credits", answer.centicredits);
     const said = [answer.says, price && !answer.says.includes(price) && `It costs ${price}.`, answer.map && `\n\n${this.screen?.describe()}`, answer.controls && `\n${controlsInWords(answer.controls, answer.hasMore)}`].filter(Boolean).join(" ");
     if (!answer.isDone) throw new No(said);
     return said;

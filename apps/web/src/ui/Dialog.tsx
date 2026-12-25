@@ -1,5 +1,6 @@
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import type { Unit } from "../protocol/providers";
 import { does } from "./is";
 import { Button } from "./Button";
 import { dialog as primitive } from "./primitives";
@@ -11,8 +12,9 @@ type DialogProps = {
   children: ReactNode;
   /** Says exactly what happens, such as "Spend 42 credits". */
   confirm: string;
-  /** What the yes buys, in centicredits. */
+  /** What the yes buys, in hundredths of `unit`. */
   cost?: number | undefined;
+  unit?: Unit | undefined;
   onConfirm: () => void;
   /** False while something it needs, such as a price, is on its way. */
   ready?: boolean;
@@ -24,7 +26,7 @@ type DialogProps = {
  * For spending and publishing only. Everything else edits in place and undoes with Cmd+Z.
  * Focus starts on Cancel, so a stray Return never spends money.
  */
-export function Dialog({ open, onClose, title, children, confirm, cost, onConfirm, ready = true, decline }: DialogProps) {
+export function Dialog({ open, onClose, title, children, confirm, cost, unit, onConfirm, ready = true, decline }: DialogProps) {
   const element = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -64,7 +66,7 @@ export function Dialog({ open, onClose, title, children, confirm, cost, onConfir
             <Button ref={cancel} look="quiet" autoFocus onClick={onClose}>
               Cancel
             </Button>
-            <Button look="primary" disabled={!ready} onClick={onConfirm} {...does(`Says yes to this: ${title}`, { cost: cost ?? "unknown" })}>
+            <Button look="primary" disabled={!ready} onClick={onConfirm} {...does(`Says yes to this: ${title}`, { cost: cost ?? "unknown", unit })}>
               {confirm}
             </Button>
           </div>

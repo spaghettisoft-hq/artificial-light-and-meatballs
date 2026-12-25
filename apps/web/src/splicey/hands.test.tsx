@@ -229,10 +229,11 @@ it("has somebody made again from a photo and from words, but nobody who is block
 
 it("says what shots would cost", async () => {
   show(<p>Here</p>);
-  vi.spyOn(Booking.prototype, "askPrice").mockResolvedValueOnce({ price: { total: 1875 } }).mockResolvedValueOnce({ why: "No price for this one." });
+  vi.spyOn(Booking.prototype, "askPrice").mockResolvedValueOnce({ price: { provider: "higgsfield", total: 1875 } }).mockResolvedValueOnce({ price: { provider: "fal", total: 1875 } }).mockResolvedValueOnce({ why: "No price for this one." });
   let shot = "";
   store.change("Shoot", (tx) => (shot = tx.create("shot", { projectId: PROJECT, data: { sceneId: "s1", order: "a0", beatIds: [], title: "", camera: "", prompt: "", characterIds: [], params: {}, frames: 24 } })));
   expect(await ask({ do: "price", shotIds: [shot] })).toEqual({ isDone: true, says: "That shot would cost 18.75 credits. Nothing is bought.", centicredits: 1875 });
+  expect(await ask({ do: "price", shotIds: [shot] })).toEqual({ isDone: true, says: "That shot would cost $18.75. Nothing is bought.", centicredits: 1875, unit: "usd" });
   expect(await ask({ do: "price", shotIds: [shot] })).toEqual({ isDone: false, says: "No price for this one." });
   expect(await ask({ do: "price", shotIds: ["elsewhere"] })).toMatchObject({ isDone: false });
 });

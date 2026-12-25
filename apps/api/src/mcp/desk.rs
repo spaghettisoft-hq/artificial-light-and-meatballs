@@ -1,5 +1,6 @@
 //! Where an agent works: who it is, what it may open, and how it hears about problems.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use alm_core::data::library::Asset;
@@ -58,7 +59,17 @@ impl Desk<'_> {
         let item = self.live(id, Kind::Project).await?;
         let project = Project::held(&item.data).ok_or(ApiError::NotFound)?;
         let project = project.clone();
+        stay(self.app, Some(id), BTreeSet::new()).await?;
         Ok((item, project))
+    }
+
+    /// Whether this belongs to a `private` workspace, so that no list names it.
+    pub(super) async fn stays_here(&self, id: Uuid) -> Result<bool, ApiError> {
+        match stay(self.app, None, BTreeSet::from([id])).await {
+            Ok(()) => Ok(false),
+            Err(ApiError::Refused(_)) => Ok(true),
+            Err(error) => Err(error),
+        }
     }
 
     /// One live entity of the right kind, if an agent may see it.
@@ -77,6 +88,7 @@ impl Desk<'_> {
             // No agent started it.
             return Err(ApiError::NotFound);
         }
+        stay(self.app, None, BTreeSet::from([item.id])).await?;
         let assets = Asset::held(&item.data).map(|asset| (item.id, asset.clone()));
         allow(&Parcel {
             assets: assets.into_iter().collect(),
@@ -161,6 +173,16 @@ impl Change {
     pub(super) fn receipt(&self, link: &str) -> String {
         format!("change={} (undo takes it back)\n{link}", self.id)
     }
+}
+
+/// Refuses what belongs to a `private` workspace. Nobody knows where an agent runs, so it counts as outside.
+async fn stay(app: &App, project: Option<Uuid>, ids: BTreeSet<Uuid>) -> Result<(), ApiError> {
+    let mut db = app.db.reader.acquire().await?;
+    let private = crate::policy::private_among(&mut db, project, ids).await?;
+    Ok(allow(&Parcel {
+        private,
+        ..Parcel::default()
+    })?)
 }
 
 /// Whether an agent, which is an outside model, may see this.

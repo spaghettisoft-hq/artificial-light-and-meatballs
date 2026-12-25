@@ -3,8 +3,10 @@ import { join } from "node:path";
 import * as z from "zod/mini";
 import { detail, log } from "../log.ts";
 import { providerIn } from "../providers/legacy.ts";
+import { type Call, MeterRefused } from "../providers/meter.ts";
 import { adapterFor, isMetered, toolName } from "../providers/registry.ts";
 import { findJson, parsePartial } from "./partial.ts";
+import { whoAnswers } from "./models.ts";
 import { note } from "./standing.ts";
 import { asAgentError } from "./trouble.ts";
 import { AgentError, type Ask } from "./types.ts";
@@ -16,6 +18,8 @@ export type Limits = {
   minutes: number;
   /** Whether a run that broke may start over. By default it may, once. Whoever is paid by use is never asked twice. */
   mayRetry?: () => boolean;
+  /** Which call of its job this is. Whoever is paid by use is never asked without it. */
+  call?: Call;
 };
 
 /** Asks an agent and waits for plain words. */
@@ -55,7 +59,8 @@ class WrongAnswer extends AgentError {
   }
 }
 
-async function attempt<T>(ask: Ask, limits: Limits, read: (text: string) => T): Promise<T> {
+async function attempt<T>(asked: Ask, limits: Limits, read: (text: string) => T): Promise<T> {
+  const ask = { ...asked, model: await whoAnswers(asked.model, limits.signal) };
   const provider = providerIn(ask.model);
   const about = { model: ask.model.model, effort: ask.model.effort };
   // A second question costs as much as the first, and nobody allowed that one.
@@ -71,21 +76,21 @@ async function attempt<T>(ask: Ask, limits: Limits, read: (text: string) => T): 
       limits.signal.throwIfAborted();
       log("an agent failed", { ...about, tries, ms: Math.round(performance.now() - started), error: detail(error) });
       const failure = asAgentError(error, provider);
-      // An answer ALM can't use is still an answer.
-      note(provider, failure instanceof WrongAnswer ? undefined : failure);
+      // An answer ALM can't use is still an answer. A no to one call says nothing about the next.
+      if (!(failure instanceof MeterRefused) || failure.isAboutCap) note(provider, failure instanceof WrongAnswer ? undefined : failure);
       if (failure.trouble !== "broken" || tries >= most || limits.mayRetry?.() === false) throw failure;
       if (failure instanceof WrongAnswer) prompt = `${ask.prompt}\n\nYour last answer could not be used: ${failure.why}\nAnswer again, in full.`;
     }
   }
 }
 
-async function runOnce(ask: Ask, { folder: parent, signal, minutes }: Limits): Promise<string> {
+async function runOnce(ask: Ask, { folder: parent, signal, minutes, call }: Limits): Promise<string> {
   const folder = await mkdtemp(join(parent, "agent-"));
   const tooLong = AbortSignal.timeout(minutes * 60_000);
   try {
     const { models } = await adapterFor(providerIn(ask.model));
     if (!models) throw new AgentError("broken", `${toolName(providerIn(ask.model))} can't write.`);
-    return await models.run(ask, { folder, signal: AbortSignal.any([signal, tooLong]) });
+    return await models.run(ask, { folder, signal: AbortSignal.any([signal, tooLong]), ...(call && { call }) });
   } catch (error) {
     if (!tooLong.aborted) throw error;
     const time = minutes === 1 ? "a minute" : `${minutes} minutes`;

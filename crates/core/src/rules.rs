@@ -10,6 +10,7 @@ use crate::data::library::{
 };
 use crate::data::story::SceneStatus;
 use crate::data::{Brand, Data, Kind, Ref, Shot};
+use crate::policy::Private;
 use crate::{Fields, Refusal, change::Mode};
 
 /// Money and jobs move only through their own endpoints, and a file has to arrive before its
@@ -87,6 +88,14 @@ pub(crate) fn check_agent(
     is_making: bool,
     shown: &BTreeSet<uuid::Uuid>,
 ) -> Result<(), Refusal> {
+    let is_private = |data: &Data| Private::of(uuid::Uuid::nil(), data).is_some();
+    if before.is_some_and(is_private) && after.is_some_and(|after| !is_private(after)) {
+        // Otherwise an agent could take a film out, and then send it to anybody.
+        return Err(Refusal::new(
+            "owner_decides",
+            "Only the director takes something out of the Private workspace.",
+        ));
+    }
     let loosens = match (before, after) {
         (Some(Data::Character(before)), None) => {
             let is_blocked = before.likeness == Likeness::Blocked;

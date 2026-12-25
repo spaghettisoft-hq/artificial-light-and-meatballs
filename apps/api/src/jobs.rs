@@ -76,8 +76,15 @@ pub(crate) async fn start(
             entities: vec![entity],
         });
     }
-    check(app, &mut write.tx, author, (&request, lease)).await?;
-    settings::keep(&mut write.tx, request.r#type, &mut request.input).await?;
+    // First of all, because who is asked is in them, and that decides whether anything leaves.
+    settings::keep(
+        &mut write.tx,
+        request.r#type,
+        request.project_id,
+        &mut request.input,
+    )
+    .await?;
+    check(app, &mut write.tx, author, (&request, map.as_ref(), lease)).await?;
     let name = request.r#type.name();
     let a = if name.starts_with(['e', 'i']) {
         "an"
@@ -238,13 +245,13 @@ async fn check(
     app: &App,
     db: &mut SqliteConnection,
     author: &Author,
-    (request, lease): (&JobRequest, Option<Uuid>),
+    (request, map, lease): (&JobRequest, Option<&Value>, Option<Uuid>),
 ) -> Result<(), ApiError> {
     let turn = splicey::turn_of(db, app.clock.now(), lease)
         .await?
         .unwrap_or_default();
     if SpliceyInput::is_for(request.r#type, &request.input) {
-        check_shown(db, &request.input).await?;
+        check_shown(db, &request.input, map).await?;
     }
     if request.r#type == JobType::Quote {
         spending::check_quote(db, request.project_id, &request.input).await?;
@@ -279,8 +286,15 @@ fn take_map(request: &mut JobRequest) -> Result<Option<Value>, Refusal> {
     Ok(map)
 }
 
-/// What he shows Splicey has to be a picture that is there.
-async fn check_shown(db: &mut SqliteConnection, input: &Fields) -> Result<(), ApiError> {
+/// What he shows Splicey has to be a picture that is there, and nothing private may be on his screen.
+async fn check_shown(
+    db: &mut SqliteConnection,
+    input: &Fields,
+    map: Option<&Value>,
+) -> Result<(), ApiError> {
+    if let Some(map) = map {
+        policy::check_screen(db, map).await?;
+    }
     let said = SpliceyInput::read(input, None)?;
     let shown = store::load(db, &said.context.pictures).await?;
     let is_picture = |id| {
@@ -451,9 +465,11 @@ async fn try_claim(app: &App, request: &ClaimRequest) -> Result<Option<Claim>, A
                 // The jobs that were refused first take nothing from this one's time.
                 let now = write.now();
                 let lease = lend(&mut write.tx, now, id, &request.worker).await?;
+                let local =
+                    policy::local(&mut write.tx, entity.project_id, job.r#type, &job.input).await?;
                 let mut job = started;
                 put_map_back(&mut write.tx, &mut job).await?;
-                break Some(Claim { lease, job });
+                break Some(Claim { lease, job, local });
             }
             Err(ApiError::Refused(refusal)) => refuse(&mut write, id, &job, refusal).await?,
             Err(error) => return Err(error),
@@ -495,7 +511,7 @@ async fn may_go(
     let provider = drawing::read(&job.input)?.recipe.provider;
     let then = job.people.iter().flat_map(|people| people.values());
     let then = then.flatten().copied().collect();
-    policy::check_people(db, policy::People::default(), then, &provider).await
+    policy::check_people(db, project, policy::People::default(), then, &provider).await
 }
 
 /// A paid job is ready once its credits are set aside, or when the provider has it already and

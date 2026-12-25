@@ -4,6 +4,7 @@ import { here } from "../../shell/router";
 import { stripOf } from "../../player/strip/known";
 import type { Store } from "../../store";
 import { inFront } from "../front";
+import { isPrivate } from "../private";
 import { secondsAt } from "./facts";
 import { commandsAsThings, type Seen, thingsAway, thingsOn } from "./look";
 import { Names } from "./names";
@@ -22,14 +23,16 @@ const names = new Names();
 export function lookAround(store: Store, marks: readonly Mark[] = []): Look {
   const place = here();
   const root = inFront();
-  const seen = thingsOn(root, store, names);
+  const isHidden = (one: Seen | undefined): boolean => one !== undefined && (isPrivate(store, one.thing.id) || isPrivate(store, one.thing.assetId) || isHidden(one.of));
+  // The studio refuses all of a screen with something private on it. Where that is only one of many, he gets the others.
+  const seen = thingsOn(root, store, names).filter((one) => !isHidden(one));
   const [w, h] = [window.innerWidth, window.innerHeight];
   const marked = marksOn(marks, seen, { w, h }, store, names);
   // Behind an open sheet nothing can be reached.
   const shown = new Set(seen.flatMap(({ element }) => element ?? []));
   // One that is in two lists has been seen in the other.
   const there = new Set(seen.map(({ thing }) => thing.name));
-  const page = [...seen, ...thingsAway(root, store, names, shown).filter(({ thing }) => !there.has(thing.name))];
+  const page = [...seen, ...thingsAway(root, store, names, shown).filter((one) => !there.has(one.thing.name) && !isHidden(one))];
   const all = root instanceof HTMLDialogElement ? page : [...page, ...commandsAsThings(seen, names)];
   const meant = new Set(marked.flatMap(({ on }) => on.map(({ name }) => name)));
   const kept = fitting(all, meant);

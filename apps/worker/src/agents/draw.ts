@@ -5,6 +5,7 @@ import { OFF, turn } from "./codex.ts";
 import { MODELS } from "./models.ts";
 import { Later } from "../job.ts";
 import { log } from "../log.ts";
+import { checkStays } from "../providers/registry.ts";
 import { note, noteLeft } from "./standing.ts";
 import { AgentError } from "./types.ts";
 
@@ -39,6 +40,7 @@ const isFull = (error: unknown): error is AgentError => error instanceof AgentEr
  * that sounds like a limit, because every try first asks how much is left. If it still says so, the drawing waits.
  */
 export async function drawFrame(wanted: Wanted, limits: { folder: string; signal: AbortSignal }): Promise<string> {
+  checkStays(MODELS.drawing.provider);
   try {
     return await drawOnce(wanted, limits).catch((error: unknown) => {
       if (error instanceof Nothing || isFull(error)) return drawOnce(wanted, limits);

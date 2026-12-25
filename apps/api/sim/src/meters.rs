@@ -115,7 +115,7 @@ impl Lab {
             self.meddle("delete from metered_charges", &[])
                 .map_err(odd)?;
         }
-        let body = json!({ "chargeId": id, "estimateHundredths": most });
+        let body = json!({ "chargeId": id, "attempt": 1, "estimateHundredths": most });
         let (status, answer) = self.post_as("mini", RESERVE, &body).map_err(odd)?;
         if status.is_success() {
             hold(!self.look.is_frozen, "restore-freezes-money", || {
@@ -153,6 +153,38 @@ impl Lab {
         Ok(code.clone())
     }
 
+    /// The worker that made the oldest call that is out went away, and its job runs again. The next worker asks for the
+    /// same call, and a yes would have it paid for twice.
+    pub fn call_again(&mut self) -> Result<Value, Failure> {
+        let Some(id) = self.memory.meter.open_call() else {
+            return Ok(json!("nothing is out"));
+        };
+        if self.has_bug(bugs::FORGET_WHO_CALLED) {
+            let sql = "update metered_charges set attempt = 2 where id = $1";
+            self.meddle(sql, &[id.to_string()]).map_err(odd)?;
+        }
+        let call = self.memory.meter.calls.get_mut(&id);
+        let call = call.ok_or_else(|| broken("the-simulation-works", "that call is gone"))?;
+        "unknown".clone_into(&mut call.state);
+        let most = call.most;
+        // Neither the next worker nor the one after it, nor the first when it wakes up.
+        for attempt in [2, 3, 1] {
+            let body = json!({ "chargeId": id, "attempt": attempt, "estimateHundredths": most });
+            let (status, answer) = self.post_as("mini", RESERVE, &body).map_err(odd)?;
+            hold(
+                answer["error"]["code"] == "already_sent",
+                "metered-sent-once",
+                || {
+                    format!(
+                        "try {attempt} asked for a call that was out and got {status}: {answer}"
+                    )
+                },
+            )?;
+        }
+        self.memory.reached.insert("called-again");
+        Ok(json!("already_sent"))
+    }
+
     /// The oldest call that is out comes to an end. The worker says so twice, because the first answer may get lost.
     pub fn end_call(&mut self, end: End) -> Result<Value, Failure> {
         let Some(id) = self.memory.meter.open_call() else {
@@ -176,7 +208,7 @@ impl Lab {
             other => other,
         };
         (call.state, call.charged) = (state.to_owned(), charged);
-        let mut body = json!({ "chargeId": id, "outcome": outcome });
+        let mut body = json!({ "chargeId": id, "attempt": 1, "outcome": outcome });
         if let Some(charged) = charged {
             body["actualHundredths"] = json!(charged);
         }

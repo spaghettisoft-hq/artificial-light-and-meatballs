@@ -27,7 +27,7 @@ import {
   uploadPart,
   uploadStart,
 } from "../protocol";
-import { type Settings, type SettingsResponse, settingsResponse } from "../protocol/settings";
+import { type ProviderCap, providerCap, providerCaps, type SecretsStatus, secretsStatus, type Settings, type SettingsResponse, settingsResponse } from "../protocol/settings";
 import { type AskAnswer, type AskEvent, askEvent, type SpliceySaid, spliceySaid } from "../protocol/splicey";
 import { type ToolsChoice, type ToolsOrder, type ToolsState, toolsState } from "../protocol/tools";
 import { readEvents } from "./event-stream";
@@ -129,6 +129,30 @@ export class Api {
   /** Answers with all of them. */
   async changeSettings(change: Partial<Settings>): Promise<SettingsResponse> {
     return settingsResponse.parse(await this.json("/api/settings", change, this.soon(), "PATCH"));
+  }
+
+  /** Which providers have an API key. Never the keys. */
+  async secrets(): Promise<SecretsStatus> {
+    return secretsStatus.parse(await this.json("/api/secrets", undefined, this.soon()));
+  }
+
+  /** The system may ask the director to unlock their keychain first, so this one has no limit. */
+  async putSecret(slot: string, value: string): Promise<SecretsStatus> {
+    return secretsStatus.parse(await this.json(`/api/secrets/${encodeURIComponent(slot)}`, { value }, undefined, "PUT"));
+  }
+
+  async removeSecret(slot: string): Promise<SecretsStatus> {
+    return secretsStatus.parse(await this.json(`/api/secrets/${encodeURIComponent(slot)}`, {}, undefined, "DELETE"));
+  }
+
+  /** What each provider that is paid by use may spend this month, and has. */
+  async caps(): Promise<ProviderCap[]> {
+    return providerCaps.parse(await this.json("/api/providers/caps", undefined, this.soon())).caps;
+  }
+
+  /** `null` takes it away. */
+  async setCap(provider: string, capHundredths: number | null): Promise<ProviderCap> {
+    return providerCap.parse(await this.json(`/api/providers/${encodeURIComponent(provider)}/cap`, { capHundredths }, this.soon(), "PUT"));
   }
 
   /** The programs and models on the studio's computer. */

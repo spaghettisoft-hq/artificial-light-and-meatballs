@@ -6,6 +6,7 @@ import { newId, rankBetween } from "../../web/src/protocol/index.ts";
 import { type Ask, type AskAnswer, askAnswer, type ScreenMap, type SpliceyContext, type Thing } from "../../web/src/protocol/splicey.ts";
 import { type Call, Http, Refused } from "../src/http.ts";
 import type { JobContext } from "../src/job.ts";
+import { stayingHere } from "../src/providers/local.ts";
 import { forThePage, shownOf } from "../src/splicey/answer.ts";
 import { Names } from "../src/splicey/names.ts";
 import { Screen } from "../src/splicey/screen.ts";
@@ -253,6 +254,25 @@ it("keeps what is only for the page out of his words, and shows what he said las
   assert.deepEqual(forThePage("Pick one.\n> This one [pic1]\n> b\n> c\n> d", names, undefined), { offers: [{ label: "This one", assetId: id }, { label: "b" }, { label: "c" }], about: [] });
   assert.deepEqual(names.long({ ids: ["pic1", "pic2"], note: "leave pic1 alone" }), { ids: [id, "pic2"], note: "leave pic1 alone" });
   assert.deepEqual(names.long({ voices: { pic1: "low" } }), { voices: { [id]: "low" } });
+});
+
+it("never hears of anything in the private workspace", async () => {
+  const hidden = newId();
+  const film = await library.find("project", projectId, null);
+  assert(film);
+  await create("project", { ...film.data, title: "Hush now", workspace: "private" }, hidden);
+  const secret = await create("scene", { order: "a0", title: "The secret kitchen", status: "open", action: "", sound: "" }, newId(), hidden);
+  await agents.play([{ tool: "claude", calls: [{ name: "find", args: { words: "secret" } }, { name: "find", args: { words: "hush" } }, { name: "read", args: { id: secret.id } }, { name: "read", args: { id: hidden } }], say: "Nothing there." }]);
+  await say("what is in the other film?", await screen());
+  const [request] = await agents.requests();
+  const all = [request?.prompt, ...(request?.heard ?? [])].join("\n");
+  assert.equal(request?.heard.length, 4);
+  assert.doesNotMatch(all, /secret kitchen|Hush now/i);
+
+  // A job about something else, such as a kit, finds nothing in such a film either. One that stays here does.
+  const titles = async (): Promise<string[]> => (await library.project(hidden)).flatMap((one) => (one.kind === "scene" ? [one.data.title] : []));
+  assert.deepEqual(await titles(), []);
+  assert.deepEqual(await stayingHere({ provider: "ollama" }, titles), ["The secret kitchen"]);
 });
 
 it("closes", () => splicey.close());

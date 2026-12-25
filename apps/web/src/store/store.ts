@@ -21,6 +21,7 @@ import { Replica } from "./replica";
 import { same } from "./same";
 import { Asks, Said } from "./said";
 import { Saver } from "./saver";
+import { StudioProviders } from "./providers";
 import { StudioSettings } from "./settings";
 import { StudioTools } from "./tools";
 import { Sync, type SyncStatus } from "./sync";
@@ -104,6 +105,8 @@ export class Store {
   readonly typed: TypedLines;
   /** What he set once for every film. Read it with `useSelect`, as entities are. */
   readonly settings: StudioSettings;
+  /** Which providers have an API key and a cap. Read it the same way, while `watch` keeps it fresh. */
+  readonly providers: StudioProviders;
   /** The programs and models on the studio's computer. Read them the same way. */
   readonly tools: StudioTools;
   readonly said = new Said();
@@ -144,6 +147,7 @@ export class Store {
       (id) => this.inUse(id),
     );
     this.settings = new StudioSettings({ api: options.api, key: `${options.database}.settings`, onChange: () => this.replica.poke(), onProblem: (words) => this.say(words) });
+    this.providers = new StudioProviders({ api: options.api, onChange: () => this.replica.poke(), onProblem: (words) => this.say(words) });
     this.tools = new StudioTools({ api: options.api, key: `${options.database}.voices-off`, onChange: () => this.replica.poke(), onProblem: (words) => this.say(words) });
     this.mirror = new Saver(disk);
     this.outbox = new Outbox({

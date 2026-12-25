@@ -61,7 +61,7 @@ it("keeps every adapter's promises, loaded the way the worker does, and stays sw
   const adapter = await loadAdapter(at(url), { secret: SECRET });
   assert.deepEqual(await verifyAdapterContract(entry, adapter, { spent: () => spent, secret: SECRET, orders: { refused: drawing("[refuse]"), lost: clip("[lost]") } }), []);
   assert.equal(spent, 1);
-  assert.equal(entry.enabledByDefault, false);
+  assert.equal(entry.enabledByDefault, true);
 });
 
 describe("a job at fal, from its price to its file", () => {

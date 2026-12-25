@@ -1024,7 +1024,7 @@ describe("on the wall", () => {
     return render(<StoreProvider store={store}><BoardRoom projectId={PROJECT} /></StoreProvider>);
   };
   const priced = () => vi.spyOn(open!.store.api, "quote").mockImplementation(async ({ id, items }) => {
-    await add("job", id, { type: "quote", input: {}, status: "succeeded", attempt: 1, result: { centicredits: items.map(() => 75) } });
+    await add("job", id, { type: "quote", input: { items }, status: "succeeded", attempt: 1, result: { centicredits: items.map(() => 75) } });
     return [];
   });
 

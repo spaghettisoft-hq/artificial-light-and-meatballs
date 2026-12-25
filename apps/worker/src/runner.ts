@@ -6,8 +6,9 @@ import { rmWithRetry } from "../../../engines/process.ts";
 import { type EntityOf, parseEntity } from "../../web/src/protocol/index.ts";
 import type { Config } from "./config.ts";
 import { Away, backoff, type Call, type Http, Refused } from "./http.ts";
-import { JobError, type JobType, Later, type Tools } from "./job.ts";
+import { type JobContext, JobError, type JobType, Later, type Tools } from "./job.ts";
 import { detail, log } from "./log.ts";
+import { type Local, stayingHere } from "./providers/local.ts";
 import { Writes } from "./writes.ts";
 
 /** The API holds a claim open for 25 seconds. */
@@ -21,8 +22,8 @@ const PROGRESS_MS = 1_500;
 /** A finished job is worth waiting out a long restart for. */
 const FINISH_PATIENCE_MS = 900_000;
 
-const claimed = z.object({ lease: z.string(), job: z.unknown() });
-type Claim = { lease: string; job: EntityOf<"job"> };
+const claimed = z.object({ lease: z.string(), job: z.unknown(), local: z.optional(z.object({ provider: z.optional(z.string()) })) });
+type Claim = { lease: string; job: EntityOf<"job">; local: Local | undefined };
 type Held = { id: string; lease: string; lost: AbortController };
 type Report = { status: "succeeded"; result: Record<string, unknown> } | { status: "failed"; error: string } | { status: "later"; error: string; until: string };
 type Progress = { fraction?: number; message?: string };
@@ -121,14 +122,14 @@ export class Runner {
       response.status === 204 ? undefined : response.json(),
     );
     if (answer === undefined) return undefined;
-    const { lease, job: raw } = claimed.parse(answer);
+    const { lease, job: raw, local } = claimed.parse(answer);
     const job = parseEntity(raw);
     if (job?.kind !== "job") throw new Error("The API handed out something that isn't a job.");
-    return { lease, job };
+    return { lease, job, local };
   }
 
   /** Runs one job from claim to report. It never throws, so its slot always carries on. */
-  private async run(type: JobType, { lease, job }: Claim): Promise<void> {
+  private async run(type: JobType, { lease, job, local }: Claim): Promise<void> {
     const about = { job: job.id, type: type.type };
     const started = performance.now();
     const lost = new AbortController();
@@ -151,18 +152,17 @@ export class Runner {
         signal.throwIfAborted();
         await this.sayRunning(held, undefined, { signal });
       };
-      const result = await type.run(
-        {
-          ...this.tools, jobId: job.id, projectId: job.projectId, paid: job.data.paid, lease, signal, confirm, folder,
-          writes: new Writes(this.tools.library, job.id, { signal, confirm }),
-          progress: (fraction, message) => {
-            const known = fraction !== undefined && { fraction: Math.min(1, Math.max(0, fraction)) };
-            news.latest = { ...known, ...(message && { message }) };
-          },
-          handOver: () => (handedOver = true),
+      const context: JobContext = {
+        ...this.tools, jobId: job.id, attempt: job.data.attempt, projectId: job.projectId, paid: job.data.paid, lease, signal, confirm, folder,
+        writes: new Writes(this.tools.library, job.id, { signal, confirm }),
+        progress: (fraction, message) => {
+          const known = fraction !== undefined && { fraction: Math.min(1, Math.max(0, fraction)) };
+          news.latest = { ...known, ...(message && { message }) };
         },
-        input.data,
-      );
+        handOver: () => (handedOver = true),
+      };
+      // Whatever it starts stays under the same rule.
+      const result = await stayingHere(local, () => type.run(context, input.data));
       signal.throwIfAborted();
       report = { status: "succeeded", result: type.result.parse(result) };
     } catch (error) {

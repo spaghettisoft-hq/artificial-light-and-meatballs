@@ -19,7 +19,7 @@ fn kit(name: &str, version: u32, extra: Value) -> Value {
 }
 
 /// Makes a kit in the studio.
-async fn make(alm: &Alm, name: &str, version: u32, extra: Value) -> Uuid {
+pub(crate) async fn make(alm: &Alm, name: &str, version: u32, extra: Value) -> Uuid {
     let id = Uuid::now_v7();
     alm.change(json!([create(
         "brand",
@@ -375,9 +375,8 @@ async fn owner_sends_for_an_icon() {
 }
 
 #[sqlx::test]
-async fn private_is_a_workspace_like_any_other() {
+async fn private_work_is_kept_like_any_other_and_goes_nowhere() {
     let alm = Alm::start().await;
-    // From before, when it was kept apart.
     let marked = json!({ "workspace": "private" });
     let film = alm.project_in("private").await;
     let plan = asset(&alm, "plan.png", marked.clone()).await;
@@ -390,22 +389,34 @@ async fn private_is_a_workspace_like_any_other() {
     .await;
     let studio = make(&alm, "ALM", 1, json!({ "logoAssetIds": [plan] })).await;
     let ours = alm.project().await;
+    let crew = |film: Uuid, context: Value| {
+        json!({ "id": Uuid::now_v7(), "type": "crew", "projectId": film,
+            "input": { "prompt": "", "context": context } })
+    };
     for (film, kit) in [(film, studio), (ours, mill)] {
-        alm.change(json!([patch(
-            film,
-            1,
-            json!({ "brandId": kit, "coverAssetId": plan })
-        )]))
-        .await;
-        let job = json!({ "id": Uuid::now_v7(), "type": "crew", "projectId": film,
-            "input": { "prompt": "", "context": { "kit": kit, "file": plan } } });
-        ok::<Value>(alm.post("/api/jobs", &job).await).await;
+        // Nothing keeps the two apart on this machine.
+        let made_with = json!({ "brandId": kit, "coverAssetId": plan });
+        alm.change(json!([patch(film, 1, made_with)])).await;
+        for context in [json!({ "kit": kit, "file": plan }), json!({})] {
+            let refused = refusal(alm.post("/api/jobs", &crew(film, context)).await).await;
+            assert_eq!(refused.0, "private_workspace");
+        }
     }
+    let agent = Agent::connect(&alm, "producer").await;
+    for (tool, about) in [
+        ("read_project", json!({ "projectId": ours })),
+        ("read_project", json!({ "projectId": film })),
+        ("history", json!({ "id": mill })),
+    ] {
+        let no = agent.no(tool, about).await;
+        assert!(no.contains("Private workspace"), "{no}");
+    }
+    let found = agent.ok("find", json!({ "query": "Mill" })).await;
+    assert!(!found.contains("Mill"), "{found}");
+
+    // The director may decide otherwise, and then it is like any other.
     alm.change(json!([patch(film, 2, json!({ "workspace": "studio" }))]))
         .await;
-    let agent = Agent::connect(&alm, "producer").await;
-    agent.ok("read_project", json!({ "projectId": ours })).await;
-    agent.ok("history", json!({ "id": mill })).await;
-    let found = agent.ok("find", json!({ "query": "Mill" })).await;
-    assert!(found.contains("Mill"), "{found}");
+    agent.ok("read_project", json!({ "projectId": film })).await;
+    ok::<Value>(alm.post("/api/jobs", &crew(film, json!({}))).await).await;
 }

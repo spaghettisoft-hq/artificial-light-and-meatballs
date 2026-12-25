@@ -75,6 +75,8 @@ pub enum Act {
     EndCall {
         end: End,
     },
+    /// Its worker went away while a call was out, and the next one asks for the same call.
+    CallAgain,
 
     /// Free work.
     Queue,
@@ -147,6 +149,7 @@ impl Lab {
             Act::SetCap { cap } => self.set_cap(cap),
             Act::Call { most } => self.call(most),
             Act::EndCall { end } => self.end_call(end),
+            Act::CallAgain => self.call_again(),
             Act::Queue => self.queue(),
             Act::Stop => self.stop_job(),
             Act::Claim { who } => self.claim(who),

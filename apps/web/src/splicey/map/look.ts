@@ -167,10 +167,10 @@ function pressWords(element: HTMLElement, label: string): string {
 const isOff = (element: HTMLElement): boolean => (element as HTMLButtonElement).disabled === true || element.getAttribute("aria-disabled") === "true";
 
 /** The page's own words for a press go before the label's. */
-function pressOf(element: HTMLElement): Pick<Thing, "press" | "centicredits" | "isFinal"> {
-  const { press, cost, final } = element.dataset;
+function pressOf(element: HTMLElement): Pick<Thing, "press" | "centicredits" | "unit" | "isFinal"> {
+  const { press, cost, costUnit, final } = element.dataset;
   if (!press || isOff(element)) return {};
-  return { press, ...(cost && cost !== "unknown" && { centicredits: Number(cost) }), ...(final !== undefined && { isFinal: true }) };
+  return { press, ...(cost && cost !== "unknown" && { centicredits: Number(cost), ...(costUnit === "usd" && { unit: costUnit }) }), ...(final !== undefined && { isFinal: true }) };
 }
 
 function readTimeline(element: HTMLElement, box: Box): Read | undefined {
@@ -187,7 +187,7 @@ export function commandsAsThings(seen: readonly Seen[], names: Names): Seen[] {
   const nowhere = { x: 0, y: 0, w: 0, h: 0 };
   const known = new Map(commandsNow().filter(({ keyOnly, id }) => !keyOnly && id !== "splicey").map((each) => [each.id, each]));
   return [...known.values()].filter(({ title }) => !labels.has(title.replace(/^Go to /, ""))).map(({ id, title, spends }) => ({
-    key: `command ${id}`, box: nowhere, thing: { name: names.of(`command ${id}`, `do-${slug(title)}`), is: "command", label: title, press: spends ? `${title}. It costs credits` : title, box: rounded(nowhere) },
+    key: `command ${id}`, box: nowhere, thing: { name: names.of(`command ${id}`, `do-${slug(title)}`), is: "command", label: title, press: spends ? `${title}. It costs money` : title, box: rounded(nowhere) },
   }));
 }
 

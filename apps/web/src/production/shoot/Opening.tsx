@@ -1,13 +1,13 @@
 import "./shoot.css";
 import { scenePicture } from "../../projects/film-facts";
 import { priceAt } from "../../protocol";
+import { unitOf } from "../../protocol/providers";
 import { moveTo } from "../../shell/router";
 import { useSelect, useStore } from "../../store";
 import type { Shot } from "../../story/read";
 import { Button } from "../../ui";
 import { type Booking, useBooking } from "../booking";
 import { shotName } from "../read";
-import { PROVIDER } from "../models/models";
 import { providerName } from "../standing";
 import { useIsSlow } from "../PriceBar";
 import { planSentence } from "./plan";
@@ -37,13 +37,13 @@ export function Opening({ booking, plan }: OpeningProps) {
         </div>
       ) : (
         <p className="shoot-price" data-asking={price ? undefined : ""} role="status">
-          <strong className="data">{price ? priceAt(PROVIDER, price.total) : "Pricing"}</strong>
+          <strong className="data">{price ? priceAt(price.provider, price.total) : "Pricing"}</strong>
           <span>
-            {!price && isSlow ? "The Mac that asks for prices isn’t answering. It may be asleep." : price?.left !== undefined && (isTooMuch ? `You have ${whole(price.left)} at ${providerName(PROVIDER)}, so this doesn’t fit.` : `You have ${whole(price.left)}`)}
+            {!price && isSlow ? "The Mac that asks for prices isn’t answering. It may be asleep." : price?.left !== undefined && (isTooMuch ? `You have ${left(price.provider, price.left)} at ${providerName(price.provider)}, so this doesn’t fit.` : `You have ${left(price.provider, price.left)}`)}
           </span>
         </p>
       )}
-      <Button look="primary" className="shoot-go" disabled={!price || isTooMuch || busy} onClick={shoot} {...does("Has the whole film shot. This is the yes to that price", { cost: price?.total ?? "unknown" })}>Shoot the film</Button>
+      <Button look="primary" className="shoot-go" disabled={!price || isTooMuch || busy} onClick={shoot} {...does("Has the whole film shot. This is the yes to that price", { cost: price?.total ?? "unknown", unit: price && unitOf(price.provider) })}>Shoot the film</Button>
       <p className="shoot-then">ALM picks the better takes and puts the first cut together. You can close this meanwhile.</p>
       <ul className="shoot-shots" aria-label="Every shot">
         {shots.map((shot) => <Still key={shot.id} shot={shot} takes={takes.get(shot.id) ?? 1} />)}
@@ -54,7 +54,8 @@ export function Opening({ booking, plan }: OpeningProps) {
   );
 }
 
-const whole = (centicredits: number): string => Math.floor(centicredits / 100).toLocaleString("en-US");
+/** Whole credits are close enough, and the price next to it says what they are. Dollars say so themselves. */
+const left = (provider: string, hundredths: number): string => (unitOf(provider) === "credits" ? Math.floor(hundredths / 100).toLocaleString("en-US") : priceAt(provider, hundredths));
 
 function Still({ shot, takes }: { shot: Shot; takes: number }) {
   const picture = useSelect((store) => scenePicture(store, shot.data.sceneId));

@@ -68,6 +68,7 @@ export class Sync {
           onReset: () => this.catchUp(),
           onSettings: () => {
             void this.store.settings.load();
+            this.store.providers.heard();
             void this.store.loadRecovery();
           },
           onTools: () => void this.store.tools.load(),

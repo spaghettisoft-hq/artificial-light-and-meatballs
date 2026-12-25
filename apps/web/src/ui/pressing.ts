@@ -1,5 +1,10 @@
-/** Splicey presses something for the director. `limit` is what that may cost in centicredits, which the director knew before he said it, and `words` are what he said. */
-export type Pressing = { limit: number; words: string };
+import type { Unit } from "../protocol/providers";
+
+/** Splicey presses something for the director. `limit` is what that may cost in hundredths of `unit`, or of a credit without one, which the director knew before he said it, and `words` are what he said. */
+export type Pressing = { limit: number; words: string; unit?: Unit | undefined };
+
+/** Whether a press may cost this much. Dollars were never agreed to in credits. */
+export const isWithin = ({ limit, unit = "credits" }: Pressing, hundredths: number, of: Unit): boolean => hundredths === 0 || (unit === of && hundredths <= limit);
 
 let now: Pressing | undefined;
 

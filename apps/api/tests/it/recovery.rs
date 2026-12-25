@@ -185,7 +185,7 @@ async fn a_clean_start_makes_a_backup_and_then_one_when_something_changed() {
             &manifest["appRevision"],
             &manifest["schema"]
         ),
-        (&json!(2), &json!(0), &json!("test"), &json!(3))
+        (&json!(2), &json!(0), &json!("test"), &json!(4))
     );
     assert_eq!(manifest["size"], fs::metadata(file).unwrap().len());
     assert_eq!(manifest["sha256"].as_str().unwrap().len(), 64);
@@ -330,8 +330,8 @@ async fn a_monthly_cap_is_gone_after_a_recovery_and_no_call_is_forgotten() {
     machine.alm.project().await;
     ok::<Value>(set_cap(&machine.alm).await).await;
     let [done, out, late] = [(); 3].map(|()| Uuid::now_v7());
-    let call = |id: Uuid| json!({ "chargeId": id, "estimateHundredths": 20 });
-    let charged = |id: Uuid| json!({ "chargeId": id, "outcome": "charged", "actualHundredths": 7 });
+    let call = |id: Uuid| json!({ "chargeId": id, "attempt": 1, "estimateHundredths": 20 });
+    let charged = |id: Uuid| json!({ "chargeId": id, "attempt": 1, "outcome": "charged", "actualHundredths": 7 });
     ok::<Value>(machine.alm.post_as("mini", reserve, &call(done)).await).await;
     // This is in the backup, and the rest only in the file that breaks.
     machine.wait(15).await;
@@ -369,6 +369,42 @@ async fn a_monthly_cap_is_gone_after_a_recovery_and_no_call_is_forgotten() {
     assert_eq!(openai().await, json!([100, 7, 40]));
 }
 
+/// It breaks before the update that counts tries, and this release is the first to see it.
+#[sqlx::test]
+async fn no_call_is_forgotten_in_a_file_from_before_tries_were_counted() {
+    let machine = Machine::new().await;
+    let alm = &machine.alm;
+    alm.project().await;
+    let cap = alm.request(Method::PUT, "/api/providers/openai/cap");
+    let cap = cap.json(&json!({ "capHundredths": 100 })).send().await;
+    ok::<Value>(cap.unwrap()).await;
+    machine.wait(15).await;
+    // Only the file that breaks has this one.
+    let call = json!({ "chargeId": Uuid::now_v7(), "attempt": 1, "estimateHundredths": 20 });
+    let path = "/api/providers/openai/metered/reserve";
+    ok::<Value>(alm.post_as("mini", path, &call).await).await;
+    let (folder, clock) = machine.kill();
+    let data = folder.path().join("data");
+    let options = SqliteConnectOptions::new().filename(data.join("studio.db"));
+    let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+    for sql in [
+        "alter table metered_charges drop column attempt",
+        "delete from _sqlx_migrations where version = 4",
+    ] {
+        sqlx::query(sql).execute(&mut db).await.unwrap();
+    }
+    db.close().await.unwrap();
+    break_page_of(&data, "entities_by_project").await;
+
+    let machine = Machine::start(folder, clock).await;
+    let kept: (String, i64, i64) =
+        sqlx::query_as("select state, estimate, attempt from metered_charges")
+            .fetch_one(&machine.alm.db.reader)
+            .await
+            .unwrap();
+    assert_eq!(kept, ("unknown".to_owned(), 20, 1));
+}
+
 /// Caps and calls are no changes of the history, so a file from before them has the same `seq` as its backup.
 #[sqlx::test]
 async fn a_file_from_before_a_cap_was_taken_back_or_a_call_was_made_is_noticed() {
@@ -380,7 +416,7 @@ async fn a_file_from_before_a_cap_was_taken_back_or_a_call_was_made_is_noticed()
         request.send().await.unwrap()
     };
     let [open, late] = [(); 2].map(|()| Uuid::now_v7());
-    let call = |id: Uuid| json!({ "chargeId": id, "estimateHundredths": 20 });
+    let call = |id: Uuid| json!({ "chargeId": id, "attempt": 1, "estimateHundredths": 20 });
     for (what, after) in [
         ("the cap was taken back", json!([null, 0, 20])),
         ("a call went out", json!([null, 0, 40])),
@@ -401,7 +437,7 @@ async fn a_file_from_before_a_cap_was_taken_back_or_a_call_was_made_is_noticed()
                 ok::<Value>(alm.post_as("mini", reserve, &call(late)).await).await;
             }
             _ => {
-                let body = json!({ "chargeId": open, "outcome": "charged", "actualHundredths": 7 });
+                let body = json!({ "chargeId": open, "attempt": 1, "outcome": "charged", "actualHundredths": 7 });
                 ok::<Value>(alm.post_as("mini", settle, &body).await).await;
             }
         }

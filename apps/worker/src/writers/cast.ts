@@ -1,6 +1,7 @@
 import type { DataOf } from "../../../web/src/protocol/index.ts";
-import { HOUSE } from "../agents/models.ts";
+import { HOUSE, writerAt } from "../agents/models.ts";
 import type { Model } from "../agents/types.ts";
+import { detail, log } from "../log.ts";
 import { fromVendor, type Vendor } from "../providers/legacy.ts";
 
 /** How ALM signs what the writers do. */
@@ -28,12 +29,16 @@ export type Writer = { model: Model; lens: Lens | undefined };
  * next round, so a writer doesn't come back with the same kind of joke. An angle brings people and a story of its
  * own, so a whole film gets none. Without anybody named it is whoever the director set.
  */
-export function writersFor(round: number, wanted: readonly DataOf<"pitch">["writer"][], set: readonly Vendor[], isWhole = false): Writer[] {
-  const models = wanted.length > 0 ? wanted.flatMap(modelFor) : HOUSE.filter(({ provider }) => set.some((vendor) => fromVendor(vendor) === provider));
+export async function writersFor(round: number, wanted: readonly DataOf<"pitch">["writer"][], set: readonly Vendor[], signal: AbortSignal, isWhole = false): Promise<Writer[]> {
+  const house = HOUSE.map(({ provider }) => provider);
+  /** The house's own sit where they always sat, and anybody else after them. */
+  const seat = (vendor: Vendor): number => (house.indexOf(fromVendor(vendor) ?? "") + HOUSE.length + 1) % (HOUSE.length + 1);
+  const chosen = wanted.length > 0 ? wanted : set.toSorted((a, b) => seat(a) - seat(b)).map((vendor) => ({ vendor, model: "" }));
+  const found = await Promise.allSettled(chosen.map(({ vendor, model }) => writerAt(fromVendor(vendor) ?? "", signal, model)));
+  const models = found.flatMap((one) => (one.status === "fulfilled" && one.value ? one.value : []));
+  const away = found.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
+  // The others write without somebody who isn't there. When nobody is left, that is why.
+  for (const error of away) log("a writer isn't there", { error: detail(error) });
+  if (models.length === 0 && away.length > 0) throw away[0];
   return models.map((model, index) => ({ model, lens: isWhole ? undefined : (IN_ORDER[(index + (round - 1) * (models.length + 1)) % IN_ORDER.length] ?? "true") }));
-}
-
-function modelFor({ vendor, model }: DataOf<"pitch">["writer"]): Model[] {
-  const known = HOUSE.find(({ provider }) => provider === fromVendor(vendor));
-  return known ? [{ ...known, model: model || known.model }] : [];
 }

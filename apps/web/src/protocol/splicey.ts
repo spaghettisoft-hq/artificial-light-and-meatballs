@@ -8,6 +8,10 @@ const screenBox = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 /** Seconds from the start of the film on screen. */
 const span = z.object({ from: z.number(), to: z.number() });
 
+/** What a price is in. */
+const priceUnit = z.enum(["credits", "usd"]);
+export type PriceUnit = z.infer<typeof priceUnit>;
+
 /** One thing the director can see that means something. It comes from the page's own marks and never from reading its text. */
 export const thing = z.object({
   /** Its name on this screen, such as `approve-all` or `face-surprised`. No two things have the same. */
@@ -29,8 +33,10 @@ export const thing = z.object({
   box: screenBox,
   /** What pressing it does, in one sentence. Without this it can't be pressed. */
   press: maybe(text),
-  /** What a press costs, in hundredths of a credit like every price here. `credits()` says it the way the director reads it. */
+  /** What a press costs, in hundredths of its `unit` like every price here. `money()` says it the way the director reads it. */
   centicredits: maybe(z.number()),
+  /** Credits when it isn't there. Five of one are never five of the other. */
+  unit: maybe(priceUnit),
   /** What it does can't be undone. Only the director's own finger presses it. */
   isFinal: maybe(z.boolean()),
   /** It takes words, or pictures that are dropped on it. */
@@ -148,6 +154,7 @@ export const ask = z.discriminatedUnion("do", [
     name: text,
     /** What the director was told it costs. Without it nothing that costs is pressed. */
     centicredits: maybe(z.number()),
+    unit: maybe(priceUnit),
     /** Words for a thing that takes text. */
     text: maybe(text),
     /** Pictures to drop on a thing that takes them. */
@@ -182,6 +189,7 @@ export const askAnswer = z.object({
   says: text,
   /** The price: the one he asked for, or the right one when he had it wrong. */
   centicredits: maybe(z.number()),
+  unit: maybe(priceUnit),
   /** The screen afterwards, when it isn't the same any more. */
   map: maybe(screenMap),
   /** For a `snapshot`, which has no `map`: the controls, in the order of the page. At most 100, and at most 40 KB. */

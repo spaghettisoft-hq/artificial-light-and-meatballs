@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import * as z from "zod/mini";
 import type { DataOf, EntityOf } from "../../../web/src/protocol/index.ts";
 import { askFor } from "../agents/ask.ts";
-import { HOUSE, withStandIns } from "../agents/models.ts";
+import { withStandIns, writerAt } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
 import { AgentError, type Model } from "../agents/types.ts";
 import { fromVendor, signed, type Vendor } from "../providers/legacy.ts";
+import { MeterRefused } from "../providers/meter.ts";
 import { type JobContext, JobError } from "../job.ts";
 import type { Snapshot } from "../snapshot.ts";
 import { describeRow, type Row, rowsOf } from "./breakdown.ts";
@@ -61,7 +62,7 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
   const takes = now.list("pitch").filter(({ data }) => data.round === round && !data.madeFrom && ["ready", "picked"].includes(data.status));
   if (takes.length === 0) throw new JobError("None of the writers finished a draft, so there is nothing to make a script from. Ask for another round.");
   const desk = new Desk(now, mixed(takes, id));
-  const first = HOUSE.find(({ provider }) => provider === fromVendor(editor));
+  const first = await writerAt(fromVendor(editor) ?? "", signal);
   if (!first) throw new JobError("That editor doesn't work here.");
   const blank = { round, writer: signed(first), title: "", premise: "", lines: [], why: "", status: "writing", parts: [], madeFrom: [] } satisfies DataOf<"pitch">;
   if (!written) await writes.signedBy(WRITERS).change("start", "The editor started", [{ op: "create", kind: "pitch", id, projectId, data: blank }]);
@@ -79,7 +80,7 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
     const role = page(await readRole("editor"), await readRole("kit"));
     const { model, said } = await firstWho(withStandIns(first, "json"), (one) => {
       writing = one;
-      return askFor({ model: one, role, shape: answer, prompt: desk.prompt(), check: (each) => desk.check(each), onPart: (raw) => card.show(raw) }, { folder, signal, minutes: MINUTES });
+      return askFor({ model: one, role, shape: answer, prompt: desk.prompt(), check: (each) => desk.check(each), onPart: (raw) => card.show(raw) }, { folder, signal, minutes: MINUTES, call: { jobId: ctx.jobId, attempt: ctx.attempt, step: "script" } });
     });
     const { lines, parts } = desk.script(said, idFor);
     const from = new Set(lines.map((line) => line.from));
@@ -96,20 +97,20 @@ export async function makeScript(ctx: JobContext, now: Snapshot, round: number, 
     return { ...(written ?? { id, kind: "pitch", projectId, rev: 1, deleted: false, updatedAt: "", updatedBy: { type: "agent", name: WRITERS } }), data };
   } catch (error) {
     signal.throwIfAborted();
-    const why = error instanceof JobError ? error.message : "The editor walked out. Try again.";
+    const why = error instanceof JobError || error instanceof MeterRefused ? error.message : "The editor walked out. Try again.";
     await card.finish({ status: "failed", why });
     throw error;
   }
 }
 
-/** The first who can. When one has used up its subscription, the next one does it. */
+/** The first who can. When one has used up its subscription, the next one does it. A no from ALM about money is for the director, so there it ends. */
 export async function firstWho<T>(models: readonly Model[], ask: (model: Model) => Promise<T>): Promise<{ model: Model; said: T }> {
   const problems: string[] = [];
   for (const model of models) {
     try {
       return { model, said: await ask(model) };
     } catch (error) {
-      if (!(error instanceof AgentError)) throw error;
+      if (error instanceof MeterRefused || !(error instanceof AgentError)) throw error;
       problems.push(error.message);
     }
   }

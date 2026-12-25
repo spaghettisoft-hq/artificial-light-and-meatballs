@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
+import * as z from "zod/mini";
 import { Emitter } from "../player/emitter";
 import { type EntityOf, newId, quoteResult } from "../protocol";
-import { pressingNow } from "../ui/pressing";
+import { unitOf } from "../protocol/providers";
+import { isWithin, pressingNow } from "../ui/pressing";
 import { RequestError, type Store } from "../store";
 import type { Shot } from "../story/read";
 import { PROVIDER } from "./models/models";
@@ -40,8 +42,8 @@ type State = {
   busy: boolean;
 };
 
-/** `left` is what he has at the provider, when it says so. */
-export type Price = { total: number; left?: number | undefined };
+/** In what its provider counts in. `left` is what he has there, when it says so. */
+export type Price = { provider: string; total: number; left?: number | undefined };
 
 const NO_LINES: Lines = new Map();
 const ONE_EACH: Takes = new Map();
@@ -127,7 +129,7 @@ export class Booking {
 
   /** Starts these shots. It asks him first, unless an approval he gave still covers them. */
   async shoot(ids: readonly string[], lines: Lines = NO_LINES): Promise<void> {
-    const limit = pressingNow()?.limit ?? Number.POSITIVE_INFINITY;
+    const pressing = pressingNow();
     this.choose(ids, lines);
     if (this.unclear(ids, lines.keys())) return;
     const covers = this.approvals(ids, lines);
@@ -139,9 +141,9 @@ export class Booking {
     this.set({ busy: false });
     // It may have become unclear while the price was on its way.
     if (!price || this.state.quote !== quote || this.unclear(ids, lines.keys())) return;
-    const room = this.roomFor(price.total, ids, lines);
+    const room = this.roomFor(price.total, ids, lines, price.provider);
     // For Splicey only what the director agreed to goes out. Anything else asks him.
-    if (room && price.total <= limit) await this.start(() => this.store.api.addToApproval(room.id, quote.id));
+    if (room && (!pressing || isWithin(pressing, price.total, unitOf(price.provider)))) await this.start(() => this.store.api.addToApproval(room.id, quote.id));
     else this.set({ asking: "price" });
   }
 
@@ -149,7 +151,7 @@ export class Booking {
   async approve(capCenticredits: number, basis: string, what?: string): Promise<void> {
     const { quote, stills } = this.state;
     const pressing = pressingNow();
-    if (this.isTooMuch(capCenticredits)) return;
+    if (this.isTooMuch(capCenticredits, this.provider())) return;
     if (!quote || this.state.busy || this.unclear(quote.shotIds, quote.lines.keys())) return;
     // One drawing is all a scene wants. Another device may have ordered it while he looked at the price.
     if (stills && this.shots(quote.shotIds).some((shot) => standingOf(this.store, shot).type === "running")) {
@@ -169,16 +171,16 @@ export class Booking {
   /** Answers a request that the crew made. */
   async decide(approvalId: string, decision: "approved" | "declined"): Promise<void> {
     const asked = this.store.get("approval", approvalId)?.data;
-    if (decision === "approved" && asked && (!this.canStart(asked) || this.isTooMuch(asked.capCenticredits))) return;
+    if (decision === "approved" && asked && (!this.canStart(asked) || this.isTooMuch(asked.capCenticredits, asked.provider))) return;
     const pressing = pressingNow();
     this.set({ asking: undefined });
     await this.start(() => this.store.api.decideApproval(approvalId, { decision, ...(pressing && { words: pressing.words }) }));
   }
 
   /** Splicey pressed it, and the director never agreed to this much. */
-  private isTooMuch(centicredits: number): boolean {
+  private isTooMuch(hundredths: number, provider: string): boolean {
     const pressing = pressingNow();
-    if (!pressing || centicredits <= pressing.limit) return false;
+    if (!pressing || isWithin(pressing, hundredths, unitOf(provider))) return false;
     this.store.say("Nothing was bought, because you hadn’t agreed to that price.");
     return true;
   }
@@ -222,18 +224,23 @@ export class Booking {
     this.set({ asking: undefined });
   }
 
-  /** The approvals that could pay for these shots, whatever is left in them. */
-  approvals(shotIds: readonly string[], lines: Lines = NO_LINES): Approval[] {
+  /** Who the price is from, as the quote has it. */
+  provider(): string {
+    return priceIn(this.store.get("job", this.state.quote?.id))?.provider ?? PROVIDER;
+  }
+
+  /** The approvals that could pay for these shots at this provider, whatever is left in them. */
+  approvals(shotIds: readonly string[], lines: Lines = NO_LINES, provider = PROVIDER): Approval[] {
     const now = Date.now();
     return this.store.list("approval").filter(({ projectId, data }) => {
       const coversAll = shotIds.every((id) => data.shotIds.includes(id)) && [...lines.keys()].every((id) => data.beatIds?.includes(id));
       const isOurs = data.standing || (projectId === this.projectId && coversAll);
-      return isOurs && data.status === "approved" && data.provider === PROVIDER && Date.parse(data.expiresAt) > now;
+      return isOurs && data.status === "approved" && data.provider === provider && Date.parse(data.expiresAt) > now;
     });
   }
 
-  roomFor(total: number, shotIds: readonly string[], lines: Lines = NO_LINES): Approval | undefined {
-    return this.approvals(shotIds, lines).find((approval) => leftIn(this.store, approval) >= total);
+  roomFor(total: number, shotIds: readonly string[], lines: Lines = NO_LINES, provider = PROVIDER): Approval | undefined {
+    return this.approvals(shotIds, lines, provider).find((approval) => leftIn(this.store, approval) >= total);
   }
 
   private async start(send: () => Promise<Parameters<Store["take"]>[0]>): Promise<void> {
@@ -310,10 +317,15 @@ export function countOf(shots: number, lines: number): string {
   return parts.flatMap(([n, one]) => (n > 0 ? [`${n} ${n === 1 ? one : `${one}s`}`] : [])).join(" and ");
 }
 
-/** The price of everything asked for, once the quote is done. */
+const asked = z.object({ items: z.array(z.object({ recipe: z.object({ provider: z.string() }) })).check(z.minLength(1)) });
+
+/** The price of everything asked for, once the quote is done. All of it is from one provider, or it can't be added up and there is none. */
 export function priceIn(job: EntityOf<"job"> | undefined): Price | undefined {
   const quote = quoteResult.safeParse(job?.data.result).data;
-  return quote && { total: quote.centicredits.reduce((sum, one) => sum + one, 0), left: quote.balanceCenticredits };
+  const providers = new Set(asked.safeParse(job?.data.input).data?.items.map(({ recipe }) => recipe.provider));
+  const [provider] = providers;
+  if (!quote || provider === undefined || providers.size > 1) return undefined;
+  return { provider, total: quote.centicredits.reduce((sum, one) => sum + one, 0), left: quote.balanceCenticredits };
 }
 
 const sentenceOf = (error: unknown): string =>

@@ -7,7 +7,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::providers::{self, Capability, canonical_id, written_name};
+use crate::providers::{self, Capability, Locality, canonical_id, written_name};
 use crate::{Fields, Refusal};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,6 +244,34 @@ impl Settings {
         self.onboarding.as_ref().map_or(Ok(()), Onboarding::check)
     }
 
+    /// Everybody whom the director chose to write or to choose, by the registry's ids.
+    pub fn asks(&self) -> impl Iterator<Item = &str> {
+        self.writers
+            .iter()
+            .chain([&self.editor])
+            .map(ProviderId::id)
+    }
+
+    /// The same with only the models on this machine, for what may not leave it. Whoever is outside is left out, and
+    /// one that stays does what they did. Nothing when the director chose none on this machine.
+    #[must_use]
+    pub fn only_local(&self) -> Option<Self> {
+        let is_local = |one: &&ProviderId| providers::locality_of(one.id()) == Locality::Loopback;
+        let mut writers: Vec<ProviderId> = self.writers.iter().filter(is_local).cloned().collect();
+        let editor = Some(&self.editor).filter(is_local);
+        let editor = editor.or_else(|| writers.first());
+        let editor = editor?.clone();
+        if writers.is_empty() {
+            writers.push(editor.clone());
+        }
+        Some(Self {
+            writers,
+            editor,
+            rough_voices: RoughVoices::Own,
+            ..self.clone()
+        })
+    }
+
     fn fields(&self) -> Result<Fields, Refusal> {
         match serde_json::to_value(self) {
             Ok(Value::Object(fields)) => Ok(fields),
@@ -457,9 +485,9 @@ mod tests {
             // The same one twice, by both of its names.
             json!({ "writers": ["anthropic", "claude"] }),
             json!({ "writers": ["anthropic", "openai", "google", "xai"] }),
-            // Who isn't switched on, doesn't write or isn't there.
-            json!({ "editor": "openai-api" }),
-            json!({ "editor": "xai" }),
+            // Who doesn't write or isn't there.
+            json!({ "editor": "fal" }),
+            json!({ "writers": ["elevenlabs"] }),
             json!({ "editor": "higgsfield" }),
             json!({ "editor": "" }),
             json!({ "roughVoices": "higgsfield" }),
@@ -514,6 +542,42 @@ mod tests {
         // Starting over is the default, as with every other setting.
         let again = choose(&steps(json!({})), fields(json!({ "onboarding": null }))).unwrap();
         assert_eq!(Value::Object(again), json!({}));
+    }
+
+    #[test]
+    fn everybody_in_the_registry_who_writes_can_be_chosen() {
+        let writes = |one: &&providers::Provider| one.can(Capability::Text);
+        for one in providers::all().iter().filter(writes) {
+            assert!(one.enabled_by_default, "{}", one.id);
+            let name = written_name(&one.id);
+            let new = json!({ "writers": [name], "editor": name });
+            let kept = choose(&json!({}), fields(new.clone())).unwrap();
+            assert_eq!(Value::Object(kept), new);
+        }
+    }
+
+    #[test]
+    fn what_may_not_leave_goes_to_the_models_on_this_machine() {
+        let local = |writers: &[&str], editor: &str| {
+            let set = Settings::read(&json!({ "writers": writers, "editor": editor }));
+            let here = set.only_local()?;
+            Some(here.asks().map(str::to_owned).collect::<Vec<_>>())
+        };
+        let ids = |all: &[&str]| Some(all.iter().map(|&id| id.to_owned()).collect::<Vec<_>>());
+        assert_eq!(local(&["anthropic", "openai"], "google"), None);
+        assert_eq!(local(&["anthropic", "xai"], "openai-api"), None);
+        let one = ids(&["ollama", "ollama"]);
+        assert_eq!(local(&["anthropic", "ollama"], "anthropic"), one);
+        assert_eq!(local(&["anthropic"], "ollama"), one);
+        let both = ids(&["ollama", "lmstudio", "lmstudio"]);
+        assert_eq!(local(&["ollama", "google", "lmstudio"], "lmstudio"), both);
+        // Rough voices that cost nothing are on this machine, too.
+        let set = Settings::read(&json!({ "editor": "ollama", "drawingsAtOnce": 2 }));
+        let here = set.only_local().unwrap();
+        assert_eq!(
+            (here.drawings_at_once, here.rough_voices),
+            (2, RoughVoices::Own)
+        );
     }
 
     #[test]

@@ -7,6 +7,7 @@ import { go, pageHref } from "../shell/router";
 import { Button, Dialog } from "../ui";
 import { BareButton } from "../ui/Button";
 import { type Booking, countOf, useBooking } from "./booking";
+import { unitOf } from "../protocol/providers";
 import { PROVIDER } from "./models/models";
 import { faceless } from "./stills";
 import { providerName } from "./standing";
@@ -36,10 +37,11 @@ function ForPrice({ booking, watched, onPlay, purpose }: Parts & { purpose: Purp
   const { chosen, lines } = booking.get();
   const [shots, voices] = quote ? [quote.shotIds.length, quote.lines.size] : [chosen.size, lines.size];
   const cap = (price?.total ?? 0) * (twice ? 2 : 1);
+  const provider = price?.provider ?? PROVIDER;
   const basis = `${purpose?.basis ?? (watched ? "Rough cut watched" : "Rough cut not watched")}, as of change ${store.cursor ?? 0}`;
   return (
-    <Dialog open onClose={() => booking.close()} title={purpose?.title ?? titleFor(shots, voices)} confirm={price ? `Approve ${priceAt(PROVIDER, cap)}` : "Approve"} cost={price && cap} ready={price !== undefined} onConfirm={() => void booking.approve(cap, basis, purpose?.reason)}>
-      {(unclear ?? refused) ? <p className="approve-refused">{unclear ?? refused}</p> : <Amount amount={price ? cap : undefined} provider={PROVIDER} />}
+    <Dialog open onClose={() => booking.close()} title={purpose?.title ?? titleFor(shots, voices)} confirm={price ? `Approve ${priceAt(provider, cap)}` : "Approve"} cost={price && cap} unit={unitOf(provider)} ready={price !== undefined} onConfirm={() => void booking.approve(cap, basis, purpose?.reason)}>
+      {(unclear ?? refused) ? <p className="approve-refused">{unclear ?? refused}</p> : <Amount amount={price ? cap : undefined} provider={provider} />}
       {stills && <Faceless shotIds={[...chosen]} />}
       {price && shots > 0 && !stills && (
         <label className="approve-twice">
@@ -86,6 +88,7 @@ function ForRequest({ booking, watched, onPlay, approvalId }: Parts & { approval
       title={titleFor(shotIds.length, beatIds.length)}
       confirm={`Approve ${priceAt(provider, capCenticredits)}`}
       cost={capCenticredits}
+      unit={unitOf(provider)}
       ready={canStart}
       onConfirm={() => void booking.decide(approvalId, "approved")}
       decline={{ label: "Say no", onDecline: () => void booking.decide(approvalId, "declined") }}

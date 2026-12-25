@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import registry from "../../../../providers/registry.json" with { type: "json" };
+import { JobError } from "../job.ts";
+import { heldTo } from "./local.ts";
 import { NotSent, type Order, type Provider } from "./provider.ts";
 import { type Access, type Adapter, type Capability, type MakeAdapter, type ModelAsk, type ProviderEntry, RegistrySchema } from "./types.ts";
+import { withKey } from "./with-key.ts";
 
 /**
  * Everybody ALM can work with, from `providers/registry.json`. One more is an entry there and, if it speaks a
@@ -41,6 +45,15 @@ export const isMetered = (id: string): boolean => getProvider(id)?.billing.kind 
 /** Whether what it is sent stays on this machine. Somebody unknown is never local. */
 export const isLocalProvider = (id: string): boolean => getProvider(id)?.locality === "loopback";
 
+/**
+ * The last check before anything goes to a provider. ALM decides first, and refuses such a job before a worker gets it.
+ * This is for a job that ALM let through and that then wants somebody else, by a mistake of ours.
+ */
+export function checkStays(id: string): void {
+  if (!heldTo() || isLocalProvider(id)) return;
+  throw new JobError(`This has to stay on this computer, so nothing was sent to ${getProvider(id)?.label ?? id}.`);
+}
+
 export type AdapterLoader = () => Promise<{ default: MakeAdapter }>;
 
 /**
@@ -70,13 +83,17 @@ export const loadAdapter = async (entry: ProviderEntry, access: Access, adapters
 
 const loaded = new Map<string, Promise<Adapter>>();
 
-/** The adapter of somebody who works without a key, such as a command line tool. It is made once. */
-export function adapterFor(id: string): Promise<Adapter> {
+/**
+ * The adapter of somebody, made once. One that takes an API key gets it anew for each call. Nobody outside is there
+ * for a job that has to stay on this machine.
+ */
+export async function adapterFor(id: string): Promise<Adapter> {
+  checkStays(id);
   const known = loaded.get(id);
   if (known) return known;
   const entry = getProvider(id);
-  if (!entry) return Promise.reject(new Error(`Nobody in the registry is called ${id}.`));
-  const adapter = loadAdapter(entry, {});
+  if (!entry) throw new Error(`Nobody in the registry is called ${id}.`);
+  const adapter = loadMaker(entry).then((make) => withKey(entry, make));
   loaded.set(id, adapter);
   adapter.catch(() => loaded.delete(id));
   return adapter;
@@ -136,7 +153,7 @@ export async function verifyAdapterContract(entry: ProviderEntry, adapter: Adapt
         // Command line tools write in the folder they are given, so it has to be a real one.
         const folder = await mkdtemp(join(tmpdir(), "alm-contract-"));
         try {
-          await failing("run", () => models.run(brokenAsk, { folder, signal }));
+          await failing("run", () => models.run(brokenAsk, { folder, signal, call: { jobId: randomUUID(), attempt: 1, step: "contract" } }));
         } finally {
           await rm(folder, { recursive: true, force: true });
         }

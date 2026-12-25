@@ -1052,7 +1052,7 @@ impl Open {
             Some(project) => policy::people_in(db, project, &subjects).await?,
             None => policy::People::default(),
         };
-        policy::check_people(db, now, people, &self.account.approval.provider).await
+        policy::check_people(db, project, now, people, &self.account.approval.provider).await
     }
 
     fn project_of(&self, job: Uuid) -> Option<Uuid> {

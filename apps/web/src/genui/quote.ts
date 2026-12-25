@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type Booking, priceIn } from "../production/booking";
 import { modelNamed, PROVIDER } from "../production/models/models";
+import { providerName } from "../production/standing";
 import type { DataOf } from "../protocol";
 import { quoteRequest } from "../protocol/wire";
 import type { Store } from "../store";
@@ -46,7 +47,8 @@ export function quotedIn(store: Store, quoteId: string): Quoted | undefined {
   const price = status === "succeeded" ? priceIn(job) : undefined;
   return {
     projectId, provider, centicredits: price?.total, isCap: false, shots: takes.size, lines: lines.size, isStills,
-    why: price || !isOver ? undefined : (error ?? "There is no price for this."),
+    // It asks again before anything is bought, and Production asks Higgsfield.
+    why: price && provider !== PROVIDER ? `Production can’t buy from ${providerName(provider)} yet.` : price || !isOver ? undefined : (error ?? "There is no price for this."),
     isAway: isAway(store, [...takes.keys()], [...lines.keys()]),
   };
 }
@@ -59,8 +61,8 @@ function orderIn(store: Store, quoteId: string) {
   if (job?.data.type !== "quote" || !job.projectId) return undefined;
   const items = quoted.safeParse(job.data.input).data?.items ?? [];
   const provider = items[0]?.recipe.provider;
-  // Another provider's price can't be bought by the button that asks Higgsfield.
-  if (!provider || items.some(({ recipe }) => recipe.provider !== PROVIDER)) return undefined;
+  // Prices of two providers may be in two currencies, so nobody can say what both cost together.
+  if (!provider || items.some(({ recipe }) => recipe.provider !== provider)) return undefined;
   const takes = new Map<string, number>();
   const lines = new Map<string, string>();
   for (const item of items) {
@@ -79,7 +81,7 @@ function orderIn(store: Store, quoteId: string) {
 export function review(store: Store, booking: Booking, quoteId: string): void {
   if (store.get("approval", quoteId)) return booking.open({ approvalId: quoteId });
   const order = orderIn(store, quoteId);
-  if (!order) return;
+  if (!order || order.provider !== PROVIDER) return;
   const { takes, lines, isStills } = order;
   const ids = [...takes.keys()];
   if (lines.size === 0 && !isStills && [...takes.values()].some((many) => many > 1)) booking.plan(ids, takes);

@@ -1,7 +1,7 @@
 import type { Standing } from "../agents/standing.ts";
 import { JobError } from "../job.ts";
+import { isSafeBaseUrl } from "./address.ts";
 import { NotSent } from "./provider.ts";
-import { LOOPBACK } from "./types.ts";
 
 /**
  * HTTP to a provider that takes an API key. It never tries anything twice. Its errors are sentences of its own,
@@ -45,17 +45,10 @@ export const paidFailure = (error: unknown): unknown => (error instanceof Troubl
  * Answers that turn a request down before any work starts. A 408, a 409 or a 5xx isn't here, because it can
  * come after the provider took the job.
  */
-const REFUSALS: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 413, 422, 429]);
+export const REFUSALS: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 413, 422, 429]);
 const TIMEOUT_MS = 30_000;
 const MOST_BYTES = 100_000_000;
 const MOST_WORDS = 200;
-
-/** Whether a key may go there: anywhere over https, and over plain http only on this machine. */
-export function isSafeBaseUrl(address: string): boolean {
-  const url = URL.parse(address);
-  if (!url || url.username || url.password || url.search || url.hash || address.endsWith("/")) return false;
-  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
-}
 
 export function keyed({ label, baseUrl, secret, sign }: Service): Keyed {
   if (!isSafeBaseUrl(baseUrl)) throw new Error(`${label} has an address that ALM won't send a key to.`);
@@ -157,7 +150,7 @@ function wordsOf(body: string): string {
 }
 
 /** Whether it failed at finding or opening the connection, before a word was sent. */
-function neverLeft(error: unknown): boolean {
+export function neverLeft(error: unknown): boolean {
   const cause = error instanceof Error ? error.cause : undefined;
   // One for each address it tried.
   const all: unknown[] = cause instanceof AggregateError ? cause.errors : [cause];

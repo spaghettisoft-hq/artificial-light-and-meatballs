@@ -1,3 +1,5 @@
+import type { Unit } from "../protocol/providers";
+
 /** What Splicey can be told that something is. The words about each are in `splicey/map/facts.ts`. */
 export type Kind = "scene" | "line" | "shot" | "take" | "drawing" | "place" | "character" | "set" | "project" | "workspace" | "campaign" | "cut" | "asset" | "note" | "field";
 
@@ -14,8 +16,10 @@ export const is = (kind: Kind, id: string, part?: string, state?: string): Said 
 });
 
 type Press = {
-  /** In centicredits, as it stands now. `unknown` when a press costs something and nobody knows yet how much. */
+  /** In hundredths of `unit`, as it stands now. `unknown` when a press costs something and nobody knows yet how much. */
   cost?: number | "unknown" | undefined;
+  /** What the provider counts in. Credits, when nobody says. */
+  unit?: Unit | undefined;
   /** What it does can't be undone, so only the director's own finger presses it. */
   isFinal?: boolean;
 };
@@ -24,9 +28,10 @@ type Press = {
  * What pressing this does, in one sentence, where its label doesn't say all of it. Everything that spends needs one.
  * The UI SDK leaves whatever has `data-agent-confirm` to a person.
  */
-export const does = (what: string, { cost, isFinal }: Press = {}): Said => ({
+export const does = (what: string, { cost, unit, isFinal }: Press = {}): Said => ({
   "data-press": what,
   "data-cost": cost === undefined ? undefined : String(cost),
+  "data-cost-unit": cost !== undefined && unit === "usd" ? unit : undefined,
   "data-final": isFinal ? "" : undefined,
   "data-agent-confirm": cost !== undefined || isFinal ? what : undefined,
 });

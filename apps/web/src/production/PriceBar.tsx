@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { priceAt } from "../protocol";
+import { unitOf } from "../protocol/providers";
 import { NextRoom } from "../shell/NextRoom";
 import { inCorner } from "../splicey/ground";
 import { useSelect, useStore } from "../store";
@@ -7,7 +8,6 @@ import { Button, IconButton } from "../ui";
 import { X } from "../ui/icons";
 import { pressingNow } from "../ui/pressing";
 import { type Booking, countOf, leftIn, useBooking } from "./booking";
-import { PROVIDER } from "./models/models";
 import { secondsOf } from "./recipe";
 import { shotsInOrder, takeInFilm } from "./read";
 import { needsTake, standingOf, stoppers, whyStopped } from "./standing";
@@ -30,7 +30,7 @@ export function PriceBar({ booking, projectId }: { booking: Booking; projectId: 
   const cutId = useSelect((each) => readyCut(each, projectId));
   const isSlow = useIsSlow(isAsking);
   const seconds = useSelect((each) => Math.round([...chosen].reduce((sum, id) => sum + (shotLength(each, id) ?? 0), 0)));
-  const covered = useSelect((each) => price && booking.approvals([...chosen], lines).find((approval) => leftIn(each, approval) >= price.total));
+  const covered = useSelect((each) => price && booking.approvals([...chosen], lines, price.provider).find((approval) => leftIn(each, approval) >= price.total));
 
   if (stopped) return <Bar><Trouble tone="attention" words={whyStopped(stopped)} action="Let it go on" spends="Lets paid work go on" onAct={() => void resume(store, stopped.data.paid?.provider ?? "")} /></Bar>;
   if (chosen.size + lines.size > 0) {
@@ -41,12 +41,12 @@ export function PriceBar({ booking, projectId }: { booking: Booking; projectId: 
           <span>{unclear ?? refused ?? (isSlow ? "The Mac that asks for prices isn’t answering. It may be asleep." : [chosen.size > 0 && `${seconds} s of film`, covered && "you already approved this"].filter(Boolean).join(", ") || "In a real voice")}</span>
         </p>
         <span className="price data" data-asking={isAsking ? "" : undefined} role="status">
-          {price ? priceAt(PROVIDER, price.total) : isAsking ? "Pricing" : ""}
+          {price ? priceAt(price.provider, price.total) : isAsking ? "Pricing" : ""}
         </span>
         {unclear ? null : refused ? (
           <Button onClick={() => { booking.choose([...chosen], lines); void booking.price(); }}>Try again</Button>
         ) : (
-          <Button look="primary" disabled={busy} onClick={() => void booking.shoot([...chosen], lines)} {...does(`Sends ${countOf(chosen.size, lines.size)} to be made for that price. ALM asks once more, unless the director approved it before`, { cost: price?.total ?? "unknown" })}>{chosen.size > 0 ? "Shoot" : "Record"}</Button>
+          <Button look="primary" disabled={busy} onClick={() => void booking.shoot([...chosen], lines)} {...does(`Sends ${countOf(chosen.size, lines.size)} to be made for that price. ALM asks once more, unless the director approved it before`, { cost: price?.total ?? "unknown", unit: price && unitOf(price.provider) })}>{chosen.size > 0 ? "Shoot" : "Record"}</Button>
         )}
         <IconButton label="Choose none" keys="escape" icon={<X />} onClick={() => booking.choose([])} />
       </Bar>
@@ -90,7 +90,7 @@ export function PriceBar({ booking, projectId }: { booking: Booking; projectId: 
           <strong>{count(open.length, "shot")} without a take</strong>
           <Progress projectId={projectId} />
         </p>
-        <Button look="primary" disabled={busy} onClick={() => void booking.shoot(open)} {...does(`Sends ${count(open.length, "shot")} to be made into clips. It costs credits`, { cost: "unknown" })}>{open.length === 1 ? "Shoot it" : `Shoot all ${open.length}`}</Button>
+        <Button look="primary" disabled={busy} onClick={() => void booking.shoot(open)} {...does(`Sends ${count(open.length, "shot")} to be made into clips. It costs money`, { cost: "unknown" })}>{open.length === 1 ? "Shoot it" : `Shoot all ${open.length}`}</Button>
       </Bar>
     );
   }
