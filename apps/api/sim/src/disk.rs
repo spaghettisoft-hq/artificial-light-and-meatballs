@@ -24,6 +24,8 @@ pub enum Harm {
     CutShort(usize),
     /// A page this many sixteenths into it has something else in it.
     WrittenOver(usize),
+    /// Somebody puts an older file in its place, which is whole.
+    PutBack,
 }
 
 /// Copies a folder as it is, with files that are in use. That is what a killed program leaves behind.
@@ -43,7 +45,11 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Breaks the database in this folder. Before that everything is in one file, or a copy in the `-wal` file
 /// would make good for what is broken.
-pub async fn harm(data: &Path, harm: Harm) -> Result<(), crate::lab::Broken> {
+pub async fn harm(
+    data: &Path,
+    harm: Harm,
+    older: Option<&Backup>,
+) -> Result<(), crate::lab::Broken> {
     let file = data.join(DATABASE[0]);
     let options = SqliteConnectOptions::new().filename(&file);
     let mut db = options.connect().await?;
@@ -68,6 +74,15 @@ pub async fn harm(data: &Path, harm: Harm) -> Result<(), crate::lab::Broken> {
             let page = bytes.len() / PAGE * sixteenths / 16;
             bytes[page * PAGE..][..PAGE].fill(0xa5);
             fs::write(file, bytes)?;
+        }
+        Harm::PutBack => {
+            let older = older.ok_or("there is no older file")?;
+            for name in &DATABASE[1..] {
+                drop(fs::remove_file(data.join(name)));
+            }
+            // Its own folder is of an earlier run.
+            let name = older.file.file_name().unwrap_or_default();
+            fs::copy(data.join("backups").join(name), file)?;
         }
     }
     Ok(())
@@ -104,6 +119,8 @@ pub struct Backup {
     pub name: String,
     pub epoch: i64,
     pub seq: i64,
+    /// The same for monthly caps and the calls under them.
+    pub metered_seq: i64,
     sha256: String,
     file: PathBuf,
 }
@@ -126,11 +143,12 @@ pub fn backups(data: &Path) -> io::Result<Vec<Backup>> {
             name: name.to_string_lossy().into_owned(),
             epoch: manifest["epoch"].as_i64().unwrap_or(-1),
             seq: manifest["seq"].as_i64().unwrap_or(-1),
+            metered_seq: manifest["meteredSeq"].as_i64().unwrap_or(-1),
             sha256: manifest["sha256"].as_str().unwrap_or_default().to_owned(),
             file,
         });
     }
-    all.sort_by_key(|backup| (backup.epoch, backup.seq, backup.name.clone()));
+    all.sort_by_key(|backup| (backup.place(), backup.name.clone()));
     Ok(all)
 }
 
@@ -141,6 +159,19 @@ impl PartialEq for Backup {
 }
 
 impl Backup {
+    pub const fn place(&self) -> (i64, i64, i64) {
+        (self.epoch, self.seq, self.metered_seq)
+    }
+
+    /// Its manifest says no longer how far the metered calls are, as if nobody had thought of it.
+    pub fn forget_metered(&self, data: &Path) -> Result<(), crate::lab::Broken> {
+        let name = Path::new(&self.name).with_extension("json");
+        let file = data.join("backups").join(name);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        manifest["meteredSeq"] = 0.into();
+        Ok(fs::write(file, manifest.to_string())?)
+    }
+
     /// Changes one byte of it, as an old disk does.
     pub fn spoil(&self) -> io::Result<()> {
         let mut bytes = fs::read(&self.file)?;

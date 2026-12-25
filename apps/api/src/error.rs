@@ -19,6 +19,9 @@ use crate::integrity::is_damage;
 pub(crate) enum ApiError {
     #[error(transparent)]
     Refused(#[from] Refusal),
+    /// It could be asked for, and isn't allowed as things are now. The director can change that.
+    #[error("{0}")]
+    NotNow(Refusal),
     #[error("two people changed the same thing")]
     Conflict(ConflictBody),
     #[error("the upload is at {0}")]
@@ -92,6 +95,9 @@ impl IntoResponse for ApiError {
             Self::Refused(Refusal { code, message }) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, code, message.into_owned())
             }
+            Self::NotNow(Refusal { code, message }) => {
+                (StatusCode::CONFLICT, code, message.into_owned())
+            }
             Self::LeaseLost => (
                 StatusCode::CONFLICT,
                 "lease_lost",
@@ -136,15 +142,7 @@ impl IntoResponse for ApiError {
                 tracing::error!("the database failed: {error}");
                 return Self::Damaged.into_response();
             }
-            Self::Damaged => {
-                let message = "The studio's database is damaged. Start ALM again, and it comes back from its \
-                               last backup. What you do until then stays on this device.";
-                let error = detail("damaged", message);
-                let mut response =
-                    (StatusCode::SERVICE_UNAVAILABLE, Json(ErrorBody { error })).into_response();
-                response.extensions_mut().insert(Damaged);
-                return response;
-            }
+            Self::Damaged => return damaged(),
             Self::Database(_) | Self::File(_) => {
                 tracing::error!("{self}");
                 (
@@ -162,6 +160,15 @@ impl IntoResponse for ApiError {
         )
             .into_response()
     }
+}
+
+fn damaged() -> Response {
+    let message = "The studio's database is damaged. Start ALM again, and it comes back from its last backup. \
+                   What you do until then stays on this device.";
+    let error = detail("damaged", message);
+    let mut response = (StatusCode::SERVICE_UNAVAILABLE, Json(ErrorBody { error })).into_response();
+    response.extensions_mut().insert(Damaged);
+    response
 }
 
 fn detail(code: &str, message: &str) -> ErrorDetail {

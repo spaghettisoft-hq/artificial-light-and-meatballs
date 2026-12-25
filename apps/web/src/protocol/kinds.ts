@@ -346,7 +346,7 @@ const character = z.object({
   mannerisms: text,
   referenceAssetIds: z.array(text),
   voice: maybe(
-    z.object({ engine: z.enum(["scratch", "elevenlabs"]), voiceId: text, speed: z.number() }),
+    z.object({ /** `scratch` is our own, and any other is a provider's id. */ engine: text, voiceId: text, speed: z.number() }),
   ),
   likeness: z.enum(["fictional", "consented", "parodyPending", "parodySigned", "blocked"]),
   sheet: maybe(z.array(place)),

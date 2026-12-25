@@ -1,5 +1,6 @@
 import type { EntityOf } from "../protocol";
-import { credits } from "../protocol";
+import { priceAt } from "../protocol";
+import { PROVIDERS } from "../protocol/providers";
 import type { Reader } from "../store/reader";
 import type { Shot } from "../story/read";
 import { type Job, type Take, takesOf, watchable } from "./read";
@@ -50,7 +51,7 @@ export const stoppers = (store: Reader): EntityOf<"job">[] => store.list("job").
 /** "Higgsfield charged 37.5 credits for a take it priced at 18.75." */
 export function whyStopped({ data: { paid } }: Job): string {
   if (!paid) return "";
-  return `${providerName(paid.provider)} charged ${credits(paid.chargedCenticredits ?? 0)} for a take it priced at ${credits(paid.quoteCenticredits)}. ALM sends it nothing more until you say so.`;
+  return `${providerName(paid.provider)} charged ${priceAt(paid.provider, paid.chargedCenticredits ?? 0)} for a take it priced at ${priceAt(paid.provider, paid.quoteCenticredits)}. ALM sends it nothing more until you say so.`;
 }
 
-export const providerName = (provider: string): string => provider.charAt(0).toUpperCase() + provider.slice(1);
+export const providerName = (provider: string): string => PROVIDERS.get(provider)?.label ?? provider.charAt(0).toUpperCase() + provider.slice(1);

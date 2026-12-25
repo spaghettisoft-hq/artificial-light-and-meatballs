@@ -2,19 +2,19 @@ import { estimateFrames, isOnScreen } from "../film/timing";
 import { drawingOf, ownDrawingOf, peopleNamed } from "../production/drawing";
 import { canRedraw } from "../production/stills";
 import { type DataOf, newId, ranksBetween } from "../protocol";
+import { canonicalId, PROVIDERS, vendorName } from "../protocol/providers";
 import type { Store } from "../store";
 import { newBeat } from "../story/beats";
 import { rankAt } from "../story/order";
 import { type Beat, beatsOf, isLocked, type Scene, scenesOf, shotsOf } from "../story/read";
 import { newScene } from "../story/scenes";
-import { writerNames } from "../writers/rounds";
 import { said } from "./apply";
 
 export type Way = NonNullable<DataOf<"scene">["ways"]>[number];
 type BeatData = DataOf<"beat">;
 
 /** "Gemini’s way". */
-export const whose = (by: string): string => (by === "owner" ? "What you wrote" : `${new Map<string, string>(Object.entries(writerNames)).get(by) ?? "The editor"}’s way`);
+export const whose = (by: string): string => (by === "owner" ? "What you wrote" : `${PROVIDERS.has(canonicalId(by)) ? vendorName(by) : "The editor"}’s way`);
 
 /** The other ways this scene could go, the next one first. */
 export const otherWays = ({ data: { way, ways = [] } }: Scene): Way[] => (way ? ways.filter(({ place }) => place === "instead") : []);

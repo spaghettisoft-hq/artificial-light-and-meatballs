@@ -1,6 +1,6 @@
 import { runNow, withAsked } from "../../production/going";
 import type { EntityOf } from "../../protocol";
-import { VENDORS, type Vendor } from "../../protocol/settings";
+import type { Vendor } from "../../protocol/settings";
 import { same, type Store, useSelect } from "../../store";
 import { isScript, type Pitch, roundOf, writersIn } from "../../writers/rounds";
 
@@ -80,7 +80,7 @@ function editorOf(writing: Job, script: Pitch | undefined): Editor {
   const known = { since: Date.parse(writing.updatedAt), words: writing.data.progress?.message ?? "Making one from all of them" };
   if (!script) return known;
   const { writer, lines, parts = [], outline = [], scenes = [], status } = script.data;
-  const vendor = VENDORS.find((one) => one === writer.vendor);
+  const { vendor } = writer;
   return {
     ...known,
     ...(vendor && { vendor }),
@@ -112,7 +112,7 @@ export function holdIn(store: Store, projectId: string): Hold | undefined {
   const pitches = roundOf(all, Number((pitching ?? writing)?.data.input.round));
   // One that he stopped before is in the same round. What a job makes has the time of the job in its id.
   const script = writing && all.find((one) => isScript(one) && timeIn(one.id) === timeIn(writing.id));
-  const wrote = VENDORS.filter((vendor) => pitches.some(({ data }) => data.writer.vendor === vendor));
+  const wrote = [...new Set(pitches.map(({ data }) => data.writer.vendor))];
   // Whoever is asked has a place from the start. Later it is whoever came.
   const isAsking = pitching !== undefined && ["queued", "running"].includes(pitching.data.status);
   const vendors = isAsking || wrote.length === 0 ? writersIn(store, pitching?.data.input) : wrote;

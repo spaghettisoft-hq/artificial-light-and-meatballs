@@ -20,6 +20,7 @@ import { Names } from "../src/splicey/names.ts";
 import { roleOfSplicey, Splicey } from "../src/splicey/splicey.ts";
 import { Studio } from "../src/splicey/studio.ts";
 import { fakeAgents } from "./fake-agents.ts";
+import { signedFor } from "./fake-api.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "alm-splicey-ui-"));
 const agents = await fakeAgents(join(folder, "agents"));
@@ -59,7 +60,7 @@ const server = createServer(async (request, response) => {
   response.writeHead(404).end();
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-const http = new Http(async () => ({ origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }), "test");
+const http = new Http(signedFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), "test");
 const context = () => ({ http, files: {}, jobId: newId(), lease: "lease", projectId: null, signal: new AbortController().signal }) as unknown as JobContext;
 
 const desk = await SpliceyDesk.open();

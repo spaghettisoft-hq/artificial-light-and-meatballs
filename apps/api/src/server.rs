@@ -15,6 +15,7 @@ use crate::clock::Clock;
 use crate::config::Config;
 use crate::db::Db;
 use crate::media::serve::percent_encode;
+use crate::secrets::Secrets;
 use crate::session;
 use crate::{Fatal, Studio, jobs, keep_backing_up, recovery};
 
@@ -127,6 +128,11 @@ impl Server {
     /// else, and into no address or log.
     pub fn owner_token(&self) -> &str {
         self.studio.owner_token()
+    }
+
+    /// The API keys, for whoever starts the worker.
+    pub fn secrets(&self) -> Arc<Secrets> {
+        self.studio.secrets()
     }
 
     pub fn db(&self) -> &Db {

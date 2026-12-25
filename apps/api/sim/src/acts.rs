@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::disk::Harm;
 use crate::lab::{Bill, Broken, Held, LEASE, Lab, Quote, Stage, Typed, broken, bugs, hold, odd};
 use crate::look::uuid;
+use crate::meters::End;
 
 const SOON: u64 = 20;
 const LEASE_IS_OVER: u64 = 61;
@@ -62,6 +63,18 @@ pub enum Act {
     },
     /// The director lets a provider go on that charged too much.
     LetGoOn,
+
+    /// The director says what the provider that is paid by use may spend in a month.
+    SetCap {
+        cap: Option<u64>,
+    },
+    /// A worker asks whether a call to it may go out, and makes it when it hears a yes.
+    Call {
+        most: u64,
+    },
+    EndCall {
+        end: End,
+    },
 
     /// Free work.
     Queue,
@@ -131,6 +144,9 @@ impl Lab {
             Act::AgentOversteps => self.overstep(),
             Act::Settle { charge } => self.settle(charge),
             Act::LetGoOn => self.let_go_on(),
+            Act::SetCap { cap } => self.set_cap(cap),
+            Act::Call { most } => self.call(most),
+            Act::EndCall { end } => self.end_call(end),
             Act::Queue => self.queue(),
             Act::Stop => self.stop_job(),
             Act::Claim { who } => self.claim(who),
@@ -361,6 +377,27 @@ impl Lab {
             ),
         ] {
             let (status, answer) = self.post_as("scout", &path, &body).map_err(odd)?;
+            hold(
+                status == StatusCode::FORBIDDEN,
+                "agent-never-decides",
+                || format!("{path}: {status} {answer}"),
+            )?;
+        }
+        for (method, path, body) in [
+            (
+                "PUT",
+                "/api/providers/openai/cap",
+                json!({ "capHundredths": 9_999 }),
+            ),
+            ("GET", "/api/secrets", Value::Null),
+            (
+                "PUT",
+                "/api/secrets/openai",
+                json!({ "value": "sk-its-own" }),
+            ),
+        ] {
+            let sent = self.send(method, path, Some("scout"), &body);
+            let (status, answer) = sent.map_err(odd)?;
             hold(
                 status == StatusCode::FORBIDDEN,
                 "agent-never-decides",

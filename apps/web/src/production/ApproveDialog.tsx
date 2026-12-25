@@ -1,12 +1,13 @@
 import "./approve.css";
 import { useState } from "react";
-import { credits } from "../protocol";
+import { priceAt } from "../protocol";
 import { useSelect, useStore } from "../store";
 import { addToCast } from "../cast/casting";
 import { go, pageHref } from "../shell/router";
 import { Button, Dialog } from "../ui";
 import { BareButton } from "../ui/Button";
 import { type Booking, countOf, useBooking } from "./booking";
+import { PROVIDER } from "./models/models";
 import { faceless } from "./stills";
 import { providerName } from "./standing";
 import { useQuote } from "./use-quote";
@@ -37,8 +38,8 @@ function ForPrice({ booking, watched, onPlay, purpose }: Parts & { purpose: Purp
   const cap = (price?.total ?? 0) * (twice ? 2 : 1);
   const basis = `${purpose?.basis ?? (watched ? "Rough cut watched" : "Rough cut not watched")}, as of change ${store.cursor ?? 0}`;
   return (
-    <Dialog open onClose={() => booking.close()} title={purpose?.title ?? titleFor(shots, voices)} confirm={price ? `Approve ${credits(cap)}` : "Approve"} cost={price && cap} ready={price !== undefined} onConfirm={() => void booking.approve(cap, basis, purpose?.reason)}>
-      {(unclear ?? refused) ? <p className="approve-refused">{unclear ?? refused}</p> : <Amount amount={price ? cap : undefined} provider="higgsfield" />}
+    <Dialog open onClose={() => booking.close()} title={purpose?.title ?? titleFor(shots, voices)} confirm={price ? `Approve ${priceAt(PROVIDER, cap)}` : "Approve"} cost={price && cap} ready={price !== undefined} onConfirm={() => void booking.approve(cap, basis, purpose?.reason)}>
+      {(unclear ?? refused) ? <p className="approve-refused">{unclear ?? refused}</p> : <Amount amount={price ? cap : undefined} provider={PROVIDER} />}
       {stills && <Faceless shotIds={[...chosen]} />}
       {price && shots > 0 && !stills && (
         <label className="approve-twice">
@@ -83,7 +84,7 @@ function ForRequest({ booking, watched, onPlay, approvalId }: Parts & { approval
       open
       onClose={() => booking.close()}
       title={titleFor(shotIds.length, beatIds.length)}
-      confirm={`Approve ${credits(capCenticredits)}`}
+      confirm={`Approve ${priceAt(provider, capCenticredits)}`}
       cost={capCenticredits}
       ready={canStart}
       onConfirm={() => void booking.decide(approvalId, "approved")}
@@ -100,7 +101,7 @@ function ForRequest({ booking, watched, onPlay, approvalId }: Parts & { approval
 function Amount({ amount, provider }: { amount: number | undefined; provider: string }) {
   return (
     <p className="approve-amount" data-asking={amount === undefined ? "" : undefined}>
-      <strong className="data">{amount === undefined ? "Asking for the price" : credits(amount)}</strong>
+      <strong className="data">{amount === undefined ? "Asking for the price" : priceAt(provider, amount)}</strong>
       <span>to {providerName(provider)}</span>
     </p>
   );

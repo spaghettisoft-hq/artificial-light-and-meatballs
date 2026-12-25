@@ -1,7 +1,8 @@
 import "./settings.css";
 import { type ReactNode, useId } from "react";
 import { type Allowance, type ModelStanding, type Settings, type Vendor, VENDORS } from "../protocol/settings";
-import { COUNTS, listed, NAMES, type Standing, standingOf, weekOf } from "./words";
+import { vendorName } from "../protocol/providers";
+import { COUNTS, listed, type Standing, standingOf, weekOf } from "./words";
 
 type CreditsProps = {
   settings: Settings;
@@ -20,7 +21,8 @@ export function Credits({ settings, models, chatgpt, talkKeys, onChange, splicey
   const standing = (vendor: Vendor) => standingOf(models.find((each) => each.vendor === vendor));
   const week = weekOf(chatgpt);
   const toggle = (vendor: Vendor) => {
-    const next = VENDORS.filter((each) => (each === vendor ? !writers.includes(each) : writers.includes(each)));
+    const others = writers.filter((each) => !VENDORS.some((one) => one === each));
+    const next = [...VENDORS.filter((each) => (each === vendor ? !writers.includes(each) : writers.includes(each))), ...others];
     // Somebody has to write it.
     if (next.length > 0) onChange({ writers: next });
   };
@@ -28,12 +30,12 @@ export function Credits({ settings, models, chatgpt, talkKeys, onChange, splicey
     <div className="credits">
       <Credit role="Written by" note={writersNote(writers, standing)}>
         {VENDORS.map((vendor) => (
-          <Name key={vendor} text={NAMES[vendor]} standing={standing(vendor)} on={writers.includes(vendor)} isOnly={writers.length === 1 && writers.includes(vendor)} onPick={() => toggle(vendor)} />
+          <Name key={vendor} text={vendorName(vendor)} standing={standing(vendor)} on={writers.includes(vendor)} isOnly={writers.length === 1 && writers.includes(vendor)} onPick={() => toggle(vendor)} />
         ))}
       </Credit>
-      <Credit role="Edited by" isOne note={standing(editor).isAble ? "Reads every take and makes one script from them." : `${NAMES[editor]} can’t work right now.${standing(editor).needsSignIn ? ` Sign in to ${NAMES[editor]} on the worker’s Mac.` : ""}`}>
+      <Credit role="Edited by" isOne note={standing(editor).isAble ? "Reads every take and makes one script from them." : `${vendorName(editor)} can’t work right now.${standing(editor).needsSignIn ? ` Sign in to ${vendorName(editor)} on the worker’s Mac.` : ""}`}>
         {VENDORS.map((vendor) => (
-          <Name key={vendor} among="editor" text={NAMES[vendor]} standing={standing(vendor)} on={vendor === editor} onPick={() => onChange({ editor: vendor })} />
+          <Name key={vendor} among="editor" text={vendorName(vendor)} standing={standing(vendor)} on={vendor === editor} onPick={() => onChange({ editor: vendor })} />
         ))}
       </Credit>
       <Credit role="Drawn by" isOne note={`This many at once, for all projects together. More is faster and uses up the ChatGPT week sooner.${week ? ` At ${week.floor}% drawings wait, so your other agents have room.` : ""}`}>
@@ -78,7 +80,7 @@ export function Credits({ settings, models, chatgpt, talkKeys, onChange, splicey
 }
 
 function writersNote(writers: readonly Vendor[], standing: (vendor: Vendor) => Standing): string {
-  const named = (vendors: readonly Vendor[]) => listed(vendors.map((vendor) => NAMES[vendor]));
+  const named = (vendors: readonly Vendor[]) => listed(vendors.map((vendor) => vendorName(vendor)));
   const away = writers.filter((vendor) => !standing(vendor).isAble);
   const rest = writers.filter((vendor) => !away.includes(vendor));
   if (away.length > 0) {

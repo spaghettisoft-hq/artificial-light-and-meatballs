@@ -1,20 +1,21 @@
 //! How the studio works, set once for every film.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+use crate::providers::{self, Capability, canonical_id, written_name};
 use crate::{Fields, Refusal};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// Who pitches: one to three.
-    pub writers: Vec<Vendor>,
+    pub writers: Vec<ProviderId>,
     /// Who recommends one of the pitches.
-    pub editor: Vendor,
+    pub editor: ProviderId,
     pub drawings_at_once: u8,
     pub rough_voices: RoughVoices,
     pub talk_key: TalkKey,
@@ -23,20 +24,103 @@ pub struct Settings {
 }
 
 /// Whose model. Never which one, so that a choice stays good when a newer one comes out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Vendor {
-    Anthropic,
-    Openai,
-    Google,
+///
+/// In memory it is the registry's id. Where it is written, here and in a report, it goes by the name that
+/// [`written_name`] has for it. Any name can be read, because a newer release may have more of them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub struct ProviderId(String);
+
+impl ProviderId {
+    /// `id` is the one in the registry.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// The one in the registry.
+    pub fn id(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether they may be asked to write and to choose.
+    fn check_writes(&self) -> Result<(), Refusal> {
+        let name = written_name(&self.0);
+        let provider = providers::by_id(&self.0)
+            .ok_or_else(|| Refusal::invalid(format!("ALM knows nobody called `{name}`.")))?;
+        let needs = [Capability::Text, Capability::Json];
+        if !needs.into_iter().all(|need| provider.can(need)) {
+            let why = format!("{} doesn't write.", provider.label);
+            return Err(Refusal::invalid(why));
+        }
+        if !provider.enabled_by_default {
+            let why = format!("{} can't be chosen in this release yet.", provider.label);
+            return Err(Refusal::invalid(why));
+        }
+        Ok(())
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+impl From<String> for ProviderId {
+    fn from(written: String) -> Self {
+        Self(canonical_id(&written).to_owned())
+    }
+}
+
+impl From<ProviderId> for String {
+    fn from(ProviderId(id): ProviderId) -> Self {
+        written_name(&id).to_owned()
+    }
+}
+
+/// Who speaks a line before anybody real does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
 pub enum RoughVoices {
     /// The ones on our own machine.
     Own,
-    Elevenlabs,
+    /// An id in the registry.
+    Provider(String),
+}
+
+const OWN: &str = "own";
+
+impl From<String> for RoughVoices {
+    fn from(name: String) -> Self {
+        if name == OWN {
+            Self::Own
+        } else {
+            Self::Provider(name)
+        }
+    }
+}
+
+impl From<RoughVoices> for String {
+    fn from(voices: RoughVoices) -> Self {
+        match voices {
+            RoughVoices::Own => OWN.to_owned(),
+            RoughVoices::Provider(id) => id,
+        }
+    }
+}
+
+impl RoughVoices {
+    fn check(&self) -> Result<(), Refusal> {
+        let Self::Provider(id) = self else {
+            return Ok(());
+        };
+        let provider = providers::by_id(id)
+            .filter(|provider| provider.can(Capability::Tts))
+            .ok_or_else(|| Refusal::invalid(format!("ALM knows no voices from `{id}`.")))?;
+        if provider.billing.kind.is_free() {
+            return Ok(());
+        }
+        // Nobody is asked before a rough voice, so nobody could say yes to a price.
+        Err(Refusal::invalid(format!(
+            "{} costs money, and ALM can't ask for a limit first yet. The rough voices stay our own until it \
+             can.",
+            provider.label
+        )))
+    }
 }
 
 /// The key he holds to talk.
@@ -49,11 +133,13 @@ pub enum TalkKey {
     Ctrl,
 }
 
+const MOST_WRITERS: usize = 3;
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            writers: vec![Vendor::Anthropic, Vendor::Openai, Vendor::Google],
-            editor: Vendor::Anthropic,
+            writers: ["claude", "codex", "google"].map(ProviderId::new).into(),
+            editor: ProviderId::new("claude"),
             drawings_at_once: 4,
             rough_voices: RoughVoices::Own,
             talk_key: TalkKey::Alt,
@@ -86,22 +172,18 @@ impl Settings {
     }
 
     fn check(&self) -> Result<(), Refusal> {
-        let writers: BTreeSet<Vendor> = self.writers.iter().copied().collect();
-        if writers.is_empty() || writers.len() != self.writers.len() {
+        let writers: BTreeSet<&ProviderId> = self.writers.iter().collect();
+        if !(1..=MOST_WRITERS).contains(&writers.len()) || writers.len() != self.writers.len() {
             return Err(Refusal::invalid(
                 "Choose one, two or three writers, each of them once.",
             ));
         }
+        let mut chosen = self.writers.iter().chain([&self.editor]);
+        chosen.try_for_each(ProviderId::check_writes)?;
         if !(1..=4).contains(&self.drawings_at_once) {
             return Err(Refusal::invalid("ALM makes 1 to 4 drawings at once."));
         }
-        if self.rough_voices == RoughVoices::Elevenlabs {
-            return Err(Refusal::invalid(
-                "ElevenLabs costs credits, and ALM can't ask for a limit first yet. The rough voices \
-                 stay our own until it can.",
-            ));
-        }
-        Ok(())
+        self.rough_voices.check()
     }
 
     fn fields(&self) -> Result<Fields, Refusal> {
@@ -130,12 +212,12 @@ pub fn choose(chosen: &Value, new: Fields) -> Result<Fields, Refusal> {
         // Its own value is always fine, so this only finds out whether there is such a setting.
         let is_reset = value.is_null();
         let tried = known.get(&name).filter(|_| is_reset).unwrap_or(&value);
-        settings.with(&name, tried)?;
-        if is_reset {
-            chosen.remove(&name);
-        } else {
-            chosen.insert(name, value);
-        }
+        let mut chose = settings.with(&name, tried)?.fields()?;
+        // Kept as ALM writes it, so that an older release can read a name that has two spellings.
+        match chose.remove(&name) {
+            Some(value) if !is_reset => chosen.insert(name, value),
+            _ => chosen.remove(&name),
+        };
     }
     Ok(chosen)
 }
@@ -144,14 +226,22 @@ pub fn choose(chosen: &Value, new: Fields) -> Result<Fields, Refusal> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkerStatus {
     pub models: Vec<VendorModel>,
-    /// How much of the `ChatGPT` subscription is used. The drawings live on it.
+    /// How much of the `ChatGPT` subscription is used. The drawings live on it. It is also in `allowances`, under
+    /// `codex`, and stays here for whoever is from before those.
+    #[serde(default)]
     pub chatgpt: Option<Usage>,
+    /// How much of each subscription is used, by the provider's id in the registry.
+    #[serde(default)]
+    pub allowances: BTreeMap<String, Usage>,
 }
+
+/// Whose subscription `chatgpt` is.
+const CHATGPT: &str = "codex";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VendorModel {
-    pub vendor: Vendor,
+    pub vendor: ProviderId,
     pub model: String,
     pub state: ModelState,
     /// A short sentence for the director, and never what a tool printed.
@@ -192,20 +282,26 @@ pub struct Window {
     pub minutes: Option<u32>,
 }
 
-const MOST_MODELS: usize = 12;
+/// More than the registry has, so that a newer worker isn't refused.
+const MOST_MODELS: usize = 32;
+const MOST_ALLOWANCES: usize = 32;
 const MOST_WINDOWS: usize = 6;
 const LONGEST_LINE: usize = 200;
 
 impl WorkerStatus {
     pub fn check(&self) -> Result<(), Refusal> {
-        let windows = self.chatgpt.as_ref().map_or(0, |usage| usage.windows.len());
-        if self.models.len() > MOST_MODELS || windows > MOST_WINDOWS {
+        let mut usages = self.chatgpt.iter().chain(self.allowances.values());
+        let is_too_much = self.models.len() > MOST_MODELS
+            || self.allowances.len() > MOST_ALLOWANCES
+            || usages.any(|usage| usage.windows.len() > MOST_WINDOWS);
+        if is_too_much {
             return Err(Refusal::invalid("That is more than the worker can know."));
         }
-        let mut lines = self.models.iter().flat_map(|model| {
+        let models = self.models.iter().flat_map(|model| {
             let says = model.says.iter();
-            says.chain([&model.model])
+            says.chain([&model.model, &model.vendor.0])
         });
+        let mut lines = models.chain(self.allowances.keys());
         let is_line = |text: &String| {
             text.chars().count() <= LONGEST_LINE && !text.contains(char::is_control)
         };
@@ -218,6 +314,20 @@ impl WorkerStatus {
         }
     }
 
+    /// A worker from before `allowances` says only `chatgpt`, and whoever reads may know only that one. So both say
+    /// the same from here on.
+    #[must_use]
+    pub fn in_step(mut self) -> Self {
+        match (&self.chatgpt, self.allowances.get(CHATGPT)) {
+            (None, Some(usage)) => self.chatgpt = Some(usage.clone()),
+            (Some(usage), None) => {
+                self.allowances.insert(CHATGPT.to_owned(), usage.clone());
+            }
+            (None, None) | (Some(_), Some(_)) => {}
+        }
+        self
+    }
+
     /// Whether only the time of the last look is different, which is no news.
     pub fn says_the_same(&self, other: &Self) -> bool {
         let untimed = |status: &Self| {
@@ -225,7 +335,8 @@ impl WorkerStatus {
             for model in &mut status.models {
                 model.checked_at = OffsetDateTime::UNIX_EPOCH;
             }
-            if let Some(usage) = &mut status.chatgpt {
+            let usages = status.chatgpt.iter_mut();
+            for usage in usages.chain(status.allowances.values_mut()) {
                 usage.checked_at = OffsetDateTime::UNIX_EPOCH;
             }
             status
@@ -262,7 +373,7 @@ mod tests {
         }
         let some = json!({ "editor": "google", "writers": ["openai", "mistral"], "newer": 1 });
         let read = Settings::read(&some);
-        assert_eq!(read.editor, Vendor::Google, "one bad field spoils no other");
+        assert_eq!(read.editor.id(), "google", "one bad field spoils no other");
         assert_eq!(read.writers.len(), 3);
     }
 
@@ -283,9 +394,59 @@ mod tests {
             json!({ "goAllTheWay": 1 }),
             json!({ "newer": 2 }),
             json!({ "newer": null }),
+            // The same one twice, by both of its names.
+            json!({ "writers": ["anthropic", "claude"] }),
+            json!({ "writers": ["anthropic", "openai", "google", "xai"] }),
+            // Who isn't switched on, doesn't write or isn't there.
+            json!({ "editor": "openai-api" }),
+            json!({ "editor": "xai" }),
+            json!({ "editor": "higgsfield" }),
+            json!({ "editor": "" }),
+            json!({ "roughVoices": "higgsfield" }),
+            json!({ "roughVoices": "codex" }),
+            json!({ "roughVoices": "nobody" }),
         ] {
             let why = choose(&before, fields(bad.clone())).unwrap_err();
             assert_eq!(why.code, "invalid_data", "{bad}");
         }
+    }
+
+    #[test]
+    fn an_old_studio_means_its_subscriptions_and_reads_them_back() {
+        let old = json!({ "writers": ["openai", "anthropic"], "editor": "openai" });
+        let read = Settings::read(&old);
+        let ids: Vec<&str> = read.writers.iter().map(ProviderId::id).collect();
+        assert_eq!(ids, ["codex", "claude"], "and not the APIs of those names");
+        let written = read.for_job().unwrap();
+        assert_eq!(written["writers"], json!(["openai", "anthropic"]));
+        // Whoever goes by the registry says the same, and a release from before it can read that.
+        let new = fields(json!({ "writers": ["codex", "claude"], "editor": "codex" }));
+        let kept = Value::Object(choose(&json!({}), new).unwrap());
+        assert_eq!(kept, old);
+        assert_eq!(Settings::read(&kept), read);
+    }
+
+    #[test]
+    fn a_report_may_name_anybody() {
+        let usage =
+            json!({ "windows": [], "drawUntil": 80.0, "checkedAt": "2026-12-24T00:00:00Z" });
+        let model = |vendor: &str| {
+            json!({ "vendor": vendor, "model": "m", "state": "ready", "says": null, "until": null,
+                "checkedAt": "2026-12-24T00:00:00Z" })
+        };
+        let names = ["anthropic", "openai-api", "xai", "from-tomorrow"];
+        let all = json!({ "models": names.map(model), "chatgpt": usage });
+        let status: WorkerStatus = serde_json::from_value(all).unwrap();
+        status.check().unwrap();
+        let status = status.in_step();
+        assert_eq!(status.allowances.get("codex"), status.chatgpt.as_ref());
+        let written = serde_json::to_value(&status.models).unwrap();
+        assert_eq!(written, json!(names.map(model)));
+
+        let only_new = json!({ "models": [], "allowances": { "codex": usage, "claude": usage } });
+        let status: WorkerStatus = serde_json::from_value(only_new).unwrap();
+        let status = status.in_step();
+        assert_eq!(status.chatgpt.as_ref(), status.allowances.get("codex"));
+        assert_eq!(status.allowances.len(), 2);
     }
 }

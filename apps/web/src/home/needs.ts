@@ -5,7 +5,8 @@ import { providerName } from "../production/standing";
 import { pictureOf, scenePicture } from "../projects/film-facts";
 import { lastRun } from "../production/run";
 import { goingOn, oddOnes, oddSentence, readyCut } from "../production/shoot/outcome";
-import { credits, type EntityOf } from "../protocol";
+import { type EntityOf, priceAt } from "../protocol";
+import { inWords, sumByUnit } from "../protocol/credits";
 import { projectHref, type Spot } from "../shell/router";
 import type { Store } from "../store";
 import { scenesOf } from "../story/read";
@@ -57,7 +58,7 @@ function approvals(store: Store, { id: projectId }: Project): Found[] {
   return asked.map(({ id, data }) => {
     const shot = store.get("shot", data.shotIds[0]);
     const href = projectHref(projectId, { ...(shot && { shot: shot.id }), open: requestSpot(id) }, "production");
-    return { id, text: `Approve ${credits(data.capCenticredits)}`, detail: countOf(data.shotIds.length, data.beatIds?.length ?? 0), href, scene: shot?.data.sceneId };
+    return { id, text: `Approve ${priceAt(data.provider, data.capCenticredits)}`, detail: countOf(data.shotIds.length, data.beatIds?.length ?? 0), href, scene: shot?.data.sceneId };
   });
 }
 
@@ -67,7 +68,7 @@ function unclear(store: Store, { id: projectId }: Project): Found[] {
   if (!first) return [];
   const { shotId, beatId } = first.data.input;
   const shot = store.get("shot", String(shotId)) ?? store.list("shot", projectId).find(({ data }) => data.beatIds.includes(String(beatId)));
-  const held = credits(lost.reduce((sum, { data }) => sum + (data.paid?.reservedCenticredits ?? 0), 0));
+  const held = inWords(sumByUnit(lost.flatMap(({ data: { paid } }) => (paid ? [{ provider: paid.provider, hundredths: paid.reservedCenticredits }] : []))));
   const text = lost.length === 1 ? "Settle an unclear charge" : `Settle ${lost.length} unclear charges`;
   return [{ id: `unclear-${projectId}`, text, detail: `${held} held`, href: shot ? projectHref(projectId, { shot: shot.id }, "production") : "/queue", scene: shot?.data.sceneId }];
 }

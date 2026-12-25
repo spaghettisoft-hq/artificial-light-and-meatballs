@@ -23,7 +23,7 @@ describe("a changed path", () => {
     [["web", "worker"], "apps/worker/src/main.ts", "engines/tool.ts", "engines/tools/catalog.ts"],
     [["core", "server", "desktop", "worker", "web"], "engines/tools/catalog.json"],
     [["worker"], "agents/writer.md"],
-    [["core", "server", "web", "worker"], "providers/registry.json", "providers/fal/adapter.json"],
+    [["core", "server", "web", "worker", "desktop"], "providers/registry.json", "providers/fal/adapter.json"],
     [["desktop"], "apps/desktop/src-tauri/src/main.rs", "brand/icons/ALM.icns"],
     [["server", "web"], "fixtures/film/gaps.json", "seed/demo/last-fork.storyboard.json"],
     [["core", "server", "worker", "desktop"], "Cargo.toml", "Cargo.lock", "clippy.toml", "rustfmt.toml", "deny.toml", "rust-toolchain.toml", ".cargo/config.toml"],

@@ -7,6 +7,7 @@ use alm_core::data::{Data, Kind, Shot};
 use alm_core::job::JobType;
 use alm_core::newer::read_strictly;
 use alm_core::note::{Note, NoteSource, NoteState, NoteTarget, Severity};
+use alm_core::spending::Money;
 use alm_core::{Fields, Rank, Refusal};
 use alm_protocol::{ApprovalRequest, Entities, JobRequest};
 use schemars::JsonSchema;
@@ -357,7 +358,8 @@ pub(super) async fn start_job(desk: &Desk<'_>, args: StartJob) -> Result<String,
 pub(super) struct RequestSpending {
     /// A finished `quote` job. Each quote can be used once.
     quote_id: Uuid,
-    /// The most the director would pay, in whole credits. It has to cover the quote.
+    /// The most the director would pay, in whole credits, or in whole dollars when the quote is in dollars. It has
+    /// to cover the quote.
     cap_credits: Option<u32>,
     /// One sentence on what he gets for it.
     reason: Option<String>,
@@ -396,8 +398,11 @@ pub(super) async fn request_spending(
     };
     let done = spending::ask(desk.app, &desk.author, request).await?;
     let waiting = list_started(&done);
+    let asked = done.entities.iter().find(|entity| entity.id == id);
+    let provider = asked.and_then(|asked| asked.data.get("provider")?.as_str());
+    let cap = Money::at(provider.unwrap_or_default(), u64::from(cap) * 100);
     Ok(format!(
-        "Asked the director for up to {cap} credits. Nothing is spent until they say yes in ALM, and then \
+        "Asked the director for up to {cap}. Nothing is spent until they say yes in ALM, and then \
          the takes start by themselves. approval={id}\n{waiting}{link}"
     ))
 }

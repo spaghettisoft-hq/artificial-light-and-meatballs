@@ -17,6 +17,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 bytes = "1.12.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 getrandom = { version = "0.4.4", features = ["std"] }
+# The system's keychain. On Linux that is the Secret Service, spoken to in Rust, so it needs no library there.
+keyring = { version = "4.2.0", default-features = false, features = ["v1"] }
 # The one that SQLx has, for the one setting it has no call for. The two have to be the same version.
 libsqlite3-sys = { version = "0.40.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

@@ -1,6 +1,6 @@
 import "./shoot.css";
 import { scenePicture } from "../../projects/film-facts";
-import { credits } from "../../protocol";
+import { priceAt } from "../../protocol";
 import { moveTo } from "../../shell/router";
 import { useSelect, useStore } from "../../store";
 import type { Shot } from "../../story/read";
@@ -37,7 +37,7 @@ export function Opening({ booking, plan }: OpeningProps) {
         </div>
       ) : (
         <p className="shoot-price" data-asking={price ? undefined : ""} role="status">
-          <strong className="data">{price ? credits(price.total) : "Pricing"}</strong>
+          <strong className="data">{price ? priceAt(PROVIDER, price.total) : "Pricing"}</strong>
           <span>
             {!price && isSlow ? "The Mac that asks for prices isn’t answering. It may be asleep." : price?.left !== undefined && (isTooMuch ? `You have ${whole(price.left)} at ${providerName(PROVIDER)}, so this doesn’t fit.` : `You have ${whole(price.left)}`)}
           </span>

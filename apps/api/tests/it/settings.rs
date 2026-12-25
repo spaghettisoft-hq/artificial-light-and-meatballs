@@ -50,7 +50,7 @@ fn status(says: &str, at: &str) -> Value {
 #[sqlx::test]
 async fn two_devices_set_different_things_and_both_stay() {
     let alm = Alm::start().await;
-    let first = json!({ "settings": defaults(), "models": [], "chatgpt": null });
+    let first = json!({ "settings": defaults(), "models": [], "chatgpt": null, "allowances": {} });
     assert_eq!(now(&alm).await, first);
 
     let news = [
@@ -105,7 +105,8 @@ async fn a_row_that_cannot_be_read_means_the_defaults() {
         .execute(&alm.db.writer)
         .await
         .unwrap();
-        let read = json!({ "settings": defaults(), "models": [], "chatgpt": null });
+        let read =
+            json!({ "settings": defaults(), "models": [], "chatgpt": null, "allowances": {} });
         assert_eq!(now(&alm).await, read, "{chosen}");
         let project = alm.project().await;
         let job = pitch(project, None);
@@ -142,6 +143,7 @@ async fn other_devices_hear_of_it_once() {
     let shown = now(&alm).await;
     assert_eq!(shown["models"], first["models"]);
     assert_eq!(shown["chatgpt"], first["chatgpt"]);
+    assert_eq!(shown["allowances"], json!({ "codex": first["chatgpt"] }));
     assert_eq!(shown["settings"]["editor"], "google");
 
     // Neither the same choice again nor another look with the same answer is news.
@@ -160,6 +162,50 @@ async fn other_devices_hear_of_it_once() {
     let request = alm.request(Method::PUT, "/api/worker/status").json(&first);
     let his = request.send().await.unwrap();
     assert_eq!(his.status(), StatusCode::FORBIDDEN);
+}
+
+/// A studio from before the registry has `anthropic` and `openai` in its row, and they were never the APIs.
+#[sqlx::test]
+async fn an_old_studio_keeps_its_choices_and_never_ends_up_on_a_paid_api() {
+    let alm = Alm::start().await;
+    sqlx::query("insert into settings (chosen) values ($1)")
+        .bind(json!({ "writers": ["openai", "anthropic"], "editor": "openai" }))
+        .execute(&alm.db.writer)
+        .await
+        .unwrap();
+    let old = now(&alm).await["settings"].clone();
+    assert_eq!(old["writers"], json!(["openai", "anthropic"]));
+    assert_eq!(old["editor"], "openai");
+    // The registry's names for the same two are understood, and come back as the old ones.
+    let same = json!({ "writers": ["codex", "claude"], "editor": "codex" });
+    let answer: Value = ok(set(&alm, same).await).await;
+    assert_eq!(answer["settings"], old);
+    for paid in ["openai-api", "anthropic-api", "xai", "fal", "nobody"] {
+        let refused = refusal(set(&alm, json!({ "editor": paid })).await).await;
+        assert_eq!(refused.0, "invalid_data", "{paid}");
+    }
+    assert_eq!(now(&alm).await["settings"], old);
+}
+
+#[sqlx::test]
+async fn the_worker_may_report_anybody_in_the_registry_and_beyond() {
+    let alm = Alm::start().await;
+    let at = "2026-12-24T01:00:00Z";
+    let model = |vendor: &str| {
+        json!({ "vendor": vendor, "model": "m", "state": "ready", "says": null, "until": null,
+            "checkedAt": at })
+    };
+    let usage = json!({ "windows": [], "drawUntil": 80.0, "checkedAt": at });
+    let models = ["anthropic", "openai-api", "ollama", "from-tomorrow"].map(model);
+    let status = json!({
+        "models": models,
+        "chatgpt": null, "allowances": { "codex": usage, "claude": usage }
+    });
+    assert_eq!(report(&alm, &status).await.status(), StatusCode::NO_CONTENT);
+    let shown = now(&alm).await;
+    assert_eq!(shown["models"], status["models"]);
+    assert_eq!(shown["allowances"], status["allowances"]);
+    assert_eq!(shown["chatgpt"], usage, "for a page from before allowances");
 }
 
 fn pitch(project: Uuid, run: Option<Uuid>) -> Value {

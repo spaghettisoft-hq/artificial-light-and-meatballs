@@ -1,5 +1,8 @@
 //! The one state machine for money. Nothing else moves a paid job or an approval.
 //!
+//! Every amount is in hundredths of what its provider counts in, credits or dollars, whatever the field is called.
+//! An approval is for one provider, so nothing in here ever adds two units. [`Money`] refuses to.
+//!
 //! An [`Account`] is one approval and every paid job under it. Its totals are always added up from
 //! its jobs, so they can't drift. Three promises hold whatever crashes:
 //!
@@ -12,6 +15,7 @@
 //!    because the backup may be from before it was sent. See [`Account::after_restore`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,21 +26,77 @@ use uuid::Uuid;
 use crate::data::Recipe;
 use crate::data::spending::{Approval, ApprovalStatus, Paid, PaidState};
 use crate::job::{Job, JobStatus, JobType, MAX_ATTEMPTS};
+use crate::providers::{self, Unit};
 use crate::{Fields, Refusal};
 
-/// The most any price, cap or charge may be: one million credits. Anything above it is a mistake.
-const MOST: u64 = 100_000_000;
+/// The most any price, cap or charge may be: one million credits or dollars. Anything above it is a mistake.
+pub const MOST: u64 = 100_000_000;
 
 /// How many jobs a provider may work on at once. Each of them can cost more than its price before ALM
 /// notices, so this is also the most that can go wrong past a cap.
 const MOST_OUT: usize = 3;
 
-pub fn check_amount(centicredits: u64) -> Result<(), Refusal> {
-    if centicredits <= MOST {
+pub fn check_amount(hundredths: u64) -> Result<(), Refusal> {
+    if hundredths <= MOST {
         return Ok(());
     }
-    let message = format!("An amount can't be more than {}.", credits(MOST));
-    Err(Refusal::invalid(message))
+    Err(Refusal::invalid(
+        "An amount can't be more than 1,000,000 credits or dollars.",
+    ))
+}
+
+/// An amount and what it is in. Two of them only add up when they are in the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Money {
+    unit: Unit,
+    hundredths: u64,
+}
+
+impl Money {
+    pub const fn new(unit: Unit, hundredths: u64) -> Self {
+        Self { unit, hundredths }
+    }
+
+    /// An amount of this provider's, in what it counts in.
+    pub fn at(provider: &str, hundredths: u64) -> Self {
+        Self::new(providers::unit_of(provider), hundredths)
+    }
+
+    pub const fn unit(self) -> Unit {
+        self.unit
+    }
+
+    pub const fn hundredths(self) -> u64 {
+        self.hundredths
+    }
+
+    /// Refuses credits and dollars together, because there is no rate between them that ALM could know.
+    pub fn plus(self, other: Self) -> Result<Self, Refusal> {
+        if self.unit != other.unit {
+            return Err(Refusal::new(
+                "mixed_units",
+                format!("{self} and {other} don't add up."),
+            ));
+        }
+        let hundredths = self.hundredths.saturating_add(other.hundredths);
+        check_amount(hundredths)?;
+        Ok(Self { hundredths, ..self })
+    }
+}
+
+/// "$1.23", "42 credits", "0.5 credits", "1 credit"
+impl fmt::Display for Money {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (whole, part) = (self.hundredths / 100, self.hundredths % 100);
+        let exact = format!("{whole}.{part:02}");
+        let short = exact.trim_end_matches('0').trim_end_matches('.');
+        match self.unit {
+            Unit::Usd => write!(f, "${exact}"),
+            Unit::Credits if self.hundredths == 100 => write!(f, "{short} credit"),
+            Unit::Credits => write!(f, "{short} credits"),
+            Unit::None => f.write_str(short),
+        }
+    }
 }
 
 /// The input of a `quote` job.
@@ -117,12 +177,12 @@ pub struct QuoteResult {
 }
 
 impl QuoteResult {
-    /// The sum, if every price and the sum itself make sense.
-    pub fn total(&self) -> Result<u64, Refusal> {
-        self.centicredits.iter().try_fold(0_u64, |sum, price| {
-            check_amount(*price)?;
-            let sum = sum.saturating_add(*price);
-            check_amount(sum).map(|()| sum)
+    /// The sum, if every price and the sum itself make sense. A quote is for one provider, so all of it is in
+    /// what that one counts in.
+    pub fn total(&self, provider: &str) -> Result<Money, Refusal> {
+        let mut prices = self.centicredits.iter();
+        prices.try_fold(Money::at(provider, 0), |sum, price| {
+            sum.plus(Money::at(provider, *price))
         })
     }
 }
@@ -360,7 +420,7 @@ impl Account {
             && self.approval.spent_centicredits >= self.approval.cap_centicredits
         {
             self.approval.status = ApprovalStatus::Spent;
-            self.cancel_unsent("The approval's credits are used up.");
+            self.cancel_unsent("All that the approval allowed is spent.");
         }
     }
 
@@ -712,19 +772,6 @@ pub fn stopped(provider: &str) -> Refusal {
             "{provider} charged more than it quoted, so ALM sends it nothing until the director looks."
         ),
     )
-}
-
-/// "42 credits", "0.5 credits", "1 credit"
-pub fn credits(centicredits: u64) -> String {
-    let (whole, part) = (centicredits / 100, centicredits % 100);
-    let amount = format!("{whole}.{part:02}");
-    let amount = amount.trim_end_matches('0').trim_end_matches('.');
-    let unit = if centicredits == 100 {
-        "credit"
-    } else {
-        "credits"
-    };
-    format!("{amount} {unit}")
 }
 
 fn moved_on() -> Refusal {

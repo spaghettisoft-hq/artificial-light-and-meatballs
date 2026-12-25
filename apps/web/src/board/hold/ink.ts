@@ -1,7 +1,7 @@
 import { clamp, between, ease, mix, settle } from "./ease";
 import { Scissors } from "./cutting";
 import type { Vendor } from "../../protocol/settings";
-import { MARKS } from "./marks";
+import { markOf } from "./marks";
 import type { Hold } from "./model";
 import type { Row } from "./rows";
 import type { Frame, Stroke, Table } from "./table";
@@ -291,8 +291,8 @@ export class Ink {
     const known = this.shapes.get(vendor);
     if (known) return known;
     const element = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    element.setAttribute("d", MARKS[vendor]);
-    const shape = { path: new Path2D(MARKS[vendor]), length: element.getTotalLength() };
+    element.setAttribute("d", markOf(vendor));
+    const shape = { path: new Path2D(markOf(vendor)), length: element.getTotalLength() };
     this.shapes.set(vendor, shape);
     return shape;
   }

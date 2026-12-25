@@ -3,7 +3,8 @@
 //! It writes straight to the database, so it only works in a shell on the server. That and
 //! the director's own click are the only two ways an approval can exist.
 
-use alm_core::spending::credits;
+use alm_core::providers::{Unit, unit_of};
+use alm_core::spending::Money;
 use time::format_description::well_known::{Iso8601, Rfc3339};
 use time::{Date, OffsetDateTime, Time};
 
@@ -15,7 +16,7 @@ use crate::recovery::{Lock, Looked, look_over};
 use crate::session::Session;
 use crate::{App, Fatal, spending};
 
-const USAGE: &str = "usage: alm-api grant --credits <whole number> --provider <name> \
+const USAGE: &str = "usage: alm-api grant --credits <whole number>, or --usd <whole number>, --provider <name> \
      --note <what the director said and where> --expires <2026-12-31 or 2026-12-31T18:00:00Z>";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,11 +29,13 @@ pub struct Grant {
 
 impl Grant {
     pub fn from_args(args: &[String]) -> Result<Self, Fatal> {
-        let (mut credits, mut provider, mut note, mut expires) = (None, None, None, None);
+        let (mut credits, mut usd) = (None, None);
+        let (mut provider, mut note, mut expires) = (None, None, None);
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             let slot = match arg.as_str() {
                 "--credits" => &mut credits,
+                "--usd" => &mut usd,
                 "--provider" => &mut provider,
                 "--note" => &mut note,
                 "--expires" => &mut expires,
@@ -41,13 +44,23 @@ impl Grant {
             let value = args.next().map(|value| value.trim().to_owned());
             *slot = value.filter(|value| !value.is_empty());
         }
-        let credits: u64 = credits.ok_or(USAGE)?.parse()?;
-        if credits == 0 {
-            return Err("a grant of no credits allows nothing".into());
+        let provider = provider.ok_or(USAGE)?;
+        // Each counts in one of them, and nobody can say what the other would be worth there.
+        let (amount, other, flag) = if unit_of(&provider) == Unit::Usd {
+            (usd, credits, "--usd")
+        } else {
+            (credits, usd, "--credits")
+        };
+        let (Some(amount), None) = (amount, other) else {
+            return Err(format!("a grant on {provider} needs {flag} and no other amount").into());
+        };
+        let amount: u64 = amount.parse()?;
+        if amount == 0 {
+            return Err("a grant of nothing allows nothing".into());
         }
         Ok(Self {
-            cap_centicredits: credits.checked_mul(100).ok_or(USAGE)?,
-            provider: provider.ok_or(USAGE)?,
+            cap_centicredits: amount.checked_mul(100).ok_or(USAGE)?,
+            provider,
             note: note.ok_or(USAGE)?,
             expires_at: parse_expiry(&expires.ok_or(USAGE)?)?,
         })
@@ -87,7 +100,7 @@ impl Grant {
         let id = recorded?;
         Ok(format!(
             "recorded approval {id}: up to {} on {} until {}",
-            credits(self.cap_centicredits),
+            Money::at(&self.provider, self.cap_centicredits),
             self.provider,
             self.expires_at.format(&Rfc3339)?
         ))
@@ -125,5 +138,14 @@ mod tests {
         }
         assert!(parse(&whole.replace("200", "0")).is_err());
         assert!(parse(&whole.replace("200", "-5")).is_err());
+
+        // Never dollars on somebody who counts in credits, or the other way around.
+        let dollars = whole
+            .replace("--credits", "--usd")
+            .replace("higgsfield", "fal");
+        assert_eq!(parse(&dollars).unwrap().cap_centicredits, 20_000);
+        assert!(parse(&dollars.replace("--usd", "--credits")).is_err());
+        assert!(parse(&whole.replace("--credits", "--usd")).is_err());
+        assert!(parse(&format!("{whole}|--usd|5")).is_err());
     }
 }

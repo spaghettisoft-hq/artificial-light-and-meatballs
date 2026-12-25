@@ -478,7 +478,8 @@ fn time_running_out_stops_only_what_was_not_sent() {
 
 #[test]
 fn credits_read_like_the_app_writes_them() {
-    let all = [0, 50, 100, 1205, 4200, 10_000].map(credits);
+    let all =
+        [0, 50, 100, 1205, 4200, 10_000].map(|all| Money::new(Unit::Credits, all).to_string());
     let want = [
         "0 credits",
         "0.5 credits",
@@ -876,4 +877,49 @@ proptest! {
             world.check()?;
         }
     }
+}
+
+#[test]
+fn amounts_say_what_they_are_in() {
+    let said = |provider, hundredths| Money::at(provider, hundredths).to_string();
+    for (hundredths, credits, usd) in [
+        (0, "0 credits", "$0.00"),
+        (50, "0.5 credits", "$0.50"),
+        (100, "1 credit", "$1.00"),
+        (123, "1.23 credits", "$1.23"),
+        (4200, "42 credits", "$42.00"),
+    ] {
+        assert_eq!(said("higgsfield", hundredths), credits);
+        assert_eq!(said("fal", hundredths), usd);
+        assert_eq!(
+            said("fake", hundredths),
+            credits,
+            "from before the registry"
+        );
+    }
+}
+
+#[test]
+fn credits_and_dollars_never_add_up() {
+    let (credits, usd) = (Money::at("higgsfield", 100), Money::at("fal", 100));
+    for (one, other) in [(credits, usd), (usd, credits)] {
+        assert_eq!(one.plus(other).unwrap_err().code, "mixed_units");
+    }
+    // Two that count in the same do.
+    let both = credits.plus(Money::at("elevenlabs", 50)).unwrap();
+    assert_eq!((both.unit(), both.hundredths()), (Unit::Credits, 150));
+    assert!(usd.plus(Money::at("fal", MOST)).is_err());
+
+    let prices = QuoteResult {
+        centicredits: vec![100, 23],
+        balance_centicredits: None,
+    };
+    assert_eq!(prices.total("fal").unwrap().to_string(), "$1.23");
+    assert_eq!(prices.total("fake").unwrap().to_string(), "1.23 credits");
+
+    // An approval in one can't pay for a take in the other.
+    let mut account = account(1000);
+    account.approval.provider = "fal".to_owned();
+    let refused = account.add(job(0), APPROVAL, &input(SHOT, "higgsfield"), 100);
+    assert_eq!(refused.unwrap_err().code, "needs_approval");
 }

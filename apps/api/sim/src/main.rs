@@ -5,6 +5,7 @@ mod acts;
 mod disk;
 mod lab;
 mod look;
+mod meters;
 mod promises;
 
 use serde::Serialize;
@@ -17,6 +18,7 @@ use acts::{Act, Cost, WAITS};
 use disk::Harm;
 use lab::{Lab, Stage, bugs, odd};
 use look::Job;
+use meters::{CAPS, End, MOSTS};
 
 const HOST: &str = "studio";
 
@@ -31,6 +33,8 @@ struct Snap {
     lines: Vec<String>,
     jobs: Vec<String>,
     approvals: Vec<String>,
+    cap: Option<u64>,
+    calls: Vec<String>,
     backups: usize,
 }
 
@@ -66,6 +70,18 @@ impl Host for Studio {
                 .collect(),
             approvals: approvals
                 .map(|one| format!("{} {}+{}/{}", one.status, one.reserved, one.spent, one.cap))
+                .collect(),
+            cap: look.meter.cap,
+            calls: look
+                .meter
+                .calls
+                .values()
+                .map(|call| {
+                    format!(
+                        "{} {} {:?}/{}",
+                        call.month, call.state, call.charged, call.most
+                    )
+                })
                 .collect(),
             backups: lab.memory.whole.len(),
         })
@@ -132,6 +148,7 @@ impl Test for About {
         };
         self.add_disasters(lab, &mut add);
         self.add_money(lab, &mut add);
+        self.add_calls(lab, &mut add);
         self.add_work(lab, &mut add);
         choices
     }
@@ -171,6 +188,10 @@ impl About {
                 ("bought", 50.0),
                 ("came-back-with-a-job-out", 2.0),
                 ("money-was-frozen", 5.0),
+                ("called", 20.0),
+                ("a-cap-was-reached", 5.0),
+                ("an-older-file", 5.0),
+                ("came-back-with-a-call-out", 2.0),
             ],
             Self::Leases => &[("came-back", 20.0), ("a-worker-was-too-late", 30.0)],
         };
@@ -211,6 +232,11 @@ impl About {
             let harms = [Harm::Gone, Harm::Emptied].into_iter();
             let harms = harms.chain([2, 5, 7].map(Harm::CutShort));
             let harms = harms.chain([0, 1, 3, 6, 9, 12, 15].map(Harm::WrittenOver));
+            // Nothing can say so about a file that is as far as the newest backup.
+            if lab.older_file().is_some() {
+                let harm = Harm::PutBack;
+                add(Act::Damage { harm }, weight.max(often(1, 2)));
+            }
             for harm in
                 harms.filter(|harm| all || matches!(harm, Harm::Gone | Harm::WrittenOver(1)))
             {
@@ -258,6 +284,26 @@ impl About {
         }
         if lab.look.is_stopped() {
             add(Act::LetGoOn, 5);
+        }
+    }
+
+    /// Only where it is about money. Elsewhere it would only take the place of something else.
+    fn add_calls(self, lab: &Lab, add: &mut impl FnMut(Act, u32)) {
+        if self != Self::Spending {
+            return;
+        }
+        let meter = &lab.memory.meter;
+        for cap in CAPS.into_iter().filter(|cap| *cap != meter.cap) {
+            let is_first = meter.cap.is_none() && cap.is_some_and(|cap| cap > 0);
+            add(Act::SetCap { cap }, if is_first { 4 } else { 1 });
+        }
+        for most in MOSTS {
+            add(Act::Call { most }, if meter.cap.is_some() { 5 } else { 1 });
+        }
+        if meter.open_call().is_some() {
+            for end in End::ALL {
+                add(Act::EndCall { end }, 1);
+            }
         }
     }
 

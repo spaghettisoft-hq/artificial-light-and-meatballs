@@ -38,6 +38,9 @@ pub(crate) fn check_edit(
     mode: Mode,
     changes_unseen: bool,
 ) -> Result<(), Refusal> {
+    if mode == Mode::Edit {
+        check_speaks(before, after)?;
+    }
     let Some(before) = before else {
         return match (after, mode) {
             (Some(Data::Note(note)), Mode::Edit) => note.check_new(),
@@ -59,6 +62,20 @@ pub(crate) fn check_edit(
         Mode::Edit => check_step(before, after),
         Mode::Undo => Ok(()),
     }
+}
+
+/// A new rough voice is from somebody in the registry who can speak. One that is there already may be from a newer
+/// release, and stays.
+fn check_speaks(before: Option<&Data>, after: Option<&Data>) -> Result<(), Refusal> {
+    let engine = |data: Option<&Data>| match data {
+        Some(Data::Character(who)) => who.voice.as_ref().map(|voice| voice.engine.clone()),
+        _ => None,
+    };
+    let now = engine(after);
+    if now.as_ref().is_none_or(VoiceEngine::can_speak) || now == engine(before) {
+        return Ok(());
+    }
+    Err(Refusal::invalid("ALM knows no voices by that `engine`."))
 }
 
 /// What an agent may not do: approve or unlock a scene or a cut, or loosen what the director said about
@@ -193,7 +210,7 @@ fn check_agent_suggests(
     // The first paid voices were put in the place of the rough one.
     let paid = |who: &Character| {
         let voice = who.voice.clone();
-        voice.filter(|voice| voice.engine == VoiceEngine::Elevenlabs)
+        voice.filter(|voice| voice.engine.is_paid())
     };
     let keeps_voice = before.and_then(paid) == paid(after);
     // Only he says yes to somebody new, or takes one back.

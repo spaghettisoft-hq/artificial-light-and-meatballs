@@ -1,6 +1,7 @@
 import { does } from "../ui/is";
 import { useState } from "react";
-import { credits } from "../protocol";
+import { priceAt } from "../protocol";
+import { unitOf } from "../protocol/providers";
 import { RequestError, useStore } from "../store";
 import { Button } from "../ui";
 import type { Job } from "./read";
@@ -37,7 +38,7 @@ export function UnknownTake({ job }: { job: Job }) {
       setRefused(problem instanceof RequestError ? problem.message : "The studio can't be reached. Try again in a moment.");
     }
   };
-  const held = credits(paid.quoteCenticredits);
+  const held = priceAt(paid.provider, paid.quoteCenticredits);
   return (
     <div className="trouble" data-tone="attention" role="status">
       <p>
@@ -50,7 +51,7 @@ export function UnknownTake({ job }: { job: Job }) {
           void settle(Math.round(Number(charged) * 100));
         }}
       >
-        <input type="number" className="data" aria-label="Credits it charged" min={0} step={0.01} value={charged} onChange={(event) => setCharged(event.target.value)} />
+        <input type="number" className="data" aria-label={`${unitOf(paid.provider) === "usd" ? "Dollars" : "Credits"} it charged`} min={0} step={0.01} value={charged} onChange={(event) => setCharged(event.target.value)} />
         <Button type="submit" disabled={!isAmount} {...does("Settles what the provider charged, which only the director can look up", { isFinal: true })}>It charged that</Button>
         <Button onClick={() => void settle(0)} {...does("Says that the provider never charged, which only the director can look up", { isFinal: true })}>It never charged</Button>
       </form>

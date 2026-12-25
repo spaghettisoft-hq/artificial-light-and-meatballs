@@ -21,7 +21,7 @@ use tokio::task::spawn_blocking;
 use crate::Fatal;
 use crate::config::Fuse;
 use crate::db::{self, FILE, PATIENCE};
-use crate::integrity::{self, Depth, Found, Halt};
+use crate::integrity::{self, Depth, Found, Halt, Place};
 use crate::media::files::hash;
 
 const FOLDER: &str = "backups";
@@ -41,6 +41,9 @@ const FEWEST: usize = 3;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Manifest {
     pub(crate) seq: i64,
+    /// How far monthly caps and the calls under them are. A release from before them doesn't say.
+    #[serde(default)]
+    pub(crate) metered_seq: i64,
     pub(crate) epoch: i64,
     pub(crate) app_revision: String,
     /// Its newest migration.
@@ -66,8 +69,22 @@ impl Backup {
     }
 
     /// How far it is in history. A clock can be put back, and this can't.
-    pub(crate) const fn place(&self) -> (i64, i64) {
-        (self.manifest.epoch, self.manifest.seq)
+    pub(crate) const fn place(&self) -> (i64, i64, i64) {
+        let Manifest {
+            epoch,
+            seq,
+            metered_seq,
+            ..
+        } = self.manifest;
+        (epoch, seq, metered_seq)
+    }
+
+    /// Whether it has anything that a database at this place doesn't. In one epoch history and metered calls are
+    /// counted apart, and being behind in either is being behind.
+    const fn is_further_than(&self, place: &Place) -> bool {
+        let (epoch, seq, metered_seq) = self.place();
+        epoch > place.epoch
+            || (epoch == place.epoch && (seq > place.seq || metered_seq > place.metered_seq))
     }
 
     /// Whether its bytes are still those that were read through.
@@ -85,7 +102,13 @@ impl Backup {
             return Ok(Some("its bytes changed".to_owned()));
         }
         Ok(match integrity::check(&self.file, Depth::Full).await? {
-            Found::Whole(place) if (place.epoch, place.seq) == self.place() => None,
+            // An older release may have made it, and then its manifest leaves the metered calls out.
+            Found::Whole(place)
+                if (place.epoch, place.seq) == (self.manifest.epoch, self.manifest.seq)
+                    && place.metered_seq >= self.manifest.metered_seq =>
+            {
+                None
+            }
             Found::Whole(place) => Some(format!("it is at {place:?}")),
             Found::Empty => Some("it is empty".to_owned()),
             Found::Damaged(why) => Some(why),
@@ -172,6 +195,7 @@ impl Backups {
             let mut file = File::open(&copy)?;
             let manifest = Manifest {
                 seq: place.seq,
+                metered_seq: place.metered_seq,
                 epoch: place.epoch,
                 app_revision: revision,
                 schema: place.schema,
@@ -250,16 +274,20 @@ impl Backups {
 
     /// The furthest one that is still whole, after reading all of it again.
     pub(crate) async fn newest_whole(&self) -> Result<Option<Backup>, Fatal> {
-        self.newest_whole_after((-1, -1)).await
+        self.newest_whole_of(|_any| true).await
     }
 
-    /// The same, if it is further than this epoch and change.
-    pub(crate) async fn newest_whole_after(
+    /// The same, if it is further than this place.
+    pub(crate) async fn newest_whole_after(&self, place: &Place) -> Result<Option<Backup>, Fatal> {
+        self.newest_whole_of(|backup| backup.is_further_than(place))
+            .await
+    }
+
+    async fn newest_whole_of(
         &self,
-        place: (i64, i64),
+        is_wanted: impl Fn(&Backup) -> bool,
     ) -> Result<Option<Backup>, Fatal> {
-        let all = self.list()?.into_iter();
-        for backup in all.take_while(|backup| backup.place() > place) {
+        for backup in self.list()?.into_iter().filter(is_wanted) {
             match backup.what_is_wrong().await? {
                 None => return Ok(Some(backup)),
                 Some(why) => tracing::error!("the backup {} isn't whole: {why}", backup.name()),
@@ -395,6 +423,7 @@ mod tests {
     fn backup(hours: i64, seq: i64, before_migration: bool) -> Backup {
         let manifest = Manifest {
             seq,
+            metered_seq: 0,
             epoch: 0,
             app_revision: "test".to_owned(),
             schema: 2,
@@ -424,6 +453,56 @@ mod tests {
         let old = |n: &&usize| **n >= 28 && !all[**n].manifest.before_migration;
         assert_eq!(keep.iter().filter(old).count(), 3, "{keep:?}");
         assert!(keep.len() <= 4 + 7 + 4 + 2);
+    }
+
+    #[test]
+    fn behind_in_history_or_in_metered_calls_is_behind() {
+        let mut one = backup(0, 5, false);
+        one.manifest.metered_seq = 3;
+        let place = |epoch, seq, metered_seq| Place {
+            epoch,
+            seq,
+            metered_seq,
+            schema: 3,
+        };
+        for behind in [
+            place(0, 4, 3),
+            place(0, 5, 2),
+            place(0, 4, 9),
+            place(0, 9, 2),
+            place(-1, 9, 9),
+        ] {
+            assert!(one.is_further_than(&behind), "{behind:?}");
+        }
+        for level in [place(0, 5, 3), place(0, 6, 4), place(1, 0, 0)] {
+            assert!(!one.is_further_than(&level), "{level:?}");
+        }
+    }
+
+    /// An older release can start on a newer database, and its manifests don't know of metered calls.
+    #[sqlx::test]
+    async fn a_manifest_that_does_not_say_how_far_the_metered_calls_are_still_counts() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Db::open(folder.path()).await.unwrap();
+        sqlx::query("update metered_progress set seq = 7")
+            .execute(&db.writer)
+            .await
+            .unwrap();
+        let backups = Backups::new(folder.path(), "test", Fuse::default());
+        let made = backups.take(NOW, false).await.unwrap();
+        assert_eq!(made.manifest.metered_seq, 7);
+        let rewrite = |change: &dyn Fn(&mut serde_json::Value)| {
+            let mut manifest = serde_json::to_value(&made.manifest).unwrap();
+            change(&mut manifest);
+            fs::write(made.manifest_file(), manifest.to_string()).unwrap();
+        };
+        rewrite(&|manifest| {
+            manifest.as_object_mut().unwrap().remove("meteredSeq");
+        });
+        assert!(backups.newest_whole().await.unwrap().is_some());
+        // One that says more than there is in it doesn't.
+        rewrite(&|manifest| manifest["meteredSeq"] = 8.into());
+        assert!(backups.newest_whole().await.unwrap().is_none());
     }
 
     #[sqlx::test]

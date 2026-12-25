@@ -39,6 +39,7 @@ export default defineConfig({
   plugins: [react(), hoverNeedsAPointer(), preloadFonts()],
   // Only a worker uses these. Finding them at the first upload would reload the page under it.
   optimizeDeps: { include: ["@noble/hashes/sha2.js", "@noble/hashes/utils.js"] },
-  server: { proxy: { "/api": api, "/media": api } },
+  // The list of providers is outside this folder, and everybody reads the same one.
+  server: { proxy: { "/api": api, "/media": api }, fs: { allow: [".", "../../providers"] } },
   test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"], setupFiles: ["./src/test/setup.ts"], testTimeout: 60_000 },
 });

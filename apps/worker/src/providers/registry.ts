@@ -10,7 +10,7 @@ import { type Access, type Adapter, type Capability, type MakeAdapter, type Mode
  * Everybody ALM can work with, from `providers/registry.json`. One more is an entry there and, if it speaks a
  * language of its own, a module in `adapters` and its line in `ADAPTERS`. Nothing else changes.
  *
- * An id here is not a `Vendor`. The vendor `anthropic` is the subscription, which is `claude` here. The provider
+ * An id here is not always a `Vendor`. The vendor `anthropic` is the subscription, which is `claude` here. The provider
  * `anthropic` is the API, which costs money with every use. Only `legacy.ts` goes from one to the other.
  */
 const { providers } = RegistrySchema.parse(registry);
@@ -32,8 +32,11 @@ export const toolName = (id: string): string => TOOL_NAMES.get(id) ?? getProvide
 /** Whether it draws without asking the director for money first. */
 export function isFreeDrawingProvider(id: string): boolean {
   const entry = getProvider(id);
-  return entry !== undefined && entry.capabilities.includes("draw") && entry.billing.unit === "none";
+  return entry !== undefined && entry.capabilities.includes("draw") && ["free", "subscription"].includes(entry.billing.kind);
 }
+
+/** Whether every question costs something, also one whose answer can't be used. */
+export const isMetered = (id: string): boolean => getProvider(id)?.billing.kind === "metered";
 
 /** Whether what it is sent stays on this machine. Somebody unknown is never local. */
 export const isLocalProvider = (id: string): boolean => getProvider(id)?.locality === "loopback";

@@ -9,6 +9,7 @@ use crate::data::cut::{Score, Section};
 use crate::data::library::{Asset, Character, Likeness, Rights, Voice, VoiceEngine};
 use crate::data::{Cut, Data, Kind, Recipe};
 use crate::job::JobType;
+use crate::providers::{self, Locality};
 use crate::{Fields, Refusal};
 
 /// Where a step sends things.
@@ -20,6 +21,16 @@ pub enum Destination {
     Outside(String),
     /// Anyone.
     Public,
+}
+
+impl Destination {
+    /// Where a provider is, by the registry. Somebody who isn't in it is outside.
+    pub fn of(provider: &str) -> Self {
+        match providers::locality_of(provider) {
+            Locality::Loopback => Self::Inside,
+            Locality::Outside => Self::Outside(providers::label_of(provider).to_owned()),
+        }
+    }
 }
 
 /// Everything a step would send, or show.
@@ -85,10 +96,11 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
         },
         JobType::Voice => match read::<Voice>(input, "voice").map(|voice| voice.engine) {
             Some(VoiceEngine::Scratch) => Destination::Inside,
-            Some(VoiceEngine::Elevenlabs) | None => Destination::Outside("ElevenLabs".to_owned()),
+            Some(VoiceEngine::Provider(provider)) => Destination::of(&provider),
+            None => outside(),
         },
         JobType::Draw | JobType::Generate => match read::<Recipe>(input, "recipe") {
-            Some(recipe) => Destination::Outside(recipe.provider),
+            Some(recipe) => Destination::of(&recipe.provider),
             None => outside(),
         },
         JobType::Pitch
@@ -349,13 +361,36 @@ mod tests {
         assert_eq!(to(JobType::Derive, json!({})), Destination::Inside);
         assert_eq!(to(JobType::Transcribe, json!({})), Destination::Inside);
         assert_eq!(to(JobType::Voice, voice("scratch")), Destination::Inside);
-        assert_ne!(to(JobType::Voice, voice("elevenlabs")), Destination::Inside);
         assert_ne!(to(JobType::Voice, json!({})), Destination::Inside);
         assert_ne!(to(JobType::Panel, json!({})), Destination::Inside);
         let export = |audience: &str| json!({ "audience": audience });
         assert_eq!(to(JobType::Export, export("private")), Destination::Inside);
         assert_eq!(to(JobType::Export, export("public")), Destination::Public);
         assert_eq!(to(JobType::Export, json!({})), Destination::Public);
+    }
+
+    #[test]
+    fn the_registry_says_who_is_outside() {
+        let to = |r#type, input| destination(r#type, &fields(input));
+        let voice =
+            |engine: &str| json!({ "voice": { "engine": engine, "voiceId": "a", "speed": 1.0 } });
+        let outside = |who: &str| Destination::Outside(who.to_owned());
+        assert_eq!(
+            to(JobType::Voice, voice("elevenlabs")),
+            outside("ElevenLabs")
+        );
+        assert_eq!(to(JobType::Voice, voice("lmstudio")), Destination::Inside);
+        assert_eq!(to(JobType::Voice, voice("nobody")), outside("nobody"));
+        let draw = |provider: &str| {
+            json!({ "recipe": { "provider": provider, "model": "m", "prompt": "", "params": {},
+                "referenceAssetIds": [] } })
+        };
+        for r#type in [JobType::Draw, JobType::Generate] {
+            assert_eq!(to(r#type, draw("ollama")), Destination::Inside);
+            assert_eq!(to(r#type, draw("fal")), outside("fal.ai"));
+            assert_eq!(to(r#type, draw("nobody")), outside("nobody"));
+            assert_ne!(to(r#type, json!({})), Destination::Inside);
+        }
     }
 
     #[test]

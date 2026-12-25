@@ -9,9 +9,11 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["import"]
+default = ["import", "keychain"]
 # `alm-api import-storyboard`. The desktop app leaves it out, and the HTTP client with it.
 import = ["dep:reqwest"]
+# API keys in the system's keychain. Without it `secrets.rs` has only its file.
+keychain = ["dep:keyring"]
 
 [dependencies]
 axum.workspace = true
@@ -20,6 +22,7 @@ futures-util.workspace = true
 alm-core.workspace = true
 alm-protocol.workspace = true
 getrandom.workspace = true
+keyring = { workspace = true, optional = true }
 libsqlite3-sys.workspace = true
 reqwest = { workspace = true, optional = true }
 schemars.workspace = true

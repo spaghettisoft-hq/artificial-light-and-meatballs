@@ -159,8 +159,10 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
     }
     if request.r#type == JobType::Voice {
         let to = alm_core::policy::destination(request.r#type, &request.input);
-        if to != Destination::Inside {
-            let why = "ElevenLabs costs credits, so quote the line first and the director decides.";
+        if let Destination::Outside(who) = to {
+            let why = format!(
+                "A voice from {who} may cost money, so quote the line first and the director decides."
+            );
             return Err(Refusal::new("needs_approval", why));
         }
         check_voice(&request.input, request.project_id.is_some())?;
