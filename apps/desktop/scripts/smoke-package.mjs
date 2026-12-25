@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,28 +27,34 @@ const isWindows = process.platform === "win32";
 const [SECONDS, MINUTES] = [24 * 300, 24 * 3600];
 const program = (name) => (isWindows ? `${name}.exe` : name);
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
-const { values: options } = parseArgs({ options: { resources: { type: "string", default: join(repo, "apps/desktop/src-tauri/staged") } } });
 
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "alm-smoke-")));
+// Nothing is made before it runs, so a test can take what it needs from here.
+const root = join(realpathSync.native(tmpdir()), `alm-smoke-${randomUUID().slice(0, 6)}`);
 const home = join(root, "Ann O'Neil's Studio");
 const [resources, films] = [join(home, "resources"), join(home, "films")];
 const at = (...path) => join(films, ...path);
 const sessionFile = at("data", "session.json");
 
 const cleanups = [];
+/** All that the app and its worker were ever seen to start, because a program whose parent has ended is nobody's child. */
+const seen = new Map();
 let appSaid = "";
-try {
-  await smoke();
-} catch (error) {
-  console.error(`\nWhat the app said:\n${appSaid.slice(-4_000)}\nThe end of the worker's log:\n${read(at("worker.log")).slice(-8_000)}`);
-  throw error;
-} finally {
-  for (const cleanup of cleanups.reverse()) await cleanup();
-  for (const { pid } of left()) endNow(pid);
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
+  const { values: options } = parseArgs({ options: { resources: { type: "string", default: join(repo, "apps/desktop/src-tauri/staged") } } });
+  mkdirSync(root, { mode: 0o700 });
+  try {
+    await smoke(options);
+  } catch (error) {
+    console.error(`\nWhat the app said:\n${appSaid.slice(-4_000)}\nThe end of the worker's log:\n${read(at("worker.log")).slice(-8_000)}`);
+    throw error;
+  } finally {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+    for (const { pid } of left()) endNow(pid);
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 }
 
-async function smoke() {
+async function smoke(options) {
   const server = built(repo, ["build", "--package", "alm-api"], "alm-api");
   const app = built(join(repo, "apps/desktop/src-tauri"), ["test", "--no-run"], "alm");
   for (const part of ["runtime", "worker"]) cpSync(join(resolve(options.resources), part), join(resources, part), { recursive: true });
@@ -268,45 +274,75 @@ function framesOf(ffmpeg, file) {
   return Number(JSON.parse(execFileSync(join(ffmpeg, program("ffprobe")), args, { encoding: "utf8" })).streams[0].nb_read_frames);
 }
 
-/** Every program that runs on this computer. */
+/** Every program that runs on this computer. Windows also says when each one was `created`, in milliseconds. */
 function processes() {
   if (isWindows) {
-    const script = "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine | ConvertTo-Json -Compress";
-    const all = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", maxBuffer: 2 ** 26 }));
-    return all.map((one) => ({ pid: one.ProcessId, parent: one.ParentProcessId, command: one.CommandLine ?? one.Name ?? "" }));
+    const created = "@{n='Created';e={if($_.CreationDate){[int64]($_.CreationDate.ToUniversalTime()-[datetime]'1970-01-01').TotalMilliseconds}else{0}}}";
+    const script = `Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine, ${created} | ConvertTo-Json -Compress`;
+    const raw = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", maxBuffer: 2 ** 26 }));
+    const all = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    return all.map((one) => ({ pid: one.ProcessId, parent: one.ParentProcessId, command: one.CommandLine ?? one.Name ?? "", created: one.Created || undefined }));
   }
   const all = execFileSync("/bin/ps", ["-axww", ..."pid= ppid= stat= command=".split(" ").flatMap((column) => ["-o", column])], { encoding: "utf8", maxBuffer: 2 ** 26 });
   // One that has ended and that nobody has asked about yet runs no more.
   return [...all.matchAll(/^ *(\d+) +(\d+) +([^Z\s]\S*) +(.*)$/gm)].map(([, pid, parent, , command]) => ({ pid: Number(pid), parent: Number(parent), command }));
 }
 
-/** All that the app and its worker were ever seen to start, because a program whose parent has ended is nobody's child. */
-function descendants(pid) {
-  descendants.seen ??= new Map();
-  const all = processes();
+/** Whether Windows said when a program began. Without that, its number could be anybody's. */
+function hasBegun(one) {
+  return Number.isFinite(one?.created) && one.created > 0;
+}
+
+/**
+ * Whoever `rootPid` started, and whoever those started. Windows gives the number of a program that has ended to a new one,
+ * and its children keep the number of their parent: `csrss.exe` and `winlogon.exe` are there since the computer started, and
+ * the one that started them has long ended. So with `requireTimestamps` somebody is only a child when both of them say when
+ * they began, and it isn't the older one. A Mac and Linux give the children of a program that has ended to another one, and
+ * say no times, so there the number is enough.
+ */
+export function collectDescendants(all, rootPid, { requireTimestamps }) {
+  const top = all.find(({ pid }) => pid === rootPid);
+  if (requireTimestamps && !hasBegun(top)) return [];
+  const isChildOf = (one, parent) => one.parent === parent.pid && one.pid !== parent.pid && (!requireTimestamps || (hasBegun(one) && one.created >= parent.created));
   const found = [];
-  for (let parents = [pid]; parents.length > 0; ) {
-    const children = all.filter(({ pid: one, parent }) => parents.includes(parent) && one !== parent && !found.some((known) => known.pid === one));
+  for (let parents = [top ?? { pid: rootPid }]; parents.length > 0; ) {
+    const children = all.filter((one) => one.pid !== rootPid && !found.includes(one) && parents.some((parent) => isChildOf(one, parent)));
     found.push(...children);
-    parents = children.map((one) => one.pid);
+    parents = children;
   }
-  for (const one of found) descendants.seen.set(one.pid, one.command);
   return found;
 }
 
-/** Whoever of them still runs, and anybody else who has something to do with that folder. */
+/**
+ * Whoever in `known` still runs, and anybody else who has something to do with the folder `home`, which nobody but this has.
+ * With `requireTimestamps` one is only the same when it also began at the same time.
+ */
+export function findLeft(all, known, home, { requireTimestamps }) {
+  return all.filter((one) => {
+    const entry = known.get(one.pid);
+    const isSame = entry?.command === one.command && (!requireTimestamps || (hasBegun(entry) && hasBegun(one) && entry.created === one.created));
+    return isSame || one.command.includes(home);
+  });
+}
+
+function descendants(pid) {
+  const found = collectDescendants(processes(), pid, { requireTimestamps: isWindows });
+  for (const { pid: one, command, created } of found) seen.set(one, { command, created });
+  return found;
+}
+
 function left() {
-  return processes().filter(({ pid, command }) => descendants.seen?.get(pid) === command || command.includes(home));
+  return findLeft(processes(), seen, home, { requireTimestamps: isWindows });
 }
 
 async function nobodyIsLeft(how) {
-  const seen = descendants.seen.size;
-  assert(seen > 2, "There was somebody to be left.");
+  const { size } = seen;
+  assert(size > 2, "There was somebody to be left.");
   await until("every program to be gone", () => left().length === 0, 10_000).catch((error) => {
     throw new Error(`${how}. ${error.message}:\n${left().map(({ pid, command }) => `${pid} ${command.slice(0, 200)}`).join("\n")}`);
   });
-  descendants.seen.clear();
-  say(`${how}, and of ${seen} programs none is left`);
+  seen.clear();
+  say(`${how}, and of ${size} programs none is left`);
 }
 
 function endNow(pid) {

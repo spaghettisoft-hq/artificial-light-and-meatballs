@@ -558,3 +558,98 @@ async fn a_feed_that_is_not_on_github_leads_nowhere() {
         assert_eq!(response.url().path(), "/latest.json", "{location}");
     }
 }
+
+/// A real `.app.tar.gz` that `scripts/sign-update.mjs` signed for 0.3.0. Tauri's own CLI made the key, with a password, and
+/// nobody has the private half any more. `scripts/sign-update.test.mjs` checks the same file.
+const SIGNED: &str = include_str!("tests/signed-update.json");
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Signed {
+    version: String,
+    name: String,
+    archive: String,
+    signature: String,
+    pubkey: String,
+    other_pubkey: String,
+}
+
+impl Signed {
+    fn new() -> Self {
+        serde_json::from_str(SIGNED).unwrap()
+    }
+
+    fn archive(&self) -> Vec<u8> {
+        (0..self.archive.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(self.archive.get(at..at + 2).unwrap(), 16).unwrap())
+            .collect()
+    }
+
+    /// What Tauri's updater makes of it when the feed offers it as `version` and the app has the key `pubkey`. Before it
+    /// installs any bytes, it asks `Update::verify`, and nobody else.
+    fn offered(&self, version: &str, pubkey: &str) -> Update {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let mut updater = release().plugins.0.remove("updater").unwrap();
+        updater["pubkey"] = pubkey.into();
+        let mut context = mock_context(noop_assets());
+        context.package_info_mut().version = "0.2.0".parse().unwrap();
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".to_owned(), updater);
+        let app = mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap();
+        let platform = "darwin-aarch64";
+        let manifest = serde_json::json!({ "version": version, "platforms": { platform: {
+            "url": format!("{REPOSITORY}/releases/download/v{version}/{}", self.name),
+            "signature": self.signature,
+        } } });
+        let updater = app.handle().updater_builder().target(platform).build();
+        let update = updater.unwrap().restore_update(manifest).unwrap();
+        update.expect("it is newer")
+    }
+}
+
+#[test]
+fn an_archive_from_the_release_workflows_signer_is_taken() {
+    let signed = Signed::new();
+    signed
+        .offered(&signed.version, &signed.pubkey)
+        .verify(&signed.archive())
+        .unwrap();
+}
+
+#[test]
+fn an_archive_from_that_signer_is_only_good_for_its_version_its_bytes_and_its_key() {
+    use tauri_plugin_updater::Error;
+    let signed = Signed::new();
+    let archive = signed.archive();
+    for version in ["0.3.1", "0.3.0-beta.1", "0.4.0"] {
+        let refused = signed.offered(version, &signed.pubkey).verify(&archive);
+        assert!(
+            matches!(refused, Err(Error::SignedVersionMismatch { .. })),
+            "{version}: {refused:?}"
+        );
+    }
+    let mut tampered = archive.clone();
+    tampered[archive.len() / 2] ^= 1;
+    for (why, bytes, pubkey) in [
+        ("another archive", tampered.as_slice(), &signed.pubkey),
+        (
+            "half of it",
+            archive.split_at(archive.len() / 2).0,
+            &signed.pubkey,
+        ),
+        ("another key", archive.as_slice(), &signed.other_pubkey),
+    ] {
+        let refused = signed.offered(&signed.version, pubkey).verify(bytes);
+        assert!(
+            matches!(refused, Err(Error::Minisign(_))),
+            "{why}: {refused:?}"
+        );
+    }
+}
