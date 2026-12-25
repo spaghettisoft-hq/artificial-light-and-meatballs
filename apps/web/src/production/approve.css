@@ -36,6 +36,40 @@
     color: var(--alm-text-primary);
   }
 
+  .approve-locked {
+    display: grid;
+    gap: var(--alm-space-2);
+    margin-bottom: var(--alm-space-3);
+    font-size: var(--alm-text-small);
+  }
+
+  .approve-locked h3 {
+    font: inherit;
+    font-weight: 560;
+  }
+
+  .approve-locked ul {
+    display: grid;
+    gap: var(--alm-space-2);
+    max-height: 32dvh;
+    overflow: hidden auto;
+  }
+
+  .approve-locked summary {
+    min-height: var(--alm-control);
+    align-content: center;
+    cursor: pointer;
+  }
+
+  /* Every space and line of it is part of what is sent. */
+  .approve-prompt {
+    margin-bottom: var(--alm-space-2);
+    color: var(--alm-text-primary);
+    font-size: var(--alm-text-body);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .approve-faces {
     margin-bottom: var(--alm-space-2);
   }

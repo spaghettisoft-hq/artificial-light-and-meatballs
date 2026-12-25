@@ -1,15 +1,18 @@
 import * as z from "zod/mini";
 import { plainName } from "../../../web/src/film/index.ts";
-import { settingsIn } from "../../../web/src/protocol/settings.ts";
+import { settingsIn, settingsResponse } from "../../../web/src/protocol/settings.ts";
 import { type DataOf, type EntityOf, type HistoryEntry, type Kind, type Op, ranksBetween } from "../../../web/src/protocol/index.ts";
 import { askFor } from "../agents/ask.ts";
-import { MODELS, withStandIns } from "../agents/models.ts";
+import { MODELS, withStandIns, writerAt } from "../agents/models.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
 import { AgentError } from "../agents/types.ts";
 import { drawNext, drawPlaces, type Going, settings } from "../chain.ts";
 import { Refused } from "../http.ts";
 import { defineJob, type JobContext, JobError } from "../job.ts";
 import { type Library, patchOf } from "../library.ts";
+import { fromVendor, signed, type Vendor } from "../providers/legacy.ts";
+import { heldTo } from "../providers/local.ts";
+import { isFreeDrawingProvider, isMetered, toolName } from "../providers/registry.ts";
 import { Snapshot } from "../snapshot.ts";
 import { briefFor, describePitch, kitFor, lookOf } from "../writers/brief.ts";
 import { checkSwearing } from "../writers/swearing.ts";
@@ -19,6 +22,7 @@ import { Card } from "../writers/card.ts";
 import { withClosing } from "../writers/closing.ts";
 import { checkCut, cut, cutPrompt, CutReader, LOOKS_ELSEWHERE, scenesOfCut, scenesSoFar } from "../writers/cut.ts";
 import { firstWho, makeScript } from "../writers/editor.ts";
+import { ADDED, checkMore, more, morePrompt, standIns } from "../writers/more.ts";
 import { draftPeople, type Told, toldIn } from "../writers/people.ts";
 import { describeWays } from "../writers/ways.ts";
 import { firstShot, type Pictures, pictures, type WrittenScene } from "../writers/script.ts";
@@ -53,7 +57,9 @@ const going = { run, settings };
 const fromPitch = z.object({ pitchId: z.string(), keptLineIds: z.array(z.string()), ...going });
 const fromDrafts = z.object({ from: z.literal("drafts"), round: z.number(), ...going });
 const fromHisWords = z.object({ from: z.enum(["idea", "script"]), ...going });
-const input = z.union([fromPitch, fromDrafts, fromHisWords]);
+/** Two scenes after the ones that are there, by the one the director chose. Another number is no job at all, and neither is one without a writer. */
+const fromFilm = z.object({ from: z.literal("film"), add: z.literal(ADDED), writer: z.string(), ...going });
+const input = z.union([fromPitch, fromDrafts, fromHisWords, fromFilm]);
 const result = z.object({
   sceneIds: z.array(z.string()), shotIds: z.array(z.string()), replaced: z.number(),
   /** The script made from the drafts, and the vendor of its editor. */
@@ -63,9 +69,13 @@ type Input = z.infer<typeof input>;
 type Result = z.infer<typeof result>;
 
 /** What goes into the film, whoever wrote it. */
-type Draft = Pictures & { label: string; title: string; scenes: readonly WrittenScene[]; cast: readonly EntityOf<"character">[]; picked?: EntityOf<"pitch">; credits?: Pick<Result, "pitchId" | "wroteBy"> };
+type Draft = Pictures & {
+  label: string; title: string; scenes: readonly WrittenScene[]; cast: readonly EntityOf<"character">[]; picked?: EntityOf<"pitch">; credits?: Pick<Result, "pitchId" | "wroteBy">;
+  /** They go on with the film, and nothing that is in it changes. `isLent` is for a writer who can't draw: the first scene lends them its picture. */
+  goesOn?: { isLent: boolean };
+};
 
-/** Drafts, a pitch he picked or a script of his own become scenes with a first shot each, in one change. */
+/** Drafts, a pitch he picked or a script of his own become scenes with a first shot each, in one change. Or the film gets two more. */
 export const write = defineJob({
   type: "write",
   slots: 2,
@@ -75,14 +85,37 @@ export const write = defineJob({
     const now = await Snapshot.read(ctx.http, ctx.projectId, ctx.signal);
     const made = (await landedBefore(ctx)) ?? (await writeNew(ctx, now, asked));
     // As many at a time as he set. Each starts the next one when it is done. The second waits for whoever is on the first.
-    if (asked.run && made.sceneIds.length > 0) {
-      const going = { run: asked.run, settings: asked.settings };
+    if (asked.run && made.sceneIds.length > 0 && maySendOn(asked)) {
+      // Whoever goes on with a film leaves its other scenes alone, also one that has no picture yet.
+      const going: Going = { run: asked.run, settings: asked.settings, ...(isMore(asked) && { sceneIds: made.sceneIds }) };
       for (let lane = 0; lane < settingsIn(asked).drawingsAtOnce; lane++) await drawNext(ctx, going);
       await drawPlaces(ctx, going);
     }
     return made;
   },
 });
+
+type More = z.infer<typeof fromFilm>;
+const isMore = (asked: Input): asked is More => "from" in asked && asked.from === "film";
+
+/** Whether the drawings may start by themselves. Going on with a film, the director was told who gets its words, and only that one draws. */
+const maySendOn = (asked: Input): boolean => !isMore(asked) || isFreeDrawingProvider(fromVendor(asked.writer) ?? "");
+
+/**
+ * Who goes on with the film: the one the job names, whom the director was told about, or nobody. Settings can have
+ * changed while it waited, on this device or another one, and then a film never goes to whoever is there now.
+ */
+async function chosenFor({ http, signal }: JobContext, asked: More): Promise<string> {
+  const { settings: now } = await http.json(settingsResponse, "/api/settings", { signal });
+  const who = fromVendor(asked.writer);
+  const held = heldTo();
+  const isIn = (names: readonly Vendor[]): boolean => who !== undefined && names.some((name) => fromVendor(name) === who);
+  // In a film that stays here ALM took one of the writers on this machine, who may not be the editor of the others.
+  const today = held ? [now.editor, ...now.writers] : [now.editor];
+  const isStill = isIn([settingsIn(asked).editor]) && isIn(today) && (!held || held.provider === who);
+  if (!who || !isStill) throw new JobError(`${toolName(who ?? asked.writer)} isn't who writes in Settings any more, so nothing was sent to anybody. Choose who writes, and ask again.`);
+  return who;
+}
 
 async function writeNew(ctx: JobContext, now: Snapshot, asked: Input): Promise<Result> {
   const draft = await draftFor(ctx, now, asked).catch((error: unknown) => {
@@ -93,6 +126,7 @@ async function writeNew(ctx: JobContext, now: Snapshot, asked: Input): Promise<R
 
 async function draftFor(ctx: JobContext, now: Snapshot, asked: Input): Promise<Draft> {
   if ("pitchId" in asked) return writeUp(ctx, now, asked);
+  if (isMore(asked)) return goOn(ctx, now, asked);
   if (asked.from !== "drafts") return breakDown(ctx, now, asked);
   return cutUp(ctx, now, asked);
 }
@@ -147,6 +181,26 @@ async function cutUp(ctx: JobContext, now: Snapshot, asked: z.infer<typeof fromD
   return { label: "Wrote one script from the drafts", title: made.data.title, scenes: scenesOfCut(now, said, made, idFor, pictures), looks, places, filmLook, cast: [...knownIn(now).filter(({ data }) => data.likeness !== "blocked"), ...fresh], credits: { pitchId: made.id, wroteBy: made.data.writer.vendor } };
 }
 
+/** Exactly two more scenes after the ones that are there. The one the director chose writes them or nobody does, because anybody else would be news to them. */
+async function goOn(ctx: JobContext, now: Snapshot, asked: More): Promise<Draft> {
+  const { folder, signal, progress, jobId, attempt } = ctx;
+  if (now.scenes.length === 0) throw new JobError("There is no scene to go on from yet. Start with a picture or a line.");
+  const who = await chosenFor(ctx, asked);
+  const model = await writerAt(who, signal);
+  if (!model) throw new JobError("That writer doesn't work here. Choose another one.");
+  progress(0.1, `${toolName(who)} is writing two scenes`);
+  // A scene without a look is still a scene. Somebody who is paid for each question isn't asked again, so it would only be lost.
+  const checkLooks = isMetered(who) ? () => undefined : lookCheck(now);
+  const written = await askFor(
+    {
+      model, role: page(await readRole("next"), await rolesOfPictures(), await readRole("kit")), shape: more, prompt: morePrompt(now),
+      check: (answer) => [checkMore(answer), checkPictures(now, answer.scenes), checkLooks(answer.scenes, answer), checkSwearing(kitFor(now), answer.scenes.flatMap(({ beats }) => beats.map(({ line, action }) => ({ text: line, action }))))].filter(Boolean).join("; ") || undefined,
+    },
+    { folder, signal, minutes: 4, call: { jobId, attempt, step: "film" } },
+  );
+  return { label: "Wrote two more scenes", title: "", scenes: written.scenes, looks: written.looks, places: written.places, filmLook: "", cast: [...now.cast, ...now.players], credits: { wroteBy: signed(model).vendor }, goesOn: { isLent: !isFreeDrawingProvider(who) } };
+}
+
 /** How whoever makes scenes describes what we see. The people only when nobody else describes them. */
 async function rolesOfPictures(hasLooks = true): Promise<string> {
   return page(...(await Promise.all(["camera", "places", ...(hasLooks ? ["looks"] : [])].map(readRole))));
@@ -193,7 +247,8 @@ async function breakDown(ctx: JobContext, now: Snapshot, asked: z.infer<typeof f
 
 async function land(ctx: JobContext, now: Snapshot, draft: Draft, asked: Input): Promise<Result> {
   const { http, library, writes, projectId, signal } = ctx;
-  const old = now.scenes.filter(({ data }) => data.status !== "approved");
+  // Whoever goes on with the film takes nothing out of it.
+  const old = draft.goesOn ? [] : now.scenes.filter(({ data }) => data.status !== "approved");
   // He pressed nothing for this one, so it may only take away what no hand of his has touched.
   const isByItself = "from" in asked && (asked.from === "drafts" || (asked.from === "idea" && asked.run !== undefined));
   for (let attempt = 1; ; attempt++) {
@@ -292,11 +347,11 @@ function checkKept({ scenes }: Script, kept: ReadonlyMap<string, Line>): string 
   return wrong.filter(Boolean).join("; ") || undefined;
 }
 
-function scriptOps({ now, writes, draft: { scenes: asWritten, looks: described, places: found, filmLook, cast, picked, credits, title: name }, isNamed, his }: { now: Snapshot; writes: Writes; draft: Draft; isNamed: boolean; his: HisPlaces }): { ops: Op[]; sceneIds: string[]; shotIds: string[] } {
+function scriptOps({ now, writes, draft: { scenes: asWritten, looks: described, places: found, filmLook, cast, picked, credits, goesOn, title: name }, isNamed, his }: { now: Snapshot; writes: Writes; draft: Draft; isNamed: boolean; his: HisPlaces }): { ops: Op[]; sceneIds: string[]; shotIds: string[] } {
   const projectId = now.project.id;
   const { fps, stage, type } = now.project.data;
   // His own script and the writers' end the same way. A talk has slides.
-  const scenes = type === "presentation" ? asWritten : withClosing(asWritten);
+  const scenes = type === "presentation" || goesOn ? asWritten : withClosing(asWritten);
   // In a talk his click moves on, unless he said otherwise. Only his own script has that settled.
   const isHisTalk = type === "presentation" && !picked && !credits;
   const frames = (seconds: number): number => Math.max(0, Math.round(seconds * fps));
@@ -334,9 +389,12 @@ function scriptOps({ now, writes, draft: { scenes: asWritten, looks: described, 
       }),
     };
   });
+  if (goesOn?.isLent) standIns(now, written);
   const shots = firstShots(now, joining, written, (step) => writes.idFor(step));
   const create = ({ id, kind, data }: { id: string; kind: Kind; data: object }): Op => ({ op: "create", kind, id, projectId, data: { ...data } });
   const ops: Op[] = [...[...joining, ...building].map(create), ...written.flatMap(({ scene, beats }) => [scene, ...beats].map(create)), ...shots.map((shot) => create({ kind: "shot", ...shot }))];
+  // Everything else here changes something that is in the film already.
+  if (goesOn) return { ops, sceneIds: written.map(({ scene }) => scene.id), shotIds: shots.map(({ id }) => id) };
   for (const pitch of picked ? now.list("pitch") : []) {
     if (pitch.id === picked?.id) ops.push(patchOf(pitch, { status: "picked" }));
     else if (pitch.data.status === "picked") ops.push(patchOf(pitch, { status: "ready" }));

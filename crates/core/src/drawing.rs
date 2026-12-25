@@ -21,6 +21,9 @@ pub struct DrawInput {
     pub run: Option<Uuid>,
     /// The settings it started with.
     pub settings: Option<Fields>,
+    /// The only scenes that its run draws, such as the two that were added to a film. Without them it is any scene
+    /// that has no picture.
+    pub scene_ids: Option<Vec<Uuid>>,
 }
 
 impl DrawInput {
@@ -61,6 +64,7 @@ mod tests {
             },
             run: None,
             settings: None,
+            scene_ids: None,
         };
         for free in [None, Some(0)] {
             assert!(draw("codex", free).check_free().is_ok());

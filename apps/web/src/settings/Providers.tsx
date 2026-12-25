@@ -9,7 +9,7 @@ import { capOf, hasKey, hundredthsIn, isWindows, monthLine } from "./connections
 import { type Standing, standingOf } from "./words";
 
 /** Who gets the director's keys, their films and their money is theirs alone to say, so Splicey presses and types nothing here. */
-const only = (what: string) => does(what, { isFinal: true });
+export const only = (what: string) => does(what, { isFinal: true });
 
 const GROUPS: readonly { title: string; category: ProviderInfo["category"] }[] = [
   { title: "Writing", category: "llm" },
@@ -92,9 +92,9 @@ function Provider({ info, model }: { info: ProviderInfo; model: ModelStanding | 
   );
 }
 
-const HELP: Record<ProviderInfo["auth"]["kind"], string> = { cli: "How to sign in", apiKey: "Get an API key", inAppLogin: "Open its website", none: "Download it" };
+export const HELP: Record<ProviderInfo["auth"]["kind"], string> = { cli: "How to sign in", apiKey: "Get an API key", inAppLogin: "Open its website", none: "Download it" };
 
-function aboutOf({ id, auth, billing, unit, isLocal, baseUrl, label }: ProviderInfo): string {
+export function aboutOf({ id, auth, billing, unit, isLocal, baseUrl, label }: ProviderInfo): string {
   if (isLocal) return `Runs on this computer at ${baseUrl ? new URL(baseUrl).host : "127.0.0.1"}, so a Private film can use it. It is free and needs no key.`;
   if (auth.kind === "cli") return "Uses your own subscription, through its app on this computer. You sign in there, and ALM never sees your account.";
   if (auth.kind === "inAppLogin") return `Uses your ${label} account and its credits. Sign in on this computer by running “${id} auth login” once. It names its price first, and you approve it.`;
@@ -103,7 +103,7 @@ function aboutOf({ id, auth, billing, unit, isLocal, baseUrl, label }: ProviderI
 }
 
 /** What the worker knows about somebody who needs no key here. */
-function nowOf({ isLocal, label, auth }: ProviderInfo, model: ModelStanding | undefined): Standing {
+export function nowOf({ isLocal, label, auth }: ProviderInfo, model: ModelStanding | undefined): Standing {
   const heard = standingOf(model);
   if (isLocal && (!model || model.state === "broken")) return { tone: "quiet", words: `Not running. Start ${label} and download a model there.`, isAble: false };
   if (isLocal && model?.state === "signIn") return { tone: "attention", words: `No model yet. Download one in ${label}.`, isAble: false };
@@ -112,12 +112,12 @@ function nowOf({ isLocal, label, auth }: ProviderInfo, model: ModelStanding | un
   return heard;
 }
 
-function Now({ standing: { tone, words } }: { standing: Standing }) {
+export function Now({ standing: { tone, words } }: { standing: Standing }) {
   return <p className="credit-standing" data-tone={tone}>{words}</p>;
 }
 
 /** A key goes from this field to the studio and nowhere else. The field forgets it before it is sent, and nothing ever puts one back. */
-function Key({ info: { label, auth }, isConnected }: { info: ProviderInfo; isConnected: boolean }) {
+export function Key({ info: { label, auth }, isConnected }: { info: ProviderInfo; isConnected: boolean }) {
   const { providers } = useStore();
   const field = useRef<HTMLInputElement>(null);
   const { slot } = auth;
@@ -152,7 +152,7 @@ function Key({ info: { label, auth }, isConnected }: { info: ProviderInfo; isCon
 }
 
 /** The most that may go in a month. It holds until the director changes it. */
-function Cap({ info: { id, label }, cap, isConnected }: { info: ProviderInfo; cap: ProviderCap; isConnected: boolean }) {
+export function Cap({ info: { id, label }, cap, isConnected }: { info: ProviderInfo; cap: ProviderCap; isConnected: boolean }) {
   const store = useStore();
   const field = useRef<HTMLInputElement>(null);
   const { capHundredths, unit } = cap;
@@ -201,7 +201,7 @@ function Cap({ info: { id, label }, cap, isConnected }: { info: ProviderInfo; ca
   );
 }
 
-function Out({ href, children }: { href: string; children: string }) {
+export function Out({ href, children }: { href: string; children: string }) {
   return (
     <a className="link" href={href} target="_blank" rel="noreferrer">
       {children}

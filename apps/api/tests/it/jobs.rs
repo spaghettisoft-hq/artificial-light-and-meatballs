@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use alm_api::db::Id;
-use reqwest::{Response, StatusCode};
+use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -194,6 +194,47 @@ async fn a_reused_job_id_never_swallows_a_different_job() {
     ] {
         assert_eq!(refusal(different).await.0, "id_reused");
     }
+}
+
+#[sqlx::test]
+async fn a_film_gets_two_more_scenes_or_none() {
+    let alm = Alm::start().await;
+    let project = alm.project().await;
+    let ask = async |id: Uuid, input: Value| {
+        let job = json!({ "id": id, "type": "write", "projectId": project, "input": input });
+        alm.post("/api/jobs", &job).await
+    };
+    for add in [json!(1), json!(3), json!("2"), Value::Null] {
+        let input = json!({ "from": "film", "add": add, "writer": "anthropic" });
+        let asked = ask(Uuid::now_v7(), input).await;
+        assert_eq!(refusal(asked).await.0, "invalid_data", "{add}");
+    }
+    // Two windows that ask at once ask for one job, whatever ALM put in it since.
+    let id = Uuid::now_v7();
+    let film = |writer: Value| json!({ "from": "film", "add": 2, "writer": writer, "run": Uuid::now_v7() });
+    let input = film(json!("anthropic"));
+    for _ in 0..2 {
+        ok::<Value>(ask(id, input.clone()).await).await;
+    }
+    let jobs: i64 = sqlx::query_scalar("select count(*) from entities where kind = 'job'")
+        .fetch_one(&alm.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(jobs, 1);
+    // Nobody is named, ALM doesn't know them, or they don't write.
+    for writer in [Value::Null, json!("nobody"), json!("higgsfield")] {
+        let asked = ask(Uuid::now_v7(), film(writer.clone())).await;
+        assert_eq!(refusal(asked).await.0, "invalid_data", "{writer}");
+    }
+    // Another window chose somebody else, and this one's press comes in late.
+    let request = alm.request(Method::PATCH, "/api/settings");
+    let request = request.json(&json!({ "editor": "google" }));
+    ok::<Value>(request.send().await.unwrap()).await;
+    let late = ask(Uuid::now_v7(), film(json!("anthropic"))).await;
+    assert_eq!(refusal(late).await.0, "other_writer");
+    // One that ALM has already is the same job, whoever writes by now.
+    ok::<Value>(ask(id, input).await).await;
+    ok::<Value>(ask(Uuid::now_v7(), film(json!("google"))).await).await;
 }
 
 #[sqlx::test]

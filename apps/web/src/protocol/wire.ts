@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
 import type { DataOf, Kind } from "./entity";
 import { author, recipe } from "./kinds";
-import type { Settings } from "./settings";
+import type { Settings, Vendor } from "./settings";
 
 const text = z.string();
 const entities = z.array(z.unknown());
@@ -138,9 +138,11 @@ export type JobInputs = {
   pitch: { round: number; writers: DataOf<"pitch">["writer"][]; run?: string; ideaMark?: string };
   /**
    * A pitch, or all the drafts of a round, becomes a script. The director's own script, in the idea or on the page,
-   * becomes scenes. `run` marks the jobs of one run from an idea to its drawings.
+   * becomes scenes. `film` adds two scenes after the ones that are there and changes none of those. Its `writer`
+   * is who the director chose, by the name in the settings, and nobody else hears of the film. `run` marks the jobs of
+   * one run from an idea to its drawings.
    */
-  write: ({ pitchId: string; keptLineIds: string[] } | { from: "drafts"; round: number } | { from: "idea" | "script" }) & { run?: string };
+  write: ({ pitchId: string; keptLineIds: string[] } | { from: "drafts"; round: number } | { from: "idea" | "script" } | { from: "film"; add: 2; writer: Vendor }) & { run?: string };
   crew: { prompt: string; context: Record<string, unknown> };
   notes: { noteIds: string[] };
   panel: { cutId: string; seats: string[] };
@@ -174,8 +176,11 @@ export type JobInputs = {
   kit: { productId: string; campaignId?: string };
   /** Draws a person, a place and a card in the look of a workspace or a campaign, for him to judge it by. */
   proof: { productId: string; campaignId?: string };
-  /** Free, on a subscription. The server makes the waiting take, and refuses a provider that charges. */
-  draw: { shotId: string; takeId: string; recipe: DataOf<"take">["recipe"]; run?: string };
+  /**
+   * Free, on a subscription. The server makes the waiting take, and refuses a provider that charges. `sceneIds` are the
+   * only scenes that its run goes on to.
+   */
+  draw: { shotId: string; takeId: string; recipe: DataOf<"take">["recipe"]; run?: string; sceneIds?: string[] };
   /** Made by the server from a quote. `POST /api/jobs` refuses it. */
   generate: { quoteId: string; recipe: DataOf<"take">["recipe"] } & (
     | { shotId: string; takeId: string }

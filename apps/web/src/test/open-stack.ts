@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import * as z from "zod/mini";
 
 export const repo = join(import.meta.dirname, "../../../..");
-const addresses = z.object({ url: z.string(), api: z.string() });
+const addresses = z.object({ url: z.string(), api: z.string(), sessionFile: z.string(), dataDir: z.string() });
 
 type Options = {
   env?: NodeJS.ProcessEnv;

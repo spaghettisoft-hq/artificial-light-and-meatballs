@@ -453,11 +453,12 @@ export const hasPicture = (store: Reader, scene: Scene): boolean =>
  * The next scene of a run that has no picture and nobody is drawing, by its first shot. One that this run
  * tried already isn't tried again, or a scene that no tool wants to draw would never end. `refused` are the
  * shots that may not be drawn at all, such as those with somebody he blocked. One with somebody new waits for his yes.
+ * With `only`, no other scene has its turn.
  */
-export function nextToDraw(store: Reader, projectId: string, run: string, refused?: ReadonlySet<string>): Shot | undefined {
+export function nextToDraw(store: Reader, projectId: string, run: string, refused?: ReadonlySet<string>, only?: ReadonlySet<string>): Shot | undefined {
   if (!isDrawable(store, projectId)) return undefined;
   return scenesOf(store, projectId).flatMap((scene) => {
-    const [shot] = shotsOf(store, scene);
+    const [shot] = only && !only.has(scene.id) ? [] : shotsOf(store, scene);
     if (!shot || refused?.has(shot.id) || hasPicture(store, scene) || !hasPictureInIt(store, scene) || waitsFor(store, shot).length > 0) return [];
     const isTried = takesOf(store, shot).some(({ data }) => data.status === "waiting" || store.get("job", data.jobId)?.data.input.run === run);
     return isTried ? [] : [shot];

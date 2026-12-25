@@ -93,7 +93,10 @@ tools! {
          `pitch` { round, writers: [{ vendor, model }] } asks writers for pitches. \
          `write` { pitchId, keptLineIds: [] } turns a pitch into scenes, and { from: \"drafts\", \
          round } turns all pitches of a round into one script. With { from: \"idea\" | \"script\" } \
-         it breaks a script the director wrote themselves into scenes, word for word.";
+         it breaks a script the director wrote themselves into scenes, word for word. \
+         { from: \"film\", add: 2, writer } adds exactly two scenes after the ones that are there, \
+         and changes none of those. `writer` is the editor in the director's settings, such as \
+         \"anthropic\", and nobody else is asked.";
     "job_status" Reads read::OneJob => read::job_status,
         "Check on a job: how far it is, what it made, what it cost, or why it failed. A quote shows \
          its prices here.";

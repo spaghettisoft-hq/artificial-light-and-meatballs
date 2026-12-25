@@ -46,7 +46,7 @@ asks("stops a stack whose first words make no sense", async () => {
 });
 
 asks("gives the addresses, and stops the stack when asked", async () => {
-  const { folder, script, said } = await stack(`console.log(JSON.stringify({ url: "u", api: "a" })); ${FOREVER}`);
+  const { folder, script, said } = await stack(`console.log(JSON.stringify({ url: "u", api: "a", sessionFile: "s", dataDir: "d" })); ${FOREVER}`);
   const { url, api, stop } = await openStack([], { folder, script });
   expect([url, api, existsSync(folder)]).toEqual(["u", "a", true]);
   await stop();

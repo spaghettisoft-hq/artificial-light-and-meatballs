@@ -1,10 +1,21 @@
+import * as z from "zod/mini";
 import type { DataOf, Recipe } from "../../protocol";
+import { PROVIDERS } from "../../protocol/providers";
+import registry from "../../../../../providers/registry.json" with { type: "json" };
 import catalogue from "./catalogue.json" with { type: "json" };
 
 type Setting = { options?: string[]; usual?: string | number | boolean; required?: boolean };
 type Entry = { id: string; name: string; makes: "video" | "image" | "audio"; accepts: Partial<Record<string, Setting>> };
 
 export type Model = Entry & {
+  /** Who makes it, by their id in the registry. */
+  provider: string;
+  /** What this provider calls each use of a file, where that isn't what everybody else does. */
+  uses?: Readonly<Record<string, string>>;
+  /** It makes nothing without a picture to start on. */
+  needsStart?: boolean;
+  /** The registry has what it costs, so its price is worked out on this computer. Everybody else is sent the prompt and the files for a price. */
+  isPricedHere?: boolean;
   /** What it is good at, for the director. Only the ones worth suggesting have it. */
   good?: string;
   /** The shortest and longest clip it makes, in seconds. */
@@ -25,6 +36,7 @@ export type Materials = {
   voice?: string | undefined;
 };
 
+/** Whose models the catalogue has. A shot goes to them until the director chooses somebody else for it. */
 export const PROVIDER = "higgsfield";
 
 /** These earned their place on finished films. The first of each kind is the one to try when nothing else fits better. */
@@ -45,15 +57,50 @@ const entries = (catalogue as Entry[]).filter(({ makes }) => makes !== "audio");
 export const models: readonly Model[] = [
   ...CURATED.flatMap((picked) => {
     const entry = entries.find(({ id }) => id === picked.id);
-    return entry ? [{ ...entry, ...picked }] : [];
+    return entry ? [{ ...entry, ...picked, provider: PROVIDER }] : [];
   }),
-  ...entries.filter(({ id }) => !CURATED.some((picked) => picked.id === id)),
+  ...entries.filter(({ id }) => !CURATED.some((picked) => picked.id === id)).map((entry) => ({ ...entry, provider: PROVIDER })),
 ];
 
-export const modelNamed = (id: string | undefined): Model | undefined => models.find((one) => one.id === id);
+/** The part of an entry in the registry that says which clips it makes. The rest is for the worker, which reads all of it strictly. */
+const endpoint = z.object({
+  settings: z.object({ duration: z.object({ from: z.number(), to: z.number(), usual: z.number() }), resolution: z.object({ options: z.array(z.string()).check(z.minLength(1)), usual: z.string() }) }),
+  files: z.object({ start_image_url: z.object({ isNeeded: z.optional(z.boolean()) }), end_image_url: z.optional(z.unknown()) }),
+  price: z.optional(z.unknown()),
+});
+const withEndpoints = z.object({ id: z.string(), http: z.object({ dialect: z.object({ endpoints: z.record(z.string(), z.unknown()) }) }) });
+
+/** "Kling v4" for `kling/v4/image-to-video`. */
+const nameIn = (path: string): string => path.split("/").slice(0, 2).join(" ").replace(/^./, (letter) => letter.toUpperCase());
+
+/** What the providers beside the catalogue make clips with, from their own entries in the registry. */
+const elsewhere: readonly Model[] = registry.providers.flatMap((entry) => {
+  const { id: provider, http } = withEndpoints.safeParse(entry).data ?? {};
+  return Object.entries(http?.dialect.endpoints ?? {}).flatMap(([id, raw]): Model[] => {
+    const { settings, files, price } = endpoint.safeParse(raw).data ?? {};
+    if (!provider || !settings || !files) return [];
+    const { duration, resolution } = settings;
+    return [{
+      id, provider, name: nameIn(id), makes: "video", seconds: [duration.from, duration.to],
+      accepts: { duration: { usual: duration.usual }, resolution, start_image: {}, ...(files.end_image_url !== undefined && { end_image: {} }) },
+      // The smallest is good enough to judge a take by, and costs the least.
+      set: { resolution: resolution.options[0] ?? resolution.usual },
+      uses: { start_image: "start_image_url", end_image: "end_image_url" }, needsStart: files.start_image_url.isNeeded ?? false, isPricedHere: price !== undefined,
+    }];
+  });
+});
+
+export const modelNamed = (id: string | undefined): Model | undefined => [...models, ...elsewhere].find((one) => one.id === id);
+
+/** Everybody who can make a clip. */
+export const filmers: readonly string[] = [...PROVIDERS.values()].filter(({ id, category, capabilities }) => category === "media" && capabilities.includes("video") && (id === PROVIDER || elsewhere.some(({ provider }) => provider === id))).map(({ id }) => id);
+
+/** What a provider beside the catalogue makes a clip with. Nothing for the catalogue's own, where each shot gets the one that suits it. */
+export const clipModelAt = (provider: string): Model | undefined => elsewhere.find((one) => one.provider === provider);
 
 /** Why a model can't make this shot. Undefined when it can. */
-export function missingFor({ id }: Model, { voice, people, places, start }: Materials): string | undefined {
+export function missingFor({ id, needsStart }: Model, { voice, people, places, start }: Materials): string | undefined {
+  if (needsStart && !start) return "Needs a picture to start on.";
   if (id !== "intone") return undefined;
   if (!voice) return "Needs a recorded voice first.";
   return people.length > 0 && (places.length > 0 || start) ? undefined : "Needs a photo of who speaks, and a frame.";
@@ -87,7 +134,7 @@ export function settingsFor(model: Model, seconds: number, aspect: DataOf<"proje
   if (mode) params.mode = mode;
   // Its own voices would fight with the ones in the film.
   if (accepts.generate_audio) params.generate_audio = !materials.voice;
-  if (roles.size > 0) params.roles = Object.fromEntries(roles);
+  if (roles.size > 0) params.roles = Object.fromEntries([...roles].map(([asset, use]) => [asset, model.uses?.[use] ?? use]));
   return { params, referenceAssetIds: [...roles.keys()] };
 }
 

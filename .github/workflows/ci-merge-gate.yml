@@ -291,6 +291,60 @@ jobs:
       - name: Test the worker and the engines
         run: npm --prefix apps/worker run test:ci
 
+  # The first run of the app in real browsers, against the real server and the real worker. Everybody they could ask or
+  # pay is a fake on the same machine, so it needs no account and no secret.
+  e2e:
+    needs: scope
+    if: needs.scope.outputs.web == 'true' || needs.scope.outputs.server == 'true' || needs.scope.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - name: Install FFmpeg, which makes the small copies of pictures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - id: cargo
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: e2e-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Install the web app, the worker and the engines
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          npm --prefix apps/worker ci --no-audit --no-fund
+          npm --prefix engines ci --no-audit --no-fund
+      - name: Install both browsers, and the libraries and fonts they need
+        # Playwright calls sudo by itself, and only for the system's packages.
+        run: node apps/web/node_modules/@playwright/test/cli.js install --with-deps chromium webkit
+      - name: Build the API once, before the tests ask for it
+        run: cargo build --locked --package alm-api
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - name: Go through the first run, in Chromium and in WebKit
+        # It builds the web app first, by itself.
+        run: npm --prefix apps/web run e2e:onboarding
+
   # Random orders of what can go wrong, with crashes and damaged files, against the real server and the web app's real
   # outbox. One seed never changes, and one is new each time. Both are printed, so a failure can be run again.
   sims:
@@ -536,7 +590,7 @@ jobs:
 
   ci-merge-gate:
     name: ci-merge-gate
-    needs: [scope, hygiene, portable, server, worker, sims, desktop-cross, macos]
+    needs: [scope, hygiene, portable, server, worker, e2e, sims, desktop-cross, macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -558,6 +612,7 @@ jobs:
               { result: .portable.result, needed: ($scope.core == "true" or $scope.web == "true") },
               { result: .server.result, needed: ($scope.server == "true") },
               { result: .worker.result, needed: ($scope.worker == "true") },
+              { result: .e2e.result, needed: ($scope.web == "true" or $scope.server == "true" or $scope.worker == "true") },
               { result: .sims.result, needed: ($scope.server == "true" or $scope.web == "true") },
               { result: ."desktop-cross".result, needed: ($scope.desktop == "true" or env.EVENT_NAME != "pull_request") },
               { result: .macos.result, needed: ($scope.desktop == "true" or env.EVENT_NAME != "pull_request") }
