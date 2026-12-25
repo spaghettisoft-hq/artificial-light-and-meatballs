@@ -6,6 +6,7 @@ import { useCommands } from "../shell/commands";
 import { go, hrefTo } from "../shell/router";
 import { useEntity, useSelect, useStore } from "../store";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowLeft, X } from "../ui/icons";
 import { Artwork } from "./Artwork";
 import { KitMenu } from "./KitMenu";
@@ -91,9 +92,9 @@ export function Start({ projectId }: { projectId: string }) {
         <KitMenu choice={kit} />
         <div className="shapes" role="radiogroup" aria-label="Shape">
           {SIZES.map(({ id, name, shape: ratioText, width, height }) => (
-            <button key={id} type="button" role="radio" aria-checked={id === shape} aria-label={`${name}, ${ratioText}`} data-tip={`${name} ${ratioText}`} onClick={() => setShape(id)}>
+            <BareButton key={id} type="button" role="radio" aria-checked={id === shape} aria-label={`${name}, ${ratioText}`} data-tip={`${name} ${ratioText}`} onClick={() => setShape(id)}>
               <i style={{ aspectRatio: `${width} / ${height}` }} />
-            </button>
+            </BareButton>
           ))}
         </div>
       </div>
@@ -101,11 +102,11 @@ export function Start({ projectId }: { projectId: string }) {
       <ul className="start-wall" ref={wall}>
         {options.map((version, index) => (
           <li key={version.design} style={{ "--order": index }}>
-            <button type="button" aria-label={DESIGN_NAMES[version.design]} onClick={() => pick(version, index)}>
+            <BareButton type="button" aria-label={DESIGN_NAMES[version.design]} onClick={() => pick(version, index)}>
               <span className="tile-art">
                 <Artwork version={version} pictureUrl={picture?.url} />
               </span>
-            </button>
+            </BareButton>
           </li>
         ))}
       </ul>

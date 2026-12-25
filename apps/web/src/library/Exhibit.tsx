@@ -6,6 +6,7 @@ import type { EntityOf } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { useStore } from "../store";
 import { formatTimecode, IconButton, Slider } from "../ui";
+import { BareButton } from "../ui/Button";
 import { FileText, Pause, Play, Volume2, VolumeX } from "../ui/icons";
 
 /** One file at full size, on black. */
@@ -120,7 +121,7 @@ function Sound({ asset }: { asset: EntityOf<"asset"> }) {
   const seconds = playing?.seconds ?? 0;
   return (
     <div className="exhibit-sound">
-      <button
+      <BareButton
         type="button"
         className="exhibit-wave"
         aria-label="Play from here"
@@ -132,7 +133,7 @@ function Sound({ asset }: { asset: EntityOf<"asset"> }) {
         }}
       >
         <Wave id={id} peaks={data.derived.peaks} />
-      </button>
+      </BareButton>
       <div className="exhibit-controls">
         <IconButton label={playing && !playing.paused ? "Pause" : "Play"} keys="k" icon={playing && !playing.paused ? <Pause /> : <Play />} onClick={toggle} />
         <span className="data">

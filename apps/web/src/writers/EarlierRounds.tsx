@@ -1,4 +1,5 @@
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { type Pitch, roundOf, writerName } from "./rounds";
 
 type EarlierRoundsProps = { pitches: readonly Pitch[]; before: number; onKeep: (pitchId: string, lineId: string) => void; onWrite: (pitchId: string) => void };
@@ -24,11 +25,11 @@ export function EarlierRounds({ pitches, before, onKeep, onWrite }: EarlierRound
                 {pitch.data.lines.map((line) => (
                   <li key={line.id}>
                     {line.text ? (
-                      <button type="button" className="pitch-line" aria-pressed={line.kept} onClick={() => onKeep(pitch.id, line.id)}>
+                      <BareButton type="button" className="pitch-line" aria-pressed={line.kept} onClick={() => onKeep(pitch.id, line.id)}>
                         {line.speaker && <span className="pitch-speaker">{line.speaker}</span>}
                         <span className="pitch-text">{line.text}</span>
                         {line.action && <span className="pitch-action">{line.action}</span>}
-                      </button>
+                      </BareButton>
                     ) : (
                       <span className="pitch-silent">{line.action}</span>
                     )}

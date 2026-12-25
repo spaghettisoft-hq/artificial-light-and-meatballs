@@ -3,6 +3,7 @@ import "./strip.css";
 import { type KeyboardEvent, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sceneAt } from "../../film";
 import { formatTimecode } from "../../ui";
+import { BareButton } from "../../ui/Button";
 import { mediaUrl, type FilmPlayer } from "../player";
 import type { ResolveUrl } from "../audio/plan";
 import type { GapChange, LengthChange } from "../trim";
@@ -167,7 +168,7 @@ export function Strip(props: StripProps): ReactElement {
       </div>
       <div ref={pins} className="alm-strip-pins">
         {markers?.map((marker) => (
-          <button
+          <BareButton
             key={marker.id}
             type="button"
             className="alm-strip-pin"

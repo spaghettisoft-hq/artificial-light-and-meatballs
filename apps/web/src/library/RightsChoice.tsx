@@ -1,4 +1,5 @@
 import { StatusWord } from "../ui";
+import { BareButton } from "../ui/Button";
 import { RIGHTS, type Rights } from "./rights";
 
 type RightsChoiceProps = {
@@ -14,7 +15,7 @@ export function RightsChoice({ value, onChoose, explain = false }: RightsChoiceP
   return (
     <div className="rights-choice" role="group" aria-label="Rights" data-explain={explain ? "" : undefined}>
       {RIGHTS.map((each, index) => (
-        <button
+        <BareButton
           key={each.value}
           type="button"
           aria-pressed={each.value === value}
@@ -25,7 +26,7 @@ export function RightsChoice({ value, onChoose, explain = false }: RightsChoiceP
         >
           <StatusWord status={each.label} />
           {explain && <small>{each.means}</small>}
-        </button>
+        </BareButton>
       ))}
     </div>
   );

@@ -9,6 +9,7 @@ import { insertScript } from "../story/paste";
 import { type Beat, unheardRecording } from "../story/read";
 import { completeSpeaker, speakerPatch, speakersOf, typedSpeaker } from "../story/speakers";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { MousePointerClick, Plus } from "../ui/icons";
 import { Alternates } from "./Alternates";
 import { Field, useShown } from "./Field";
@@ -51,9 +52,9 @@ export const BeatRow = memo(function BeatRow({ id, locked }: { id: string; locke
   return (
     <div className="beat" {...is("line", id)} data-beat={id} data-current={isCurrent ? "" : undefined} data-unspoken={showAction && !showLine ? "" : undefined} data-talk={isTalk ? "" : undefined}>
       {!locked && (
-        <button type="button" className="beat-more" aria-label="Add to this line" tabIndex={-1} onClick={(event) => ui.openMenu({ kind: "beat", id, anchor: event.currentTarget })}>
+        <BareButton type="button" className="beat-more" aria-label="Add to this line" tabIndex={-1} onClick={(event) => ui.openMenu({ kind: "beat", id, anchor: event.currentTarget })}>
           <Plus />
-        </button>
+        </BareButton>
       )}
       {showAction && <Field kind="beat" id={id} field="action" label="Action" placeholder="What happens" readOnly={locked} />}
       {(showLine || !showAction) && (
@@ -81,9 +82,9 @@ function ClickMark({ beat, locked }: { beat: Beat; locked: boolean }) {
   const waits = beat.data.advance.type === "cue";
   const label = waits ? "Waits for your click" : "Goes on by itself";
   return (
-    <button type="button" className="beat-click" role="switch" aria-checked={waits} aria-label={label} data-tip={label} tabIndex={-1} disabled={locked} onClick={() => setClick(store, beat.id, !waits)}>
+    <BareButton type="button" className="beat-click" role="switch" aria-checked={waits} aria-label={label} data-tip={label} tabIndex={-1} disabled={locked} onClick={() => setClick(store, beat.id, !waits)}>
       <MousePointerClick />
-    </button>
+    </BareButton>
   );
 }
 

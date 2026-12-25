@@ -6,6 +6,7 @@ import type { DataOf, EntityOf } from "../protocol";
 import { score } from "../shell/match";
 import { losesSound, type UploadGoal, useSelect, useStore } from "../store";
 import { Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { FileText, Search, Upload } from "../ui/icons";
 import type { Placement } from "../ui/place";
 import { useFiles } from "./files";
@@ -117,15 +118,15 @@ function PickerBody({ label, kinds, media, category, projectId, chosen = [], onP
       {kinds.length > 1 && (
         <div className="picker-tabs" role="group" aria-label="Show">
           {kinds.map((each) => (
-            <button key={each} type="button" aria-pressed={each === kind} onClick={() => setKind(each)}>
+            <BareButton key={each} type="button" aria-pressed={each === kind} onClick={() => setKind(each)}>
               {TAB_NAMES[each]}
-            </button>
+            </BareButton>
           ))}
         </div>
       )}
       <div className="picker-grid" ref={grid}>
         {choices.map((choice) => (
-          <button
+          <BareButton
             key={choice.id}
             type="button"
             draggable
@@ -136,16 +137,16 @@ function PickerBody({ label, kinds, media, category, projectId, chosen = [], onP
           >
             <span className="picker-picture">{choice.picture}</span>
             <span className="picker-name">{bareName(choice.name)}</span>
-          </button>
+          </BareButton>
         ))}
         {choices.length === 0 && <p>{searched ? "Nothing by that name." : "Nothing here yet."}</p>}
       </div>
       {takesFiles && (
         <footer>
-          <button type="button" onClick={() => files.current?.click()}>
+          <BareButton type="button" onClick={() => files.current?.click()}>
             <Upload />
             Add a new one, or drop or paste it here
-          </button>
+          </BareButton>
           <input ref={files} type="file" multiple hidden aria-label="Add new files" onChange={(event) => add([...(event.target.files ?? [])])} />
         </footer>
       )}

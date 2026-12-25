@@ -15,6 +15,7 @@ import { useCommands } from "../shell/commands";
 import { usePlace } from "../shell/router";
 import type { Store } from "../store";
 import { spliceyAnswer } from "../protocol/splicey";
+import { BareButton } from "../ui/Button";
 import { Bubble } from "./Bubble";
 import { Caller, SPLICEY } from "./caller";
 import { hostNow } from "./front";
@@ -57,9 +58,9 @@ function Resting({ onCall }: { onCall: () => void }) {
   // A film on the full screen is all there is to see.
   if (host === document.fullscreenElement) return null;
   return createPortal(
-    <button ref={mark} type="button" className="splicey-mark" popover={CAN_POP ? "manual" : undefined} aria-label="Call Splicey" data-tip="Call Splicey" onClick={onCall}>
+    <BareButton ref={mark} type="button" className="splicey-mark" popover={CAN_POP ? "manual" : undefined} aria-label="Call Splicey" data-tip="Call Splicey" onClick={onCall}>
       <Mascot mood="coming" size={32} />
-    </button>,
+    </BareButton>,
     host,
   );
 }

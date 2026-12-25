@@ -3,6 +3,7 @@ import { MoreLines } from "../crew/MoreLines";
 import { useStore } from "../store";
 import { dropAlternate, sayInstead, waysToSay } from "../story/alternates";
 import type { Beat } from "../story/read";
+import { BareButton } from "../ui/Button";
 import { X } from "../ui/icons";
 import { type Draft, putAway, saveDraft } from "./drafts";
 import { focusCaret, regionOf } from "./fields";
@@ -100,10 +101,10 @@ export function Alternates({ beat }: { beat: Beat }) {
           return (
             <li key={way.id} data-on={!idea && index === at ? "" : undefined}>
               {/* Safari takes the focus away from the entry on a press, which would close the list. */}
-              <button type="button" tabIndex={-1} onMouseDown={keepFocus} onPointerEnter={(event) => event.pointerType === "mouse" && !idea && setAt(index)} onClick={() => take(way.text)}>
+              <BareButton type="button" tabIndex={-1} onMouseDown={keepFocus} onPointerEnter={(event) => event.pointerType === "mouse" && !idea && setAt(index)} onClick={() => take(way.text)}>
                 {way.text}
                 {way.author.type === "agent" && <small>{way.author.name}</small>}
-              </button>
+              </BareButton>
               <input
                 className="ways-why"
                 defaultValue={way.why ?? ""}
@@ -118,9 +119,9 @@ export function Alternates({ beat }: { beat: Beat }) {
                 }}
                 data-own-undo=""
               />
-              <button type="button" className="ways-drop" onMouseDown={keepFocus} aria-label={`Delete “${way.text}”`} onClick={() => dropAlternate(store, beat.id, way.id)}>
+              <BareButton type="button" className="ways-drop" onMouseDown={keepFocus} aria-label={`Delete “${way.text}”`} onClick={() => dropAlternate(store, beat.id, way.id)}>
                 <X />
-              </button>
+              </BareButton>
             </li>
           );
         })}

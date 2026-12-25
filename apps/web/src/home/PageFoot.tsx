@@ -7,6 +7,7 @@ import type { DataOf } from "../protocol";
 import { pageHref } from "../shell/router";
 import { AskWord, Button, KeyHint } from "../ui";
 import type { MenuItem } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowRight } from "../ui/icons";
 
 type FilmType = DataOf<"project">["type"];
@@ -61,9 +62,9 @@ export function PageFoot({ type, onType, product, campaign, products = [], canSt
         )}
         {canStart && isScript && (
           <p className="idea-gaps">
-            <button type="button" aria-describedby={why} onClick={onScript}>
+            <BareButton type="button" aria-describedby={why} onClick={onScript}>
               Use it as the script
-            </button>
+            </BareButton>
             <span id={why}>: your words go straight to scenes, without the writers and the editor.</span>
           </p>
         )}
@@ -80,11 +81,11 @@ export function PageFoot({ type, onType, product, campaign, products = [], canSt
           </Button>
         )}
         {act && (
-          <button type="button" className="idea-send" onClick={onAct}>
+          <BareButton type="button" className="idea-send" onClick={onAct}>
             {act}
             <KeyHint keys="mod+enter" />
             <ArrowRight />
-          </button>
+          </BareButton>
         )}
       </div>}
     </footer>

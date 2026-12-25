@@ -3,6 +3,7 @@ import "./sync-grid.css";
 import { type ReactElement, useEffect, useLayoutEffect, useRef } from "react";
 import type { Film } from "../film";
 import { IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check, Volume2 } from "../ui/icons";
 import type { FilmPlayer } from "./player";
 
@@ -43,7 +44,7 @@ export function SyncGrid(props: SyncGridProps): ReactElement {
         >
           <GridPicture player={player} film={item.film} />
           <figcaption>
-            <button
+            <BareButton
               type="button"
               className="alm-grid-pick"
               aria-pressed={item.id === pickedId}
@@ -55,7 +56,7 @@ export function SyncGrid(props: SyncGridProps): ReactElement {
               <span className="data">{index + 1}</span>
               {item.label}
               {item.id === pickedId && <Check aria-label="Picked" />}
-            </button>
+            </BareButton>
             {onSound && (
               <IconButton
                 label={`Hear ${item.label}`}

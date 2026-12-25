@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Pace } from "../film";
+import { BareButton } from "../ui/Button";
 import type { Talk } from "./talk";
 import { useTalkState } from "./use-talk";
 
@@ -20,9 +21,9 @@ export function TalkClockFace({ talk, pace }: { talk: Talk; pace: Pace }) {
   const isOnTime = Math.abs(lead) < ON_TIME_SECONDS;
   return (
     <div className="talk-clock" data-behind={!isOnTime && lead < 0 ? "" : undefined}>
-      <button type="button" className="talk-time" aria-label={isRunning ? "Stop the clock" : "Start the clock"} data-tip-keys="t" data-tip={isRunning ? "Stop the clock" : "Start the clock"} data-still={isRunning ? undefined : ""} onClick={() => talk.toggleClock()}>
+      <BareButton type="button" className="talk-time" aria-label={isRunning ? "Stop the clock" : "Start the clock"} data-tip-keys="t" data-tip={isRunning ? "Stop the clock" : "Start the clock"} data-still={isRunning ? undefined : ""} onClick={() => talk.toggleClock()}>
         {minutes(seconds)}
-      </button>
+      </BareButton>
       <p>
         <span>{hasStarted ? (isOnTime ? "On time" : `${minutes(Math.abs(lead))} ${lead > 0 ? "ahead" : "behind"}`) : `About ${minutes(pace.seconds)}`}</span>
         <span className="talk-place">

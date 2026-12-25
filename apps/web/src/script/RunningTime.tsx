@@ -3,6 +3,7 @@ import { useEntity, useSelect, useStore } from "../store";
 import { formatLength, parseLength } from "../story/length";
 import { timesOf } from "../story/read";
 import { Button, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 
 const COMMON = ["0:15", "0:30", "1:00", "2:00"];
 
@@ -29,7 +30,7 @@ export function RunningTime({ projectId }: { projectId: string }) {
   const goal = targetFrames === undefined ? null : formatLength(targetFrames, fps);
   return (
     <>
-      <button
+      <BareButton
         ref={button}
         type="button"
         className="running-time data"
@@ -48,7 +49,7 @@ export function RunningTime({ projectId }: { projectId: string }) {
             {goal}
           </span>
         )}
-      </button>
+      </BareButton>
       <Popover open={open} onClose={close} anchor={button} label="Length to aim for" align="end" className="aim">
         <label>
           How long should it run?

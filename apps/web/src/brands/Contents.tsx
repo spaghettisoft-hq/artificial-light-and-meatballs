@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useState } from "react";
 import { prefersReducedMotion } from "../motion";
+import { BareButton } from "../ui/Button";
 
 export type Chapter = { id: string; name: string };
 
@@ -27,14 +28,14 @@ export function Contents({ chapters, page }: { chapters: readonly Chapter[]; pag
   return (
     <nav className="kit-contents" aria-label="In this workspace">
       {chapters.map(({ id, name }) => (
-        <button
+        <BareButton
           key={id}
           type="button"
           aria-current={at === id ? "true" : undefined}
           onClick={() => page.current?.querySelector(`[data-chapter="${id}"]`)?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" })}
         >
           {name}
-        </button>
+        </BareButton>
       ))}
     </nav>
   );

@@ -13,6 +13,7 @@ import { preload, roomIn } from "../shell/rooms";
 import { isTouch } from "../shell/touch";
 import { same, useSelect, useStore } from "../store";
 import { AskWord, Button, IconButton, InlineText, KeyHint, type MenuItem, SegmentedControl } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowRight, FileText, Link, X } from "../ui/icons";
 import { canPitch, captureIdea, type Draft, followIdea, isMemeStuff, isSilent, landsOnWall, linkIn } from "./capture";
 import { tidyPaste } from "./clean-paste";
@@ -428,11 +429,11 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
             {hasWriters ? "Starts right away" : "Kept for later"}
           </Button>
         )}
-        <button type="submit" className="idea-send">
+        <BareButton type="submit" className="idea-send">
           Capture
           <KeyHint keys={isLine ? "enter" : "mod+enter"} />
           <ArrowRight />
-        </button>
+        </BareButton>
       </div>
       )}
     </form>

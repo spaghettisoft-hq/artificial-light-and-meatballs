@@ -3,6 +3,7 @@ import { go, hrefTo } from "../shell/router";
 import { useCommands } from "../shell/commands";
 import { useEntity, useStore } from "../store";
 import { Button, IconButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { ArrowLeft, Check } from "../ui/icons";
 import { Artwork } from "./Artwork";
 import { keepVersion, type Made } from "./versions";
@@ -38,9 +39,9 @@ export function Compare({ projectId, versions, firstId }: { projectId: string; v
           (made, index) =>
             made && (
               <figure key={made.cut.id} style={{ "--ratio": made.version.width / made.version.height }} data-side={index === side && versions.length > 2 ? "" : undefined}>
-                <button type="button" aria-label={`${made.cut.data.name}. Change this side`} onClick={() => setSide(index === 0 ? 0 : 1)}>
+                <BareButton type="button" aria-label={`${made.cut.data.name}. Change this side`} onClick={() => setSide(index === 0 ? 0 : 1)}>
                   <Artwork version={made.version} />
-                </button>
+                </BareButton>
                 <figcaption>
                   <b>{made.cut.data.name}</b>
                   {made.cut.id === keptId ? (
@@ -58,9 +59,9 @@ export function Compare({ projectId, versions, firstId }: { projectId: string; v
       {versions.length > 2 && (
         <div className="compare-row" role="group" aria-label="Every version">
           {versions.map(({ cut, version }) => (
-            <button key={cut.id} type="button" aria-label={cut.data.name} aria-pressed={sides.includes(cut.id)} style={{ "--ratio": version.width / version.height }} onClick={() => put(cut.id)}>
+            <BareButton key={cut.id} type="button" aria-label={cut.data.name} aria-pressed={sides.includes(cut.id)} style={{ "--ratio": version.width / version.height }} onClick={() => put(cut.id)}>
               <Artwork version={version} />
-            </button>
+            </BareButton>
           ))}
         </div>
       )}

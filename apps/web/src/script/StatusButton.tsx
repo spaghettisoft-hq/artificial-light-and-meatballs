@@ -3,6 +3,7 @@ import { isLocked, type Scene } from "../story/read";
 import { STATUS_NAMES } from "../story/scene-actions";
 import { setStatus } from "../story/scenes";
 import { Button, StatusWord } from "../ui";
+import { BareButton } from "../ui/Button";
 import { useScript } from "./ui-state";
 
 /** A scene's status. Press it to change it. `quiet` leaves out Open, which says nothing on a page of words. */
@@ -17,7 +18,7 @@ export function StatusButton({ scene, quiet = false }: { scene: Scene; quiet?: b
           Change it
         </Button>
       )}
-      <button
+      <BareButton
         type="button"
         className="status-button"
         aria-label={`Status: ${STATUS_NAMES[data.status]}`}
@@ -26,7 +27,7 @@ export function StatusButton({ scene, quiet = false }: { scene: Scene; quiet?: b
         onClick={(event) => ui.openMenu({ kind: "status", id, anchor: event.currentTarget })}
       >
         <StatusWord status={STATUS_NAMES[data.status]} />
-      </button>
+      </BareButton>
     </span>
   );
 }

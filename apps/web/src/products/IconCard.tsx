@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropTarget } from "../media";
 import { useStore } from "../store";
 import { Button, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { addressIn, sendForIcon, setOwnIcon, takeIconAway, useSearch } from "./icon";
 import { ProductMark } from "./Mark";
 import type { Product } from "./products";
@@ -72,7 +73,7 @@ export function IconCard({ product }: { product: Product }) {
   usePastedPicture(use, isOpen);
   return (
     <>
-      <button
+      <BareButton
         ref={button}
         type="button"
         className="icon-card"
@@ -86,7 +87,7 @@ export function IconCard({ product }: { product: Product }) {
         {...target}
       >
         <ProductMark product={product} />
-      </button>
+      </BareButton>
       <Popover open={isOpen} onClose={close} anchor={button} label="The logo" className="icon-popover">
         <form
           onSubmit={(event) => {

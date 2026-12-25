@@ -10,6 +10,7 @@ import { Gossip, Threading } from "../production/Threading";
 import { Trouble, UnknownTake } from "../production/Trouble";
 import { useSelect, useStore } from "../store";
 import { Button, InlineText, Popover } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 import { pictureUrlOf } from "./Artwork";
 import { askForPicture, makingIn } from "./new-picture";
@@ -123,8 +124,8 @@ function Made({ assetId, onUse }: { assetId: string | undefined; onUse: (id: str
   const url = useSelect((store) => pictureUrlOf(store, assetId));
   if (!assetId || !url) return null;
   return (
-    <button type="button" aria-label="Use this new picture" data-tip="Use this one" onClick={() => onUse(assetId)}>
+    <BareButton type="button" aria-label="Use this new picture" data-tip="Use this one" onClick={() => onUse(assetId)}>
       <img src={url} alt="" draggable={false} />
-    </button>
+    </BareButton>
   );
 }

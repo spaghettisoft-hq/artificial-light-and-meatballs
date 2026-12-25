@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { ProjectorMark } from "../art";
 import { setTheme, themes, useTheme } from "../theme/theme";
 import { MenuButton, useMedia } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Ellipsis, Search } from "../ui/icons";
 import { runCommand } from "./commands";
 import { pages } from "./rooms";
@@ -44,12 +45,12 @@ export function Rail() {
           <span className="rail-label">{label}</span>
         </a>
       ))}
-      <button type="button" className="rail-item" onClick={() => runCommand("palette")}>
+      <BareButton type="button" className="rail-item" onClick={() => runCommand("palette")}>
         <span className="rail-icon">
           <Search />
         </span>
         <span className="rail-label">Find anything</span>
-      </button>
+      </BareButton>
       <div className="rail-end">
         <StudioMenu />
       </div>

@@ -11,6 +11,7 @@ import { credits } from "../protocol";
 import { go, pageHref, projectHref } from "../shell/router";
 import { same, useEntity, useSelect, useStore } from "../store";
 import { Button } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Check } from "../ui/icons";
 import { type CardProps, catalog } from "./catalog";
 import { quotedIn } from "./quote";
@@ -67,11 +68,11 @@ function Tile({ take, isInFilm }: { take: Take; isInFilm: boolean }) {
     if (shot) pickTake(store, shot, take);
   };
   return (
-    <button type="button" aria-label={`Use take ${number}`} aria-pressed={isInFilm} disabled={!asset || WAITS[status] !== undefined} onClick={pick}>
+    <BareButton type="button" aria-label={`Use take ${number}`} aria-pressed={isInFilm} disabled={!asset || WAITS[status] !== undefined} onClick={pick}>
       <span className="genui-picture">{picture && <img src={picture} alt="" draggable={false} />}</span>
       <span>Take {number}</span>
       {state && <span className="genui-quiet">{isInFilm && <Check aria-hidden="true" />}{state}</span>}
-    </button>
+    </BareButton>
   );
 }
 

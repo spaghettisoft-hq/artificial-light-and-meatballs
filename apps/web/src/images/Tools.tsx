@@ -4,6 +4,7 @@ import { NEAREST } from "../player/cards/tones";
 import { useSelect } from "../store";
 import { BLACK, PLAIN, WHITE } from "../theme/paints";
 import { Button, Slider } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Plus, Trash2, Undo2 } from "../ui/icons";
 import { Artwork } from "./Artwork";
 import type { Selected } from "./Canvas";
@@ -91,7 +92,7 @@ function AllTools(props: ToolsProps) {
       <Group title="Layout">
         <div className="layouts">
           {DESIGNS.map((design) => (
-            <button
+            <BareButton
               key={design}
               type="button"
               aria-label={DESIGN_NAMES[design]}
@@ -101,7 +102,7 @@ function AllTools(props: ToolsProps) {
               onClick={() => onEdit(laidOut(design), `Lay it out as “${DESIGN_NAMES[design]}”`)}
             >
               <Artwork version={laidOut(design)(version)} />
-            </button>
+            </BareButton>
           ))}
         </div>
         {isMoved && (
@@ -113,7 +114,7 @@ function AllTools(props: ToolsProps) {
       <Group title="Colors" end={<KitMenu choice={kit} />}>
         <div className="swatches">
           {schemes.map((colors) => (
-            <button
+            <BareButton
               key={colors.ground}
               type="button"
               className="swatch swatch-scheme"
@@ -167,7 +168,7 @@ function TextTools(props: ToolsProps & { slot: TextSlot }) {
     <>
       <Group title="Color">
         <div className="swatches">
-          <button
+          <BareButton
             type="button"
             className="swatch swatch-auto"
             aria-label="Whatever reads best"
@@ -177,7 +178,7 @@ function TextTools(props: ToolsProps & { slot: TextSlot }) {
             onClick={() => ink(undefined)}
           />
           {choices.map((hex) => (
-            <button
+            <BareButton
               key={hex}
               type="button"
               className="swatch"
@@ -194,9 +195,9 @@ function TextTools(props: ToolsProps & { slot: TextSlot }) {
           <ul className="claims">
             {claims.map((claim) => (
               <li key={claim}>
-                <button type="button" onClick={() => onEdit((now) => ({ ...now, words: { ...now.words, [slot]: claim } }), "Use an approved line")}>
+                <BareButton type="button" onClick={() => onEdit((now) => ({ ...now, words: { ...now.words, [slot]: claim } }), "Use an approved line")}>
                   {claim}
-                </button>
+                </BareButton>
               </li>
             ))}
           </ul>
@@ -251,9 +252,9 @@ function LogoTools({ projectId, version, onEdit, onRemove }: ToolsProps) {
         <Group title="Logo">
           <div className="marks">
             {marks.map((mark) => (
-              <button key={mark.id} type="button" aria-label="This logo" aria-pressed={mark.id === version.mark?.id} style={{ "--ground": version.colors.ground }} onClick={() => onEdit((now) => ({ ...now, mark }), "Change the logo")}>
+              <BareButton key={mark.id} type="button" aria-label="This logo" aria-pressed={mark.id === version.mark?.id} style={{ "--ground": version.colors.ground }} onClick={() => onEdit((now) => ({ ...now, mark }), "Change the logo")}>
                 <Mark id={mark.id} />
-              </button>
+              </BareButton>
             ))}
           </div>
         </Group>

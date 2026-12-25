@@ -5,6 +5,7 @@ import { DraftText } from "../shell/DraftText";
 import { pageHref } from "../shell/router";
 import { useEntity } from "../store";
 import { IconButton, MenuButton } from "../ui";
+import { BareButton } from "../ui/Button";
 import { Ellipsis, Play, X } from "../ui/icons";
 import { AddFile } from "./AddFile";
 import { grounds, inkOn } from "./ink";
@@ -117,12 +118,12 @@ export function Card({ card, kit, readOnly, onChange }: CardProps) {
           {isPlaying ? (
             <video src={source} aria-label={asset.data.name} controls autoPlay playsInline {...(poster && { poster })} />
           ) : (
-            <button type="button" aria-label={`Play ${asset.data.name}`} onClick={() => setPlaying(true)}>
+            <BareButton type="button" aria-label={`Play ${asset.data.name}`} onClick={() => setPlaying(true)}>
               {poster && <img src={poster} alt="" draggable={false} />}
               <span className="end-card-play">
                 <Play />
               </span>
-            </button>
+            </BareButton>
           )}
         </div>
       );
