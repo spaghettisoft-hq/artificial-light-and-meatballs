@@ -1,6 +1,6 @@
 # ALM for the desktop
 
-The whole studio in one app: its server, its database, one window on it, and the parts of an app a web page cannot be. Only the worker is a program of its own, which the app starts and ends. Mac is the finished one. The code for Windows and Linux compiles, and nobody has run it yet.
+The whole studio in one app: its server, its database, one window on it, and the parts of an app a web page cannot be. Only the worker is a program of its own, which the app starts and ends. Mac is the finished one. On Windows and Linux CI runs the tests and the package that the installers carry, and nobody has used the app there yet.
 
 ## How it works
 
@@ -29,6 +29,8 @@ The whole studio in one app: its server, its database, one window on it, and the
 
 **Quitting takes the worker and the server along.** From the first moment no worker is started again. The page writes the last words first. Then the worker finishes, which takes up to two minutes in the middle of a paid job. After that, event streams and waiting workers end at once, other requests get a second, and the database goes back into its one file. A backup that isn't done is given up, and the next start makes one. An update does the same before it starts the new version.
 
+**The worker brings its own Node.** Both lie in the app's resources, as `runtime/node` and `worker/main.js`, and the app looks for a Node nowhere else. On Linux the app itself is in `/usr/bin`, and the `node` there is somebody else's. For work on ALM, `ALM_WORKER_ENTRY` names another worker and `ALM_WORKER_NODE` another Node. A Mac gives an app that the Dock opens a `PATH` without Homebrew, npm or mise, so `worker/path.rs` adds the usual folders behind what is there. Otherwise the worker wouldn't find the director's `claude` or `codex`.
+
 **The page cannot reach native code.** No permission is granted, and there are no commands to call. The test `the_page_may_call_nothing` keeps it so. On a Mac, Tauri's scripts and message channel are also removed before anything loads. Windows and Linux have only the first lock, so a Tauri plugin that puts a script in the page does not belong here. The app talks to the page, never the other way. It asks two things: how the page looks, and whether the spot under the pointer may move the window.
 
 **The page may listen, and may not look.** ALM's own page in the main window gets the microphone when it asks, and macOS asks the director as well. The camera, everything else and the audience's window are refused. `entitlements.plist` holds that one permission. The film player sets `navigator.audioSession.type` to `playback`, and WebKit then refuses the microphone by itself, so a page sets `auto` before it listens.
@@ -53,14 +55,27 @@ macOS brings a link to the copy that runs. On Windows and Linux it starts a seco
 ## Build
 
 ```sh
-npm ci --prefix apps/web && npm ci --prefix apps/desktop
+for part in apps/web apps/worker engines apps/desktop; do npm ci --prefix $part; done
 npm --prefix apps/web run build
-npm --prefix apps/desktop run tauri build
+node apps/desktop/scripts/prepare-bundle.mjs
+cd apps/desktop && npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
 
-The app carries the built web app from `apps/web/dist`, so every build of it needs that folder, and so do its lints and tests. The app is signed ad hoc, not by Apple, so macOS blocks a copy downloaded by a browser.
+| System | What it makes |
+| --- | --- |
+| Mac | The app and a `.dmg`, for the kind of Mac it is built on |
+| Windows | An installer for one user, which gets WebView2 when it is missing |
+| Linux | An AppImage and a `.deb`, which also open `alm://` links |
+
+`prepare-bundle.mjs` fills `src-tauri/staged`: Node 24.18.1 from nodejs.org, checked against its SHA-256, and the worker with only the packages for this system. `--target win-x64` and the like do it for another one. It uses the `apps/web/dist` that is there, so build the web app again after a change.
+
+**A plain `npm run tauri build`, the lints and the tests need nothing staged.** They only need `apps/web/dist`, and an app built that way has no worker.
+
+The app is signed ad hoc, not by Apple, so macOS blocks a copy downloaded by a browser.
 
 The file is `Artificial Light and Meatballs.app`. The app calls itself ALM in the menu bar.
+
+The icons for Windows and Linux are made from the Mac's with `scripts/make-icons.mjs`.
 
 ## Check
 
@@ -71,3 +86,10 @@ node apps/desktop/scripts/verify.mjs --shots .run/shots   # the real app, about 
 ```
 
 `verify.mjs` builds two test copies the first time and keeps them in `.run/desktop-verify`. Delete that folder after changing the Rust code or the web app. It needs nothing else to run, and stays away from your own films.
+
+```sh
+node apps/desktop/scripts/prepare-bundle.mjs --use-local-node
+node apps/desktop/scripts/smoke-package.mjs                # what the installers carry, under a minute once it is built
+```
+
+`smoke-package.mjs` runs the staged Node and worker beside the real server, in a folder with a space and an apostrophe in its name. The app's side is the real `supervisor.rs`, in a test that is otherwise ignored. It installs FFmpeg as Settings would, counts the frames of a film, and then stops the worker in the middle of one in four ways: a cancelled job, a normal quit, a killed worker and a killed app. Not one program may be left. `--resources` takes the `Contents/Resources` of a built app instead. CI runs it on all three systems, and doesn't build the installers.

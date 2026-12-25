@@ -10,6 +10,7 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 
 | What | License | What it asks of a release |
 | --- | --- | --- |
+| [Node.js](https://github.com/nodejs/node) 24.18.1, the build from nodejs.org, unchanged | MIT | Copyright Node.js contributors. The desktop app carries it to run the worker. Ship its `LICENSE`, which also covers what is inside it, such as V8, OpenSSL and ICU. `apps/desktop/scripts/prepare-bundle.mjs` puts it beside the program. |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft, prebuilt in `onnxruntime-node` | MIT | Ship its `LICENSE` and `ThirdPartyNotices.txt`, which covers the libraries inside it. The npm package has neither, so take them from its repository at the same version. |
 | [json-render](https://github.com/vercel-labs/json-render), as `@json-render/core` and `@json-render/react` | Apache-2.0 | Keep its license. The web build has it inside. |
 | [SQLite](https://sqlite.org), compiled into the server from the copy in [`libsqlite3-sys`](https://github.com/rusqlite/rusqlite) | SQLite is in the [public domain](https://sqlite.org/copyright.html). `libsqlite3-sys` is MIT | Nothing for SQLite. Keep the notice of `libsqlite3-sys`. |

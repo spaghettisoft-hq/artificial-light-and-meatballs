@@ -17,10 +17,14 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  *
  * - The worker runs `apps/web/src/film` as it is, and its tests start the real API.
  * - The web app's tests and types read `apps/worker` and `engines`.
- * - The server has `engines/tools/catalog.json` built in, and the Mac app has the server.
- * - `providers/` is the list of providers. The core has it built in, and with the core the server and the Mac app. The
+ * - The server has `engines/tools/catalog.json` built in, and the desktop app has the server.
+ * - `providers/` is the list of providers. The core has it built in, and with the core the server and the desktop app. The
  *   web app and the worker read it too.
- * - The Mac app has the server and the built web app in it, and the icon in `brand/icons`.
+ * - The desktop app has the server and the built web app in it, and the icons in `brand/icons`.
+ *
+ * The desktop app also carries what `apps/web/src`, `apps/worker` and `engines` turn into. A pull request that only changes
+ * those doesn't wait for a Mac, because `web` builds the page and the offline page, and `worker` runs the worker's bundle.
+ * The package itself is then checked on main.
  */
 const RULES = [
   [/^brand\/icons\//, ["desktop"]],
@@ -28,6 +32,7 @@ const RULES = [
   [/^(?:[^/]+\.md|LICENSE|\.gitignore|\.github\/(?:pull_request_template\.md|CODEOWNERS))$/, []],
   [/^crates\//, ["core", "server", "worker", "desktop"]],
   [/^apps\/api\//, ["server", "worker", "desktop"]],
+  [/^apps\/web\/src\//, ["web", "worker"]],
   [/^apps\/web\//, ["web", "worker", "desktop"]],
   [/^engines\/tools\/catalog\.json$/, ["core", "server", "desktop", "worker", "web"]],
   [/^(?:apps\/worker|engines)\//, ["worker", "web"]],

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["app", "dmg", "nsis", "appimage", "deb"],
+    "resources": {
+      "../../web/dist": "web",
+      "staged/runtime": "runtime",
+      "staged/worker": "worker"
+    }
+  }
+}

@@ -330,21 +330,22 @@ fn touch(path: &Path) {
 #[test]
 fn it_runs_the_worker_that_comes_with_the_app() {
     let folder = tempfile::tempdir().unwrap();
-    let (resources, beside) = (folder.path().join("resources"), folder.path().join("bin"));
+    let resources = folder.path().join("Ann O'Neil's app");
     let films = folder.path().join("films");
-    let places = Places {
-        resources: &resources,
-        beside: &beside,
-    };
-    let choose = |named| choose(&places, named, &films);
+    let choose = |named| choose(&resources, named, &films);
     assert!(choose(Named::default()).is_err(), "a build without one");
 
     let main = resources.join("worker").join("main.js");
     touch(&main);
+    // On Linux the app lies in `/usr/bin`, where a Node may be that is none of ours.
+    for elsewhere in ["", "worker", "bin"] {
+        touch(&resources.join(elsewhere).join(NODE));
+    }
     assert!(choose(Named::default()).is_err(), "and one without Node");
-    touch(&beside.join(NODE));
+    let node = resources.join("runtime").join(NODE);
+    touch(&node);
     let program = choose(Named::default()).unwrap();
-    assert_eq!((program.node, program.entry), (beside.join(NODE), main));
+    assert_eq!((program.node, program.entry), (node, main));
     let env = |name: &str| {
         let found = program.env.iter().find(|(each, _)| *each == name);
         PathBuf::from(&found.unwrap().1)
@@ -363,21 +364,17 @@ fn it_runs_the_worker_that_comes_with_the_app() {
 #[test]
 fn a_setting_can_name_another_worker() {
     let folder = tempfile::tempdir().unwrap();
-    let places = Places {
-        resources: folder.path(),
-        beside: folder.path(),
-    };
     let entry = folder.path().join("main.ts");
     let named = || Named {
         node: None,
         entry: Some(entry.clone()),
     };
     assert!(
-        choose(&places, named(), folder.path()).is_err(),
+        choose(folder.path(), named(), folder.path()).is_err(),
         "it isn't there"
     );
     touch(&entry);
-    let program = choose(&places, named(), folder.path()).unwrap();
+    let program = choose(folder.path(), named(), folder.path()).unwrap();
     assert_eq!((program.node, program.entry), (NODE.into(), entry.clone()));
     let own = program
         .env
@@ -385,6 +382,32 @@ fn a_setting_can_name_another_worker() {
         .any(|(name, _)| *name == "ALM_AGENTS_DIR");
     assert!(!own, "its prompts lie beside it");
     let node = Some(PathBuf::from("/opt/node"));
-    let program = choose(&places, Named { node, ..named() }, folder.path()).unwrap();
+    let program = choose(folder.path(), Named { node, ..named() }, folder.path()).unwrap();
     assert_eq!(program.node, Path::new("/opt/node"));
+
+    let node = folder.path().join("runtime").join(NODE);
+    touch(&node);
+    let program = choose(folder.path(), named(), folder.path()).unwrap();
+    assert_eq!(program.node, node, "the app's own comes before any other");
+}
+
+/// The app's side of `apps/desktop/scripts/smoke-package.mjs`: a package's own Node and worker, beside a real server.
+/// A line on its input is the director who quits. When the worker breaks, it isn't started again.
+#[tokio::test]
+#[ignore = "smoke-package.mjs runs it, with a package and a server"]
+async fn a_package_runs_until_it_is_told_to_stop() {
+    let folder = |name| setting(name).unwrap();
+    let films = folder("ALM_SMOKE_FILMS");
+    let program = choose(&folder("ALM_SMOKE_RESOURCES"), Named::default(), &films).unwrap();
+    let once = Limits {
+        crashes: 1,
+        ..LIMITS
+    };
+    let (stop, told) = watch::channel(Wish::Run);
+    std::thread::spawn(move || {
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+        stop.send_replace(Wish::Finish);
+    });
+    let ended = supervise(&program, &once, told).await;
+    fs::write(films.join("ended"), format!("{ended:?}")).unwrap();
 }

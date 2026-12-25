@@ -19,12 +19,13 @@ describe("a changed path", () => {
     [[], "docs/protocol.md", "README.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/lockup.svg", ".gitignore"],
     [["core", "server", "worker", "desktop"], "crates/core/src/lib.rs", "crates/protocol/src/lib.rs"],
     [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql"],
-    [["web", "worker", "desktop"], "apps/web/src/main.tsx", "apps/web/README.md"],
+    [["web", "worker"], "apps/web/src/main.tsx", "apps/web/src/art/Offline.tsx"],
+    [["web", "worker", "desktop"], "apps/web/index.html", "apps/web/public/favicon.svg", "apps/web/package-lock.json"],
     [["web", "worker"], "apps/worker/src/main.ts", "engines/tool.ts", "engines/tools/catalog.ts"],
     [["core", "server", "desktop", "worker", "web"], "engines/tools/catalog.json"],
     [["worker"], "agents/writer.md"],
     [["core", "server", "web", "worker", "desktop"], "providers/registry.json", "providers/fal/adapter.json"],
-    [["desktop"], "apps/desktop/src-tauri/src/main.rs", "brand/icons/ALM.icns"],
+    [["desktop"], "apps/desktop/src-tauri/src/main.rs", "apps/desktop/scripts/smoke-package.mjs", "brand/icons/ALM.icns", "brand/icons/ALM.ico"],
     [["server", "web"], "fixtures/film/gaps.json", "seed/demo/last-fork.storyboard.json"],
     [["core", "server", "worker", "desktop"], "Cargo.toml", "Cargo.lock", "clippy.toml", "rustfmt.toml", "deny.toml", "rust-toolchain.toml", ".cargo/config.toml"],
     [ALL, "scripts/dev-stack.mjs", ".github/workflows/ci-merge-gate.yml", "mise.toml", ".gitattributes", ".gitleaks.toml"],
@@ -62,7 +63,8 @@ describe("the workflow", () => {
     const [, needs] = /^    needs: \[(.*)\]$/m.exec(workflow) ?? [];
     assert.deepEqual(needs?.split(", ").sort(), jobs.sort());
     const decision = workflow.slice(workflow.indexOf("jq --exit-status"));
-    for (const job of jobs) assert.ok(decision.includes(`.${job}.result`), job);
+    // jq takes a name with a dash only in quotes.
+    for (const job of jobs) assert.ok(decision.includes(job.includes("-") ? `."${job}".result` : `.${job}.result`), job);
   });
 
   it("saves no cache of a pull request", () => {
@@ -71,15 +73,35 @@ describe("the workflow", () => {
     for (const step of steps) assert.match(step, /^if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   });
 
-  it("builds the web app before anything compiles the Mac app, which carries it", () => {
-    const steps = workflow.slice(workflow.indexOf("\n  macos:\n"), workflow.indexOf("\n  ci-merge-gate:\n")).split(/^      - /m);
-    const compiles = steps.findIndex((step) => step.includes("working-directory: apps/desktop/src-tauri"));
-    const needs = ["--prefix apps/web ci", "--prefix apps/worker ci", "--prefix apps/web run build"].map((run) => steps.findIndex((step) => step.includes(run)));
-    assert.deepEqual(needs, [...needs].sort((one, other) => one - other));
-    for (const at of needs) {
-      assert.ok(at > 0 && at < compiles);
-      assert.doesNotMatch(steps[at], /^\s*if:/m, "a pull request needs it too");
+  const stepsOf = (job) => workflow.split(/^  (?=[\w-]+:$)/m).find((one) => one.startsWith(`${job}:\n`))?.split(/^      - /m) ?? [];
+  const stepWith = (steps, text) => steps.findIndex((step) => step.includes(text));
+
+  it("builds the web app before anything compiles the desktop app, which carries it", () => {
+    for (const job of ["desktop-cross", "macos"]) {
+      const steps = stepsOf(job);
+      const compiles = stepWith(steps, "working-directory: apps/desktop/src-tauri");
+      const needs = ["--prefix apps/web ci", "--prefix apps/worker ci", "--prefix apps/web run build", "offline-page.mjs"].map((run) => stepWith(steps, run));
+      assert.deepEqual(needs, [...needs].sort((one, other) => one - other));
+      for (const at of needs) {
+        assert.ok(at > 0 && at < compiles, job);
+        assert.doesNotMatch(steps[at], /^\s*if:/m, "a pull request needs it too");
+      }
     }
+  });
+
+  it("tries the package on all three systems, whenever the desktop app is checked", () => {
+    assert.ok(stepsOf("desktop-cross")[0].includes("os: [ubuntu-latest, windows-latest]"));
+    for (const job of ["desktop-cross", "macos"]) {
+      const steps = stepsOf(job);
+      const [prepared, tried] = ["prepare-bundle.mjs", "smoke-package.mjs"].map((script) => stepWith(steps, script));
+      assert.ok(prepared > 0 && prepared <= tried, job);
+      assert.doesNotMatch(steps[tried], /^\s*if:/m, job);
+    }
+  });
+
+  it("draws the offline page for a change to the web app alone, which no desktop job sees", () => {
+    const step = stepsOf("portable").find((one) => one.includes("offline-page.mjs"));
+    assert.match(step, /if: env\.WEB == 'true' && matrix\.os == 'ubuntu-latest'/);
   });
 
   it("asks for one Mac at most, because GitHub cancels jobs that wait too long for the next", () => {
