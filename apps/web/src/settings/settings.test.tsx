@@ -12,7 +12,7 @@ import Settings from "./Settings";
 import { forget } from "./undo";
 import "./popovers.test-support";
 import { nameOf } from "./who";
-import { standingOf, versionOf } from "./words";
+import { standingOf, versionOf, weekOf } from "./words";
 
 const KEY = "sk-made-up-0123456789";
 let studio: FakeStudio;
@@ -119,7 +119,7 @@ describe("the paragraph", () => {
     await show();
     const images = await openWord("images", "Images");
     expect(images.getAllByRole("radio").map((each) => each.getAttribute("aria-label"))).toEqual(["ChatGPT", "Gemini", "One at a time", "Two at a time", "Three at a time", "Four at a time"]);
-    expect(images.getByText("Online. Gemini is sent what each scene says and every picture that goes along, such as people, places, products and photos of real people. Nothing from a Private film.")).toBeTruthy();
+    expect(images.getByText("Online. Gemini is sent what each scene says and every picture that goes along, such as people, places, products and photos of real people. ChatGPT is shown photos of people too, to describe them. Nothing from a Private film.")).toBeTruthy();
     expect(images.queryByText(/Claude/)).toBeNull();
     await userEvent.click(images.getByRole("radio", { name: "Gemini" }));
     await waitFor(() => expect(studio.settings.settings.imagesBy).toBe("google"));
@@ -221,7 +221,7 @@ describe("undo", () => {
     expect(said?.textContent).toMatch(/^Two images at a time\./);
     await userEvent.click(within(said ?? document.body).getByRole("button", { name: /Undo/ }));
     await waitFor(() => expect(studio.settings.settings.drawingsAtOnce).toBe(4));
-    expect(said?.textContent).toMatch(/^Taken back: Two images at a time\./);
+    expect(said?.textContent).toMatch(/^Change undone\./);
     // With no field in use, Cmd+Z takes back the one before.
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.keyboard("{Meta>}z{/Meta}");
@@ -343,6 +343,9 @@ it("leads back to the first steps while they aren't finished", async () => {
 });
 
 it("reads a model's name, and a limit that is over is no limit", () => {
+  const window = (minutes: number | null) => ({ usedPercent: 10, resetsAt: null, minutes });
+  expect(weekOf({ windows: [window(300), window(10_080)], drawUntil: 80 })?.left).toBe(90);
+  expect(weekOf({ windows: [window(300)], drawUntil: 80 }), "a few hours are no week").toBeUndefined();
   expect(["claude-opus-5-5", "gpt-6.2-astra", "gemini-4-neon", "odd"].map(versionOf)).toEqual(["Opus 5.5", "6.2 Astra", "4 Neon", "odd"]);
   const limit: ModelStanding = { vendor: "openai", model: "gpt-6.2-astra", state: "limit", until: "2026-12-24T03:00:00Z" };
   expect(standingOf(limit, new Date("2026-12-23T03:00:00Z"))).toMatchObject({ isAble: false, words: expect.stringMatching(/^Used up until \w+day/) as string });

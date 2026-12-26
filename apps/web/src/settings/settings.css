@@ -212,6 +212,12 @@
     color: var(--alm-text-secondary);
   }
 
+  .setup .button > span {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+
   .setup strong {
     color: var(--alm-text-primary);
     font-weight: 600;
@@ -258,7 +264,7 @@
   }
 
   .settings-sent {
-    color: var(--alm-text-muted);
+    color: var(--alm-text-secondary);
     font-size: var(--alm-text-small);
     line-height: 1.45;
   }
@@ -273,8 +279,13 @@
     transition: opacity var(--fade);
   }
 
-  .settings-mark[data-tile] {
+  .settings-mark:is([data-tile], [data-picture]) {
     border-radius: calc(var(--mark) * 0.24);
+  }
+
+  /* Stands on the line as the drawn marks do, by its edge and not by its letters. */
+  .settings-mark[data-tile] {
+    contain: layout;
   }
 
   /* The size is said beside a word in em. The letters take theirs from the tile, which keeps the word's. */
@@ -1447,6 +1458,16 @@
 
   /* Phones and narrow windows: the parts are a row of tabs, and the filters wait for a wider screen. */
   @media (max-width: 760px) {
+    /* The last lines scroll clear of Splicey, who sits in that corner. */
+    .film-picker {
+      padding-bottom: 88px;
+    }
+
+    .count-frames i {
+      width: 12px;
+      height: 8px;
+    }
+
     .settings-wrap {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--alm-space-5);

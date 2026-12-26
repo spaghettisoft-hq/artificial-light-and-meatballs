@@ -1,4 +1,5 @@
 import { DRAWN } from "./drawn";
+import higgsfield from "./higgsfield.webp";
 
 type Drawn = keyof typeof DRAWN;
 
@@ -22,11 +23,14 @@ const MARKS: Readonly<Record<string, Drawn>> = {
   "whisper-large-v3-turbo": "openai",
 };
 
+/** Marks that nobody has drawn as a path yet. */
+const PICTURES: Readonly<Record<string, string>> = { higgsfield };
+
 /** The letters on the tile of whoever has no mark of their own. */
-const LETTERS: Readonly<Record<string, string>> = { higgsfield: "Hf", "kokoro-82m": "Ko", "piper-onnx": "Pi", "espeak-phonemizer": "eS", "os-voice": "OS" };
+const LETTERS: Readonly<Record<string, string>> = { "kokoro-82m": "Ko", "piper-onnx": "Pi", "espeak-phonemizer": "eS", "os-voice": "OS" };
 
 /** Their own color, near what they use themselves. Anybody else gets the same hue for the same name, wherever it stands. */
-const HUES: Readonly<Record<string, number>> = { higgsfield: 125, "kokoro-82m": 15, "piper-onnx": 235, "espeak-phonemizer": 280, "os-voice": 200 };
+const HUES: Readonly<Record<string, number>> = { "kokoro-82m": 15, "piper-onnx": 235, "espeak-phonemizer": 280, "os-voice": 200 };
 const hueOf = (id: string): number => HUES[id] ?? [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
 
 const lettersOf = (id: string, name: string): string => LETTERS[id] ?? (name.replace(/[^A-Za-z0-9]/g, "").slice(0, 2) || "?");
@@ -37,6 +41,8 @@ type MarkProps = { id: string; name: string; /** In pixels, or as CSS says it, s
 export function Mark({ id, name, size = 20, isDim }: MarkProps) {
   const drawn = MARKS[id];
   const style = { "--mark": typeof size === "number" ? `${size}px` : size };
+  const picture = PICTURES[id];
+  if (picture) return <img className="settings-mark" data-picture="" data-dim={isDim ? "" : undefined} style={style} src={picture} alt="" draggable={false} />;
   if (!drawn) {
     return (
       // The letters are drawn by the style sheet, so they are no part of the words around them.

@@ -34,7 +34,7 @@ export function undo(): boolean {
   const step = steps.pop();
   if (!step) return false;
   step.back();
-  tell(`Taken back: ${step.said}`, steps.length > 0);
+  tell("Change undone.", steps.length > 0);
   return true;
 }
 

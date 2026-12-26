@@ -25,9 +25,12 @@ export function versionOf(model: string): string {
   return words || model;
 }
 
+const WEEK = 7 * 24 * 60;
+
 /** What is left of the week of whoever draws. */
 export function weekOf(allowance: Allowance | undefined): { left: number; floor: number; startsOver: string | undefined } | undefined {
-  const week = allowance?.windows.toSorted((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))[0];
+  // What is left of a few hours is no week.
+  const week = allowance?.windows.filter(({ minutes }) => (minutes ?? WEEK) >= WEEK).toSorted((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))[0];
   if (!allowance || !week) return undefined;
   return {
     left: Math.max(0, Math.round(100 - week.usedPercent)),

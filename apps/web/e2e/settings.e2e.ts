@@ -58,7 +58,7 @@ test("a choice counts in every open window at once, is there after a reload, and
   // Cmd+Z, with no field in use, sends the channel from before. Back goes to the part of Settings before.
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByRole("status").filter({ hasText: "Taken back: Updates: Nightly." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Change undone." })).toBeVisible();
   await expect(nightly(page)).not.toBeChecked();
   await other.reload();
   await expect(other.locator(".film-words")).toBeVisible();
