@@ -9,6 +9,7 @@ pub mod author;
 pub mod change;
 pub mod data;
 pub mod drawing;
+pub mod engine;
 pub mod job;
 pub mod merge;
 pub mod metered;

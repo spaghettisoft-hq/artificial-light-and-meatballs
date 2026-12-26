@@ -30,6 +30,8 @@ pub struct Job {
     pub kind: String,
     pub status: String,
     pub attempt: u64,
+    /// What it was asked for, as it is stored.
+    pub input: String,
     pub paid: Option<Paid>,
 }
 
@@ -244,6 +246,7 @@ fn job(id: Uuid, rev: i64, data: &Value) -> Job {
         kind: text(&data["type"]),
         status: text(&data["status"]),
         attempt: number(&data["attempt"]),
+        input: data["input"].to_string(),
         paid,
     }
 }

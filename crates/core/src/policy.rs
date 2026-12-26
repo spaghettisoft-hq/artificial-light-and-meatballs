@@ -9,6 +9,7 @@ use crate::data::cut::{Score, Section};
 use crate::data::library::{Asset, Character, Likeness, Rights, Voice, VoiceEngine};
 use crate::data::project::Workspace;
 use crate::data::{Cut, Data, Kind, Recipe};
+use crate::engine::within;
 use crate::job::JobType;
 use crate::providers::{self, Capability, Locality};
 use crate::settings::{ProviderId, Settings};
@@ -156,6 +157,7 @@ pub enum Audience {
 /// It goes by who does the work, and the worker is held to the answer: from a job that stays inside it asks nobody
 /// outside. So a job of the writers stays only when everybody it may ask is on this machine. The others name nobody,
 /// and the studio's usual models are outside. In a `private` film they have the `settings` that keep them here.
+/// The ALM Engine asks nobody, so its jobs go outside as soon as their input names somebody who is.
 pub fn destination(r#type: JobType, input: &Fields) -> Destination {
     match r#type {
         // An icon job reads an address that the director typed, and sends nothing of ours to it.
@@ -163,6 +165,7 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
         JobType::Derive | JobType::Render | JobType::Icon | JobType::Transcribe => {
             Destination::Inside
         }
+        JobType::Previs | JobType::PostFx | JobType::Inspect => engine_asks(input),
         JobType::Export => match read(input, "audience") {
             Some(Audience::Private) => Destination::Inside,
             Some(Audience::Public) | None => Destination::Public,
@@ -200,6 +203,25 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
     }
 }
 
+/// The ALM Engine works on this machine and asks nobody. An input that names somebody outside, however deep, wants
+/// something else, and so does one that names somebody in a way nobody can read. That is never taken for work that
+/// stays here.
+fn engine_asks(input: &Fields) -> Destination {
+    let named = input.iter().map(|(name, value)| match name.as_str() {
+        "provider" | "vendor" | "engine" => match value.as_str() {
+            Some(who) => Destination::of(providers::canonical_id(who)),
+            None => Destination::unknown(),
+        },
+        "recipe" if value.get("provider").is_none() => Destination::unknown(),
+        "settings" => Destination::of_all(Settings::read(value).asks()),
+        _ => Destination::Inside,
+    });
+    let deeper = input.values().flat_map(within).map(engine_asks);
+    let mut all = named.chain(deeper);
+    all.find(|to| *to != Destination::Inside)
+        .unwrap_or(Destination::Inside)
+}
+
 #[derive(Deserialize)]
 struct Priced {
     recipe: Recipe,
@@ -233,6 +255,9 @@ fn pitched_by(input: &Fields) -> Destination {
 /// Who does what a model is needed for in a job that stays here, by the registry's id. Nobody when it needs none, and
 /// then it can't ask anybody at all.
 pub fn local_model(r#type: JobType, input: &Fields) -> Option<String> {
+    if r#type == JobType::Inspect && destination(r#type, input) == Destination::Inside {
+        return read(input, "provider");
+    }
     let asks = matches!(
         r#type,
         JobType::Pitch
@@ -579,6 +604,54 @@ mod tests {
         }
         let odd = json!({ "writers": [{}], "settings": here });
         assert_ne!(to(Pitch, odd), Destination::Inside);
+    }
+
+    #[test]
+    fn the_engine_stays_here_until_somebody_outside_is_named() {
+        let to = |r#type, input| destination(r#type, &fields(input));
+        let local = json!({ "writers": ["ollama"], "editor": "ollama" });
+        for r#type in [JobType::Previs, JobType::PostFx, JobType::Inspect] {
+            for here in [
+                json!({}),
+                json!({ "provider": "ollama" }),
+                json!({ "recipe": { "provider": "lmstudio" } }),
+                json!({ "settings": local }),
+                json!({ "spec": { "assets": [{ "id": "fal", "name": "higgsfield" }] } }),
+            ] {
+                assert_eq!(to(r#type, here.clone()), Destination::Inside, "{here}");
+            }
+            for outside in [
+                json!({ "provider": "fal" }),
+                json!({ "provider": "codex" }),
+                json!({ "provider": "nobody" }),
+                json!({ "provider": "" }),
+                json!({ "provider": null }),
+                json!({ "provider": ["ollama"] }),
+                json!({ "provider": "ollama", "recipe": { "provider": "higgsfield" } }),
+                json!({ "recipe": {} }),
+                json!({ "recipe": "ollama" }),
+                json!({ "recipe": null }),
+                json!({ "settings": {} }),
+                json!({ "settings": null }),
+                json!({ "settings": { "writers": ["ollama"], "editor": "openai-api" } }),
+                json!({ "settings": { "writers": ["ollama", "xai"], "editor": "ollama" } }),
+                json!({ "spec": { "assets": [{ "id": "a" }, { "provider": "fal" }] } }),
+                json!({ "stack": { "nodes": [[{ "recipe": { "provider": "fal" } }]] } }),
+                json!({ "writers": [{ "vendor": "openai" }] }),
+                json!({ "voice": { "engine": "elevenlabs" } }),
+            ] {
+                let leaves = to(r#type, outside.clone());
+                assert!(matches!(leaves, Destination::Outside(_)), "{outside}");
+                assert_eq!(local_model(r#type, &fields(outside)), None);
+            }
+        }
+        let fal = to(JobType::Previs, json!({ "recipe": { "provider": "fal" } }));
+        assert_eq!(fal, Destination::Outside("fal.ai".to_owned()));
+        // Whoever looks is the one that was named, and nobody when nobody was.
+        let looks = |input| local_model(JobType::Inspect, &fields(input));
+        let named = looks(json!({ "assetIds": [], "provider": "lmstudio" }));
+        assert_eq!(named.as_deref(), Some("lmstudio"));
+        assert_eq!(looks(json!({ "assetIds": [] })), None);
     }
 
     #[test]

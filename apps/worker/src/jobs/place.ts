@@ -5,6 +5,7 @@ import { Reading } from "../reading.ts";
 import { Snapshot } from "../snapshot.ts";
 import { blockedIn } from "../writers/shots.ts";
 import { inTurn, FIRST, PLACE } from "../people/turns.ts";
+import { USUAL_DRAWER } from "../providers/drawing.ts";
 import { drawingsAtOnce, mayGo } from "./draw.ts";
 import { drawEmptySet } from "./empty-set.ts";
 import { toSend } from "./order.ts";
@@ -38,7 +39,7 @@ async function drawPlace(ctx: JobContext, { setId, over }: { setId: string; over
   }));
   ctx.progress(undefined, "Drawing");
   // One that failed before may be tried again, because he asks.
-  const assetId = await drawEmptySet(ctx, { setId, words, aspect: now.project.data.aspect, over: over ?? "", closeUps });
+  const assetId = await drawEmptySet(ctx, { setId, words, aspect: now.project.data.aspect, by: USUAL_DRAWER, over: over ?? "", closeUps });
   if (!assetId) throw new JobError("Nothing was drawn. Try again, or put in a picture of your own.");
   return { assetId };
 }

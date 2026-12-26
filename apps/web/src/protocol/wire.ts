@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
+import type { EngineInputs } from "./engine";
 import type { DataOf, Kind } from "./entity";
 import { author, recipe } from "./kinds";
 import type { Settings, Vendor } from "./settings";
@@ -129,8 +130,11 @@ export type UploadRequest = {
 /** The settings a job started with. ALM fills them in, and a step of a run hands them on. */
 export type JobSettings = Omit<Settings, "talkKey" | "onboarding" | "updateChannel">;
 
-/** What each job type takes. `POST /api/jobs` sends `{ id, type, projectId, input }`. */
-export type JobInputs = {
+/**
+ * What each job type takes. `POST /api/jobs` sends `{ id, type, projectId, input }`. Those of the ALM Engine are free and
+ * stay on this machine, and the server refuses one that names somebody outside or a price.
+ */
+export type JobInputs = EngineInputs & {
   derive: { assetId: string };
   /** Without a beat it says up to 2,000 characters in a project, or 300 with a null `projectId`. */
   voice: { beatId?: string; text: string; voice: NonNullable<DataOf<"character">["voice"]> };
@@ -223,6 +227,11 @@ export type JobResults = {
   icon: { assetId: string };
   /** Empty when nobody spoke. */
   transcribe: { text: string };
+  /** The clip, or the picture or clip with its effects. */
+  previs: { assetId: string };
+  postfx: { assetId: string };
+  /** In the order of the pictures. Empty when nothing is wrong with any of them. */
+  inspect: { findings: { assetId: string; severity: "high" | "medium" | "low"; what: string }[] };
 };
 
 /** `POST /api/quotes` */

@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import * as z from "zod/mini";
 import registry from "../../../providers/registry.json" with { type: "json" };
-import { AgentError } from "../src/agents/types.ts";
+import { AgentError, CantSee } from "../src/agents/types.ts";
 import { isSafeBaseUrl } from "../src/providers/address.ts";
 import { fitSchema } from "../src/providers/adapters/llm-schema.ts";
 import { adapterFor, getProvider, listProviders, loadAdapter, verifyAdapterContract } from "../src/providers/registry.ts";
@@ -227,11 +227,9 @@ for (const kind of KINDS) {
 
     it("shows pictures, or says that it can't", async () => {
       play = stream(kind.say("A toaster."));
-      if (!entry.capabilities.includes("images")) {
-        assert.match((await failure(run(entry, { images: [picture] }))).message, /can't be shown pictures/);
-        assert.equal(heard.length, 0);
-        return;
-      }
+      const blind: ProviderEntry = { ...entry, capabilities: entry.capabilities.filter((one) => one !== "images") };
+      assert.match((await failure(run(blind, { images: [picture] }))).message, /can't be shown pictures/);
+      assert.equal(heard.length, 0);
       await run(entry, { images: [picture] });
       assert.deepEqual(kind.imageOf(heard[0]?.body), kind.image);
       for (const images of [[join(folder, "gone.png")], [fileURLToPath(import.meta.url)]]) assert.match((await failure(run(entry, { images }))).message, /can't be opened/);
@@ -406,6 +404,51 @@ describe("somebody else who speaks like OpenAI", () => {
     for (const one of [schema, loose, open]) await run(at("openai"), { schema: one });
     assert.deepEqual(heard.map(({ body }) => body.response_format.json_schema.strict), [true, false, false]);
     assert.deepEqual(heard[1]?.body.response_format.json_schema.schema, JSON.parse(JSON.stringify(loose)));
+  });
+});
+
+describe("a model on this machine that can only read", () => {
+  // As Ollama, LM Studio, llama.cpp and vLLM say it, before an answer or in the middle of one.
+  const REFUSED: [status: number, said: unknown][] = [
+    [500, { error: { message: "this model is missing data required for image input", type: "api_error" } }],
+    [400, { error: "Model does not support images. Please use a model that does." }],
+    [500, { error: { code: 500, message: "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj" } }],
+    [400, { error: { message: "llama5:8b is not a multimodal model" } }],
+    [200, { error: { message: "This model doesn't support vision." } }],
+  ];
+
+  it("says so, and what to do about it, once", async () => {
+    for (const id of ["ollama", "lmstudio"]) {
+      for (const [status, said] of REFUSED) {
+        heard.length = 0;
+        play = json(status, said);
+        const error = await failure(run(at(id), { images: [picture] }));
+        assert.ok(error instanceof CantSee, JSON.stringify(said));
+        assert.equal(error.message, `a-model, the local model in ${entryOf(id).label}, can't look at pictures. Pick one there that can, such as a vision model, and try again.`);
+        assert.equal(heard.length, 1);
+      }
+    }
+  });
+
+  it("is told from every other trouble", async () => {
+    const others: [entry: ProviderEntry, images: string[], status: number, message: string][] = [
+      // Without a picture it can't be about one.
+      [at("ollama"), [], 400, "Model does not support images."],
+      // Whoever is outside has a model that ALM picked.
+      [at("xai"), [picture], 400, "This model does not support image input."],
+      [at("lmstudio"), [picture], 400, "This model does not support image formats such as webp."],
+      [at("lmstudio"), [picture], 400, "This model does not support image input format WEBP."],
+      [at("lmstudio"), [picture], 400, "This model does not support image/webp."],
+      [at("lmstudio"), [picture], 400, "'url' field must be a base64 encoded image."],
+      [at("ollama"), [picture], 400, "This model does not support response_format."],
+      [at("ollama"), [picture], 500, "The model ran out of memory."],
+    ];
+    for (const [entry, images, status, message] of others) {
+      play = json(status, { error: { message } });
+      const error = await failure(run(entry, { images }));
+      assert.ok(!(error instanceof CantSee), message);
+      assert.match(error.message, /turned the question down|had a problem/);
+    }
   });
 });
 

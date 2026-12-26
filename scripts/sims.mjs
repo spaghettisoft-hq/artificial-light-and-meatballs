@@ -31,6 +31,8 @@ const SIMS = {
       ["spending", "keep-cap", "restore-freezes-money"],
       ["spending", "keep-calls", "restore-leaves-unknown"],
       ["spending", "forget-metered", "an-older-file-is-noticed"],
+      ["spending", "let-outside-in", "local-work-never-buys"],
+      ["spending", "bill-local-work", "local-work-never-buys"],
       ["leases", "any-lease", "stale-lease-writes-nothing"],
       ["leases", "late-word", "stale-lease-writes-nothing"],
     ],

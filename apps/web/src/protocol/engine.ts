@@ -1,0 +1,163 @@
+// What the ALM Engine is asked for, as docs/protocol.md has it. `crates/core/src/engine.rs` has the same shapes, and
+// `fixtures/engine` holds both to them.
+import * as z from "zod/mini";
+import { PROVIDERS } from "./providers";
+
+const text = z.string();
+const uuid = z.guid();
+const number = z.number();
+const whole = z.int().check(z.nonnegative());
+const maybe = z.optional;
+
+/** The version of these shapes that this release makes. */
+const version = z.literal(1);
+const MOST_THINGS = 200;
+/** How much code somebody can bring along, in bytes. */
+const MOST_CODE = 64 * 1024;
+const code = text.check(z.refine((source) => source.trim() !== "" && new TextEncoder().encode(source).length <= MOST_CODE, "Code is up to 64 KB, and not empty."));
+const areIds = (all: readonly { id: string }[]): boolean => all.every(({ id }) => id.trim() !== "") && new Set(all.map(({ id }) => id)).size === all.length;
+const OWN_IDS = "Each needs an id of its own.";
+
+/** To the right, up and towards the camera, in meters. */
+const point = z.tuple([number, number, number]);
+/** H.264 takes only even sides. */
+const side = z.int().check(z.gte(16), z.lte(3840), z.multipleOf(2));
+
+/** How long and how large a previs is, and what its camera does. */
+export const shotSpec = z
+  .strictObject({
+    /** The planned shot it is for. */
+    shotId: maybe(uuid),
+    width: side,
+    height: side,
+    fps: number.check(z.positive(), z.lte(120)),
+    frames: z.int().check(z.gte(1), z.lte(3600)),
+    /** Where the camera is at some frames, the first of them 0. In between it moves evenly. `fov` is from the bottom of the picture to its top, in degrees. */
+    camera: z.array(z.strictObject({ at: whole, position: point, target: point, fov: number.check(z.gt(0), z.lt(180)) })),
+  })
+  .check(
+    z.refine(
+      ({ camera, frames }) => camera[0]?.at === 0 && camera.every(({ at }, index) => at < frames && (index === 0 || at > (camera[index - 1]?.at ?? 0))),
+      "The camera needs a place at frame 0, and any others after it in order, before the end.",
+    ),
+  );
+export type ShotSpec = z.infer<typeof shotSpec>;
+
+/** Something in the scene. `rotation` is around each axis, in degrees. */
+export const previsAsset = z.strictObject({
+  id: text,
+  name: text,
+  source: z.discriminatedUnion("type", [
+    /** A plain body that stands for somebody or something. */
+    z.strictObject({ type: z.literal("shape"), shape: z.enum(["box", "sphere", "capsule", "plane"]), color: maybe(text) }),
+    /** A picture from the library on a flat card. */
+    z.strictObject({ type: z.literal("picture"), assetId: uuid }),
+  ]),
+  position: point,
+  rotation: point,
+  scale: point,
+});
+export type PrevisAsset = z.infer<typeof previsAsset>;
+
+const control = { id: text, label: text };
+/** Something that the director can turn without touching the code. */
+export const previsControl = z.discriminatedUnion("type", [
+  z.strictObject({ ...control, type: z.literal("number"), min: number, max: number, value: number }).check(z.refine(({ min, max, value }) => min <= value && value <= max, "It stands past its end.")),
+  z.strictObject({ ...control, type: z.literal("color"), value: text }),
+  z.strictObject({ ...control, type: z.literal("toggle"), value: z.boolean() }),
+  z.strictObject({ ...control, type: z.literal("choice"), options: z.array(text), value: text }).check(z.refine(({ options, value }) => options.includes(value), "That choice isn't there.")),
+]);
+export type PrevisControl = z.infer<typeof previsControl>;
+
+/** A shot in rough 3D: what stands where, and how the camera moves. */
+export const previsSpec = z.strictObject({
+  version,
+  shot: shotSpec,
+  assets: z.array(previsAsset).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS)),
+  /** Code that builds or moves what the list can't say. It runs in a sandbox without a network. */
+  module: maybe(z.strictObject({ source: code })),
+  controls: maybe(z.array(previsControl).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS))),
+});
+export type PrevisSpec = z.infer<typeof previsSpec>;
+
+const from = { id: text, input: text };
+/** `input` and `over` are the ids of nodes. */
+export const fxNode = z.discriminatedUnion("type", [
+  z.strictObject({ id: text, type: z.literal("source"), assetId: uuid }),
+  /** `exposure` is in stops. */
+  z.strictObject({ ...from, type: z.literal("grade"), exposure: number, contrast: number, saturation: number }),
+  z.strictObject({ ...from, type: z.literal("bloom"), threshold: number, amount: number }),
+  /** The same seed gives the same grain. */
+  z.strictObject({ ...from, type: z.literal("grain"), amount: number, seed: whole.check(z.lt(2 ** 32)) }),
+  z.strictObject({ ...from, type: z.literal("vignette"), amount: number }),
+  z.strictObject({ ...from, type: z.literal("blend"), over: text, mode: z.enum(["normal", "add", "multiply", "screen"]), amount: number }),
+  /** A shader of its own, in a sandbox. There is one in a stack at most. */
+  z.strictObject({ ...from, type: z.literal("wgsl"), source: code, uniforms: maybe(z.record(text, number)) }),
+]);
+export type FxNode = z.infer<typeof fxNode>;
+
+const takes = (node: FxNode): string[] => (node.type === "source" ? [] : node.type === "blend" ? [node.input, node.over] : [node.input]);
+
+/** Effects over a picture or a clip. A stack that was used is never changed. The next one is a new version of it. */
+export const fxStack = z
+  .strictObject({
+    version,
+    /** Which version of which stack this is. */
+    ref: z.strictObject({ id: uuid, number: z.int().check(z.gte(1), z.lt(2 ** 32)), /** The one it was made from. */ previousId: maybe(uuid) }),
+    /** In the order they are worked out. Each takes only what comes before it, so nothing goes in a circle. */
+    nodes: z.array(fxNode).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS)),
+    /** The node whose picture is the result. */
+    output: text,
+  })
+  .check(
+    z.refine(({ nodes }) => nodes.every((node, index) => takes(node).every((id) => nodes.slice(0, index).some((one) => one.id === id))), "An effect takes only the pictures of nodes that come before it."),
+    z.refine(({ nodes, output }) => nodes.some(({ id }) => id === output), "The output is one of the nodes."),
+    z.refine(({ nodes }) => nodes.filter(({ type }) => type === "wgsl").length <= 1, "A stack has one shader of its own at most."),
+  );
+export type FxStack = z.infer<typeof fxStack>;
+
+/** The input of each job of the ALM Engine. All of it is done on this machine, for nothing. */
+export const engineInputs = {
+  previs: z.strictObject({ spec: previsSpec }),
+  postfx: z.strictObject({ stack: fxStack }),
+  inspect: z.strictObject({
+    assetIds: z.array(uuid).check(z.minLength(1), z.maxLength(8)),
+    /** What to look for. Without it, whatever is plainly wrong. */
+    question: maybe(text.check(z.refine((asked) => asked.trim() !== "" && [...asked].length <= 2000, "A question has 1 to 2000 characters."))),
+    /** A model on this machine that looks at them. Without one they are only measured. */
+    provider: maybe(text.check(z.refine((id) => PROVIDERS.get(id)?.isLocal === true && PROVIDERS.get(id)?.capabilities.includes("images") === true, "Pick a local model that can look at pictures."))),
+  }),
+} as const;
+export type EngineJob = keyof typeof engineInputs;
+export type EngineInputs = { [T in EngineJob]: z.infer<(typeof engineInputs)[T]> };
+
+const license = z.strictObject({ /** By its SPDX name, such as `Apache-2.0`. */ spdx: text, url: text });
+/** What ALM recommends by itself has to be free to use in a commercial, code and model alike. */
+const CLEAN: readonly string[] = ["Apache-2.0", "MIT"];
+
+/** A local model for voices, dictation, music or effects, as the next audio catalog lists it. */
+export const audioModelManifest = z
+  .strictObject({
+    version,
+    id: text,
+    name: text,
+    does: z.enum(["tts", "stt", "music", "effects"]),
+    /** Who runs it. */
+    adapter: text,
+    /** Whether it is one of ALM's own picks. */
+    recommended: z.boolean(),
+    /** What the program that runs it is under. */
+    codeLicense: license,
+    /** What the model itself is under, which is often something else. */
+    weightLicense: license,
+    /** What a sound that it made may be used for. */
+    outputRights: z.enum(["cleared", "temp", "unknown", "blocked"]),
+    files: z.array(z.strictObject({ path: text, url: text, bytes: whole, sha256: text.check(z.regex(/^[0-9a-f]{64}$/)) })).check(z.minLength(1)),
+  })
+  .check(
+    z.refine(
+      ({ recommended, codeLicense, weightLicense, outputRights }) => !recommended || (CLEAN.includes(codeLicense.spdx) && CLEAN.includes(weightLicense.spdx) && outputRights === "cleared"),
+      "ALM recommends only a model whose code and weights are Apache-2.0 or MIT, and whose sounds are cleared.",
+    ),
+  );
+export type AudioModelManifest = z.infer<typeof audioModelManifest>;

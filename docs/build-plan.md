@@ -108,6 +108,19 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 | **Local dictation (STT)** — candidate default: Parakeet TDT 0.6B | ~650 MB | Opt-in during onboarding (or on first mic press) | Free, private speech-to-text |
 | **Official CLIs (`codex`, `claude`, `gemini`, `higgsfield`)** | ~20–80 MB each | Only when user connects that provider | First-class subscription sign-in with zero terminal friction |
 
+### ALM Engine & Local Audio v2
+
+The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. The engines themselves come after it.
+
+| Part | What it is | How it fits |
+| :--- | :--- | :--- |
+| **ALM Previs Engine** (`previs`) | A shot in rough 3D: Three.js on the GPU, in a sandboxed page without a network, exported as H.264 with WebCodecs | Judge the framing and the move before a paid take. Cards, captions and slides stay on the CPU, so they are the same everywhere |
+| **ALM Post-FX Engine** (`postfx`) | A typed graph of effects, and one shader of its own: WGSL on `vgpu/node`, in a process that a watchdog can end | Effects on takes and cuts without another provider. A stack that was used is never changed |
+| **Local looks** (`inspect`) | Pictures are measured, or shown to a vision model in Ollama or LM Studio | Works offline and for a `private` film |
+| **Pluggable Local Audio Engine v2** | The [catalog](#local-tools--model-catalog-m2) again, for voices, dictation, music and effects, with the license of the code, the license of the weights and the rights to the sounds each on its own | ALM's own picks are Apache-2.0 or MIT. The director can add others |
+
+All three jobs cost nothing and stay here, and the server refuses one that names a provider outside. [The decisions](decisions.md) say why, and [the wire contract](protocol.md#the-alm-engine) has the shapes. A ComfyUI of the director's own is for Phase 2 or later, and is never bundled.
+
 ---
 
 ## 2. How the Programmatic Ideation & Agent Pipeline Works

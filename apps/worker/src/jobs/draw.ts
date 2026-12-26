@@ -3,12 +3,13 @@ import * as z from "zod/mini";
 import { lookPictureWords } from "../../../web/src/production/prompt.ts";
 import { type Recipe, recipe } from "../../../web/src/protocol/index.ts";
 import { settingsIn, settingsResponse } from "../../../web/src/protocol/settings.ts";
-import { DRAWN, drawFrame } from "../agents/draw.ts";
 import { AgentError } from "../agents/types.ts";
 import { drawNext, settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
 import { type Http, Refused } from "../http.ts";
 import { detail, log } from "../log.ts";
+import { checkDraws, drawWith } from "../providers/drawing.ts";
+import type { Reference } from "../providers/provider.ts";
 import { type CloseUp, drawEmptySet, emptyOf, MINUTES } from "./empty-set.ts";
 import { store } from "./generate.ts";
 import { drawMarks, marksWords, wishWords } from "./marks.ts";
@@ -61,7 +62,9 @@ export async function drawingsAtOnce(http: Http, signal: AbortSignal): Promise<n
 type Input = { shotId: string; takeId: string; recipe: Recipe; settings?: Record<string, unknown> | undefined };
 
 async function drawOne(ctx: JobContext, input: Input): Promise<{ assetId: string }> {
-  if (input.recipe.provider !== "codex") throw new JobError(`ALM can't draw with ${input.recipe.provider}.`);
+  const { provider } = input.recipe;
+  // Before anything is fetched for somebody who can't have it.
+  checkDraws(provider);
   const { references: all } = await orderOf(ctx, input.recipe);
   // The last ones show how everybody is made, and nobody who is here.
   const count = closeUps.parse(input.recipe.params.look);
@@ -73,22 +76,24 @@ async function drawOne(ctx: JobContext, input: Input): Promise<{ assetId: string
   const aspect = String(input.recipe.params.aspect_ratio ?? "16:9");
   const said = wish.safeParse(input.recipe.params.note).data;
   const same = await itself(ctx, input.recipe.params.from, said, references.length);
-  const before = [...same, ...(await earlier(ctx, input.recipe.params, references.length + same.length, aspect, look))];
+  const before = [...same, ...(await earlier(ctx, input.recipe, references.length + same.length, aspect, look))];
   const his = await broughtByHim(ctx, said, references.length + before.length);
   // The place alone needed them, and there is a picture of it now.
   const looks = input.recipe.params.lookFor === "place" && before.length > 0 ? [] : look;
   ctx.progress(undefined, "Drawing");
-  const wanted = { prompt: [input.recipe.prompt, whoIsWho(cast.slice(0, references.length)), typeof place === "string" && references.length > cast.length ? roomWords(cast.length + 1, place) : "", isProductLast ? showsProduct(references.length, product) : "", ...before.map(({ words }) => words), ...his.map(({ words }) => words), looks.length > 0 ? lookPictureWords(references.length + before.length + his.length + 1, looks.length) : "", said && same.length === 0 && listOf(said) ? wishWords(said) : "", `The picture is ${aspect}.`].filter(Boolean).join("\n\n"), images: [...references, ...before, ...his, ...looks].map(({ path }) => path), until: ctx.drawUntil };
-  const path = await inTurn(ctx, { rank: STORYBOARD, most: atOnce(input.settings) }, () => {
+  const prompt = [input.recipe.prompt, whoIsWho(cast.slice(0, references.length)), typeof place === "string" && references.length > cast.length ? roomWords(cast.length + 1, place) : "", isProductLast ? showsProduct(references.length, product) : "", ...before.map(({ words }) => words), ...his.map(({ words }) => words), looks.length > 0 ? lookPictureWords(references.length + before.length + his.length + 1, looks.length) : "", said && same.length === 0 && listOf(said) ? wishWords(said) : "", `The picture is ${aspect}.`].filter(Boolean).join("\n\n");
+  const found = [...before, ...his].map(({ assetId, path }): Reference => ({ assetId, path, role: "reference" }));
+  const order = { recipe: { ...input.recipe, prompt }, references: [...references, ...found, ...looks] };
+  const made = await inTurn(ctx, { rank: STORYBOARD, most: atOnce(input.settings) }, () => {
     const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(MINUTES * 60_000)]);
-    return drawFrame(wanted, { folder: ctx.folder, signal }).catch((error: unknown) => {
+    return drawWith(provider, order, { folder: ctx.folder, signal, until: ctx.drawUntil }).catch((error: unknown) => {
       ctx.signal.throwIfAborted();
       if (signal.aborted) throw new JobError(`The drawing took longer than ${MINUTES} minutes, so it was stopped.`, { cause: error });
       throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
     });
   });
   // A clip that starts from it is as free as it is.
-  return { assetId: await store(ctx, { name: "codex" }, { path, ...DRAWN }, input, [...new Set([...before, ...his].map(({ assetId }) => assetId))]) };
+  return { assetId: await store(ctx, { name: provider }, made, input, [...new Set([...before, ...his].map(({ assetId }) => assetId))]) };
 }
 
 /** The last reference is what the film is for, in somebody's hand. */
@@ -192,12 +197,12 @@ function wordsFor(picture: number, shows: readonly string[], place: string | und
  * Pictures of the same film that show who is in this one or where it is, so that everybody keeps their face and
  * a room its walls. The first scene in a new place has the place drawn empty before anything else.
  */
-async function earlier(ctx: JobContext, params: Recipe["params"], already: number, aspect: string, look: readonly CloseUp[]): Promise<Earlier[]> {
+async function earlier(ctx: JobContext, { params, provider, model }: Recipe, already: number, aspect: string, look: readonly CloseUp[]): Promise<Earlier[]> {
   const { setId, empty } = params;
   const before = after.parse(params.after ?? []);
   const found: Earlier[] = [];
   const add = (picture: Omit<Earlier, "words"> | undefined, words: (picture: number) => string) => picture && found.push({ ...picture, words: words(already + found.length + 1) });
-  const room = typeof setId === "string" && typeof empty === "string" ? { setId, words: empty, aspect, closeUps: params.known === true ? [] : look } : undefined;
+  const room = typeof setId === "string" && typeof empty === "string" ? { setId, words: empty, aspect, by: { provider, model }, closeUps: params.known === true ? [] : look } : undefined;
   const name = async () => (room && (await ctx.library.find("set", room.setId, ctx.projectId, ctx.signal))?.data.name) || "the place";
   if (room && !before.some(({ place }) => place !== undefined)) {
     ctx.progress(undefined, "Drawing the empty set first");

@@ -111,7 +111,8 @@ impl Lab {
         let (id, month) = (Uuid::now_v7(), self.month());
         let used = self.memory.meter.used_in(&month);
         let cap = self.memory.meter.cap.unwrap_or_default();
-        if self.has_bug(bugs::FORGET_CALLS) && used + most > cap {
+        // Only a call that would fit if there had been none before. Any other gets its no all the same.
+        if self.has_bug(bugs::FORGET_CALLS) && most <= cap && used + most > cap {
             self.meddle("delete from metered_charges", &[])
                 .map_err(odd)?;
         }

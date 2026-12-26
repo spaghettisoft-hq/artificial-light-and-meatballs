@@ -45,14 +45,14 @@ describe("the registry", () => {
   });
 
   it("shows pictures only to models that can look at them", () => {
-    assert.deepEqual(ids(providersByCapability("images")), ["codex", "claude", "openai", "anthropic", "gemini-api", "openrouter", "xai"]);
+    assert.deepEqual(ids(providersByCapability("images")), ["codex", "claude", "openai", "anthropic", "gemini-api", "openrouter", "xai", "ollama", "lmstudio"]);
   });
 
   it("gives ALM's tools only to who can use them, which no API can yet", () => {
     assert.deepEqual(ids(providersByCapability("tools")), ["codex", "claude", "google"]);
   });
 
-  it("calls only Codex free to draw with, as `FREE` in crates/core/src/drawing.rs does", () => {
+  it("calls only Codex free to draw with, as `check_free` in crates/core/src/drawing.rs does", () => {
     assert.deepEqual([...ids(listProviders()), "nobody"].filter(isFreeDrawingProvider), ["codex"]);
   });
 

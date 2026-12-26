@@ -9,7 +9,7 @@ import { findJson, parsePartial } from "./partial.ts";
 import { whoAnswers } from "./models.ts";
 import { note } from "./standing.ts";
 import { asAgentError } from "./trouble.ts";
-import { AgentError, type Ask } from "./types.ts";
+import { AgentError, type Ask, CantSee } from "./types.ts";
 
 export type Limits = {
   /** A folder that goes away with the job. Each run gets an empty one inside it. */
@@ -76,6 +76,8 @@ async function attempt<T>(asked: Ask, limits: Limits, read: (text: string) => T)
       limits.signal.throwIfAborted();
       log("an agent failed", { ...about, tries, ms: Math.round(performance.now() - started), error: detail(error) });
       const failure = asAgentError(error, provider);
+      // It would say the same again, and it still answers what comes without a picture.
+      if (failure instanceof CantSee) throw failure;
       // An answer ALM can't use is still an answer. A no to one call says nothing about the next.
       if (!(failure instanceof MeterRefused) || failure.isAboutCap) note(provider, failure instanceof WrongAnswer ? undefined : failure);
       if (failure.trouble !== "broken" || tries >= most || limits.mayRetry?.() === false) throw failure;

@@ -1,0 +1,327 @@
+{
+  "jobs": [
+    {
+      "what": "the least a previs can be",
+      "type": "previs",
+      "input": {
+        "spec": {
+          "version": 1,
+          "shot": {
+            "width": 1280,
+            "height": 720,
+            "fps": 24,
+            "frames": 48,
+            "camera": [
+              {
+                "at": 0,
+                "position": [
+                  0,
+                  1.6,
+                  4
+                ],
+                "target": [
+                  0,
+                  1.2,
+                  0
+                ],
+                "fov": 35
+              }
+            ]
+          },
+          "assets": []
+        }
+      }
+    },
+    {
+      "what": "a previs with everything",
+      "type": "previs",
+      "input": {
+        "spec": {
+          "version": 1,
+          "shot": {
+            "shotId": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "width": 1920,
+            "height": 1080,
+            "fps": 23.976,
+            "frames": 96,
+            "camera": [
+              {
+                "at": 0,
+                "position": [
+                  0,
+                  1.6,
+                  5
+                ],
+                "target": [
+                  0,
+                  1.2,
+                  0
+                ],
+                "fov": 35
+              },
+              {
+                "at": 95,
+                "position": [
+                  0,
+                  1.6,
+                  2.5
+                ],
+                "target": [
+                  0,
+                  1.2,
+                  0
+                ],
+                "fov": 35
+              }
+            ]
+          },
+          "assets": [
+            {
+              "id": "table",
+              "name": "The kitchen table",
+              "source": {
+                "type": "shape",
+                "shape": "box",
+                "color": "#8a5a33"
+              },
+              "position": [
+                0,
+                0.4,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1.6,
+                0.8,
+                0.9
+              ]
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "source": {
+                "type": "picture",
+                "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+              },
+              "position": [
+                0,
+                1.5,
+                -2
+              ],
+              "rotation": [
+                0,
+                15,
+                0
+              ],
+              "scale": [
+                2,
+                1.2,
+                1
+              ]
+            }
+          ],
+          "module": {
+            "source": "export default ({ scene, controls }) => { scene.fog = controls.fog; };"
+          },
+          "controls": [
+            {
+              "id": "fog",
+              "label": "Fog",
+              "type": "number",
+              "min": 0,
+              "max": 1,
+              "value": 0.2
+            },
+            {
+              "id": "light",
+              "label": "Light",
+              "type": "color",
+              "value": "#ffd9a0"
+            },
+            {
+              "id": "night",
+              "label": "At night",
+              "type": "toggle",
+              "value": false
+            },
+            {
+              "id": "lens",
+              "label": "Lens",
+              "type": "choice",
+              "options": [
+                "wide",
+                "long"
+              ],
+              "value": "wide"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "one effect",
+      "type": "postfx",
+      "input": {
+        "stack": {
+          "version": 1,
+          "ref": {
+            "id": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "number": 1
+          },
+          "nodes": [
+            {
+              "id": "take",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            }
+          ],
+          "output": "take"
+        }
+      }
+    },
+    {
+      "what": "an effect stack with everything",
+      "type": "postfx",
+      "input": {
+        "stack": {
+          "version": 1,
+          "ref": {
+            "id": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "number": 2,
+            "previousId": "01a29cb8-190a-7405-b935-652e28049bc0"
+          },
+          "nodes": [
+            {
+              "id": "take",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            },
+            {
+              "id": "warm",
+              "type": "grade",
+              "input": "take",
+              "exposure": 0.3,
+              "contrast": 1.1,
+              "saturation": 0.9
+            },
+            {
+              "id": "glow",
+              "type": "bloom",
+              "input": "warm",
+              "threshold": 0.8,
+              "amount": 0.4
+            },
+            {
+              "id": "both",
+              "type": "blend",
+              "input": "warm",
+              "over": "glow",
+              "mode": "screen",
+              "amount": 0.5
+            },
+            {
+              "id": "edge",
+              "type": "vignette",
+              "input": "both",
+              "amount": 0.2
+            },
+            {
+              "id": "own",
+              "type": "wgsl",
+              "input": "edge",
+              "source": "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
+              "uniforms": {
+                "speed": 1.5
+              }
+            },
+            {
+              "id": "grain",
+              "type": "grain",
+              "input": "own",
+              "amount": 0.1,
+              "seed": 7
+            }
+          ],
+          "output": "grain"
+        }
+      }
+    },
+    {
+      "what": "pictures that are only measured",
+      "type": "inspect",
+      "input": {
+        "assetIds": [
+          "01a29cb8-190a-7405-b935-652e28049bbf"
+        ]
+      }
+    },
+    {
+      "what": "pictures that a local model looks at",
+      "type": "inspect",
+      "input": {
+        "assetIds": [
+          "01a29cb8-190a-7405-b935-652e28049bbf",
+          "01a29cb8-190a-7405-b935-652e28049bc0"
+        ],
+        "question": "Is it the same kitchen?",
+        "provider": "ollama"
+      }
+    }
+  ],
+  "audioModels": [
+    {
+      "version": 1,
+      "id": "a-voice",
+      "name": "A voice",
+      "does": "tts",
+      "adapter": "kokoro",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://spdx.org/licenses/MIT.html"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://spdx.org/licenses/Apache-2.0.html"
+      },
+      "outputRights": "cleared",
+      "files": [
+        {
+          "path": "onnx/model.onnx",
+          "url": "https://example.com/model.onnx",
+          "bytes": 1024,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "id": "for-tests-only",
+      "name": "A voice",
+      "does": "music",
+      "adapter": "kokoro",
+      "recommended": false,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://spdx.org/licenses/MIT.html"
+      },
+      "weightLicense": {
+        "spdx": "CC-BY-NC-4.0",
+        "url": "https://spdx.org/licenses/CC-BY-NC-4.0.html"
+      },
+      "outputRights": "temp",
+      "files": [
+        {
+          "path": "onnx/model.onnx",
+          "url": "https://example.com/model.onnx",
+          "bytes": 1024,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    }
+  ]
+}

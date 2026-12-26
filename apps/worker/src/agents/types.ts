@@ -57,3 +57,8 @@ export class AgentError extends Error {
     this.until = options?.until;
   }
 }
+
+/** A model on this machine that can only read was shown a picture. The program it runs in is fine, and so is every question without one. */
+export class CantSee extends AgentError {
+  override name = "CantSee";
+}

@@ -45,7 +45,7 @@ export function withKey(entry: ProviderEntry, make: MakeAdapter, access: Omit<Ac
     };
   }
 
-  const { models, media, voice } = shown;
+  const { models, draw, media, voice } = shown;
   return {
     ...shown,
     probe: async (signal, folder) => (await now(signal)).probe(signal, folder),
@@ -60,6 +60,13 @@ export function withKey(entry: ProviderEntry, make: MakeAdapter, access: Omit<Ac
           if (!its) throw new Error(`${entry.label} can't write.`);
           return its.run(ask, limits);
         },
+      },
+    }),
+    ...(draw && {
+      draw: async (order, limits) => {
+        const { draw: its } = await now(limits.signal);
+        if (!its) throw new Error(`${entry.label} can't draw.`);
+        return its(order, limits);
       },
     }),
     ...(media && { media: sold<MediaProvider>(media, (adapter) => adapter.media) }),

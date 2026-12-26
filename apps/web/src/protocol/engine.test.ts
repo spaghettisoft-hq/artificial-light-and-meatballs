@@ -1,0 +1,45 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import good from "../../../../fixtures/engine/good.json" with { type: "json" };
+import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };
+import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, type JobInputs, type PrevisSpec } from "./index";
+
+type Changed = { what: string; at: string; value: unknown };
+
+/** One of the good ones with one thing changed. */
+function changed(from: unknown, { at, value }: Changed): unknown {
+  const made: unknown = structuredClone(from);
+  const path = at.split("/").slice(1);
+  const name = path.pop() ?? "";
+  const thing = path.reduce((inside, part) => (inside as Record<string, unknown>)[part], made) as Record<string, unknown>;
+  if (value === null) delete thing[name];
+  else thing[name] = value;
+  return made;
+}
+
+describe("what the ALM Engine is asked for", () => {
+  it.each(good.jobs)("is $what, here and on the server", ({ type, input }) => {
+    expect(engineInputs[type as EngineJob].parse(input)).toEqual(input);
+  });
+
+  it.each(refused.jobs)("is never $what, here or on the server", (one) => {
+    const from = good.jobs.find(({ what }) => what === one.of);
+    if (!from) throw new Error(`There is no ${one.of}.`);
+    const { type } = from;
+    expect(engineInputs[type as EngineJob].safeParse(changed(from.input, one)).success).toBe(false);
+  });
+
+  it("is what its jobs take", () => {
+    expectTypeOf<Pick<JobInputs, EngineJob>>().toEqualTypeOf<EngineInputs>();
+    expectTypeOf<JobInputs["previs"]["spec"]>().toEqualTypeOf<PrevisSpec>();
+  });
+});
+
+describe("a local audio model", () => {
+  it("says what its code, its weights and its sounds are under", () => {
+    for (const model of good.audioModels) expect(audioModelManifest.parse(model)).toEqual(model);
+  });
+
+  it.each(refused.audioModels)("is never $what", (one) => {
+    expect(audioModelManifest.safeParse(changed(good.audioModels.find(({ id }) => id === one.of), one)).success).toBe(false);
+  });
+});
