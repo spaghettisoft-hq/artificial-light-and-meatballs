@@ -31,7 +31,9 @@ failed: assert:typed-words-survive (assert)
   replay: tear test apps/web/src/store/outbox.tear.ts --test outbox --replay tpbt1_…
 ```
 
-`npx --prefix apps/web tear test … --replay <token>` does exactly those steps again. With `--record <folder>` and then `tear view <folder>` you can go through them one by one. For the server, a token holds only for as long as the choices in `apps/api/sim/src/main.rs` stay the same.
+`npx --prefix apps/web tear test … --replay <token>` does exactly those steps again, in seconds. With `--record <folder>` and then `tear view <folder>` you can go through them one by one. For the server, a token holds only for as long as the choices in `apps/api/sim/src/main.rs` stay the same.
+
+At the end, `scripts/sims.mjs` prints one command for each test that failed and each planted bug it missed. It runs only that test, with the same seed and the same number of runs, so it tries the very same orders without the rest. Run that while you fix it, then the whole of `node scripts/sims.mjs` once more.
 
 Fix the code, add a small test that would have caught it, and run the seed again.
 

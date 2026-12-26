@@ -60,6 +60,7 @@ Add one entry to `rooms`, `pages`, `film` or `crew` in `src/shell/rooms.ts`. Unt
 
 ## Check it
 
+- `npm run typecheck` saves its cache in `node_modules/.cache/tsc`. Later checks, including the one in `npm run build`, can reuse results for unchanged files. Delete that folder or run `npm ci` to start over.
 - `npm test` for the store and the shell.
 - `npm run e2e` drives every way of losing words that was ever found, in Chromium and WebKit, against a throwaway stack. Add one when you find another.
 - `npm run torture` is 200 random rounds in each: typing, closing the browser 0 to 50 ms after a key, no connection, two tabs, agents, deletes, undo and redo. A failure prints the seed. Run it after any change to `src/store`.
