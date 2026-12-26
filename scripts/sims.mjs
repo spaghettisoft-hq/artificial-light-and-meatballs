@@ -4,16 +4,23 @@
 //   node scripts/sims.mjs [server] [web] [--runs 60] [--seed 7]     both, unless one is named
 //
 // Each runs with a seed that never changes and one that is new every time, and prints both. Then every planted bug
-// has to be found, because a simulation that finds nothing may be one that looks at nothing.
+// has to be found, because a simulation that finds nothing may be one that looks at nothing. Up to four planted bugs
+// run at the same time, each on its own, and are printed in order. A failure prints the one command that does it again.
 // `docs/simulations.md` says how to read a failure and run it again.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
+import { createReadStream, createWriteStream, mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { finished } from "node:stream/promises";
+import { availableParallelism, tmpdir } from "node:os";
+import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const FIXED = 20_261_224;
+const BUG_RUNS = 400;
 
 /** What each planted bug has to break. The names are in `apps/api/sim/src/lab.rs` and `outbox.tear.ts`. */
 const SIMS = {
@@ -58,30 +65,121 @@ if (unknown.length > 0) {
 }
 const random = values.seed ?? String(randomInt(2 ** 47));
 
-function tear(args, options = {}) {
-  const { status, stdout, error } = spawnSync(process.execPath, [join(repo, "apps/web/node_modules/@anomaly/tear/bin/tear.mjs"), "test", ...args], { cwd: repo, encoding: "utf8", maxBuffer: 2 ** 28, ...options });
-  if (error) throw error;
-  return { status, said: stdout ?? "" };
+/** The first characters of each line `tear` prints, for `see`. Lines can be long, so no more is kept. */
+const LINE_START = 512;
+
+/**
+ * Runs `tear test` with its progress and errors on this terminal. Its report goes to `out`, and `see` gets the start
+ * of each of its lines. Pass `out` as soon as it is made, so that an error opening or writing it is caught here. Then
+ * the rest of the report is read and dropped, `tear` runs to its end, and `error` says what went wrong.
+ */
+function tear(args, out, see) {
+  return new Promise((resolve) => {
+    let error;
+    const child = spawn(process.execPath, [join(repo, "apps/web/node_modules/@anomaly/tear/bin/tear.mjs"), "test", ...args], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
+    out.on("error", (lost) => {
+      error ??= lost;
+      child.stdout.unpipe(out);
+      child.stdout.resume();
+    });
+    const text = new StringDecoder("utf8");
+    let line = "";
+    child.stdout.on("data", (chunk) => {
+      const parts = text.write(chunk).split("\n");
+      for (const part of parts.slice(0, -1)) {
+        see((line + part).slice(0, LINE_START));
+        line = "";
+      }
+      line = (line + parts.at(-1)).slice(0, LINE_START);
+    });
+    child.stdout.pipe(out, { end: false });
+    child.on("error", (failed) => resolve({ status: null, error: failed }));
+    child.on("close", (status) => {
+      if (line) see(line);
+      resolve({ status, error });
+    });
+  });
 }
 
-const problems = [];
-console.log(`Seeds: ${FIXED} every time, and ${random} this time.`);
-for (const name of positionals.length > 0 ? positionals : Object.keys(SIMS)) {
-  const { target, bugs, runs } = SIMS[name];
-  for (const seed of new Set([String(FIXED), random])) {
-    console.log(`\n${name}, seed ${seed}`);
-    const { status } = tear([target, "--fixed", "--seed", seed, "--runs", values.runs ?? String(runs)], { stdio: ["ignore", "inherit", "inherit"] });
-    if (status !== 0) problems.push(`${name} failed with the seed ${seed}. Run it again with: node scripts/sims.mjs ${name} --seed ${seed}`);
-  }
-  console.log(`\n${name}, planted bugs`);
-  for (const [test, bug, promise] of bugs) {
-    const { status, said } = tear([target, "--test", test, "--bug-name", bug, "--seed", String(FIXED), "--runs", "400"], { stdio: ["ignore", "pipe", "inherit"] });
-    const [, broken = "nothing"] = /failed: assert:([\w-]+)/.exec(said) ?? [];
-    const [, steps = "?"] = /failed at step (\d+)/.exec(said) ?? [];
-    const isFound = status === 1 && (promise instanceof RegExp ? promise.test(broken) : broken === promise);
-    console.log(`  ${isFound ? "found" : "MISSED"}  ${bug} in ${test}: ${broken}, in ${steps} steps`);
-    if (!isFound) problems.push(`${name} did not find the planted bug ${bug}: ${said}`);
+/** One argument as the shell reads it. */
+const quote = (arg) => (/^[\w./:=@%+-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
+
+/** The command that does exactly this again, and nothing else. */
+const again = (args) => `npx --prefix apps/web tear test ${args.map(quote).join(" ")}`;
+
+/** Runs `job` on each of `items`, no more than four at a time, and keeps their order. */
+async function eachAtOnce(items, job) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await job(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(items.length, 4, availableParallelism()) }, worker));
+  return results;
+}
+
+/** Copies a whole file to stderr, a piece at a time. */
+async function tell(path) {
+  try {
+    for await (const chunk of createReadStream(path)) {
+      if (!process.stderr.write(chunk)) await once(process.stderr, "drain");
+    }
+  } catch (error) {
+    console.error(`(It could not be read: ${error.message})`);
   }
 }
-for (const problem of problems) console.error(`\n${problem}`);
-process.exit(problems.length > 0 ? 1 : 0);
+
+/** Each planted bug's report waits here until it is known whether it is needed. */
+const reports = mkdtempSync(join(tmpdir(), "alm-sims-"));
+const problems = [];
+try {
+  console.log(`Seeds: ${FIXED} every time, and ${random} this time.`);
+  for (const name of positionals.length > 0 ? positionals : Object.keys(SIMS)) {
+    const { target, bugs, runs } = SIMS[name];
+    for (const seed of new Set([String(FIXED), random])) {
+      console.log(`\n${name}, seed ${seed}`);
+      const args = [target, "--fixed", "--seed", seed, "--runs", values.runs ?? String(runs)];
+      const failed = new Set();
+      const { status, error } = await tear(args, process.stdout, (line) => {
+        const [, test] = /^FAIL test ([\w-]+) /.exec(line) ?? [];
+        if (test) failed.add(test);
+      });
+      if (error) problems.push({ text: `${name} with the seed ${seed} could not be run or printed: ${error.message}` });
+      if (status === 0) continue;
+      const commands = failed.size > 0 ? [...failed].map((test) => again([...args, "--test", test])) : [again(args)];
+      problems.push({ text: `${name} failed with the seed ${seed}. A replay above does a failed trial again in seconds. To run the same trials again, which a coverage failure needs:\n${commands.map((command) => `  ${command}`).join("\n")}` });
+    }
+    console.log(`\n${name}, planted bugs`);
+    const found = await eachAtOnce(bugs, async ([test, bug, promise]) => {
+      const args = [target, "--test", test, "--bug-name", bug, "--seed", String(FIXED), "--runs", String(BUG_RUNS)];
+      const report = join(reports, `${name}-${test}-${bug}.txt`);
+      let broken = "nothing";
+      let steps = "?";
+      const out = createWriteStream(report);
+      const run = await tear(args, out, (line) => {
+        if (broken === "nothing") broken = /failed: assert:([\w-]+)/.exec(line)?.[1] ?? broken;
+        if (steps === "?") steps = /failed at step (\d+)/.exec(line)?.[1] ?? steps;
+      });
+      const error = await finished(out.end()).then(() => run.error, (lost) => run.error ?? lost);
+      const isFound = run.status === 1 && (promise instanceof RegExp ? promise.test(broken) : broken === promise);
+      const lost = error && { text: `${name} could not run the planted bug ${bug}, or keep what it said: ${error.message}` };
+      return { line: `  ${isFound ? "found" : "MISSED"}  ${bug} in ${test}: ${broken}, in ${steps} steps`, lost, problem: isFound ? undefined : { text: `${name} did not find the planted bug ${bug}, which has to break ${promise}. To run it again:\n  ${again(args)}\nWhat it said:`, report } };
+    });
+    for (const { line, lost, problem } of found) {
+      console.log(line);
+      if (lost) problems.push(lost);
+      if (problem) problems.push(problem);
+    }
+  }
+  for (const { text, report } of problems) {
+    console.error(`\n${text}`);
+    if (report) await tell(report);
+  }
+} finally {
+  rmSync(reports, { recursive: true, force: true });
+}
+// Not `process.exit`, which can cut off what is still on its way to a pipe.
+process.exitCode = problems.length > 0 ? 1 : 0;
