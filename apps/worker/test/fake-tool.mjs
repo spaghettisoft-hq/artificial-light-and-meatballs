@@ -91,7 +91,7 @@ if (tool === "claude") {
     if (method !== "turn/start") continue;
     const setting = args.find((one) => one.startsWith("mcp_servers.alm.url="));
     const pictures = params.input.length - 1;
-    const scene = await playScene({ prompt: params.input.at(-1).text, role, pictures, url: setting && JSON.parse(setting.split("url=")[1]) });
+    const scene = await playScene({ prompt: params.input.at(-1).text, role, pictures, url: setting && JSON.parse(setting.split("url=")[1]), extra: { images: params.input.flatMap(({ path }) => path ?? []) } });
     if (scene.fail) {
       print({ method: "turn/completed", params: { turn: { status: "failed", error: { message: scene.fail, codexErrorInfo: "other" } } } });
       continue;

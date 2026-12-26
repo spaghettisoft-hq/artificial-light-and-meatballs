@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import good from "../../../../fixtures/engine/good.json" with { type: "json" };
 import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };
-import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, type JobInputs, type PrevisSpec } from "./index";
+import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, type PrevisSpec } from "./index";
 
 type Changed = { what: string; at: string; value: unknown };
 
@@ -31,6 +31,17 @@ describe("what the ALM Engine is asked for", () => {
   it("is what its jobs take", () => {
     expectTypeOf<Pick<JobInputs, EngineJob>>().toEqualTypeOf<EngineInputs>();
     expectTypeOf<JobInputs["previs"]["spec"]>().toEqualTypeOf<PrevisSpec>();
+  });
+});
+
+describe("what an inspect job answers", () => {
+  it.each(good.inspected)("can be that $what, here and on the server", ({ result }) => {
+    expect(inspectResult.parse(result)).toEqual(result);
+    expectTypeOf<JobResults["inspect"]>().toEqualTypeOf<InspectResult>();
+  });
+
+  it.each(refused.inspected)("never has $what", (one) => {
+    expect(inspectResult.safeParse(changed(good.inspected.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
   });
 });
 

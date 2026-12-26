@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
-import { drawnFrom, freeDrawings, isDrawing } from "../../../web/src/production/drawing.ts";
+import { drawnFrom, freeDrawings, isDrawing, whyHeld } from "../../../web/src/production/drawing.ts";
 import { shotsInOrder, takeInFilm } from "../../../web/src/production/read.ts";
 import { money } from "../../../web/src/protocol/credits.ts";
 import { CREDIT, type EntityOf, type JobInputs, type JobType, type Kind, newId, type Op } from "../../../web/src/protocol/index.ts";
@@ -300,6 +300,9 @@ export class Hands {
     const order = shotsInOrder(store, film).filter((shot) => all.some(({ id }) => id === shot.id));
     const drawings = freeDrawings(store, film, order, order.map(() => newId()), undefined, change ? { sentences: [{ text: change, marks: [] }], marks: [] } : undefined);
     const refused: string[] = [];
+    // They wait for the first still of their set, or for a frame in 3D.
+    const together = new Set(order.map(({ id }) => id));
+    const waiting = order.filter(({ id }) => !drawings.some(({ shotId }) => shotId === id)).flatMap((shot) => whyHeld(store, shot, undefined, together) ?? []);
     const held: EntityOf<"shot">[] = [];
     for (const drawing of drawings) {
       const scene = scenesOf(store, film).find(({ id }) => id === store.get("shot", drawing.shotId)?.data.sceneId);
@@ -321,8 +324,8 @@ export class Hands {
       if (!(error instanceof Refused)) throw error;
       refused.push("The director had picked an older picture there, and that one stays up until they pick the new one.");
     }
-    if (started === 0) throw new No(refused.join(" ") || "There is nothing to draw in those.");
-    return [`Started ${started} ${started === 1 ? "drawing" : "drawings"}, about a minute each, four at a time. The director sees them arrive.`, ...refused].join(" ");
+    if (started === 0) throw new No([...refused, ...waiting].join(" ") || "There is nothing to draw in those.");
+    return [`Started ${started} ${started === 1 ? "drawing" : "drawings"}, about a minute each, four at a time. The director sees them arrive.`, ...refused, ...waiting].join(" ");
   }
 
   private async press({ name, price, ...more }: z.infer<typeof shapes.press>): Promise<string> {

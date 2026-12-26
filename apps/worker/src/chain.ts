@@ -113,7 +113,11 @@ export async function drawNext(ctx: JobContext, going: Going): Promise<void> {
     const now = new Reading((await insist(signal, () => Snapshot.read(http, projectId, signal))).all);
     const shot = nextToDraw(now, projectId, run, refused, only);
     const [drawing] = shot ? freeDrawings(now, projectId, [shot], [idFrom(run, `take/${shot.id}`)]) : [];
-    if (!drawing) return;
+    if (!shot) return;
+    if (!drawing) {
+      refused.add(shot.id);
+      continue;
+    }
     try {
       // Another drawing that ended in the same moment may have taken this one. Then there is a next one.
       if ((await follow(ctx, going, `draw/${drawing.shotId}`, "draw", { ...drawing, ...(sceneIds && { sceneIds: [...sceneIds] }) })) !== "known") return;

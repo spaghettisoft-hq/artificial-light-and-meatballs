@@ -110,13 +110,13 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 
 ### ALM Engine & Local Audio v2
 
-The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. The rest comes after it.
+The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. Slice 2 has stills that follow each other from the frames in 3D, and the worker's `inspect` job with the check before the shoot in Rough Cut. The rest comes after it.
 
 | Part | What it is | How it fits |
 | :--- | :--- | :--- |
 | **ALM Previs Engine** (`previs`) | A shot in rough 3D: Three.js on the GPU, in a sandboxed page without a network, exported as H.264 with WebCodecs | Judge the framing and the move before a paid take. Cards, captions and slides stay on the CPU, so they are the same everywhere |
 | **ALM Post-FX Engine** (`postfx`) | A typed graph of effects, and one shader of its own: WGSL on `vgpu/node`, in a process that a watchdog can end | Effects on takes and cuts without another provider. A stack that was used is never changed |
-| **Local looks** (`inspect`) | Pictures are measured, or shown to a vision model in Ollama or LM Studio | Works offline and for a `private` film |
+| **Local looks** (`inspect`) | The stills of a scene are measured and held against what they follow, or shown to a vision model in Ollama or LM Studio | Works offline and for a `private` film |
 | **Pluggable Local Audio Engine v2** | The [catalog](#local-tools--model-catalog-m2) again, for voices, dictation, music and effects, with the license of the code, the license of the weights and the rights to the sounds each on its own | ALM's own picks are Apache-2.0 or MIT. The director can add others |
 
 All three jobs cost nothing and stay here, and the server refuses one that names a provider outside. [The decisions](decisions.md) say why, and [the wire contract](protocol.md#the-alm-engine) has the shapes. A ComfyUI of the director's own is for Phase 2 or later, and is never bundled.

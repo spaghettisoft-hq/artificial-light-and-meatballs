@@ -1504,7 +1504,8 @@ it("finds who is new, draws what it can without them, and the rest once he said 
   await patch(she, { stage: "approved" });
   await drawNext({ http, projectId, signal: new AbortController().signal } as unknown as JobContext, { run: newId() });
   await until(async () => takesByScene(await Snapshot.read(http, projectId)).join() === "ready,ready,ready,ready,ready,", "her scenes to be drawn", 60_000);
-  const hers = (await agents.requests()).filter(({ prompt }) => prompt.includes(STILL) && /The hall|The street/.test(prompt));
+  // A drawing of a film before this one can still be on its way, and has a hall too. Zelda is only in this one.
+  const hers = (await agents.requests()).filter(({ prompt }) => prompt.includes(STILL) && /The hall|The street/.test(prompt) && prompt.includes("Zelda"));
   assert(hers.length > 0 && hers.every(({ pictures }) => pictures > 0));
   assert.equal((await agents.requests()).filter(({ prompt }) => prompt.includes("Wide shot of the whole place")).length, 1, "Nobody draws it a second time.");
   assert(dock);

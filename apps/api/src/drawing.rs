@@ -74,12 +74,19 @@ pub(crate) async fn waiting_take(
 /// What the director approved in a place on somebody's sheet goes along, what a character came to ALM with,
 /// what he put on the film's kit to show its product or its look or on a place to show it, and what ALM drew for this film.
 /// His own photo of a grown-up, on their page, goes along until they have a drawn front. Any other
-/// upload may be a photo of somebody, so it stays.
+/// upload may be a photo of somebody, so it stays. A frame of a scene in rough 3D goes along to say where
+/// everything is, once it is cleared, and only when every picture on its walls could go along by itself.
 pub(crate) async fn check_references(
     db: &mut SqliteConnection,
     project: Option<Uuid>,
     ids: &[Uuid],
 ) -> Result<(), ApiError> {
+    let staged = keyframes(db, project, ids).await?;
+    let ids: Vec<Uuid> = {
+        let behind = made_from(db, &staged).await?;
+        let others = ids.iter().filter(|id| !staged.contains(id));
+        others.copied().chain(behind).collect()
+    };
     let name: Option<String> = sqlx::query_scalar(
         "select asset.data ->> 'name' from entities as asset
          where asset.kind = 'asset' and asset.id in (select value from json_each($1))
@@ -143,6 +150,63 @@ pub(crate) async fn check_references(
         );
         Err(Refusal::new("not_on_sheet", why).into())
     })
+}
+
+/// Which of these are cleared frames of a scene of this film in rough 3D: one that the scene kept, or one that
+/// a line has as its still. Any other render may have anything in it.
+async fn keyframes(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    ids: &[Uuid],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let found: Vec<Id> = sqlx::query_scalar(
+        "select asset.id from entities as asset
+         where asset.kind = 'asset' and not asset.deleted
+             and asset.id in (select value from json_each($1))
+             and asset.data ->> 'origin' = 'render' and asset.data ->> 'media' = 'image'
+             and asset.data ->> 'rights' = 'cleared'
+             and not coalesce(asset.data -> 'photoOfPerson' = 'true', false)
+             and exists (
+                 select 1 from entities as home
+                 where home.project_id is not distinct from $2 and not home.deleted
+                     and (home.kind = 'scene' and asset.id in (
+                             select value from json_each(home.data, '$.previs.keyframeAssetIds'))
+                         or home.kind = 'beat' and home.data ->> 'frameAssetId' = asset.id))",
+    )
+    .bind(Json(ids))
+    .bind(project.map(Id))
+    .fetch_all(db)
+    .await?;
+    Ok(found.into_iter().map(Uuid::from).collect())
+}
+
+/// Every file that these were made from, however far back and whoever made it, that has to be able to go along by
+/// itself. Only a cleared render that nobody marked as a photo doesn't: what is in it says enough.
+///
+/// It goes no further behind a picture on somebody's sheet. That one goes along by the director's own yes, also when it was
+/// drawn from their photo, and it is still looked at itself.
+async fn made_from(db: &mut SqliteConnection, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+    let found: Vec<Id> = sqlx::query_scalar(
+        "with recursive source (id) as (
+             select made.value from entities as asset, json_each(asset.data, '$.madeFrom') as made
+             where asset.id in (select value from json_each($1))
+             union
+             select made.value from source join entities as asset on asset.id = source.id,
+                 json_each(asset.data, '$.madeFrom') as made
+             where asset.kind = 'asset' and not exists (
+                 select 1 from entities as person join json_tree(person.data) as place
+                 where person.kind = 'character' and not person.deleted
+                     and place.key = 'assetId' and place.value = asset.id
+                     and place.path glob '*.sheet[[]*'))
+         select source.id from source join entities as asset on asset.id = source.id
+         where asset.kind = 'asset' and not (
+             asset.data ->> 'origin' = 'render' and asset.data ->> 'rights' = 'cleared'
+             and not coalesce(asset.data -> 'photoOfPerson' = 'true', false))",
+    )
+    .bind(Json(ids))
+    .fetch_all(db)
+    .await?;
+    Ok(found.into_iter().map(Uuid::from).collect())
 }
 
 /// The take after its job ended, or nothing when it hasn't or somebody already decided about it.

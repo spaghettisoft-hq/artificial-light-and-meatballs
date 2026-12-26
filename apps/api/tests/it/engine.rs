@@ -304,3 +304,34 @@ async fn a_scene_of_another_film_is_not_filmed() {
     let asked = job("previs", story.project, &input);
     ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
 }
+
+/// Before the shoot, every scene of a film is looked at here, by nobody or by a model on this machine.
+#[sqlx::test]
+async fn a_rough_cut_is_checked_here_for_its_own_film() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let other = alm.project().await;
+    for (input, local) in [
+        (json!({ "sceneIds": [story.scene] }), json!({})),
+        (
+            json!({ "sceneIds": [story.scene], "provider": "lmstudio" }),
+            json!({ "provider": "lmstudio" }),
+        ),
+    ] {
+        let asked = job("inspect", other, &input);
+        let (code, _) = refusal(alm.post("/api/jobs", &asked).await).await;
+        assert_eq!(code, "bad_reference");
+        let asked = job("inspect", story.project, &input);
+        ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
+        let claimed = claim(&alm, "mini", &["inspect"]).await.unwrap();
+        assert_eq!(claimed["local"], local);
+        assert_eq!(claimed["job"]["data"].get("paid"), None);
+    }
+    for provider in ["claude", "openai", "fal", "nobody"] {
+        let input = json!({ "sceneIds": [story.scene], "provider": provider });
+        let asked = job("inspect", story.project, &input);
+        let (code, _) = refusal(alm.post("/api/jobs", &asked).await).await;
+        assert_eq!(code, "needs_approval", "{provider}");
+    }
+    assert_eq!(count(&alm, "select count(*) from metered_charges").await, 0);
+}

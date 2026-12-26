@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
-import type { EngineInputs, PrevisDiagnostic } from "./engine";
+import type { EngineInputs, InspectResult, PrevisDiagnostic } from "./engine";
 import type { DataOf, Kind } from "./entity";
 import { author, recipe } from "./kinds";
 import type { Settings, Vendor } from "./settings";
@@ -231,8 +231,8 @@ export type JobResults = {
   previs: { assetId: string; clayAssetId?: string; depthAssetId?: string; keyframeAssetIds?: string[]; diagnostics: PrevisDiagnostic[]; usedSoftwareGl?: boolean };
   /** The picture or clip with its effects. */
   postfx: { assetId: string };
-  /** In the order of the pictures. Empty when nothing is wrong with any of them. */
-  inspect: { findings: { assetId: string; severity: "high" | "medium" | "low"; what: string }[] };
+  /** What to see to before the shoot, and a fix for the page to do when the director presses it. */
+  inspect: InspectResult;
 };
 
 /** `POST /api/quotes` */

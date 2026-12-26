@@ -5,16 +5,14 @@ import { scenePicture } from "../projects/film-facts";
 import type { EntityOf } from "../protocol";
 import type { Store } from "../store";
 import { type Scene, scenesOf, type Shot, shotsOf } from "../story/read";
-import { drawingOf, freeDrawings, hasPictureInIt, isDrawable, isDrawing, isForDrawing, waitsFor } from "./drawing";
-import { coveredBeats, peopleIn, type Take, takesOf } from "./read";
-import { standingOf } from "./standing";
+import { chainOf, stillComing } from "./chain";
+import { hasFootage, standingOf } from "./standing";
+import { drawingOf, freeDrawings, hasPictureInIt, hasUsableStill, isDrawable, isDrawing, isForDrawing, peopleShown, waitsFor, whyHeld } from "./drawing";
+import { coveredBeats, peopleIn, shotsInOrder, type Take, takesOf } from "./read";
 
 /** The free drawings for these shots, with what he asked for a moment ago in mind. */
 export const drawingsFor = (store: Store, projectId: string, shots: readonly Shot[], takeIds: readonly string[], note?: Wish): ReturnType<typeof freeDrawings> =>
-  freeDrawings(store, projectId, shots, takeIds, (shot) => {
-    const takeId = askedFor(store, shot)?.input.takeId;
-    return typeof takeId === "string" ? takeId : undefined;
-  }, note);
+  freeDrawings(store, projectId, shots, takeIds, (shot) => comingTake(store, shot), note);
 
 /** The drawing a scene shows, and the one it would swap with: the one before it, or the newest when he went back. */
 export function drawingPair(store: Store, scene: Scene): { shot: Shot; other: Take; isNewer: boolean } | undefined {
@@ -33,6 +31,42 @@ function canDraw(store: Store, scene: Scene): boolean {
   if (shot && (askedFor(store, shot) || ["running", "unknown"].includes(standingOf(store, shot).type))) return false;
   return hasPictureInIt(store, scene);
 }
+
+/** The same for one shot, also a further one of its scene. One with footage, or with somebody he hasn't said yes to, isn't drawn. */
+export function canDrawShot(store: Store, shot: Shot): boolean {
+  const scene = store.get("scene", shot.data.sceneId);
+  if (!scene || !isDrawable(store, shot.projectId) || !hasPictureInIt(store, scene)) return false;
+  return !askedFor(store, shot) && !["running", "unknown"].includes(standingOf(store, shot).type) && !hasFootage(store, shot) && waitsFor(store, shot).length === 0;
+}
+
+const isBlocked = ({ data }: EntityOf<"character">): boolean => data.likeness === "blocked";
+/** Whether a picture that he put there himself stands for this shot. A drawing would take its place. */
+const hasOwnPicture = (store: Store, shot: Shot): boolean =>
+  [store.get("scene", shot.data.sceneId)?.data.frameAssetId, ...coveredBeats(store, shot).map(({ data }) => data.frameAssetId)].some((id) => id !== undefined && store.get("asset", id)?.data.origin !== "render");
+
+/**
+ * The stills of these that can be drawn now, in the order of the film. Where the first one of a set is missing or blocked it
+ * comes along, because the others are drawn from it, unless it can't be drawn by itself or a picture of his own is there.
+ * `why` is what is in the way of the first one that has to wait.
+ */
+export function drawable(store: Store, projectId: string, asked: readonly Shot[]): { shots: Shot[]; why?: string } {
+  const coming = (shot: Shot): string | undefined => comingTake(store, shot);
+  const ids = new Set(asked.map(({ id }) => id));
+  const firsts = asked.flatMap((shot) => chainOf(store, shot).slice(0, 1)).filter((first) =>
+    !ids.has(first.id) && !hasUsableStill(store, first) && !stillComing(store, first) && canDrawShot(store, first) && !hasOwnPicture(store, first) && !peopleShown(store, first).some(isBlocked));
+  const together = new Set([...ids, ...firsts.map(({ id }) => id)]);
+  const all = shotsInOrder(store, projectId).filter(({ id }) => together.has(id));
+  // The first ones are first, so whoever follows one that can't be drawn is held as well.
+  for (const shot of all) if (whyHeld(store, shot, coming, together) !== undefined) together.delete(shot.id);
+  const why = all.filter(({ id }) => ids.has(id)).map((shot) => whyHeld(store, shot, coming, together)).find(Boolean);
+  const isAny = asked.some(({ id }) => together.has(id));
+  return { shots: isAny ? all.filter(({ id }) => together.has(id)) : [], ...(why !== undefined && { why }) };
+}
+
+const comingTake = (store: Store, shot: Shot): string | undefined => {
+  const takeId = askedFor(store, shot)?.input.takeId;
+  return typeof takeId === "string" ? takeId : undefined;
+};
 
 /** The free drawing of a shot that he asked for and that has not ended. */
 const askedFor = (store: Store, { id, projectId }: Shot) => workOf(store, "draw", projectId ?? "").find((work) => isGoing(work) && work.input.shotId === id);

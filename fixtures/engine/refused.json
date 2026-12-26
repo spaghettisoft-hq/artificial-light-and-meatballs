@@ -70,7 +70,21 @@
     { "what": "an empty question", "of": "pictures that a local model looks at", "at": "/question", "value": " " },
     { "what": "a field of another job", "of": "pictures that a local model looks at", "at": "/recipe", "value": { "provider": "ollama" } },
     { "what": "somebody who can't look", "of": "pictures that a local model looks at", "at": "/provider", "value": "elevenlabs" },
-    { "what": "somebody outside", "of": "pictures that a local model looks at", "at": "/provider", "value": "codex" }
+    { "what": "somebody outside", "of": "pictures that a local model looks at", "at": "/provider", "value": "codex" },
+    { "what": "neither pictures nor scenes", "of": "pictures that are only measured", "at": "/assetIds", "value": null },
+    { "what": "a picture twice", "of": "pictures that are only measured", "at": "/assetIds", "value": ["01a29cb8-190a-7405-b935-652e28049bbf", "01a29cb8-190a-7405-b935-652e28049bbf"] },
+    { "what": "no scenes", "of": "a scene before the shoot", "at": "/sceneIds", "value": [] },
+    { "what": "a scene twice", "of": "a scene before the shoot", "at": "/sceneIds", "value": ["01a29cb8-190a-7405-b935-652e28049bbf", "01a29cb8-190a-7405-b935-652e28049bbf"] },
+    { "what": "scenes shown to somebody outside", "of": "a scene before the shoot", "at": "/provider", "value": "claude" },
+    { "what": "scenes with a price", "of": "a scene before the shoot", "at": "/costCenticredits", "value": 1 }
+  ],
+  "inspected": [
+    { "what": "two findings with one id", "of": "a rough cut with something of everything", "at": "/findings/1/id", "value": "staleStill/01a29cb8-190a-7405-b935-652e28049bc0" },
+    { "what": "a finding without a word", "of": "a rough cut with something of everything", "at": "/findings/0/message", "value": " " },
+    { "what": "a button without a word", "of": "a rough cut with something of everything", "at": "/findings/0/fix/label", "value": "" },
+    { "what": "a fix that nobody knows", "of": "a rough cut with something of everything", "at": "/findings/0/fix/kind", "value": "buyIt" },
+    { "what": "a severity that nobody knows", "of": "a rough cut with something of everything", "at": "/findings/0/severity", "value": "high" },
+    { "what": "a finding that names a provider", "of": "a rough cut with something of everything", "at": "/findings/0/provider", "value": "fal" }
   ],
   "audioModels": [
     { "what": "a pick whose weights are for no commercial", "of": "a-voice", "at": "/weightLicense/spdx", "value": "CC-BY-NC-4.0" },

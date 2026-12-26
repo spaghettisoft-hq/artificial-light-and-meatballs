@@ -558,3 +558,159 @@ async fn a_picture_he_puts_with_what_he_says_goes_along_with_that_drawing() {
         .2;
     assert_eq!(refusal(other).await.0, "not_on_sheet");
 }
+
+/// A frame of a scene in rough 3D says where everything is, and nobody's photo gets out in one.
+#[sqlx::test]
+async fn a_frame_in_3d_goes_along_with_nothing_in_it_that_stays() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let (drawn, photo, poster) = (
+        asset(
+            &alm,
+            "drawn.png",
+            json!({ "origin": "generated", "mime": "image/png", "projectId": story.project }),
+        )
+        .await,
+        picture(&alm, "upload").await,
+        picture(&alm, "upload").await,
+    );
+    let render = async |rights: &str, from: &[Uuid]| {
+        let name = format!("{}.png", Uuid::now_v7());
+        let facts = json!({ "origin": "render", "mime": "image/png", "rights": rights, "madeFrom": from,
+            "projectId": story.project });
+        asset(&alm, &name, facts).await
+    };
+    let plain = render("cleared", &[]).await;
+    let on_a_line = render("cleared", &[drawn]).await;
+    let unsure = render("unknown", &[drawn]).await;
+    let with_photo = render("cleared", &[photo]).await;
+    let with_poster = render("cleared", &[poster]).await;
+    // The photo is two renders away.
+    let of_that = render("cleared", &[with_photo]).await;
+    let nowhere = render("cleared", &[]).await;
+    let marked = render("cleared", &[]).await;
+    let kept = [plain, unsure, with_photo, with_poster, of_that, marked];
+    let previs = json!({ "mode": "keyframe", "keyframeAssetIds": kept, "keyframeFrames": [0, 1, 2, 3, 4, 5],
+        "spec": { "version": 1, "assets": [],
+            "shot": { "width": 640, "height": 360, "fps": 24, "frames": 24, "framing": {} } } });
+    alm.change(json!([
+        patch(photo, 1, json!({ "photoOfPerson": true })),
+        patch(marked, 1, json!({ "photoOfPerson": true })),
+        patch(story.scene, 1, json!({ "previs": previs })),
+        patch(story.beat, 1, json!({ "frameAssetId": on_a_line })),
+    ]))
+    .await;
+    let send = async |project: Uuid, shot: Uuid, file: Uuid| {
+        ask(&alm, project, shot, recipe("codex", &[file])).await.2
+    };
+    for file in [plain, on_a_line] {
+        ok::<Entities>(send(story.project, shot, file).await).await;
+    }
+    for file in [
+        unsure,
+        with_photo,
+        with_poster,
+        of_that,
+        nowhere,
+        marked,
+        photo,
+    ] {
+        let answer = send(story.project, shot, file).await;
+        assert_eq!(refusal(answer).await.0, "not_on_sheet");
+    }
+    // Whoever the photo is of has it on their page, and it goes until they have a drawn front.
+    let mut percy = character_data("Percy", "consented");
+    percy["referenceAssetIds"] = json!([photo]);
+    alm.change(json!([create("character", Uuid::now_v7(), None, percy)]))
+        .await;
+    ok::<Entities>(send(story.project, shot, with_photo).await).await;
+    // Another film has scenes of its own.
+    let other = alm.story().await;
+    let there = alm.shot(other).await;
+    let answer = send(other.project, there, plain).await;
+    assert!(["not_on_sheet", "bad_reference"].contains(&&*refusal(answer).await.0));
+    // Blocked, it goes nowhere at all.
+    alm.change(json!([patch(plain, 1, json!({ "rights": "blocked" }))]))
+        .await;
+    let answer = send(story.project, shot, plain).await;
+    assert_eq!(refusal(answer).await.0, "rights_blocked");
+}
+
+/// A photo of somebody stays however deep it is: in a render that somebody marked as one, or behind a picture that ALM drew.
+#[sqlx::test]
+async fn a_photo_behind_a_frame_in_3d_stays_at_every_depth() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let made = async |origin: &str, rights: &str, from: &[Uuid]| {
+        let name = format!("{}.png", Uuid::now_v7());
+        let facts = json!({ "origin": origin, "mime": "image/png", "rights": rights, "madeFrom": from,
+            "projectId": story.project });
+        asset(&alm, &name, facts).await
+    };
+    let photo = picture(&alm, "upload").await;
+    let marked = made("render", "cleared", &[]).await;
+    let from_photo = made("generated", "cleared", &[photo]).await;
+    let further = made("generated", "cleared", &[from_photo]).await;
+    let unsure = made("render", "unknown", &[]).await;
+    let refused = [
+        made("render", "cleared", &[marked]).await,
+        made("render", "cleared", &[from_photo]).await,
+        // Renders and drawings take turns.
+        made(
+            "render",
+            "cleared",
+            &[made("render", "cleared", &[further]).await],
+        )
+        .await,
+        made(
+            "render",
+            "cleared",
+            &[made("generated", "cleared", &[marked]).await],
+        )
+        .await,
+        made("render", "cleared", &[unsure]).await,
+    ];
+    let mut fine = vec![
+        made(
+            "render",
+            "cleared",
+            &[made("generated", "cleared", &[]).await],
+        )
+        .await,
+        made("render", "cleared", &[made("render", "cleared", &[]).await]).await,
+    ];
+    // Somebody drawn from their photo, whom the director approved. The photo stays now, and their front goes. One that was
+    // only a candidate for it doesn't.
+    let front = made("generated", "cleared", &[photo]).await;
+    let with_front = made("render", "cleared", &[front]).await;
+    fine.push(with_front);
+    let mut percy = character_data("Percy", "consented");
+    percy["referenceAssetIds"] = json!([photo]);
+    percy["sheet"] =
+        json!([{ "id": "f", "place": "front", "assetId": front, "candidateIds": [from_photo] }]);
+    let kept: Vec<Uuid> = refused.iter().chain(&fine).copied().collect();
+    let frames: Vec<usize> = (0..kept.len()).collect();
+    let previs = json!({ "mode": "keyframe", "keyframeAssetIds": kept, "keyframeFrames": frames,
+        "spec": { "version": 1, "assets": [],
+            "shot": { "width": 640, "height": 360, "fps": 24, "frames": 24, "framing": {} } } });
+    alm.change(json!([
+        patch(photo, 1, json!({ "photoOfPerson": true })),
+        patch(marked, 1, json!({ "photoOfPerson": true })),
+        create("character", Uuid::now_v7(), Some(story.project), percy),
+        patch(story.scene, 1, json!({ "previs": previs })),
+    ]))
+    .await;
+    let send = async |file: Uuid| {
+        ask(&alm, story.project, shot, recipe("codex", &[file]))
+            .await
+            .2
+    };
+    for (at, file) in refused.into_iter().enumerate() {
+        assert_eq!(refusal(send(file).await).await.0, "not_on_sheet", "{at}");
+    }
+    for file in fine {
+        ok::<Entities>(send(file).await).await;
+    }
+}

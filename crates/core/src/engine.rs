@@ -26,6 +26,9 @@ const MOST_FPS: f64 = 120.0;
 const MOST_CODE: usize = 64 * 1024;
 const MOST_THINGS: usize = 200;
 const MOST_LOOKED_AT: usize = 8;
+/// More scenes than a rough cut has, so all of it is checked in one go.
+const MOST_SCENES: usize = 500;
+const MOST_FINDINGS: usize = 2000;
 const LONGEST_QUESTION: usize = 2000;
 /// The lenses of a previs, in millimeters on a full-frame camera.
 const LENSES: std::ops::RangeInclusive<f64> = 24.0..=85.0;
@@ -452,16 +455,112 @@ pub enum BlendMode {
     Screen,
 }
 
-/// The input of an `inspect` job.
+/// The input of an `inspect` job: pictures, scenes of the job's film, or both.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InspectInput {
-    pub asset_ids: Vec<Uuid>,
+    pub asset_ids: Option<Vec<Uuid>>,
+    /// The scenes that are checked before anybody shoots them: their stills, and whether those still go together.
+    pub scene_ids: Option<Vec<Uuid>>,
     /// What to look for. Without it, whatever is plainly wrong.
     pub question: Option<String>,
     /// A model on this machine that looks at them. Without one they are only measured.
     pub provider: Option<String>,
+}
+
+/// What an `inspect` job answers with. Nothing in it changes a scene, a still or a take.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectResult {
+    /// In the order of the film. Empty when nothing is wrong.
+    pub findings: Vec<InspectFinding>,
+    /// What each scene looked like when it was checked, by `sceneMark()` in `apps/web/src/production/scene-mark.ts`.
+    pub marks: Option<BTreeMap<Uuid, String>>,
+    /// The model on this machine that looked at the stills, if one did.
+    pub looked_by: Option<String>,
+}
+
+/// Something to see to before the shoot.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectFinding {
+    /// The same finding about the same thing has the same one each time.
+    pub id: String,
+    pub code: InspectCode,
+    pub severity: Severity,
+    /// A sentence or two for the director.
+    pub message: String,
+    pub scene_id: Option<Uuid>,
+    pub beat_id: Option<Uuid>,
+    pub asset_id: Option<Uuid>,
+    pub fix: Option<InspectFix>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InspectCode {
+    /// Bars along the edges of a picture.
+    BlackBorders,
+    BlackPicture,
+    WrongShape,
+    TooSmall,
+    Unreadable,
+    /// What the solver said about the shot in 3D.
+    OutOfFrame,
+    CameraInWall,
+    CameraInThing,
+    OutsideRoom,
+    /// The shot in 3D isn't the one that was filmed.
+    OldPrevis,
+    MissingKeyframe,
+    /// It was drawn before something that it follows changed.
+    StaleStill,
+    /// It was drawn without what it should follow.
+    LooseStill,
+    MissingStill,
+    /// A line has only a rough frame of the 3D clip.
+    UnstyledBeat,
+    /// What a model on this machine saw.
+    PlaceDrift,
+    CastDrift,
+    OtherFlaw,
+    /// Nobody could look at the stills. They were measured all the same.
+    NotLookedAt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    Error,
+    Warn,
+    Info,
+}
+
+/// What one press does about it. The page does it, and only when the director presses.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectFix {
+    pub kind: FixKind,
+    pub label: String,
+    pub scene_id: Option<Uuid>,
+    pub beat_id: Option<Uuid>,
+    pub shot_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FixKind {
+    /// Draws a still again after the first one of its set, as a new take.
+    Rechain,
+    /// Films the shot in 3D again, with a frame for each line.
+    AddKeyframe,
+    RerenderPrevis,
+    /// Draws a still that follows nothing.
+    Redraw,
 }
 
 /// A local model for voices, dictation, music or effects, as the next audio catalog lists it.
@@ -867,9 +966,17 @@ impl FxStack {
 
 impl InspectInput {
     fn check(&self) -> Result<(), Refusal> {
+        let (pictures, scenes) = (self.asset_ids.as_deref(), self.scene_ids.as_deref());
+        let is_each_once = |all: &[Uuid]| all.iter().collect::<BTreeSet<_>>().len() == all.len();
         hold(
-            (1..=MOST_LOOKED_AT).contains(&self.asset_ids.len()),
-            "ALM looks at 1 to 8 pictures at once.",
+            pictures
+                .is_none_or(|all| (1..=MOST_LOOKED_AT).contains(&all.len()) && is_each_once(all))
+                && (pictures.is_some() || scenes.is_some()),
+            "ALM looks at 1 to 8 pictures at once, each of them once, or at scenes.",
+        )?;
+        hold(
+            scenes.is_none_or(|all| (1..=MOST_SCENES).contains(&all.len()) && is_each_once(all)),
+            "ALM checks 1 to 500 scenes at once, each of them once.",
         )?;
         let question = self.question.as_deref().unwrap_or("Anything?");
         hold(
@@ -886,6 +993,24 @@ impl InspectInput {
                 "{} isn't a local model that can look at pictures. Pick one on this computer.",
                 providers::label_of(who)
             ),
+        )
+    }
+}
+
+impl InspectResult {
+    pub fn check(&self) -> Result<(), Refusal> {
+        hold(
+            self.findings.len() <= MOST_FINDINGS
+                && are_ids(self.findings.iter().map(|one| &*one.id)),
+            "Each finding needs an `id` of its own.",
+        )?;
+        let says_something = |one: &InspectFinding| {
+            let label = one.fix.as_ref().map(|fix| &*fix.label);
+            !one.message.trim().is_empty() && label.is_none_or(|label| !label.trim().is_empty())
+        };
+        hold(
+            self.findings.iter().all(says_something),
+            "A finding says what is wrong, and what its button does.",
         )
     }
 }
@@ -922,6 +1047,7 @@ mod tests {
     #[derive(Deserialize)]
     struct Good {
         jobs: Vec<Asked>,
+        inspected: Vec<Answered>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Value>,
     }
@@ -934,8 +1060,15 @@ mod tests {
     }
 
     #[derive(Deserialize)]
+    struct Answered {
+        what: String,
+        result: Value,
+    }
+
+    #[derive(Deserialize)]
     struct Refused {
         jobs: Vec<Changed>,
+        inspected: Vec<Changed>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Changed>,
     }
@@ -973,6 +1106,10 @@ mod tests {
             assert!(checked.is_ok(), "{}: {checked:?}", asked.what);
             assert!(!says_it_costs(&asked.input), "{}", asked.what);
         }
+        for one in good.inspected {
+            let read = read_strictly::<InspectResult>(&one.result).unwrap();
+            assert!(read.check().is_ok(), "{}", one.what);
+        }
         for model in good.audio_models {
             let read = read_strictly::<AudioModelManifest>(&model).unwrap();
             assert!(read.check().is_ok(), "{}", read.id);
@@ -990,6 +1127,13 @@ mod tests {
             let input = changed.made_from(&Value::Object(of.input.clone()));
             let why = check(of.r#type, input.as_object().unwrap()).expect_err(&what);
             assert_eq!(why.code, "invalid_data", "{what}");
+        }
+        for changed in refused.inspected {
+            let what = changed.what.clone();
+            let of = good.inspected.iter().find(|one| one.what == changed.of);
+            let result = changed.made_from(&of.expect(&what).result);
+            let read = read_strictly::<InspectResult>(&result);
+            assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
         }
         for changed in refused.audio_models {
             let what = changed.what.clone();

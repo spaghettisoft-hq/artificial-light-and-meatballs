@@ -5,7 +5,7 @@ import { type Shot, shotsOf } from "../story/read";
 import { nextToDraw } from "./drawing";
 import { peopleIn } from "./read";
 import { castShots, suggestShots } from "./shots";
-import { drawingsFor, undrawn } from "./stills";
+import { drawable, drawingsFor, undrawn } from "./stills";
 
 /**
  * Draws every scene that has no picture, as one run. What he changes meanwhile is in the drawings that come
@@ -42,8 +42,13 @@ function draw(store: Store, projectId: string, most: number): void {
     if (!shot) break;
     first.push(shot);
   }
+  // A scene can wait for the first still of its set, which is in a scene that has a picture. The run goes on from there.
+  const waiting = undrawn(store, projectId).flatMap((scene) => shotsOf(store, scene)[0] ?? []).filter((shot) => !first.includes(shot) && !going.includes(shot.id));
+  const { shots: ready, why } = drawable(store, projectId, waiting);
+  for (const shot of ready) if (first.length < most && !waiting.includes(shot) && !first.includes(shot)) first.push(shot);
+  if (first.length === 0 && why) store.say(why);
   // With nobody else left, the studio says why not.
-  const only = first.length === 0 ? next(going) : undefined;
+  const only = first.length === 0 && !why ? next(going) : undefined;
   if (only) first.push(only);
   for (const drawing of drawingsFor(store, projectId, first, first.map(() => newId()))) startWork(store, "draw", projectId, { ...drawing, run });
 }

@@ -186,10 +186,12 @@ export async function store(ctx: JobContext, provider: Pick<Provider, "name">, m
   const rightsNote = isConfirmed ? made.rightsNote : `${made.rightsNote} Nobody has confirmed that its terms allow a commercial.`;
   // A clip made from a borrowed picture is no freer than the picture.
   const rights = STRICTEST.find((one) => one === own || sources.some((source) => source?.data.rights === one)) ?? "unknown";
+  // Neither is it for more people than anything it was made from.
+  const workspace = sources.some((source) => source?.data.workspace === "private") ? "private" : (project?.data.workspace ?? "studio");
   const name = `${title}.${made.path.split(".").at(-1)}`;
   const assetId = await files.upload(
     made.path,
-    { name, mime: made.mime, workspace: project?.data.workspace ?? "studio", projectId, rights, origin: "generated", ...(alsoFrom.length > 0 && { madeFrom: [...alsoFrom] }) },
+    { name, mime: made.mime, workspace, projectId, rights, origin: "generated", ...(alsoFrom.length > 0 && { madeFrom: [...alsoFrom] }) },
     ctx,
   );
   // One job can keep two files, such as an empty set and the scene in it.

@@ -6,7 +6,7 @@ import { bookingFor, useBooking } from "../production/booking";
 import { drawRest } from "../production/draw-rest";
 import { castShots, suggestShots } from "../production/shots";
 import { drawnFrom, type Engine, ownDrawingOf } from "../production/drawing";
-import { canRedraw, drawingNews, drawingsFor, undrawn } from "../production/stills";
+import { canRedraw, drawable, drawingNews, drawingsFor, undrawn } from "../production/stills";
 import { newId } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { type Store, useSelect, useStore } from "../store";
@@ -28,14 +28,19 @@ function draw(store: Store, projectId: string, asked: readonly Scene[], engine: 
     void bookingFor(store, projectId).showPrice(first().map(({ id }) => id), { stills: true });
     return true;
   }
+  // What a still has to follow comes first, and one that can't be drawn yet says why.
+  const { shots: ready, why } = drawable(store, projectId, first());
+  if (why) store.say(why);
+  if (ready.length === 0) return false;
+  const shots = () => ready.flatMap(({ id }) => store.get("shot", id) ?? []);
   // The studio checks everybody who is in the shot, so they have to be in it.
-  castShots(store, first());
-  const drawings = drawingsFor(store, projectId, first(), first().map(() => newId()), note).map((drawing) => {
+  castShots(store, shots());
+  const drawings = drawingsFor(store, projectId, shots(), shots().map(() => newId()), note).map((drawing) => {
     const shown = change && scenes.map((scene) => ownDrawingOf(store, scene)).find((each) => each?.shot.id === drawing.shotId);
     return shown ? drawnFrom(store, shown.shot, shown.take, change, drawing) : drawing;
   });
   // One he went back to stands in the way of the new one.
-  const held = first().filter(({ data }) => data.pickedTakeId);
+  const held = shots().filter(({ data }) => data.pickedTakeId);
   if (held.length > 0) store.change("Draw it again", (tx) => held.forEach(({ id }) => tx.patch("shot", id, { pickedTakeId: null })));
   for (const drawing of drawings) startWork(store, "draw", projectId, drawing);
   return true;
