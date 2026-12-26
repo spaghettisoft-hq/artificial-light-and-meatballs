@@ -310,8 +310,9 @@ export class Outbox {
     // One patch can lose a field and keep the rest. Anything larger only makes sense whole.
     const partly = heldReason(held.held) === "changed" && held.ops.length === 1;
     const about = this.host.replica.serverCopy(held.ops[0]?.id ?? "");
-    // Only for what is put together. Two versions of a title are one or the other, also next to a shot that isn't.
-    const mergedBack = new Set(held.comesBack === "copy" && partly && about && !about.deleted ? held.ops.flatMap((op) => (op.op === "patch" ? mergedFields(about.kind, op.before, op.patch, about.data).filter((field) => field in op.patch) : [])) : []);
+    const aboutData: Record<string, unknown> = about?.data ?? {};
+    // Only for what is put together, and only when it has a base of its own before theirs. Two versions of a title, or a clash with no common base, are one or the other.
+    const mergedBack = new Set(held.comesBack === "copy" && partly && about && !about.deleted ? held.ops.flatMap((op) => (op.op === "patch" ? mergedFields(about.kind, op.before, op.patch, aboutData).filter((field) => field in op.patch && !(op.baseRev === about.rev && same(op.before[field], aboutData[field]))) : [])) : []);
     const isMergedBack = mergedBack.size > 0;
     const gone = fields.some(isDeletion);
     const isChoice = heldReason(held.held) === "changed";

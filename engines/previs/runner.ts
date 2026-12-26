@@ -308,7 +308,18 @@ async function shootAll(page: Page, watch: Watchdog, take: Take, { folder, signa
       await Promise.all(passes.map((pass) => rm(stream(pass), { force: true })));
     }
   }
-  await Promise.all(passes.map((pass) => checkClip(clip(pass), frames, { signal })));
+  const probeStop = new AbortController();
+  const probeSignal = signal ? AbortSignal.any([signal, probeStop.signal]) : probeStop.signal;
+  const checked = await Promise.allSettled(
+    passes.map((pass) =>
+      checkClip(clip(pass), frames, { signal: probeSignal }).catch((error: unknown) => {
+        probeStop.abort(error);
+        throw error;
+      }),
+    ),
+  );
+  const failed = checked.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  if (failed) throw failed.reason;
   return { clips: Object.fromEntries(passes.map((pass) => [pass, clip(pass)])) as PrevisFiles["clips"], keyframes: keyframePaths };
 }
 

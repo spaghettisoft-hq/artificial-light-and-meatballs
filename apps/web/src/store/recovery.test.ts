@@ -306,6 +306,39 @@ describe("what this device had and the backup didn't", () => {
     }
   });
 
+  it("honors theirs on a post-backup scene clash with previs", async () => {
+    const shot = (lens: number): ScenePrevis => ({ mode: "previs-3d", spec: { version: 1, shot: { width: 640, height: 360, fps: 24, frames: 48, framing: { lens } }, assets: [] } });
+    for (const choice of ["yours", "theirs"] as const) {
+      backup = studio.seq;
+      const fresh = newId();
+      const dbA = `clash-a-${newId()}`;
+      const dbB = `clash-b-${newId()}`;
+      const a = await tab(dbA);
+      const b = await tab(dbB);
+      a.change("Add scene", (tx) => tx.create("scene", { id: fresh, projectId: PROJECT, data: { ...scene, order: "a9", title: "Fresh", previs: shot(24) } }));
+      await settled(a);
+      await vi.waitFor(() => expect(b.get("scene", fresh)).toBeDefined());
+      // Both devices go away with different edits after the backup, and the scene wasn't in the backup.
+      await leave(a);
+      await leave(b);
+      studio.restore(backup);
+      // Device A comes back first and edits the restored scene.
+      const aBack = await tab(dbA);
+      await vi.waitFor(() => expect(studio.entities.get(fresh)).toBeDefined());
+      aBack.change("Theirs", (tx) => tx.patch("scene", fresh, { title: "Theirs", previs: shot(85) }));
+      await settled(aBack);
+      // Device B still has its own copy from before the restore, so recovery creates a clash with no common base.
+      const bBack = await tab(dbB);
+      await vi.waitFor(() => expect(bBack.lostEdits()).toHaveLength(1));
+      bBack.resolve(bBack.lostEdits()[0]?.changeId ?? "", choice);
+      await settled(bBack);
+      const wanted = choice === "yours" ? { title: "Fresh", previs: shot(24) } : { title: "Theirs", previs: shot(85) };
+      expect(studio.entities.get(fresh)?.data).toMatchObject(wanted);
+      expect(bBack.lostEdits()).toEqual([]);
+      for (const one of [aBack, bBack]) one.close();
+    }
+  });
+
   it("brings back a line whose deletion was undone after the backup", async () => {
     await studio.write({ label: "Cut", ops: [{ op: "delete", id: "b2", baseRev: 1 }] });
     backup = studio.seq;
