@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const SCOPES = ["core", "server", "web", "worker", "desktop"];
+export const SCOPES = ["core", "server", "web", "worker", "desktop", "site"];
 
 /**
  * The first rule that fits a path decides. A folder is in a scope when that scope's job reads it, so
@@ -23,6 +23,8 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
  * - The desktop app has the server and the built web app in it, and the icons in `brand/icons`. Its tests read
  *   the marker in `packaging/`, which the `.deb` gets too.
  * - The web app's tests run the drawing in `brand/mark/build`.
+ * - The website has the app's mascot, colors and icons, the mark from `brand/mark/c`, and the list of providers with their
+ *   prices. Its tests check the numbers in `README.md`, and the worker's rule for second takes.
  *
  * The desktop app also carries what `apps/web/src`, `apps/worker` and `engines` turn into. A pull request that only changes
  * those doesn't wait for a Mac, because `web` builds the page and the offline page, and `worker` runs the worker's bundle.
@@ -31,16 +33,21 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop"];
 const RULES = [
   [/^brand\/icons\//, ["desktop"]],
   [/^brand\/mark\/build\//, ["web"]],
+  [/^(?:README\.md|brand\/mark\/c\/lockup\.svg)$/, ["site"]],
   [/^(?:docs|brand|\.github\/ISSUE_TEMPLATE)\//, []],
   [/^(?:[^/]+\.md|LICENSE|\.gitignore|\.github\/(?:pull_request_template\.md|CODEOWNERS))$/, []],
   [/^crates\//, ["core", "server", "worker", "desktop"]],
   [/^apps\/api\//, ["server", "worker", "desktop"]],
+  [/^apps\/web\/src\/(?:art|theme)\//, ["web", "worker", "site"]],
   [/^apps\/web\/src\//, ["web", "worker"]],
+  [/^apps\/web\/public\//, ["web", "worker", "desktop", "site"]],
   [/^apps\/web\//, ["web", "worker", "desktop"]],
   [/^engines\/tools\/catalog\.json$/, ["core", "server", "desktop", "worker", "web"]],
+  [/^apps\/worker\/src\/shoot\/plan\.ts$/, ["worker", "web", "site"]],
   [/^(?:apps\/worker|engines)\//, ["worker", "web"]],
   [/^agents\//, ["worker"]],
-  [/^providers\//, ["core", "server", "web", "worker", "desktop"]],
+  [/^providers\//, SCOPES],
+  [/^apps\/site\//, ["site"]],
   [/^apps\/desktop\//, ["desktop"]],
   [/^packaging\//, ["desktop"]],
   [/^(?:fixtures|seed)\//, ["server", "web"]],
@@ -49,7 +56,7 @@ const RULES = [
   [/^(?:scripts\/|\.github\/workflows\/|(?:mise\.toml|\.gitattributes|\.gitleaks\.toml)$)/, SCOPES],
 ];
 
-/** `{ core, server, web, worker, desktop, full }`, and the paths that no rule knew. */
+/** `{ core, server, web, worker, desktop, site, full }`, and the paths that no rule knew. */
 export function classifyPaths(paths) {
   const needed = new Set();
   const unmapped = [];

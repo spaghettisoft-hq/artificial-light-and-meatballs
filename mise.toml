@@ -6,7 +6,7 @@ bun = "1.3.13"
 
 [tasks.check-fast]
 description = "Formatting, lints and unit tests for Rust and the web app, and nothing private in the files. Run it before every commit"
-depends = ["hygiene", "rust-fast", "web-fast", "worker-fast"]
+depends = ["hygiene", "rust-fast", "web-fast", "worker-fast", "site-fast"]
 
 [tasks.check]
 description = "Everything: check-fast, the whole server, dependencies and the web build"
@@ -44,6 +44,11 @@ run = "node scripts/sims.mjs"
 description = "Run ALM here with a throwaway database and both demo storyboards. Prints the address"
 depends = ["web-packages"]
 run = "node scripts/dev-stack.mjs"
+
+[tasks.site]
+description = "Run the website here. Without its clips it shows a still in place of each. See apps/site/README.md"
+depends = ["site-packages"]
+run = "npm --prefix apps/site run dev"
 
 [tasks.hygiene]
 description = "Looks for private names, addresses and metadata in every file Git would add"
@@ -85,4 +90,17 @@ for part in engines apps/worker; do
   fi
 done
 node engines/node_modules/playwright-core/cli.js install --only-shell chromium
+"""
+
+[tasks.site-fast]
+hide = true
+depends = ["site-packages"]
+run = ["npm --prefix apps/site test", "npm --prefix apps/site run build"]
+
+[tasks.site-packages]
+description = "Install the website's packages when the lockfile is newer than they are"
+run = """
+if [ ! -d apps/site/node_modules ] || [ apps/site/package-lock.json -nt apps/site/node_modules ]; then
+  npm --prefix apps/site ci --no-audit --no-fund && touch apps/site/node_modules
+fi
 """

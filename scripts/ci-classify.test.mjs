@@ -16,15 +16,18 @@ const ALL = [...SCOPES];
 
 describe("a changed path", () => {
   const cases = [
-    [[], "docs/protocol.md", "README.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/lockup.svg", "brand/mark/README.md", ".gitignore"],
+    [[], "docs/protocol.md", "CONTRIBUTING.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/icon.svg", "brand/mark/README.md", ".gitignore"],
     [["core", "server", "worker", "desktop"], "crates/core/src/lib.rs", "crates/protocol/src/lib.rs"],
     [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql"],
-    [["web", "worker"], "apps/web/src/main.tsx", "apps/web/src/art/Offline.tsx"],
-    [["web", "worker", "desktop"], "apps/web/index.html", "apps/web/public/favicon.svg", "apps/web/package-lock.json"],
+    [["web", "worker"], "apps/web/src/main.tsx", "apps/web/src/film/index.ts"],
+    [["web", "worker", "site"], "apps/web/src/art/projectionist-rig.ts", "apps/web/src/theme/tokens.css", "apps/worker/src/shoot/plan.ts"],
+    [["web", "worker", "desktop"], "apps/web/index.html", "apps/web/package-lock.json"],
+    [["web", "worker", "desktop", "site"], "apps/web/public/favicon.ico", "apps/web/public/icons/icon-64.png"],
+    [["site"], "apps/site/index.html", "apps/site/src/machine.ts", "apps/site/media.json", "brand/mark/c/lockup.svg", "README.md"],
     [["web", "worker"], "apps/worker/src/main.ts", "engines/tool.ts", "engines/tools/catalog.ts"],
     [["core", "server", "desktop", "worker", "web"], "engines/tools/catalog.json"],
     [["worker"], "agents/writer.md"],
-    [["core", "server", "web", "worker", "desktop"], "providers/registry.json", "providers/fal/adapter.json"],
+    [ALL, "providers/registry.json", "providers/fal/adapter.json"],
     [["desktop"], "apps/desktop/src-tauri/src/main.rs", "apps/desktop/scripts/smoke-package.mjs", "brand/icons/ALM.icns", "brand/icons/ALM.ico"],
     [["desktop"], "packaging/aur/no-self-update", "packaging/aur/PKGBUILD.template", "packaging/aur/render.mjs"],
     [["web"], "brand/mark/build/projectionist.mjs", "brand/mark/build/lib.mjs"],
@@ -43,13 +46,13 @@ describe("a changed path", () => {
 
   it("runs everything when no rule knows it, also beside one that is known", () => {
     for (const path of ["new-folder/a.txt", "apps/phone/main.ts", ".github/dependabot.yml", ".agents/skills/use-alm/SKILL.md", "docs", "LICENSE/x", "xdocs/a.md", " docs/a.md"]) {
-      assert.deepEqual(classifyPaths(["docs/a.md", path]), { core: true, server: true, web: true, worker: true, desktop: true, full: true, unmapped: [path] });
+      assert.deepEqual(classifyPaths(["docs/a.md", path]), { core: true, server: true, web: true, worker: true, desktop: true, site: true, full: true, unmapped: [path] });
     }
   });
 
   it("adds up with others", () => {
     assert.deepEqual(scopesOf("docs/a.md", "agents/a.md", "apps/desktop/package.json"), ["worker", "desktop"]);
-    assert.equal(classifyPaths(["crates/core/src/lib.rs", "apps/web/src/main.tsx"]).full, true);
+    assert.equal(classifyPaths(["crates/core/src/lib.rs", "apps/web/src/main.tsx", "apps/site/index.html"]).full, true);
   });
 
   it("is what narrows it, so no paths run everything", () => assert.deepEqual(scopesOf(), ALL));
@@ -144,7 +147,7 @@ describe("the command", () => {
     rmSync(output);
     return { status, stdout, written };
   };
-  const every = (value) => ["core", "server", "web", "worker", "desktop", "full"].map((scope) => `${scope}=${value}\n`).join("");
+  const every = (value) => [...SCOPES, "full"].map((scope) => `${scope}=${value}\n`).join("");
 
   it("writes a line for each scope, and everything when there is no parent to compare with", () => {
     git("init", "--quiet");

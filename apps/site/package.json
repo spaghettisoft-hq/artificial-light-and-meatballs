@@ -1,0 +1,27 @@
+{
+  "name": "alm-site",
+  "private": true,
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "The website of Artificial Light and Meatballs.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "media": "node scripts/media.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "build": "npm run typecheck && vite build",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/hubot-sans": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/mona-sans": "5.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}
