@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 
-type Registry = { providers: { billing: { kind: string } }[] };
+type Registry = { providers: { enabledByDefault: boolean }[] };
 const registry = JSON.parse(readFileSync(new URL("../../../providers/registry.json", import.meta.url), "utf8")) as Registry;
 /** CI has no clips, and then the page shows their stills. */
 const hasClips = existsSync(new URL("../dist/media/table.mp4", import.meta.url));
@@ -23,9 +23,17 @@ test("a visitor loses a few dollars, and finds out what they could have saved", 
   // The thread of light has not left his lens yet.
   expect(await page.locator("#thread .lit").evaluate((path) => path instanceof SVGPathElement && Math.abs(Number.parseFloat(path.style.strokeDashoffset) - path.getTotalLength()) < 1)).toBe(true);
   const says = page.locator("#says");
-  await page.getByRole("button", { name: /^Pull the lever/ }).press("Enter");
-  await expect(page.locator("#spent")).toHaveText("$1.18");
+  const hint = page.locator(".hint");
+  // He shows once what the lever does. The pointer stays, because nobody else has pulled it yet.
   await expect(says).toHaveText("Nonna has three arms.");
+  await expect(page.locator("#spent")).toHaveText("$1.18");
+  await expect(hint).toHaveCSS("opacity", "1");
+
+  await page.getByRole("button", { name: /^Pull it again/ }).press("Enter");
+  await expect(says).toHaveText("The house took off instead.");
+  await expect(page.locator("#tally")).toHaveText("2 clips, no film");
+  await expect(page.locator("#spent")).toHaveText("$2.36");
+  await expect(hint).toHaveCSS("opacity", "0");
 
   // His arm works, too.
   const arm = await page.locator("#lever").boundingBox();
@@ -34,13 +42,12 @@ test("a visitor loses a few dollars, and finds out what they could have saved", 
   await page.mouse.down();
   await page.mouse.move(arm.x + arm.width / 2, arm.y + 150, { steps: 8 });
   await page.mouse.up();
-  await expect(says).toHaveText("The house took off instead.");
-  await expect(page.locator("#tally")).toHaveText("2 clips, no film");
-  await expect(page.locator("#spent")).toHaveText("$2.36");
+  await expect(says).toHaveText("The meatball is a lemon.");
+  await expect(page.locator("#spent")).toHaveText("$3.54");
 
   await expect(page.locator("#straight")).toHaveText("$169.92");
   await expect(page.locator("#rough")).toHaveText("$17.70");
-  const tries = page.getByLabel(/^Tries for each shot/);
+  const tries = page.getByLabel(/^Tries per shot/);
   await tries.press("ArrowRight");
   await tries.press("ArrowRight");
   await expect(page.locator("#times")).toHaveText("11.2× less");
@@ -51,7 +58,7 @@ test("a visitor loses a few dollars, and finds out what they could have saved", 
 
 test("every provider is on it, and every link on the page goes somewhere", async ({ page }) => {
   await visit(page);
-  await expect(page.locator(".pay li")).toHaveCount(registry.providers.length + 1);
+  await expect(page.locator(".pay li")).toHaveCount(registry.providers.filter(({ enabledByDefault }) => enabledByDefault).length + 1);
   await expect(page.locator(".pay li").filter({ hasText: "Higgsfield" }).locator("svg")).toBeVisible();
   const missing = await page.locator('a[href^="#"]').evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? "").filter((href) => !document.querySelector(href)));
   expect(missing).toEqual([]);
@@ -75,9 +82,9 @@ test("the app's window shows the step that is read, and the captions go through 
   test.skip(!hasClips, "The clips aren't here.");
   const clip = page.locator("#table");
   await clip.scrollIntoViewIfNeeded();
-  await page.getByRole("button", { name: /^One editor decides/ }).click();
+  await page.getByRole("button", { name: /^Merge the best lines/ }).click();
   await expect.poll(() => clip.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(13.4);
-  await expect(page.getByRole("button", { name: /^One editor decides/ })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByRole("button", { name: /^Merge the best lines/ })).toHaveAttribute("aria-current", "step");
 });
 
 test("it fits every width, and has one column where there is no room for two", async ({ page }) => {
@@ -122,7 +129,7 @@ test("a clip that doesn't come leaves its still, and nothing to press", async ({
       await page.locator(selector).evaluate((element) => scrollTo({ top: scrollY + element.getBoundingClientRect().top, behavior: "instant" }));
       await expect(page.locator(".pause:visible"), `${selector} at ${width}`).toHaveCount(0);
     }
-    await page.getByRole("button", { name: /^One editor decides/ }).click();
+    await page.getByRole("button", { name: /^Merge the best lines/ }).click();
     await expect(page.locator("#chapters [aria-current]")).toHaveCount(0);
   }
 });
@@ -142,7 +149,7 @@ test("no words lie on others, also with text at twice its size", async ({ page }
       await page.addStyleTag({ content: `html { font-size: ${size}; }` });
       const at = `${width} at ${size}`;
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), at).toBeLessThanOrEqual(0);
-      for (const [one, other] of [["h1", ".head .acts"], ["h1", ".say"], ["header .name", "header nav"], ["header", "h1"], ["#copy", "#command"], [".bill:not(.rough)", ".bill.rough"], [".bill:not(.rough)", "#plates"], [".bill.rough", "#plates"]] as const)
+      for (const [one, other] of [["h1", ".head .acts"], ["h1", ".say"], ["h1", ".hint"], [".head .acts", ".hint"], ["header .name", "header nav"], ["header", "h1"], ["#copy", "#command"], [".bill:not(.rough)", ".bill.rough"], [".bill:not(.rough)", "#plates"], [".bill.rough", "#plates"]] as const)
         expect(await overlap(page, one, other), `${one} and ${other}, ${at}`).toBe(false);
       // The keys stay inside the page's edge, and nothing is wider than what it stands in.
       const edge = (await page.locator(".keys ul").boundingBox())?.x ?? 0;
@@ -164,6 +171,10 @@ test("nothing plays by itself for whoever asked for less motion", async ({ page 
     await page.locator("#step-window + .pause").click();
     expect(await playing(page)).toEqual([]);
   }
+  // He doesn't pull it himself, either, and the pointer keeps still.
+  await expect(page.locator(".hint")).toHaveCSS("animation-name", "none");
+  await page.waitForTimeout(2_000);
+  await expect(page.locator("#tally")).toHaveText("0 clips");
   await page.getByRole("button", { name: /^Pull the lever/ }).click();
   await expect(page.locator("#says")).toHaveText("Nonna has three arms.", { timeout: 2_000 });
 });

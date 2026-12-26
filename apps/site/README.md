@@ -12,7 +12,7 @@ npm --prefix apps/site run build && npm --prefix apps/site run e2e   # a whole v
 
 | What | From |
 | --- | --- |
-| Who ALM works with, and what a clip costs | `providers/registry.json`, at the build. A new provider is on the page by itself, with its first letter until `src/logos.ts` has its logo |
+| Who ALM works with, and what a clip costs | `providers/registry.json`, at the build. A new provider is on the page by itself once it is switched on, with its first letter until `src/logos.ts` has its logo |
 | Colors and type | `apps/web/src/theme/tokens.css`, the theme `studio-dark` |
 | The Projectionist | `apps/web/src/art`. The page only adds the arm |
 | The mark and the icons | `brand/mark/c` and `apps/web/public` |

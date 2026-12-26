@@ -95,7 +95,7 @@ section { position: relative; max-width: 1500px; margin-inline: auto; padding-in
 
 /* The machine. The light is a wedge from his lens, which main.ts measures. */
 
-.machine { position: relative; flex: 1; display: grid; grid-template-columns: clamp(220px, 27vw, 400px) minmax(0, 1fr); gap: clamp(20px, 5vw, 84px); align-items: center; margin-top: 18px; }
+.machine { position: relative; flex: 1; display: grid; grid-template-columns: clamp(220px, 27vw, 400px) minmax(0, 1fr); gap: clamp(20px, 5vw, 84px); align-items: center; margin-top: 72px; }
 
 .light {
   --mask: radial-gradient(ellipse 88% 130% at var(--x) var(--y), black, rgb(0 0 0 / 60%) 45%, transparent);
@@ -112,6 +112,11 @@ section { position: relative; max-width: 1500px; margin-inline: auto; padding-in
 .projectionist { width: 100%; height: auto; }
 #lever { position: absolute; top: 4%; left: -16%; width: 32%; height: 54%; cursor: grab; touch-action: none; }
 #lever:active { cursor: grabbing; }
+/* It stands on the knob, and is part of what can be pulled. */
+.hint { position: absolute; bottom: 55%; left: 40%; display: grid; margin-left: -36px; color: var(--alm-accent-attention); font: 720 clamp(1.875rem, 2.9vw, 2.75rem) / 1 var(--alm-font-display); letter-spacing: -0.03em; white-space: nowrap; user-select: none; transition: opacity var(--alm-motion-slow); animation: tug 1.1s ease-in-out 12; }
+.hint svg { width: clamp(40px, 4vw, 56px); margin-top: 6px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.machine[data-pulled] .hint { opacity: 0; pointer-events: none; animation: none; }
+@keyframes tug { 50% { transform: translateY(10px); } }
 .machine[data-spinning] .pj-reel { animation-duration: 0.5s; }
 .machine[data-spinning] .light { animation: shutter 0.13s steps(2) infinite; }
 @keyframes shutter { 50% { opacity: 0.55; } }
@@ -159,6 +164,8 @@ section { position: relative; max-width: 1500px; margin-inline: auto; padding-in
 .step { display: flex; flex-direction: column; gap: 18px; justify-content: center; min-height: 86vh; opacity: 0.78; transition: opacity var(--alm-motion-slow); }
 .step[data-on] { opacity: 1; }
 .step h2 { font-size: clamp(2rem, 3.2vw, 3.125rem); line-height: 1.05; }
+/* The feature with a name of its own. */
+.fast h2 b { display: block; margin-bottom: 0.16em; color: var(--alm-accent-primary); font-size: clamp(2.5rem, 4.6vw, 4.75rem); font-weight: 680; line-height: 1; letter-spacing: -0.05em; }
 .step p { color: var(--alm-text-secondary); text-wrap: pretty; }
 .step .costs { font: 600 0.9375rem / 1 var(--alm-font-mono); }
 .step .free { color: var(--alm-accent-done); }
@@ -209,6 +216,7 @@ kbd.wide { min-width: 118px; font-size: 1.0625rem; }
 .plug > img { width: 100%; height: auto; }
 .plug h2 { font-size: clamp(2.125rem, 4.2vw, 4rem); }
 .plug pre { margin-top: 32px; }
+.plug .fine { margin-top: 14px; }
 pre { overflow: auto; padding: 24px 26px; border-radius: var(--alm-radius-lg); background: rgb(0 0 0 / 34%); box-shadow: 0 0 0 1px var(--alm-border-hairline); font: 450 0.9062rem / 1.75 var(--alm-font-mono); }
 
 /* The end */
@@ -267,7 +275,7 @@ footer p { max-width: 74ch; margin-top: 22px; color: var(--alm-text-secondary); 
   .hero { min-height: 0; padding-top: 20px; }
   .hero > .fine { text-align: left; }
   .head, .turn, .times, .plug, .pay, .split, .dials { grid-template-columns: minmax(0, 1fr); }
-  .machine { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 30px; overflow: clip; overflow-clip-margin: 20px; }
+  .machine { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 0; padding-top: 84px; overflow: clip; overflow-clip-margin: 20px; }
   .him { width: 200px; margin: 0 0 6px 44px; }
   .under { grid-template-columns: minmax(0, 1fr) auto; }
   .under .button { grid-column: 1 / -1; justify-content: center; }
@@ -289,6 +297,6 @@ footer p { max-width: 74ch; margin-top: 22px; color: var(--alm-text-secondary); 
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .machine[data-spinning] .light { animation: none; }
+  .machine[data-spinning] .light, .hint { animation: none; }
   .by, .stick [data-step], .stick [data-step][data-on], .step { transition: none; }
 }

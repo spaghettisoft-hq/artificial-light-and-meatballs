@@ -1,14 +1,14 @@
 import { LOGOS } from "./logos.ts";
 
 type Billing = "subscription" | "free" | "metered" | "quoted";
-type Provider = { id: string; label: string; billing: { kind: Billing } };
+type Provider = { id: string; label: string; billing: { kind: Billing }; enabledByDefault?: boolean };
 
 /** By what somebody pays with, because that is what they want to know. */
 const ROWS: readonly { billing: Billing; title: string; about: string; first?: string }[] = [
-  { billing: "subscription", title: "Your plans", about: "Writing, notes and fixes. ChatGPT draws, too. Nothing extra to pay." },
-  { billing: "free", title: "Your computer", about: "ALM’s own tools do rough cuts, voices, dictation and export. Ollama and LM Studio write. Always free.", first: '<li><img src="../web/public/icons/icon-128.png" alt="" width="40" height="40" /><span>ALM’s own tools</span></li>' },
-  { billing: "metered", title: "Your API keys", about: "For the writing, if you’d rather. You pay by use, and ALM checks every estimate against your monthly cap." },
-  { billing: "quoted", title: "Your credits", about: "Takes, pictures and finished voices. You see the price first. For now, Production picks from Higgsfield." },
+  { billing: "subscription", title: "Your plans", about: "Writing and revisions. ChatGPT also draws. No extra bill." },
+  { billing: "free", title: "Your computer", about: "Rough cuts, 3D previews, voices, dictation and export. Ollama and LM Studio write. Always free.", first: '<li><img src="../web/public/icons/icon-128.png" alt="" width="40" height="40" /><span>ALM’s own tools</span></li>' },
+  { billing: "metered", title: "Your API keys", about: "Pay as you go for writing. ALM checks the estimated cost against your monthly cap." },
+  { billing: "quoted", title: "Your credits", about: "Video, pictures and finished voices, quoted first. Video comes from Higgsfield or fal.ai." },
 ];
 
 /** What people call it, where the registry has the name of a program or says "API" beside one that is a plan. */
@@ -22,7 +22,7 @@ const markOf = (provider: Provider): string => LOGOS[provider.id] ?? `<b class="
 export function providersHtml(registry: unknown): string {
   const { providers } = registry as { providers: Provider[] };
   return ROWS.map(({ billing, title, about, first = "" }) => {
-    const items = providers.filter((one) => one.billing.kind === billing).map((one) => `<li>${markOf(one)}<span>${escape(nameOf(one))}</span></li>`);
+    const items = providers.filter((one) => one.billing.kind === billing && one.enabledByDefault !== false).map((one) => `<li>${markOf(one)}<span>${escape(nameOf(one))}</span></li>`);
     return `<div class="pay"><div><h3>${title}</h3><p>${about}</p></div><ul>${first}${items.join("")}</ul></div>`;
   }).join("\n");
 }

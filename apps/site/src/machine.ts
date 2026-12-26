@@ -1,10 +1,12 @@
 import { usd } from "./money.ts";
-import { find } from "./page.ts";
+import { find, isCalm, whenSeen } from "./page.ts";
 import { armLever } from "./projectionist.ts";
 import { makeReels, REELS, type Stops } from "./reels.ts";
 
 /** It is rigged, as they all are. The sixth one is right in every window, and still no film. After these it is luck. */
 const FIRST: readonly Stops[] = [[1, 0, 0], [0, 0, 2], [0, 1, 0], [2, 0, 0], [0, 2, 1], [0, 0, 0], [1, 0, 2], [2, 1, 0]];
+/** Long enough to read the headline first. */
+const SHOWS_AFTER_MS = 1600;
 const any = (): number => (Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 2));
 
 export async function startMachine(): Promise<void> {
@@ -14,9 +16,14 @@ export async function startMachine(): Promise<void> {
   const spin = await makeReels(find<HTMLCanvasElement>("#reels"));
   let pulls = 0;
   let isBusy = false;
+  let hasShown = false;
 
-  async function pull(): Promise<void> {
+  /** `isShown` is the one he does himself, so everybody sees what the lever is for. The pointer stays until somebody has pulled it. */
+  async function pull(isShown = false): Promise<void> {
+    if (!isShown) machine.dataset.pulled = "";
     if (isBusy) return;
+    // Nobody asked for that one, so it isn't read out.
+    says.ariaLive = isShown ? "off" : "polite";
     isBusy = true;
     pulls += 1;
     machine.dataset.spinning = "";
@@ -39,5 +46,15 @@ export async function startMachine(): Promise<void> {
   button.addEventListener("click", () => {
     if (!isBusy) kick();
     void pull();
+  });
+
+  whenSeen(machine, (isSeen) => {
+    if (!isSeen || hasShown || isCalm()) return;
+    hasShown = true;
+    setTimeout(() => {
+      if (pulls > 0) return;
+      kick();
+      void pull(true);
+    }, SHOWS_AFTER_MS);
   });
 }
