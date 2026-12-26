@@ -26,6 +26,9 @@ export const SCOPES = ["core", "server", "web", "worker", "desktop", "site"];
  * - The website has the app's mascot, colors and icons, the mark from `brand/mark/c`, and the list of providers with their
  *   prices. Its tests check the numbers in `README.md`, and the worker's rule for second takes.
  *
+ * - The server's own integration tests in `apps/api/tests/it` are one test target of `alm-api`. Only `server` builds and runs
+ *   it. The worker, the browser tests and the desktop app take the library or the binary, which never has them.
+ *
  * The desktop app also carries what `apps/web/src`, `apps/worker` and `engines` turn into. A pull request that only changes
  * those doesn't wait for a Mac, because `web` builds the page and the offline page, and `worker` runs the worker's bundle.
  * The package itself is then checked on main.
@@ -37,6 +40,7 @@ const RULES = [
   [/^(?:docs|brand|\.github\/ISSUE_TEMPLATE)\//, []],
   [/^(?:[^/]+\.md|LICENSE|\.gitignore|\.github\/(?:pull_request_template\.md|CODEOWNERS))$/, []],
   [/^crates\//, ["core", "server", "worker", "desktop"]],
+  [/^apps\/api\/tests\/it\//, ["server"]],
   [/^apps\/api\//, ["server", "worker", "desktop"]],
   [/^apps\/web\/src\/(?:art|theme)\//, ["web", "worker", "site"]],
   [/^apps\/web\/src\//, ["web", "worker"]],
