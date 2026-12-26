@@ -55,6 +55,13 @@ test("every provider is on it, and every link on the page goes somewhere", async
   await expect(page.locator(".pay li").filter({ hasText: "Higgsfield" }).locator("svg")).toBeVisible();
   const missing = await page.locator('a[href^="#"]').evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? "").filter((href) => !document.querySelector(href)));
   expect(missing).toEqual([]);
+  // The licenses have to go out with the page.
+  const files = await page.locator('a:not([href^="#"]):not([href^="https:"])').evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
+  expect(files).toHaveLength(2);
+  for (const file of files) {
+    const answer = await page.request.get(file);
+    expect([answer.status(), await answer.text()], file).toEqual([200, expect.stringMatching(/Permission is hereby granted, free of charge|PERMISSION & CONDITIONS/)]);
+  }
   await expect(page.getByRole("link", { name: /Provided to the community by/ })).toHaveAttribute("href", "https://www.spaghettisoft.com/");
 });
 

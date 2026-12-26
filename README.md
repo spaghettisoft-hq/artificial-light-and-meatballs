@@ -20,7 +20,7 @@ With most AI video you write a prompt, pull the lever and pay for whatever comes
 | Straight to video, 12 tries for each shot | 144 | $169.92 |
 | **Rough cut first, then shoot** | **15** | **$17.70** |
 
-<sub>Kling 4 at 1080p through fal.ai, $0.235 a second in December 2026, with shots of five seconds and each clip rounded up to a whole cent. ALM's own shooting plan is one take for each shot, and a second for at most a quarter of them, the ones that matter most. What you save depends on how many clips you would have thrown away.</sub>
+<sub>Kling 4 at 1080p through fal.ai, $0.235 a second in December 2026, with shots of five seconds and each clip rounded up to a whole cent. ALM's own shooting plan is one take for each shot, and a second for the few that matter most: one in four at most, or a single one in a film of fewer than four shots. What you save depends on how many clips you would have thrown away.</sub>
 
 ## How a film gets made
 
@@ -46,7 +46,7 @@ Your projects and media stay on your computer, and only what you ask a provider 
 | **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
 | | Finished voices, after a quote | Higgsfield and ElevenLabs |
 
-**Bring your own engine.** A provider of video, pictures or voices is one entry in [`providers/registry.json`](providers/registry.json) and one adapter with five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The app, the prices, the caps and the settings read the same list.
+**Bring your own engine.** A provider of video, pictures or voices is an entry in [`providers/registry.json`](providers/registry.json), an adapter, and the line in [`registry.ts`](apps/worker/src/providers/registry.ts) that loads it. The adapter has a `probe`, which says for nothing whether it is ready, and five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The approvals, the caps and the settings read the same list. Production still picks its models from Higgsfield, so for now another engine needs [its models there](apps/web/src/production/models/models.ts), too. [The worker's README](apps/worker/README.md#providers) has the rest.
 
 ## Where it is today
 

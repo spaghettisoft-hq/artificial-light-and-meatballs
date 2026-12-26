@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { clipsOn } from "../src/clip-list.ts";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LIST = at("../media.json");
@@ -20,7 +21,7 @@ const FOLDER = at("../public/media");
 const { values } = parseArgs({ options: { from: { type: "string" }, pin: { type: "string" } } });
 
 const list = JSON.parse(readFileSync(LIST, "utf8"));
-const onThePage = [...new Set(Array.from(readFileSync(at("../index.html"), "utf8").matchAll(/"media\/([^"]+)"/g), ([, name]) => name))].sort();
+const onThePage = clipsOn(readFileSync(at("../index.html"), "utf8"));
 /** @param {string[]} names @param {string} where */
 function expectAll(names, where) {
   const missing = onThePage.filter((name) => !names.includes(name));
