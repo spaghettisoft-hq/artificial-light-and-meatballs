@@ -1,23 +1,52 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="brand/mark/c/lockup-light.svg">
-    <img src="brand/mark/c/lockup.svg" alt="Artificial Light and Meatballs" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="brand/readme/header-light.svg">
+    <img src="brand/readme/header-dark.svg" alt="AI video shouldn’t be a slot machine. Artificial Light and Meatballs." width="100%">
   </picture>
 </p>
 
-<p align="center"><strong>An open-source AI film studio that runs on your own machine.</strong><br>From one line of an idea to a script, a storyboard, a rough cut and a finished film.</p>
+<p align="center"><strong>An open-source AI film studio that runs on your own machine.</strong><br>Write with the AI plans you already have. Watch a rough cut that costs nothing. Pay for video once the scenes work.</p>
+
+<p align="center"><img src="brand/readme/storyboard.webp" alt="The storyboard of a film in ALM, with a picture, a line and a camera for each scene, and the whole film under it" width="100%"></p>
+
+<p align="center"><sub>One sentence, three writers, one editor, seven scenes. This is the app, with the demo film "Are You Eating?" in it.</sub></p>
 
 ## Watch it before you pay for it
 
-Most AI video tools charge first and show you later whether the idea was any good. Artificial Light and Meatballs (ALM) turns that around:
+With most AI video you write a prompt, pull the lever and pay for whatever comes out. The joke is too slow, so you pull it again. Artificial Light and Meatballs (ALM) moves those tries into a rough cut that code makes on your machine. You find the story, the framing and the timing there, for nothing, and then buy the clips you already know you want.
 
-1. **Say the idea,** typed or spoken. Up to three writers from different AI companies write it without seeing each other's work, and an editor makes one script of the best parts.
-2. **See the storyboard.** Every scene gets a picture, with the same faces and places throughout. Draw on one and say what should change.
-3. **Watch the rough cut.** Local voices read the lines, and it plays from the first line you write. Nothing has to be rendered, and it costs no credits.
-4. **Then decide what to shoot.** You see a quote and set a cap. Until you say yes, nothing is spent.
-5. **Cut, review and export** to video, slides, posters or captions.
+| A film of 60 seconds, 12 shots | Clips you buy | Cost |
+| --- | ---: | ---: |
+| Straight to video, 12 tries for each shot | 144 | $169.92 |
+| **Rough cut first, then shoot** | **15** | **$17.70** |
 
-It uses the subscriptions and accounts you already have. Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is marked, and one key takes it back.
+<sub>Kling 4 at 1080p through fal.ai, $0.235 a second in December 2026, with shots of five seconds and each clip rounded up to a whole cent. ALM's own shooting plan is one take for each shot, and a second for at most a quarter of them, the ones that matter most. What you save depends on how many clips you would have thrown away.</sub>
+
+## How a film gets made
+
+| | What happens | What it costs |
+| --- | --- | --- |
+| **1. Say the idea** | Type it, or hold ⌥ and talk. Speech becomes text on your machine. | Free |
+| **2. Three writers, no peeking** | Up to three writers from different AI companies write it without seeing each other's work. An editor makes one script of the best parts. A line you keep stays word for word. | Your AI plan |
+| **3. See the storyboard** | Every scene gets a picture, with the same faces and places throughout. Draw on one and say what should change. | Your ChatGPT plan |
+| **4. Watch the rough cut** | Local voices read the lines, and it plays from the first line you write. Nothing has to be rendered. | Free |
+| **5. Then decide** | You see the exact prompts, a quote and the most it can cost. Agents can ask for money, and only you can say yes. | A quote first |
+| **6. Cut, review and export** | Takes land where their drawings were. Six critics watch the cut. Export video, slides, posters or captions. | The critics use your AI plan. Exporting is free |
+
+Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is marked, and one key takes it back.
+
+## What it works with
+
+| You pay with | For | Works with |
+| --- | --- | --- |
+| **Your plans** | Writing, notes and fixes. ChatGPT draws, too | Claude, ChatGPT and Gemini, through the official apps you're signed in to |
+| **Your computer** | Rough cuts, voices, dictation and export | ALM's own tools |
+| | Writing | Ollama and LM Studio |
+| **Your API keys** | Writing, with a monthly cap for each key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
+| **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
+| | Finished voices, after a quote | Higgsfield and ElevenLabs |
+
+**Bring your own engine.** A provider of video, pictures or voices is one entry in [`providers/registry.json`](providers/registry.json) and one adapter with five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The app, the prices, the caps and the settings read the same list.
 
 ## Where it is today
 
@@ -44,7 +73,7 @@ mise trust && mise install
 mise run dev
 ```
 
-It prints an address. Behind it is a studio with two demo storyboards and a database of its own, and all of it is gone when you press Ctrl+C.
+That is a demo. It prints an address, and behind it is a studio with two storyboards and a database of its own. **All of it is gone when you press Ctrl+C.** To keep what you make, [build the Mac app](apps/desktop/README.md#build), which has its films in `~/Library/Application Support/spaghettisoft/alm`.
 
 **FFmpeg on macOS:** run `brew install ffmpeg-full`, then `export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"`. The plain `ffmpeg` formula lacks `zscale`, `drawtext` and `libwebp`, which ALM needs beside `libx264`.
 
@@ -60,7 +89,7 @@ node scripts/dev-stack.mjs
 
 </details>
 
-To write, draw and speak, it also needs the worker. [Its README](apps/worker/README.md) says which accounts it can use, and has a fake provider to try everything for nothing:
+The demo can't write, draw or speak without the worker. [Its README](apps/worker/README.md) says which accounts it can use, and has a fake provider to try everything for nothing:
 
 ```sh
 npm --prefix engines ci && npm --prefix apps/worker ci
