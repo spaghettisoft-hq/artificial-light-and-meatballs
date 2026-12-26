@@ -141,7 +141,7 @@ verbose_file_reads = "warn"
 wildcard_enum_match_arm = "warn"
 
 # Debug info for ALM's own crates only. A backtrace still has the file and line of every ALM frame, and a
-# debugger still steps through ALM. A cold `cargo test` writes about 15% less and takes a little less work.
+# debugger still steps through ALM.
 [profile.dev.package."*"]
 debug = false
 
