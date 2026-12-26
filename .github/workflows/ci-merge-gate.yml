@@ -160,15 +160,13 @@ jobs:
         run: |
           npm --prefix apps/web ci --no-audit --no-fund
           npm --prefix apps/worker ci --no-audit --no-fund
-      - name: Check the web app's types
+      # `build` checks the types first, so a type error still fails before the slower tests.
+      - name: Check the web app's types and build it
         if: env.WEB == 'true'
-        run: npm --prefix apps/web run typecheck
+        run: npm --prefix apps/web run build
       - name: Test the web app
         if: env.WEB == 'true'
         run: npm --prefix apps/web test -- --maxWorkers=2
-      - name: Build the web app
-        if: env.WEB == 'true'
-        run: npm --prefix apps/web run build
       - name: Draw the desktop app's offline page, which is made from the web app's source
         if: env.WEB == 'true' && matrix.os == 'ubuntu-latest'
         run: node apps/desktop/scripts/offline-page.mjs
@@ -567,14 +565,12 @@ jobs:
         run: npm --prefix apps/worker ci --no-audit --no-fund
       - name: Install the engines, which the worker's bundle is built from
         run: npm --prefix engines ci --no-audit --no-fund
-      - name: Check the web app's types
-        if: env.PORTABLE == 'true'
-        run: npm --prefix apps/web run typecheck
+      # `build` checks the types first, so a type error still fails before the slower tests.
+      - name: Check the web app's types and build it
+        run: npm --prefix apps/web run build
       - name: Test the web app
         if: env.PORTABLE == 'true'
         run: npm --prefix apps/web test -- --maxWorkers=2
-      - name: Build the web app
-        run: npm --prefix apps/web run build
 
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
