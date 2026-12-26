@@ -66,6 +66,8 @@ pub mod bugs {
     pub const LET_OUTSIDE_IN: &str = "let-outside-in";
     /// Work of the ALM Engine has money set aside for it.
     pub const BILL_LOCAL_WORK: &str = "bill-local-work";
+    /// Nobody knows any more that a provider's filter turned something down.
+    pub const FORGET_REFUSAL: &str = "forget-refusal";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -118,6 +120,7 @@ pub struct Bill {
 #[derive(Debug, Clone)]
 pub struct Quote {
     pub id: Uuid,
+    pub shot: Uuid,
     pub price: u64,
 }
 
@@ -133,6 +136,8 @@ pub struct Memory {
     pub quotes: Vec<Quote>,
     pub cancelled: BTreeSet<Uuid>,
     pub unknown: BTreeSet<Uuid>,
+    /// A shot that a filter turned down, with each approval that was there before that.
+    pub turned_down: BTreeSet<(Uuid, Uuid)>,
     /// The provider that is paid by use, by its own records.
     pub meter: Meter,
     pub quarantine: BTreeMap<String, BTreeMap<String, String>>,
@@ -238,6 +243,20 @@ impl Lab {
 
     pub fn has_bug(&self, name: &str) -> bool {
         self.bug.as_deref() == Some(name)
+    }
+
+    /// Whether a filter turned this shot down, and a yes from before that is still there.
+    pub fn was_turned_down(&self, shot: Uuid) -> bool {
+        let mut open = self.look.approvals.iter();
+        open.any(|one| {
+            one.status == "approved" && self.memory.turned_down.contains(&(shot, one.id))
+        })
+    }
+
+    /// Whether the oldest price is for such a shot.
+    pub fn may_try_again(&self) -> bool {
+        let oldest = self.memory.quotes.first();
+        oldest.is_some_and(|quote| self.was_turned_down(quote.shot))
     }
 
     pub fn data(&self) -> PathBuf {

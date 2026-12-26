@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use alm_core::author::AuthorType;
 use alm_core::change::Snapshot;
 use alm_core::data::spending::{Approval, ApprovalStatus, PaidState};
-use alm_core::data::{Asset, Beat, Data, Kind, Take, library::Sha256Hex, production::TakeStatus};
+use alm_core::data::{
+    Asset, Beat, Data, Kind, Recipe, Take, library::Sha256Hex, production::TakeStatus,
+};
 use alm_core::job::{Job, JobStatus, JobType};
 use alm_core::spending::{
     Account, Decision, GenerateInput, Money, QuoteInput, QuoteItem, QuoteResult, Settlement, Step,
@@ -168,6 +170,7 @@ pub(crate) async fn add_quote(
         let why = "The director hasn't said yes to that approval yet.";
         return Err(Refusal::new("needs_approval", why).into());
     }
+    check_not_turned_down(&mut write.tx, approval, &quote).await?;
     open.add(&mut write.tx, &quote).await?;
     open.check_people(&mut write.tx, Some(quote.project))
         .await?;
@@ -185,6 +188,36 @@ pub(crate) async fn add_quote(
     }
     write.commit().await?;
     Ok(entities)
+}
+
+/// Refuses a shot or a line that a provider's filter has turned down since the director said yes to this approval.
+/// Sending the same again gets the same answer, and another model or other words are something they haven't seen yet.
+async fn check_not_turned_down(
+    db: &mut SqliteConnection,
+    approval: Uuid,
+    quote: &Quote,
+) -> Result<(), ApiError> {
+    let targets: Vec<Uuid> = quote.items.iter().map(|item| item.subject.id()).collect();
+    let is_turned_down: bool = sqlx::query_scalar(
+        "select exists (
+             select 1 from entities job
+             where job.kind = 'job' and job.data ->> '$.paid.moderation' is not null
+                 and coalesce(job.data ->> '$.input.shotId', job.data ->> '$.input.beatId')
+                     in (select value from json_each($1))
+                 and (select min(seq) from revisions
+                      where entity_id = job.id and data ->> '$.paid.moderation' is not null)
+                     > (select min(seq) from revisions
+                        where entity_id = $2 and data ->> 'status' = 'approved'))",
+    )
+    .bind(Jsonb(targets))
+    .bind(Id(approval))
+    .fetch_one(db)
+    .await?;
+    if is_turned_down {
+        let why = "The provider's filter turned this one down, so another try needs a new yes from the director.";
+        return Err(Refusal::new("needs_approval", why).into());
+    }
+    Ok(())
 }
 
 /// Has the worker wait for the takes of a quote, look at them and make the first cut. It starts in
@@ -429,10 +462,41 @@ fn label(step: &Step, what: &str) -> String {
     }
 }
 
-/// Refuses when a file that a job would send is gone, or turned silent after it was priced. The worker looks too, and
-/// has the files by then. A clip can turn silent in between, and the one with sound on the worker's disk must not go.
-async fn check_files(db: &mut SqliteConnection, input: &Fields) -> Result<(), ApiError> {
-    let input: GenerateInput = read(input.clone())?;
+/// Refuses when what would go out isn't what the director saw the price of, word for word and file by file. Nothing
+/// changes a quote or a job from outside, so this only finds a mistake of ours, and before it costs anything.
+async fn check_priced(db: &mut SqliteConnection, input: &GenerateInput) -> Result<(), ApiError> {
+    let (_, quote) = jobs::load_job(db, input.quote_id()).await?;
+    let QuoteInput { items } = read(quote.input)?;
+    let QuoteResult {
+        reference_hashes, ..
+    } = read(quote.result.unwrap_or_default())?;
+    let recipe = Recipe {
+        cost_centicredits: None,
+        ..input.recipe().clone()
+    };
+    let is_priced = items.iter().enumerate().any(|(index, item)| {
+        let hashes = reference_hashes.as_ref().and_then(|all| all.get(index));
+        let is_same_recipe = Recipe {
+            cost_centicredits: None,
+            ..item.recipe.clone()
+        } == recipe;
+        let is_same_files = hashes.map_or_else(
+            || input.reference_hashes().is_empty(),
+            |hashes| hashes == input.reference_hashes(),
+        );
+        item.subject == input.subject() && is_same_recipe && is_same_files
+    });
+    if is_priced {
+        return Ok(());
+    }
+    let why = "This take isn't what was priced any more, so nothing was sent. Ask for a new price.";
+    Err(Refusal::new(REFERENCE_CHANGED, why).into())
+}
+
+/// Refuses when a file that a job would send is gone, is another one than was priced, or turned silent since. The
+/// worker looks too, and has the files by then. A clip can turn silent in between, and the one with sound on the
+/// worker's disk must not go.
+async fn check_files(db: &mut SqliteConnection, input: &GenerateInput) -> Result<(), ApiError> {
     let ids = &input.recipe().reference_asset_ids;
     let found = store::load(db, ids).await?;
     for id in ids {
@@ -447,7 +511,11 @@ async fn check_files(db: &mut SqliteConnection, input: &Fields) -> Result<(), Ap
         let priced = input.reference_hashes().get(id).map(String::as_str);
         let copy = asset.derived.proxy.as_ref().map(Sha256Hex::as_str);
         // Only its copy without sound may go, and only if that is what was priced.
-        if asset.silent_only && (copy.is_none() || priced != copy) {
+        let is_silenced = asset.silent_only && (copy.is_none() || priced != copy);
+        // A copy that was made again since is another file, however alike the two look.
+        let is_another =
+            priced.is_some() && priced != copy && priced != Some(asset.sha256.as_str());
+        if is_silenced || is_another {
             let why = "A file this take uses changed after it was priced, so nothing was sent. Ask for a new price.";
             return Err(Refusal::new(REFERENCE_CHANGED, why).into());
         }
@@ -529,6 +597,7 @@ pub(crate) async fn refuse(
     let step = Step::Unsent {
         error,
         reference_changed: false,
+        moderation: None,
     };
     open.account.report(job, step, true)?;
     open.store(write, "A take can't go out", author).await?;
@@ -1179,6 +1248,7 @@ impl Open {
                     let step = Step::Unsent {
                         error: refusal.message.clone().into_owned(),
                         reference_changed: refusal.code == REFERENCE_CHANGED,
+                        moderation: None,
                     };
                     return Ok((step, Some(refusal)));
                 }
@@ -1218,7 +1288,12 @@ impl Open {
         let Some(job) = self.account.jobs.get(&id).filter(ready) else {
             return Ok(Ok(()));
         };
-        let allowed = match check_files(db, &job.input).await {
+        let input: GenerateInput = read(job.input.clone())?;
+        let checked = match check_priced(db, &input).await {
+            Ok(()) => check_files(db, &input).await,
+            refused => refused,
+        };
+        let allowed = match checked {
             Ok(()) => policy::check(db, self.project_of(id), job.r#type, &job.input).await,
             refused => refused,
         };
@@ -1554,6 +1629,7 @@ mod tests {
                 state: PaidState::Reserved,
                 stopped_provider: false,
                 reference_changed: false,
+                moderation: None,
             });
             open.account.jobs.insert(id, job);
             clock.set(at);

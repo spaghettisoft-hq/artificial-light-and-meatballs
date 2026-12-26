@@ -1,6 +1,20 @@
 import { characterWords, type PromptPart, promptText, setWords } from "../cast/prompt";
 import type { Box, DataOf, EntityOf } from "../protocol";
+import type { Stretch } from "./follow";
 import type { OnScreen } from "./screens";
+
+/** What the files are that a prompt calls by number, such as `@video1`, for a model that gets a clip to follow. */
+export type Guide = {
+  /** The shot in rough 3D. `part` is where this shot is in it, when the clip has more than that. */
+  staging?: { tag: string; part?: Stretch | undefined } | undefined;
+  /** When each line is, by its id, and the still that shows it. */
+  beats: ReadonlyMap<string, Stretch & { still?: string | undefined }>;
+  /** Whose picture is which. Without it they are told apart by `pictured`. */
+  people: readonly { tag: string; name: string }[];
+  place?: string | undefined;
+  /** The director's own clips, such as how somebody walks. */
+  clips: readonly string[];
+};
 
 export type PromptSource = {
   shot: EntityOf<"shot">;
@@ -24,6 +38,8 @@ export type PromptSource = {
   product: { name: string; text: string; href: string; pictureId?: string } | undefined;
   /** Whose picture goes along with a first frame, in their order. */
   pictured?: readonly string[];
+  /** What goes along by number, once a clip to follow does. */
+  guide?: Guide | undefined;
   /** Why he turned earlier takes down. */
   refused: readonly string[];
 };
@@ -51,18 +67,52 @@ export function isInPicture(beat: { data: Pick<DataOf<"beat">, "action" | "line"
 const screenOf = ({ data }: EntityOf<"beat">, onScreen: readonly OnScreen[]): string | undefined =>
   onScreen.find(({ person }) => person.id === data.characterId || person.data.name.trim().toLowerCase() === data.speaker?.trim().toLowerCase())?.where;
 
-/** What happens in the shot, from the board, for when he hasn't written it himself. */
-export function wordsFromBoard({ beats, heardOnly, scene, isWholeScene, onScreen = [] }: Pick<PromptSource, "beats" | "heardOnly" | "scene" | "isWholeScene" | "onScreen">): string {
-  const said = beats.flatMap((beat) => {
-    const { action, speaker, line } = beat.data;
-    const screen = screenOf(beat, onScreen);
-    const where = screen ? `, on ${screen},` : heardOnly.has(beat.id) ? ", off camera," : "";
-    return [sentence(action), isSaidOnCamera(beat) ? `${speaker?.trim()}${where} says: “${line.trim()}”` : ""];
-  });
-  // For a part of the scene, what happens in it says more than how the scene opens.
-  const happens = !isWholeScene && beats.some(({ data }) => data.action.trim()) ? "" : sentence(scene?.data.action ?? "");
-  return [happens, ...said].filter(Boolean).join(" ");
+type Board = Pick<PromptSource, "beats" | "heardOnly" | "scene" | "isWholeScene" | "onScreen">;
+
+/** What happens in one line, and who says what. */
+function wordsOf(beat: EntityOf<"beat">, { heardOnly, onScreen = [] }: Board): string {
+  const { action, speaker, line } = beat.data;
+  const screen = screenOf(beat, onScreen);
+  const where = screen ? `, on ${screen},` : heardOnly.has(beat.id) ? ", off camera," : "";
+  return [sentence(action), isSaidOnCamera(beat) ? `${speaker?.trim()}${where} says: “${line.trim()}”` : ""].filter(Boolean).join(" ");
 }
+
+/** For a part of the scene, what happens in it says more than how the scene opens. */
+const opening = ({ isWholeScene, beats, scene }: Board): string => (!isWholeScene && beats.some(({ data }) => data.action.trim()) ? "" : sentence(scene?.data.action ?? ""));
+
+/** What happens in the shot, from the board, for when he hasn't written it himself. */
+export const wordsFromBoard = (board: Board): string => [opening(board), ...board.beats.map((beat) => wordsOf(beat, board))].filter(Boolean).join(" ");
+
+/** "2.0 to 3.5 s" */
+const timed = ({ from, to }: Stretch): string => `${from.toFixed(1)} to ${to.toFixed(1)} s`;
+
+/** The same with when each line is and which still shows it, for a model that follows a clip. */
+function timedWords(source: PromptSource, { beats: times }: Guide): string {
+  const lines = source.beats.map((beat) => {
+    const time = times.get(beat.id);
+    const words = wordsOf(beat, source);
+    if (!time || !(words || time.still)) return words;
+    return `[${timed(time)}${time.still ? `, as in ${time.still}` : ""}]${words && ` ${words}`}`;
+  });
+  return [opening(source), ...lines].filter(Boolean).join("\n");
+}
+
+/** What each file that goes along is there for. Without it a model takes the plain bodies of the staging for how it should look. */
+function guideWords({ staging, beats, people, place, clips }: Guide, isTimed: boolean): string {
+  const stills = [...beats.values()].flatMap(({ from, still }) => (still ? [{ from, still }] : []));
+  const names = [...new Set(stills.map(({ still }) => still))];
+  return [
+    staging && `Follow ${staging.tag} ${staging.part ? `from ${timed(staging.part)}, which is all of this shot` : "from start to end"}: its camera, its timing, and where everybody and everything is. It is a rough 3D model of this very shot, so take nothing else from it: not the plain bodies, the flat colors or the bare surfaces.`,
+    // His own words don't say when what is.
+    !isTimed && stills.length > 1 && `${stills.map(({ from, still }) => `At ${from.toFixed(1)} s it looks as in ${still}`).join(". ")}.`,
+    names.length > 0 && `${listed(names)} ${names.length === 1 ? "is a frame" : "are frames"} of the finished film. The people, their clothes, the place and the light look like that all the way through.`,
+    ...people.map(({ tag, name }) => `${tag} is ${name} from the front. Take the face and how it moves from it, and nothing else.`),
+    place && `${place} is the place.`,
+    clips.length > 0 && `${listed(clips)} ${clips.length === 1 ? "shows" : "show"} how to move. Take only the movement from there, and not who is in it or where.`,
+  ].filter(Boolean).join(" ");
+}
+
+const listed = (tags: readonly string[]): string => new Intl.ListFormat("en", { type: "conjunction" }).format(tags).replace(/^t/, "T");
 
 /** What somebody in the picture is asked to say. */
 export const linesToSay = ({ beats }: Pick<PromptSource, "beats">): { beatId: string; text: string }[] => beats.filter(isSaidOnCamera).map(({ id, data }) => ({ beatId: id, text: data.line.trim() }));
@@ -75,7 +125,7 @@ export const lookWords = ({ look }: Pick<PromptSource, "look">): PromptGroup[] =
   look?.text.trim() ? [{ id: "look", label: "The look", text: sentence(look.text), ...(look.href && { href: look.href }) }] : [];
 
 /** What ALM adds to his words, and where each part came from. */
-export function addedWords({ beats, people, onScreen = [], place, seats, about, product, pictured = [], refused }: PromptSource): PromptGroup[] {
+export function addedWords({ shot, beats, people, onScreen = [], place, seats, about, product, pictured = [], guide, refused }: PromptSource): PromptGroup[] {
   const directed = beats.flatMap(({ data }) => [data.move ? moveWords(data.move) : "", sentence(data.gesture ?? "")]);
   const group = (id: string, label: string, text: string, href?: string): PromptGroup[] => (text ? [{ id, label, text, ...(href && { href }) }] : []);
   return [
@@ -85,6 +135,7 @@ export function addedWords({ beats, people, onScreen = [], place, seats, about, 
     ...(product ? group("product", product.name, product.text ? `${product.name} is this and nothing else, whatever its name sounds like. ${sentence(product.text)}` : "", product.href) : []),
     ...(place ? group(place.id, place.data.name || "The set", partsText(setWords({ ...place.data, ...about, seating: seats })), `/sets/${place.id}`) : []),
     ...group("pictures", "The other pictures", pictureWords(pictured)),
+    ...group("guide", "The files", guide ? guideWords(guide, !shot.data.prompt) : ""),
     ...group("refused", "Last time", refused.length > 0 ? `Avoid this: ${refused.map(sentence).join(" ")}` : ""),
   ];
 }
@@ -98,8 +149,10 @@ function pictureWords(names: readonly string[]): string {
   return `${which}, and nothing else: not the clothes, the background or the poses. The first frame decides the clothes, the place and the light.${apart}`;
 }
 
+/** All that a model is told, before anything in it is put another way for its provider. */
 export function composePrompt(source: PromptSource): string {
-  return [...lookWords(source).map(({ text }) => text), sentence(ownWords(source)), sentence(source.shot.data.camera), ...addedWords(source).map(({ text }) => text)].filter(Boolean).join("\n\n");
+  const own = source.guide && !source.shot.data.prompt ? timedWords(source, source.guide) : ownWords(source);
+  return [...lookWords(source).map(({ text }) => text), sentence(own), sentence(source.shot.data.camera), ...addedWords(source).map(({ text }) => text)].filter(Boolean).join("\n\n");
 }
 
 const STILL = "One still frame from a film, as the camera sees it. No words, captions or borders in the picture.";

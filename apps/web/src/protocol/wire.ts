@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
 import type { EngineInputs, InspectResult, PrevisDiagnostic } from "./engine";
 import type { DataOf, Kind } from "./entity";
-import { author, recipe } from "./kinds";
+import { author, type Moderation, recipe } from "./kinds";
 import type { Settings, Vendor } from "./settings";
 
 const text = z.string();
@@ -270,17 +270,19 @@ export type SettleRequest = { chargedCenticredits: number };
 export type PaidStep =
   | { type: "submitting" }
   | { type: "accepted"; providerJobId: string }
-  /** `referenceChanged` when a file isn't the one it was priced with any more. Nobody tries that one again without a new yes. */
-  | { type: "unsent"; error: string; referenceChanged?: boolean }
+  /** `referenceChanged` when a file isn't the one it was priced with any more, and `moderation` when the provider's filter said no. Nobody tries either again without a new yes. */
+  | { type: "unsent"; error: string; referenceChanged?: boolean; moderation?: Moderation }
   | {
       type: "settled";
       outcome: "succeeded" | "failed" | "refunded";
       chargedCenticredits: number;
       result?: { assetId: string };
       error?: string;
+      /** Its filter said no. Not with `succeeded`. */
+      moderation?: Moderation;
     }
   /** With a `result`, the file is kept and counts once the director settles the cost. */
-  | { type: "unclear"; error: string; result?: { assetId: string } };
+  | { type: "unclear"; error: string; result?: { assetId: string }; moderation?: Moderation };
 
 /** `POST /api/exports/check` */
 export type ExportCheck = { cutId: string; audience: "private" | "public" };

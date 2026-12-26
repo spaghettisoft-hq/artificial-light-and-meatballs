@@ -2,10 +2,12 @@ import { posterOf } from "../media";
 import type { Recipe } from "../protocol";
 import { same, type Store } from "../store";
 import type { Shot } from "../story/read";
+import { beatTimes, clipMaterials, partOfScene, previsFor, stillsByBeat, tagsOf } from "./follow";
 import { framingsOf } from "./guide";
 import { type Model, type Materials, modelNamed, type Role, roleOf, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
-import { composePrompt, linesToSay, type PromptSource } from "./prompt";
-import { coveredBeats, faceName, facesIn, materialsOf, pictureOf, promptSource, shotFrames } from "./read";
+import { composePrompt, type Guide, linesToSay, type PromptSource } from "./prompt";
+import { coveredBeats, faceName, facesIn, pictureOf, promptSource, shotFrames } from "./read";
+import { type Outgoing, sanitizePrompt } from "./sanitize";
 
 /** The model that will make a shot, and why. No reason means he chose it. */
 export function modelFor(store: Store, shot: Shot): { model: Model; why?: string } {
@@ -14,8 +16,8 @@ export function modelFor(store: Store, shot: Shot): { model: Model; why?: string
 }
 
 export function suggested(store: Store, shot: Shot): Suggestion {
-  const hasMove = coveredBeats(store, shot).some(({ data }) => data.move);
-  const materials = materialsOf(store, shot);
+  const materials = clipMaterials(store, shot);
+  const hasMove = !materials.previs && coveredBeats(store, shot).some(({ data }) => data.move);
   return suggest({ seconds: secondsOf(store, shot) }, { ...materials, end: hasMove ? materials.start : undefined });
 }
 
@@ -23,30 +25,65 @@ export const secondsOf = (store: Store, shot: Shot): number => shotFrames(store,
 
 /** Exactly what will be priced and sent. A camera move he drew becomes the first and last picture of the clip. */
 export async function recipeFor(store: Store, shot: Shot): Promise<Recipe> {
-  const { model } = modelFor(store, shot);
-  const framings = model.makes === "video" && model.accepts.start_image ? await framingsOf(store, shot) : undefined;
-  return recipeWith(store, shot, { ...materialsOf(store, shot), ...framings });
+  const framings = hasCutPictures(store, shot) ? await framingsOf(store, shot) : undefined;
+  return recipeWith(store, shot, { ...clipMaterials(store, shot), ...framings });
 }
 
 /** The same without waiting for pictures, to notice when something in it changes. */
 export const recipeKey = (store: Store, shot: Shot): string =>
-  JSON.stringify([recipeWith(store, shot, materialsOf(store, shot)), coveredBeats(store, shot).map(({ data }) => data.move)]);
+  JSON.stringify([recipeWith(store, shot, clipMaterials(store, shot)), coveredBeats(store, shot).map(({ data }) => data.move)]);
 
 /** What the words of a clip are made from, as `recipeFor` sends them. The page shows and compares the same. */
-export function clipSource(store: Store, shot: Shot, { params } = settingsNow(store, shot)): PromptSource {
-  const roles = (params.roles ?? {}) as Record<string, string>;
+export function clipSource(store: Store, shot: Shot, settings: Pick<Recipe, "params" | "referenceAssetIds"> = settingsNow(store, shot)): PromptSource {
+  const roles = (settings.params.roles ?? {}) as Record<string, string>;
   const isPictured = (id: string | undefined) => id !== undefined && roleOf(roles[id]) === "image_references" && Object.values(roles).some((use) => roleOf(use) === "start_image");
-  return { ...promptSource(store, shot), pictured: facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : [])) };
+  const guide = guideFor(store, shot, settings);
+  // They are told apart by number once a still can come before them.
+  const pictured = guide && guide.people.length > 0 ? [] : facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : []));
+  return { ...promptSource(store, shot), pictured, ...(guide && { guide }) };
+}
+
+/** What each file that goes out is there for, by its number. Only for a model that gets a clip to follow. */
+function guideFor(store: Store, shot: Shot, { params, referenceAssetIds }: Pick<Recipe, "params" | "referenceAssetIds">): Guide | undefined {
+  const roles = (params.roles ?? {}) as Record<string, string>;
+  const files = referenceAssetIds.map((id) => ({ id, role: roleOf(roles[id]) }));
+  const clips = files.filter(({ role }) => role === "video_references").map(({ id }) => id);
+  if (clips.length === 0) return undefined;
+  const tags = tagsOf(files);
+  const tagged = (ids: readonly string[]): string[] => ids.flatMap((id) => tags.get(id) ?? []);
+  const previs = previsFor(store, shot);
+  const staging = previs === undefined ? undefined : tags.get(previs);
+  const isByNumber = staging !== undefined || !files.some(({ role }) => role === "start_image");
+  const stills = stillsByBeat(store, shot);
+  const people = facesIn(store, shot).flatMap(({ person, where }) => {
+    const id = pictureOf(store, person, shot.projectId);
+    const tag = id !== undefined && roleOf(roles[id]) === "image_references" ? tags.get(id) : undefined;
+    return tag ? [{ tag, name: faceName(person, where) }] : [];
+  });
+  return {
+    staging: staging === undefined ? undefined : { tag: staging, part: partOfScene(store, shot) },
+    // Without the shot in 3D nothing says that a line comes at a certain moment.
+    beats: isByNumber ? new Map([...beatTimes(store, shot)].map(([id, time]) => [id, { ...time, still: tags.get(stills.get(id) ?? "") }])) : new Map(),
+    people: isByNumber ? people : [],
+    place: isByNumber ? tagged(clipMaterials(store, shot).places)[0] : undefined,
+    clips: tagged(clips.filter((id) => id !== previs)),
+  };
+}
+
+/** The words of a clip as they would go out now, and what ALM put another way in them for the filter of whoever makes it. */
+export function clipWords(store: Store, shot: Shot): Outgoing {
+  const { model } = modelFor(store, shot);
+  return sanitizePrompt(composePrompt(clipSource(store, shot)), model.provider);
 }
 
 /** Whether a price for this shot cuts the first and the last picture of a camera move out of its drawing. */
 export function hasCutPictures(store: Store, shot: Shot): boolean {
   const { model } = modelFor(store, shot);
-  return model.makes === "video" && model.accepts.start_image !== undefined && coveredBeats(store, shot).some(({ data }) => data.move);
+  return model.makes === "video" && model.accepts.start_image !== undefined && previsFor(store, shot) === undefined && coveredBeats(store, shot).some(({ data }) => data.move);
 }
 
 /** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */
-const materialsNow = (store: Store, shot: Shot): Materials => ({ ...materialsOf(store, shot), ...(hasCutPictures(store, shot) && { end: "end" }) });
+const materialsNow = (store: Store, shot: Shot): Materials => ({ ...clipMaterials(store, shot), ...(hasCutPictures(store, shot) && { end: "end" }) });
 const settingsNow = (store: Store, shot: Shot) => settingsFor(modelFor(store, shot).model, secondsOf(store, shot), "16:9", materialsNow(store, shot));
 
 /**
@@ -76,7 +113,7 @@ export type Outbound = { id: string; role: Role | undefined; name: string; poste
 /** The files of a recipe in the order they go out. A shot says what the pictures of a camera move will be cut from. */
 export function outboundOf(store: Store, { referenceAssetIds: ids, params }: Pick<Recipe, "referenceAssetIds" | "params">, shot?: Shot): Outbound[] {
   const roles = (params.roles ?? {}) as Record<string, unknown>;
-  const start = shot && materialsOf(store, shot).start;
+  const start = shot && clipMaterials(store, shot).start;
   const isMoving = ids.includes("end");
   return ids.map((id) => {
     const asset = store.get("asset", id === "end" ? start : id);
@@ -89,11 +126,11 @@ export function outboundOf(store: Store, { referenceAssetIds: ids, params }: Pic
 /** The files that a price for this shot would send, by name. A camera move makes two of the first picture. */
 export const filesToSend = (store: Store, shot: Shot): string[] => outboundOf(store, recipeNow(store, shot), shot).map(({ name }) => name);
 
-/** The clips he put with a shot that its model has no use for. They stay here. */
+/** The clips he put with a shot, and the shot in 3D, that its model has no use for. They stay here. */
 export function clipsLeftOut(store: Store, shot: Shot): string[] {
-  const { videos = [] } = materialsOf(store, shot);
+  const { previs, videos = [] } = clipMaterials(store, shot);
   const sent = new Set(settingsNow(store, shot).referenceAssetIds);
-  return videos.filter((id) => !sent.has(id)).map((id) => store.get("asset", id)?.data.name ?? "a clip");
+  return [...(previs ? [previs] : []), ...videos].filter((id) => !sent.has(id)).map((id) => store.get("asset", id)?.data.name ?? "a clip");
 }
 
 function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
@@ -105,7 +142,8 @@ function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
   return {
     provider: model.provider,
     model: model.id,
-    prompt: composePrompt(source),
+    // What the script says stays as it is. This is what goes out, and what he reads before he says yes.
+    prompt: sanitizePrompt(composePrompt(source), model.provider).prompt,
     params: { ...params, ...savedFor(model, shot.data.params) },
     referenceAssetIds,
     // Written down now, because the script can change after the take is made. What a prompt of his own asks for, only he knows.

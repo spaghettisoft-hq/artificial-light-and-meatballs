@@ -117,8 +117,9 @@ it("says a line in a paid voice, beside a take under the same approval", async (
 });
 
 it("ends every bad day in plain words, and never pays twice", async () => {
-  const endings: Record<string, { state: string; take: string; charged: number | undefined; words: RegExp }> = {
-    refuse: { state: "failed", take: "failed", charged: 0, words: /Change the prompt/ },
+  const endings: Record<string, { state: string; take: string; charged: number | undefined; words: RegExp; moderation?: string }> = {
+    refuse: { state: "failed", take: "failed", charged: 0, words: /Change the prompt/, moderation: "content_policy" },
+    nsfw: { state: "refunded", take: "failed", charged: 0, words: /filter refused this one/, moderation: "nsfw" },
     refund: { state: "refunded", take: "failed", charged: 0, words: /gave the credits back/ },
     fail: { state: "failed", take: "failed", charged: 150, words: /kept the credits/ },
     lost: { state: "unknown", take: "waiting", charged: undefined, words: /answer got lost/ },
@@ -130,6 +131,7 @@ it("ends every bad day in plain words, and never pays twice", async () => {
       assert(job);
       assert.equal(job.paid?.state, want.state, mood);
       assert.equal(job.paid?.chargedCenticredits, want.charged, mood);
+      assert.equal(job.paid?.moderation, want.moderation, mood);
       assert.match(job.error ?? "", want.words);
       assert.equal((await takeOf(job))?.data.status, want.take, mood);
       assert.equal(await submissions(records, `[${mood}]`), mood === "refuse" ? 0 : 1, mood);

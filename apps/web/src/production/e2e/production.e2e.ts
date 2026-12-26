@@ -72,13 +72,15 @@ test("says what happened when it goes wrong, and only he settles what nobody kno
   await prompt.fill("Gail lifts the lid [refuse]");
   await page.getByRole("button", { name: "Shoot this one" }).click();
   await film.approve();
-  await expect(shot).toContainText("The content filter refused this one.");
+  await expect(shot).toContainText("Blocked by Higgsfield safety filter (0 credits charged).");
+  await expect(shot.getByRole("button", { name: /^Re-quote on / })).toBeVisible();
   await shot.getByRole("button", { name: "Change the prompt" }).click();
   await expect(prompt).toBeFocused();
 
-  // The refusal cost nothing, so what he approved still covers the next try.
+  // The refusal cost nothing. His yes was to the words that were turned down, so other words need another one.
   await prompt.fill("Gail lifts the lid [lost]");
   await page.getByRole("button", { name: "Shoot this one" }).click();
+  await film.approve();
   await expect(shot).toContainText("stay set aside until you say");
   // Until he says, no key and no button may pay for it again.
   await prompt.blur();

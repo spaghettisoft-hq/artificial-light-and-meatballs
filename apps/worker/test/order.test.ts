@@ -39,6 +39,17 @@ describe("what goes out for a file", () => {
     for (const role of ["start_image", "image_references", "first_frame_url", "last_frame_url", "input_urls", undefined]) assert.deepEqual(await toSend(ctx, "a", role), { sha256: "small", mime: "video/mp4" }, role);
   });
 
+  it("is the shot in 3D just as it was rendered, also before there is a small copy of it", async () => {
+    const { ctx } = library(() => ({ origin: "render", mime: "video/mp4", sha256: "previs", derived: {} }));
+    for (const role of VIDEO) assert.deepEqual(await toSend(ctx, "a", role), { sha256: "previs", mime: "video/mp4" }, role);
+    const { order, hashes } = await orderWithHashes(ctx, recipe({ a: "video_references" }));
+    assert.deepEqual([hashes, order.references[0]?.path], [{ a: "previs" }, "previs.file"]);
+    // Filmed again since the yes, it is another file.
+    const again = library(() => ({ origin: "render", sha256: "filmed again", derived: {} }));
+    await assert.rejects(orderWithHashes(again.ctx, recipe({ a: "video_references" }), hashes), ReferenceChangedError);
+    assert.deepEqual(again.downloaded, []);
+  });
+
   it("is never the original of a silent-only clip, also while its copy is still being made", async () => {
     const { ctx } = library((looks) => ({ silentOnly: true, derived: looks > 1 ? { proxy: "silent" } : {} }));
     assert.deepEqual(await toSend(ctx, "a", "video_references"), { sha256: "silent", mime: "video/mp4" });

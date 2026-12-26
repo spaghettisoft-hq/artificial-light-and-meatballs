@@ -7,7 +7,7 @@ import { Popover } from "../ui";
 import { BareButton } from "../ui/Button";
 import { ChevronDown, Search } from "../ui/icons";
 import { elsewhere, fullName, missingFor, type Model, models } from "./models/models";
-import { materialsOf } from "./read";
+import { clipMaterials } from "./follow";
 import { modelFor, suggested } from "./recipe";
 
 /** The ones that earned their place come first, and then what the other providers have. */
@@ -43,7 +43,7 @@ export function ModelPicker({ shot }: { shot: Shot }) {
 
 function Models({ shot, chosen, onChoose }: { shot: Shot; chosen: string; onChoose: (model: Model) => void }) {
   const [query, setQuery] = useState("");
-  const materials = useSelect((store) => JSON.stringify(materialsOf(store, shot)));
+  const materials = useSelect((store) => JSON.stringify(clipMaterials(store, shot)));
   const isPrivate = useSelect((store) => store.get("project", shot.projectId)?.data.workspace === "private");
   const good = isPrivate ? curated.filter(isHere) : curated;
   const all = isPrivate ? everybody.filter(isHere) : everybody;

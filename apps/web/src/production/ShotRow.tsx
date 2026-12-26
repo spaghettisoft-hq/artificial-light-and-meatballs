@@ -7,15 +7,17 @@ import { Button } from "../ui";
 import { BareButton } from "../ui/Button";
 import { Columns2, Frame as FrameIcon } from "../ui/icons";
 import type { Booking } from "./booking";
+import { alternateFor } from "./fallback";
 import { isForDrawing } from "./drawing";
 import { ModelPicker } from "./ModelPicker";
+import { fullName, modelNamed } from "./models/models";
 import { PromptField } from "./PromptField";
 import { coveredBeats, frameOf, peopleIn, placeOf, shotFrames, shotName, shotTitle, takeInFilm, takesOf, watchable } from "./read";
 import { ShotFiles } from "./SentFiles";
 import { hasFootage, type Standing, standingOf } from "./standing";
 import { TakeRow } from "./TakeRow";
 import { Gossip, Threading } from "./Threading";
-import { FailedTake, UnknownTake } from "./Trouble";
+import { BlockedTake, FailedTake, UnknownTake } from "./Trouble";
 import { VoiceLines } from "./VoiceLines";
 import { does, is, opens } from "../ui/is";
 
@@ -35,6 +37,7 @@ export const ShotRow = memo(function ShotRow({ shot, booking, isChosen, isOpen, 
   const title = useSelect((store) => shotTitle(store, shot));
   const facts = useSelect((store) => factsOf(store, shot));
   const standing = JSON.parse(useSelect((store) => JSON.stringify(standingOf(store, shot)))) as Standing;
+  const other = modelNamed(useSelect((store) => alternateFor(store, shot)?.id));
   const again = () => void booking.shoot([shot.id]);
   const focusWords = () => {
     if (!isOpen) flushSync(() => actions.open(shot));
@@ -60,7 +63,10 @@ export const ShotRow = memo(function ShotRow({ shot, booking, isChosen, isOpen, 
           )}
         </BareButton>
       </div>
-      {standing.type === "failed" && <FailedTake why={standing.why} onWords={focusWords} onAgain={again} />}
+      {standing.type === "failed" && standing.moderation && (
+        <BlockedTake provider={standing.take.data.recipe.provider} charged={standing.charged} why={standing.why} alternate={other && fullName(other)} onWords={focusWords} onAlternate={() => other && void booking.requote(shot, other)} />
+      )}
+      {standing.type === "failed" && !standing.moderation && <FailedTake why={standing.why} onWords={focusWords} onAgain={again} />}
       {standing.type === "unknown" && <UnknownTake key={standing.job.id} job={standing.job} />}
       {isOpen && <OpenShot shot={shot} name={name} booking={booking} actions={actions} isBusy={standing.type === "running"} />}
     </article>
@@ -105,7 +111,7 @@ function OpenShot({ shot, name, booking, actions, isBusy }: OpenShotProps) {
   const isFirst = useSelect((store) => !hasFootage(store, shot));
   return (
     <div className="shot-more">
-      <TakeRow shot={shot} onHold={actions.hold} />
+      <TakeRow shot={shot} onHold={actions.hold} onRegenerate={() => void booking.showPrice([shot.id])} />
       <PromptField shot={shot} name={name} />
       <ShotFiles shot={shot} />
       <VoiceLines shot={shot} booking={booking} />

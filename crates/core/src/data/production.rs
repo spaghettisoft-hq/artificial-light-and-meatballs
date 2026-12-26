@@ -3,7 +3,7 @@ use serde_with::skip_serializing_none;
 use uuid::Uuid;
 
 use super::{Kind, Refs};
-use crate::{Fields, Rank};
+use crate::{Fields, Rank, Refusal};
 
 /// One camera setup.
 #[skip_serializing_none]
@@ -72,9 +72,35 @@ pub struct Critic {
     /// Something in it is wrong, and `why` says what.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_wrong: bool,
+    /// What would put it right. It is an offer, and nothing happens until the director presses it.
+    pub fix: Option<Fix>,
+    /// What there is to fix, in one short sentence.
+    pub fix_note: Option<String>,
+    /// Where in the take that is: its first frame, and the first one after it.
+    pub frames: Option<[u32; 2]>,
+}
+
+/// The way to put a take right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fix {
+    /// With effects on this machine, for nothing. The rest of the take is good.
+    Postfx,
+    /// With a new take, which has a price of its own.
+    Regenerate,
 }
 
 impl Take {
+    pub(super) fn check(&self) -> Result<(), Refusal> {
+        let frames = self.critic.as_ref().and_then(|critic| critic.frames);
+        if frames.is_some_and(|[from, to]| from >= to) {
+            return Err(Refusal::invalid(
+                "What the critic found has to end after it starts, so the second of its `frames` must be larger.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn refs(&self, refs: &mut Refs) {
         refs.add(Kind::Shot, [self.shot_id]);
         refs.add(Kind::Asset, self.asset_id);
@@ -136,4 +162,47 @@ pub enum TakeStatus {
     Failed,
     Picked,
     Rejected,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::data::{Data, Kind};
+
+    fn written(critic: &Value) -> Result<Value, String> {
+        let id = uuid::Uuid::nil();
+        let take = json!({
+            "shotId": id, "number": 1, "status": "ready", "critic": critic,
+            "recipe": { "provider": "fake", "model": "reel", "prompt": "", "params": {}, "referenceAssetIds": [] }
+        });
+        let Value::Object(fields) = take else {
+            return Err("it isn't an object".to_owned());
+        };
+        let data = Data::parse(Kind::Take, fields).map_err(|refusal| refusal.code.to_owned())?;
+        let fields = data
+            .to_fields()
+            .map_err(|refusal| refusal.code.to_owned())?;
+        Ok(fields["critic"].clone())
+    }
+
+    #[test]
+    fn a_critic_says_what_would_put_a_take_right_and_where() {
+        for critic in [
+            json!({ "why": "Her look lands." }),
+            json!({ "why": "Fine.", "fix": "postfx", "fixNote": "The lamp flickers.", "frames": [0, 1] }),
+            json!({ "why": "Nobody says it.", "isWrong": true, "fix": "regenerate" }),
+        ] {
+            assert_eq!(written(&critic).unwrap(), critic);
+        }
+        for wrong in [
+            json!({ "why": "", "fix": "somebody else" }),
+            json!({ "why": "", "frames": [12, 12] }),
+            json!({ "why": "", "frames": [12, 3] }),
+            json!({ "why": "", "frames": [12] }),
+            json!({ "why": "", "frames": [-1, 3] }),
+        ] {
+            assert_eq!(written(&wrong).unwrap_err(), "invalid_data", "{wrong}");
+        }
+    }
 }

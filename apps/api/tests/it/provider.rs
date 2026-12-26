@@ -22,6 +22,8 @@ pub(crate) enum Mood {
     RefuseContent,
     /// Takes the job, fails, and gives the credits back.
     Refund,
+    /// Takes the job, and its filter turns down what came of it.
+    TurnDown,
 }
 
 /// Where a worker dies. `Never` finishes the job.
@@ -115,7 +117,8 @@ pub(crate) async fn work(alm: &Alm, provider: &Provider, dies: Dies) -> Option<U
         }
         match provider.submit(job, quote) {
             Reply::No(why) => {
-                let step = json!({ "type": "unsent", "error": why });
+                let step =
+                    json!({ "type": "unsent", "error": why, "moderation": "content_policy" });
                 ok::<Value>(report(alm, &claimed, step).await).await;
                 return Some(job);
             }
@@ -156,6 +159,10 @@ async fn finish(alm: &Alm, claimed: &Value, (job, mood): (Uuid, Mood), dies: Die
                 "result": { "assetId": take["assetId"] }
             })
         }
+        Mood::TurnDown => json!({
+            "type": "settled", "outcome": "refunded", "chargedCenticredits": 0,
+            "error": "The provider's filter turned this one down.", "moderation": "nsfw"
+        }),
         Mood::Refund | Mood::LoseReply | Mood::RefuseContent => json!({
             "type": "settled", "outcome": "refunded", "chargedCenticredits": 0,
             "error": "The provider failed and gave the credits back."

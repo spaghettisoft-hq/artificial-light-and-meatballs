@@ -6,7 +6,7 @@ import { roleLabel } from "./models/models";
 import { clipsLeftOut, modelFor, outboundOf, type Outbound, recipeNow } from "./recipe";
 
 /** The files that go out with a prompt, in their order, each with what it is for. */
-export function SentFiles({ files }: { files: readonly Outbound[] }) {
+export function SentFiles({ files, hashes = {} }: { files: readonly Outbound[]; /** The SHA-256 of the very file that goes out for each, once it was priced. */ hashes?: Readonly<Record<string, string>> | undefined }) {
   if (files.length === 0) return null;
   return (
     <ol className="sent-files" aria-label="Files that go with it">
@@ -15,6 +15,11 @@ export function SentFiles({ files }: { files: readonly Outbound[] }) {
           <span className="sent-picture">{poster ? <img src={poster} alt="" draggable={false} /> : role === "audio_references" ? <Volume2 /> : <Film />}</span>
           <span className="sent-words">
             <b>{roleLabel(role)}</b> <span>{name}</span>
+            {hashes[id] && (
+              <span className="sent-hash data" translate="no" title={`SHA-256 ${hashes[id]}`}>
+                SHA-256 {hashes[id].slice(0, 12)}…
+              </span>
+            )}
           </span>
         </li>
       ))}

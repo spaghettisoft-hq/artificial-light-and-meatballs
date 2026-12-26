@@ -6,11 +6,12 @@ import { unitOf } from "../protocol/providers";
 import { isWithin, pressingNow } from "../ui/pressing";
 import { RequestError, type Store } from "../store";
 import type { Shot } from "../story/read";
-import { PROVIDER } from "./models/models";
+import { type Model, PROVIDER } from "./models/models";
 import { type Approval, shotName } from "./read";
+import { turnedDown } from "./fallback";
 import { isBought, quoteItems } from "./locked";
 import { isOutdated } from "./outdated";
-import { modelFor, recipeFor, recipeKey } from "./recipe";
+import { modelFor, recipeFor, recipeKey, suggested } from "./recipe";
 import { castShots, isCastKnown } from "./shots";
 import { standingOf } from "./standing";
 import { stillRecipe } from "./drawing";
@@ -158,6 +159,12 @@ export class Booking {
     await this.price();
   }
 
+  /** The same shot by somebody else, after a filter turned it down. Its new price is on the screen, and only his yes to that buys it. */
+  async requote(shot: Shot, { id }: Model): Promise<void> {
+    this.store.change("Choose a model", (tx) => tx.patch("shot", shot.id, { model: suggested(this.store, shot).model.id === id ? null : id }));
+    await this.showPrice([shot.id]);
+  }
+
   /** Starts these shots. It asks him first, unless an approval he gave still covers them. */
   async shoot(ids: readonly string[], lines: Lines = NO_LINES): Promise<void> {
     const pressing = pressingNow();
@@ -287,13 +294,19 @@ export class Booking {
     return first ? modelFor(this.store, first).model.provider : PROVIDER;
   }
 
-  /** The approvals that could pay for these shots at this provider, whatever is left in them. */
+  /**
+   * The approvals that could pay for these shots at this provider, whatever is left in them. One from before a filter
+   * turned one of them down covers it no more, because whatever goes out next is something he hasn't seen. The studio says so too.
+   */
   approvals(shotIds: readonly string[], lines: Lines = NO_LINES, provider = this.makerOf(shotIds)): Approval[] {
     const now = Date.now();
-    return this.store.list("approval").filter(({ projectId, data }) => {
+    const refused = this.shots(shotIds).flatMap((shot) => turnedDown(this.store, shot));
+    // Ids sort by when they were made.
+    const isFromBefore = (id: string) => refused.some((job) => job.data.paid?.approvalId === id || job.id > id);
+    return this.store.list("approval").filter(({ id, projectId, data }) => {
       const coversAll = shotIds.every((id) => data.shotIds.includes(id)) && [...lines.keys()].every((id) => data.beatIds?.includes(id));
       const isOurs = data.standing || (projectId === this.projectId && coversAll);
-      return isOurs && data.status === "approved" && data.provider === provider && Date.parse(data.expiresAt) > now;
+      return isOurs && !isFromBefore(id) && data.status === "approved" && data.provider === provider && Date.parse(data.expiresAt) > now;
     });
   }
 

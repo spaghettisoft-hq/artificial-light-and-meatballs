@@ -275,6 +275,21 @@ describe("what Kie says about a job", () => {
     assert.deepEqual(await poll({ taskId: TASK, state: "fail", failMsg: null }), { state: "failed", why: "Kie AI couldn't finish this one." });
   });
 
+  it("says when it was the safety filter, by its code or its words, and what that cost", async () => {
+    const ends: [object, string][] = [
+      [{ failCode: "content_policy", failMsg: "Rejected." }, "content_policy"],
+      [{ failCode: "422", failMsg: "Your prompt was flagged by our content moderation." }, "content_policy"],
+      [{ failCode: "501", failMsg: "NSFW content was found." }, "nsfw"],
+      [{ failMsg: "The input contains sensitive information." }, "safety_filter"],
+    ];
+    for (const [said, moderation] of ends) {
+      const end = await poll({ taskId: TASK, state: "fail", creditsConsumed: 0, ...said });
+      assert(end.state === "failed");
+      assert.deepEqual([end.moderation, end.chargedCenticredits], [moderation, 0]);
+      assert.match(end.why, /^Kie AI's safety filter turned this one down/);
+    }
+  });
+
   it("is never taken for an end when ALM can't read it", async () => {
     const odd: [unknown, number?, string?][] = [[{ taskId: TASK, state: "paused" }], [{ taskId: TASK }], [null], [{ taskId: "another", state: "success", creditsConsumed: 1 }], [null, 422, `recordInfo is null for ${SECRET}`], [null, 500, SECRET]];
     for (const [data, code, msg] of odd) {
@@ -291,6 +306,13 @@ describe("whether Kie may have the job", () => {
     [`a ${status} with a page`, (_heard, response) => void response.writeHead(status).end(`<html>${SECRET}`)],
     [`a 200 that says ${status}`, (one, response) => json(response, 200, { code: status, msg: `Not with ${one.headers.authorization}`, data: null })],
   ]);
+  it("says that it was the safety filter when it doesn't take a job because of that", async () => {
+    const said = { code: 422, msg: "The prompt violates our content policy.", data: null };
+    const { media } = await start({ [CREATE]: (_heard, response) => json(response, 200, said) });
+    const error = await failure(media.submit(order()));
+    assert(error instanceof NotSent);
+    assert.equal(error.moderation, "content_policy");
+  });
   for (const [what, answer] of refusals) {
     it(`certainly doesn't after ${what}`, async () => {
       const { media, heard } = await start({ [CREATE]: answer });

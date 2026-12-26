@@ -159,6 +159,39 @@ describe("a job at fal, from its price to its file", () => {
     assert.deepEqual(await media.poll(`kling/v4/requests/${REQUEST}`, never), { state: "failed", why: "fal.ai couldn't finish this one: The runner saw ….", chargedCenticredits: 0 });
   });
 
+  it("knows a no of the safety filter from any other end, by its code before its words", async () => {
+    const ends: [object, string | undefined][] = [
+      [{ error: "The request was rejected.", error_type: "content_policy_violation" }, "content_policy"],
+      [{ error: { detail: [{ loc: ["body", "prompt"], msg: "Flagged.", type: "content_policy_violation", input: "a prompt about nsfw" }] } }, "content_policy"],
+      [{ error: "NSFW content detected" }, "nsfw"],
+      [{ error: "Stopped by the safety filter" }, "safety_filter"],
+      [{ error: "This looks like copyrighted material" }, "ip_detected"],
+      [{ error: "The runner ran out of memory", error_type: "runner_server_error" }, undefined],
+      [{ error: "Rate policy: ask again in a minute" }, undefined],
+    ];
+    for (const [answer, moderation] of ends) {
+      const { media } = await open({
+        "/status": (_heard, response) => json(response, 200, { status: "COMPLETED", request_id: REQUEST, ...answer }),
+        "/billing-events": (_heard, response) => json(response, 200, bill(0)),
+      });
+      const end = await media.poll(`kling/v4/requests/${REQUEST}`, never);
+      assert(end.state === "failed", JSON.stringify(answer));
+      assert.deepEqual([end.moderation, end.chargedCenticredits], [moderation, 0], JSON.stringify(answer));
+      assert.match(end.why, moderation ? /safety filter turned this one down/ : /couldn't finish/);
+    }
+  });
+
+  it("says that nothing was sent when the filter turns a request down, and that it was the filter", async () => {
+    const detail = [{ loc: ["body", "prompt"], msg: "The content could not be processed.", type: "content_policy_violation", input: "x" }];
+    const { media } = await open({ "/image-to-video": (_heard, response) => json(response, 422, { detail }) });
+    const error = await media.submit(clip()).then(() => undefined, (one: unknown) => one);
+    assert(error instanceof NotSent);
+    assert.equal(error.moderation, "content_policy");
+    const { media: other } = await open({ "/image-to-video": (_heard, response) => json(response, 422, { detail: [{ loc: ["body", "duration"], msg: "Too long.", type: "value_error" }] }) });
+    const plain = await other.submit(clip()).then(() => undefined, (one: unknown) => one);
+    assert(plain instanceof NotSent && plain.moderation === undefined);
+  });
+
   it("never opens an address that isn't a job's", async () => {
     const { media, heard } = await open();
     for (const id of [REQUEST, "../v4/requests/x", "kling/v4/requests/../../x", "kling/v4/requests/x?y", "kling/v4/requests/x/cancel"]) await assert.rejects(media.poll(id, never), /isn't a job/, id);

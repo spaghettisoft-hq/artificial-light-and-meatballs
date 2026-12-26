@@ -37,6 +37,10 @@ export type Materials = {
   /** What the people and the place look like. */
   people: readonly string[];
   places: readonly string[];
+  /** The shot in rough 3D. Its camera and its timing go before everything else a model is to follow. */
+  previs?: string | undefined;
+  /** What the shot looks like later on, drawn from that shot in 3D: a still for each further beat, in their order. */
+  stills?: readonly string[] | undefined;
   /** Clips the model is to follow, such as how somebody moves, in their order. */
   videos?: readonly string[] | undefined;
   /** A recorded performance of the line. A scratch voice doesn't count. */
@@ -169,6 +173,7 @@ export function suggest(shot: { seconds: number }, materials: Materials): Sugges
   };
   // In a blind test of eleven clips Flash kept the framing in seven of seven, for less than half the credits.
   if (materials.end) return pick("kling4_0", "it can end on your framing");
+  if (materials.previs) return shot.seconds > LONGEST_FLASH ? pick("kling4_0", "it follows a long shot in 3D") : pick("kling_4_0_flash", "it follows your shot in 3D");
   return shot.seconds > LONGEST_FLASH ? pick("kling4_0", "it is a long one") : pick("kling_4_0_flash", "it keeps your framing");
 }
 
@@ -216,9 +221,13 @@ export function savedFor(model: Model, saved: Readonly<Record<string, unknown>>)
 const asChosen = ({ provider }: Model, option: string): string | number => (provider === PROVIDER ? Number(option) : option);
 
 const MOST_PEOPLE = 3;
+/** More pictures than this, and a model mixes them up. */
+const MOST_STILLS = 6;
+/** Whoever makes it takes clips to follow or a first frame, and turns down a job that has both. */
+const TAKES_ONE_OR_THE_OTHER = /happy_?wan/;
 
 /** What each file is for. The first use of a file counts, so none goes out twice. */
-function rolesFor({ id, makes, provider, accepts, most }: Model, { start, end, people, places, videos = [], voice, audio = [] }: Materials): Map<string, Role> {
+function rolesFor({ id, makes, provider, accepts, most }: Model, { start, end, people, places, previs, stills = [], videos = [], voice, audio = [] }: Materials): Map<string, Role> {
   const roles = new Map<string, Role>();
   const add = (asset: string | undefined, role: Role): void => {
     if (!asset || roles.has(asset) || [...roles.values()].filter((one) => one === role).length >= (most?.[role] ?? Infinity)) return;
@@ -233,25 +242,34 @@ function rolesFor({ id, makes, provider, accepts, most }: Model, { start, end, p
   }
   const modes = accepts.mode?.options ?? [];
   const takesAll = makes === "image" || modes.includes("omni_reference");
-  const follows = accepts.video_references !== undefined && videos.length > 0;
-  if (accepts.start_image) add(start, "start_image");
+  const clips = [...(previs && makes === "video" ? [previs] : []), ...videos];
+  const follows = makes === "video" && accepts.video_references !== undefined && clips.length > 0;
+  // The shot in 3D says where it starts and ends. Then the stills are there for how it looks, unless a model takes both.
+  const isByReference = follows && accepts.image_references !== undefined && (TAKES_ONE_OR_THE_OTHER.test(id) || (previs !== undefined && !takesAll));
+  if (accepts.start_image && !isByReference) add(start, "start_image");
   // Kling takes clips to follow in one mode and a last frame in another. The clip is what he put there himself.
-  const hasEnd = !(follows && !takesAll && modes.includes("reference-to-video"));
-  if (accepts.end_image && start && hasEnd) add(end, "end_image");
+  const hasEnd = !isByReference && !(follows && !takesAll && modes.includes("reference-to-video"));
+  // A still of a later line shows how it looks from there on, and not where the shot ends. A model without references has no better use for it.
+  const isLater = follows && accepts.image_references !== undefined && end !== undefined && stills.includes(end);
+  if (accepts.end_image && start && hasEnd && !isLater) add(end, "end_image");
+  // Everybody else has no use for more than the first and the last of them.
+  if (follows && accepts.image_references) for (const still of [...(isByReference && start ? [start] : []), ...stills].slice(0, MOST_STILLS)) add(still, "image_references");
   // A first frame may show somebody from behind. Without their picture Kling makes up a face once they turn around.
   // An entry in the registry lists only what goes together.
-  const takesPeople = takesAll || provider !== PROVIDER || (modes.includes("reference-to-video") && ![...roles.values()].includes("end_image"));
+  const takesPeople = takesAll || isByReference || provider !== PROVIDER || (modes.includes("reference-to-video") && ![...roles.values()].includes("end_image"));
   if (accepts.image_references && (roles.size === 0 || takesPeople)) {
     const isPlaceKnown = roles.size > 0 && !takesAll;
     for (const asset of [...people.slice(0, MOST_PEOPLE), ...(isPlaceKnown ? [] : places.slice(0, 1)), ...(makes === "image" ? [start] : [])]) add(asset, "image_references");
   }
-  if (follows) for (const clip of videos) add(clip, "video_references");
+  if (accepts.video_references) for (const clip of clips) add(clip, "video_references");
   if (accepts.audio_references) for (const sound of [voice, ...audio]) add(sound, "audio_references");
   return roles;
 }
 
 function modeFor(options: readonly string[], used: ReadonlySet<Role>): string | undefined {
   if (options.includes("omni_reference")) return used.size > 0 ? "omni_reference" : "t2v";
+  // Its other modes change a clip that is there already.
+  if (options.includes("generate")) return "generate";
   if (!options.includes("image-to-video")) return undefined;
   if (used.has("image_references") || used.has("video_references")) return "reference-to-video";
   return used.has("start_image") ? "image-to-video" : "text-to-video";

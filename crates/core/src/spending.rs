@@ -25,7 +25,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::data::Recipe;
-use crate::data::spending::{Approval, ApprovalStatus, Paid, PaidState};
+use crate::data::spending::{Approval, ApprovalStatus, Moderation, Paid, PaidState};
 use crate::job::{Job, JobStatus, JobType, MAX_ATTEMPTS};
 use crate::providers::{self, Unit};
 use crate::{Fields, Refusal};
@@ -263,6 +263,13 @@ impl GenerateInput {
         }
     }
 
+    /// The quote that the director saw the price in.
+    pub const fn quote_id(&self) -> Uuid {
+        match self {
+            Self::Take { quote_id, .. } | Self::Voice { quote_id, .. } => *quote_id,
+        }
+    }
+
     pub const fn people(&self) -> &BTreeSet<Uuid> {
         match self {
             Self::Take { people, .. } | Self::Voice { people, .. } => people,
@@ -290,6 +297,7 @@ impl GenerateInput {
 }
 
 /// What a worker says about a paid job it holds.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -312,6 +320,8 @@ pub enum Step {
         /// A file isn't the one it was priced with any more, so nobody may try it again without a new yes.
         #[serde(default, skip_serializing_if = "Not::not")]
         reference_changed: bool,
+        /// Its filter turned it down.
+        moderation: Option<Moderation>,
     },
     /// The provider finished, and its own records say what it charged after any refund.
     Settled {
@@ -319,12 +329,16 @@ pub enum Step {
         charged_centicredits: u64,
         result: Option<Fields>,
         error: Option<String>,
+        /// Its filter turned it down. Not with `succeeded`.
+        moderation: Option<Moderation>,
     },
     /// The call may or may not have reached the provider, or nobody can say what it charged. A file
     /// that arrived anyway counts once the director settles the cost.
     Unclear {
         error: String,
         result: Option<Fields>,
+        /// Its filter turned it down, and only what that cost is in doubt.
+        moderation: Option<Moderation>,
     },
 }
 
@@ -426,6 +440,7 @@ impl Account {
             state,
             stopped_provider: false,
             reference_changed: false,
+            moderation: None,
         });
         self.jobs.insert(id, job);
         Ok(())
@@ -584,51 +599,31 @@ impl Account {
                 "The provider may already have this job, so ALM won't send it again.",
             )),
             (PaidState::Submitted, Step::Accepted { provider_job_id }) => {
-                match &paid.provider_job_id {
-                    _ if provider_job_id.trim().is_empty() => Err(Refusal::invalid(
-                        "That isn't a provider's job id. Report `unclear` if you didn't get one.",
-                    )),
-                    Some(known) if *known != provider_job_id => Err(Refusal::new(
-                        "provider_job",
-                        "This job already has another id at the provider.",
-                    )),
-                    _ => {
-                        paid.provider_job_id = Some(provider_job_id);
-                        Ok(())
-                    }
-                }
+                accept(paid, provider_job_id)
             }
             (
                 PaidState::Reserved | PaidState::Submitted,
                 Step::Unsent {
                     error,
                     reference_changed,
+                    moderation,
                 },
             ) if paid.provider_job_id.is_none() => {
                 paid.reference_changed = reference_changed;
+                paid.moderation = moderation;
                 close(job, &error, JobStatus::Failed);
                 Ok(())
             }
+            (PaidState::Submitted, step @ Step::Settled { .. }) => settle(job, step),
             (
                 PaidState::Submitted,
-                Step::Settled {
-                    outcome,
-                    charged_centicredits,
-                    result,
+                Step::Unclear {
                     error,
+                    result,
+                    moderation,
                 },
-            ) => check_amount(charged_centicredits).map(|()| {
-                paid.stopped_provider = charged_centicredits > paid.reserved_centicredits;
-                paid.reserved_centicredits = 0;
-                paid.charged_centicredits = Some(charged_centicredits);
-                (paid.state, job.status) = outcome.states();
-                job.progress = None;
-                job.result = result;
-                job.error = (outcome != Settlement::Succeeded).then(|| {
-                    error.unwrap_or_else(|| "The provider didn't say what went wrong.".to_owned())
-                });
-            }),
-            (PaidState::Submitted, Step::Unclear { error, result }) => {
+            ) => {
+                paid.moderation = moderation;
                 lose_track(job, &error);
                 job.result = result;
                 Ok(())
@@ -837,6 +832,55 @@ pub fn stopped(provider: &str) -> Refusal {
 
 fn moved_on() -> Refusal {
     Refusal::new("job_state", "That job has already moved on.")
+}
+
+/// Writes down which job of the provider's this is. It never becomes another one.
+fn accept(paid: &mut Paid, provider_job_id: String) -> Result<(), Refusal> {
+    match &paid.provider_job_id {
+        _ if provider_job_id.trim().is_empty() => Err(Refusal::invalid(
+            "That isn't a provider's job id. Report `unclear` if you didn't get one.",
+        )),
+        Some(known) if *known != provider_job_id => Err(Refusal::new(
+            "provider_job",
+            "This job already has another id at the provider.",
+        )),
+        _ => {
+            paid.provider_job_id = Some(provider_job_id);
+            Ok(())
+        }
+    }
+}
+
+/// Ends a job that the provider finished, at what its own records say. Any other step leaves it as it is.
+fn settle(job: &mut Job, step: Step) -> Result<(), Refusal> {
+    let Step::Settled {
+        outcome,
+        charged_centicredits,
+        result,
+        error,
+        moderation,
+    } = step
+    else {
+        return Ok(());
+    };
+    let has_worked = outcome == Settlement::Succeeded;
+    if has_worked && moderation.is_some() {
+        return Err(Refusal::invalid(
+            "A take that the provider turned down can't have succeeded.",
+        ));
+    }
+    check_amount(charged_centicredits)?;
+    let paid = job.paid.as_mut().ok_or_else(moved_on)?;
+    paid.stopped_provider = charged_centicredits > paid.reserved_centicredits;
+    paid.reserved_centicredits = 0;
+    paid.charged_centicredits = Some(charged_centicredits);
+    paid.moderation = moderation;
+    (paid.state, job.status) = outcome.states();
+    job.progress = None;
+    job.result = result;
+    job.error = (!has_worked)
+        .then(|| error.unwrap_or_else(|| "The provider didn't say what went wrong.".to_owned()));
+    Ok(())
 }
 
 /// Ends a job the provider never took.

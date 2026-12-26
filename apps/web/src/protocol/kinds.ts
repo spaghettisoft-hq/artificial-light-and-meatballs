@@ -197,7 +197,17 @@ const take = z.object({
   status: z.enum(["waiting", "ready", "failed", "picked", "rejected"]),
   reason: maybe(text),
   /** What ALM's critic made of it, in one sentence. A pick of his goes before it. */
-  critic: maybe(z.object({ why: text, betterTakeId: maybe(text), untilMs: maybe(count), isWrong: maybe(z.boolean()) })),
+  critic: maybe(
+    z.object({
+      why: text, betterTakeId: maybe(text), untilMs: maybe(count), isWrong: maybe(z.boolean()),
+      /** What would put it right: `postfx` here and for nothing, when the rest of it is good, or a new take. Nothing happens until he presses it. */
+      fix: maybe(z.enum(["postfx", "regenerate"])),
+      /** What there is to fix, in one short sentence. */
+      fixNote: maybe(text),
+      /** Where in the take that is: its first frame, and the first one after it. */
+      frames: maybe(z.tuple([frames, frames]).check(z.refine(([from, to]) => from < to))),
+    }),
+  ),
 });
 
 const fraction = z.number().check(z.gte(0), z.lte(1));
@@ -498,6 +508,10 @@ const asset = z.object({
   madeFrom: maybe(z.array(text)),
 });
 
+/** What a provider's filter had against something, as the providers themselves call it. */
+export const moderation = z.enum(["nsfw", "content_policy", "ip_detected", "safety_filter"]);
+export type Moderation = z.infer<typeof moderation>;
+
 const paid = z.object({
   provider: text,
   model: text,
@@ -511,6 +525,8 @@ const paid = z.object({
   stoppedProvider: maybe(z.boolean()),
   /** It wasn't sent, because a file it uses isn't the one it was priced with any more. Only another yes may try it again. */
   referenceChanged: maybe(z.boolean()),
+  /** The provider's filter turned it down for what is in it. The same would be turned down again, so only another yes may try it. */
+  moderation: maybe(moderation),
 });
 
 const job = z.object({

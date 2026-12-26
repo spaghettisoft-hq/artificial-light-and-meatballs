@@ -101,6 +101,7 @@ fn settled(outcome: Settlement, charged: u64) -> Step {
         charged_centicredits: charged,
         result: None,
         error: None,
+        moderation: None,
     }
 }
 
@@ -108,6 +109,7 @@ fn unsent(error: &str) -> Step {
     Step::Unsent {
         error: error.to_owned(),
         reference_changed: false,
+        moderation: None,
     }
 }
 
@@ -442,7 +444,11 @@ fn a_file_that_arrived_counts_once_its_cost_is_settled() {
         start(&mut account, at);
         account.report(job(at), Step::Submitting {}, true).unwrap();
         let error = "No charge in the records.".to_owned();
-        let step = Step::Unclear { error, result };
+        let step = Step::Unclear {
+            error,
+            result,
+            moderation: None,
+        };
         account.report(job(at), step.clone(), true).unwrap();
         account.report(job(at), step, true).unwrap();
         assert_eq!(state(&account, at), PaidState::Unknown);
@@ -707,13 +713,19 @@ impl World {
                 let step = Step::Unsent {
                     error: "refused".to_owned(),
                     reference_changed: *reference_changed,
+                    moderation: None,
                 };
                 let _refused = self.report(*worker, step);
             }
             Act::Unclear(worker, has_file) => {
                 let error = "timed out".to_owned();
                 let result = has_file.then(Fields::new);
-                let _refused = self.report(*worker, Step::Unclear { error, result });
+                let step = Step::Unclear {
+                    error,
+                    result,
+                    moderation: None,
+                };
+                let _refused = self.report(*worker, step);
             }
             Act::Crash {
                 worker,
@@ -1046,4 +1058,54 @@ fn a_job_whose_file_changed_after_its_price_says_so_for_good() {
     account.report(job(0), unsent("No"), true).unwrap();
     let paid = serde_json::to_value(&account.jobs[&job(0)].paid).unwrap();
     assert_eq!(paid.get("referenceChanged"), None, "any other end");
+}
+
+#[test]
+fn what_a_filter_turned_down_says_so_for_good_and_costs_what_the_provider_says() {
+    let step = |more: Value| -> Step {
+        let Value::Object(mut step) = more else {
+            panic!("a step is an object")
+        };
+        step.insert("error".to_owned(), "The filter said no.".into());
+        serde_json::from_value(Value::Object(step)).unwrap()
+    };
+    let refunded = serde_json::json!({ "type": "settled", "outcome": "refunded", "chargedCenticredits": 0, "moderation": "nsfw" });
+    let unsent = serde_json::json!({ "type": "unsent", "moderation": "content_policy" });
+    let unclear = serde_json::json!({ "type": "unclear", "moderation": "ip_detected" });
+    for (said, state, word) in [
+        (refunded, PaidState::Refunded, "nsfw"),
+        (unsent, PaidState::Failed, "content_policy"),
+        (unclear, PaidState::Unknown, "ip_detected"),
+    ] {
+        let mut account = approved(1000, &[400]);
+        start(&mut account, 0);
+        account.report(job(0), Step::Submitting {}, true).unwrap();
+        account.report(job(0), step(said.clone()), true).unwrap();
+        // The answer to the first report got lost.
+        account.report(job(0), step(said), true).unwrap();
+        if state == PaidState::Unknown {
+            assert_eq!(account.approval.reserved_centicredits, 400);
+            account.settle_unknown(job(0), 0).unwrap();
+        } else {
+            assert_eq!(account.jobs[&job(0)].paid.as_ref().unwrap().state, state);
+        }
+        let paid = serde_json::to_value(&account.jobs[&job(0)].paid).unwrap();
+        assert_eq!(paid["moderation"], word);
+        assert_eq!(paid["chargedCenticredits"], 0);
+        assert_eq!(account.approval.spent_centicredits, 0);
+    }
+
+    // Nothing that arrived was turned down.
+    let mut account = approved(1000, &[400]);
+    start(&mut account, 0);
+    account.report(job(0), Step::Submitting {}, true).unwrap();
+    let both = step(serde_json::json!({
+        "type": "settled", "outcome": "succeeded", "chargedCenticredits": 400, "moderation": "nsfw"
+    }));
+    assert!(account.report(job(0), both, true).is_err());
+    account
+        .report(job(0), settled(Settlement::Succeeded, 400), true)
+        .unwrap();
+    let paid = serde_json::to_value(&account.jobs[&job(0)].paid).unwrap();
+    assert_eq!(paid.get("moderation"), None);
 }

@@ -1956,3 +1956,105 @@ async fn a_clip_that_turns_silent_after_the_worker_has_it_never_goes_out() {
     let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
     ok::<Value>(report(&alm, &claimed, submitting).await).await;
 }
+
+#[sqlx::test]
+async fn what_a_filter_turned_down_is_only_tried_again_with_a_new_yes() {
+    let alm = Alm::start().await;
+    for (mood, word) in [
+        (Mood::RefuseContent, "content_policy"),
+        (Mood::TurnDown, "nsfw"),
+    ] {
+        let (story, shot, approval) = approved(&alm, 1, 2000).await;
+        let provider = Provider::with(&[mood]);
+        let job = work(&alm, &provider, Dies::Never).await.unwrap();
+        let paid = alm.data(job).await["paid"].clone();
+        assert_eq!(paid["moderation"], word);
+        assert_eq!(paid["chargedCenticredits"], 0);
+        assert_eq!(alm.data(approval).await["spentCenticredits"], 0);
+        assert_eq!(takes(&alm, shot).await[0]["status"], "failed");
+
+        // There is room for the same thing, for other words and for another model, and none of them goes on that yes.
+        let path = format!("/api/approvals/{approval}/jobs");
+        let mut elsewhere = item(shot, "Turn");
+        elsewhere["recipe"]["model"] = json!("another reel");
+        for again in [item(shot, "Turn"), item(shot, "Turn around"), elsewhere] {
+            let more = quote(&alm, story.project, std::slice::from_ref(&again), 100).await;
+            let body = json!({ "quoteId": more });
+            for refused in [
+                alm.post_as("scout", &path, &body).await,
+                alm.post(&path, &body).await,
+            ] {
+                assert_eq!(refusal(refused).await.0, "needs_approval");
+            }
+            // Asking the director is the way.
+            let asked = ask(&alm, more, 100).await;
+            assert!(work(&alm, &provider, Dies::Never).await.is_none());
+            let no = json!({ "decision": "declined" });
+            ok::<Value>(
+                alm.post(&format!("/api/approvals/{asked}/decide"), &no)
+                    .await,
+            )
+            .await;
+        }
+        // Another shot of the same yes isn't held up by it.
+        let more = quote(&alm, story.project, &[item(shot, "Turn slowly")], 100).await;
+        let asked = ask(&alm, more, 500).await;
+        decide(&alm, asked, 500).await;
+        assert!(work(&alm, &provider, Dies::Never).await.is_some());
+        // That yes came after the no, so it also pays for one more.
+        let more = quote(&alm, story.project, &[item(shot, "Turn back")], 100).await;
+        let path = format!("/api/approvals/{asked}/jobs");
+        ok::<Value>(alm.post(&path, &json!({ "quoteId": more })).await).await;
+        assert!(work(&alm, &provider, Dies::Never).await.is_some());
+    }
+}
+
+#[sqlx::test]
+async fn only_what_was_priced_goes_out_word_for_word_and_file_by_file() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let submitting = json!({ "type": "submitting" });
+    let (small, again) = ("0b".repeat(32), "0d".repeat(32));
+
+    // Its small copy was made again after the yes, so another file would go.
+    let clip = asset(&alm, story.project, b"a clip with a copy").await;
+    let copied = |hash: &str| json!({ "derived": { "proxy": hash } });
+    alm.change(json!([patch(clip, 1, copied(&small))])).await;
+    let approval = follows(&alm, clip, story, json!({ clip.to_string(): small })).await;
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    alm.change(json!([patch(clip, 2, copied(&again))])).await;
+    let answer = report(&alm, &claimed, submitting.clone()).await;
+    assert_eq!(refusal(answer).await.0, "reference_changed");
+    let (_, job) = jobs(&alm, approval).await.remove(0);
+    assert_eq!(job["paid"]["chargedCenticredits"], 0);
+    assert_eq!(job["paid"]["referenceChanged"], true);
+
+    // Nothing from outside can change a job. If something in ALM ever did, it still wouldn't be sent.
+    for (what, value) in [
+        ("$.input.recipe.prompt", "Turn into somebody else"),
+        ("$.input.recipe.model", "a dearer reel"),
+        ("$.input.recipe.params.duration", "30"),
+        ("$.input.referenceHashes.x", "0a"),
+    ] {
+        let (_, _, approval) = approved(&alm, 1, 400).await;
+        let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+        let (id, _) = jobs(&alm, approval).await.remove(0);
+        let what = what.replace(".x", &format!(".{:?}", clip.to_string()));
+        sqlx::query("update entities set data = json_insert(json_remove(data, $2), '$.input.referenceHashes', json('{}')) where id = $1")
+            .bind(Id(id))
+            .bind(&what)
+            .execute(&alm.db.writer)
+            .await
+            .unwrap();
+        sqlx::query("update entities set data = json_set(data, $2, $3) where id = $1")
+            .bind(Id(id))
+            .bind(&what)
+            .bind(value)
+            .execute(&alm.db.writer)
+            .await
+            .unwrap();
+        let answer = report(&alm, &claimed, submitting.clone()).await;
+        assert_eq!(refusal(answer).await.0, "reference_changed", "{what}");
+        assert_eq!(alm.data(id).await["paid"]["state"], "failed");
+    }
+}

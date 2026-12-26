@@ -19,16 +19,49 @@ const LIT = { alone: 0.5, paired: 0.2 };
 /** Two bars that belong together are about as wide. */
 const ALIKE = 1.6;
 
+/** How large a picture is to go through. */
+export function sizeToRead(picture: { width: number; height: number }): { width: number; height: number } {
+  const width = Math.min(WIDE, picture.width);
+  return { width, height: Math.max(1, Math.round((picture.height * width) / picture.width)) };
+}
+
+/** What there is to say about one picture, from how light each of its pixels is. `lines` are thin black ones that cut all of it into parts. */
+export type Seen = Pick<Measured, "bars" | "isBlack"> & { lines: { across: number[]; down: number[] } };
+export function readLight(light: Uint8Array, width: number, height: number): Seen {
+  const isBlack = share(width * height, (at) => (light[at] ?? 0) > DARK) <= NOISE;
+  const bars = isBlack ? [] : barsIn(light, width, height);
+  return { isBlack, bars, lines: isBlack ? { across: [], down: [] } : { across: linesIn(light, width, height, true), down: linesIn(light, width, height, false) } };
+}
+
 /** Measures a picture on this machine. It throws when the file can't be opened. */
 export async function measure(path: string, signal: AbortSignal): Promise<Measured> {
   const { picture } = await probe(path, { signal });
   if (!picture || picture.width < 1 || picture.height < 1) throw new Error("There is no picture in it.");
-  const width = Math.min(WIDE, picture.width);
-  const height = Math.max(1, Math.round((picture.height * width) / picture.width));
+  const { width, height } = sizeToRead(picture);
   const light = await ffmpeg(["-i", path, "-vf", `scale=${width}:${height}:flags=area,format=gray`, "-frames:v", "1", "-f", "rawvideo", "-"], { signal });
   if (light.length < width * height) throw new Error("It broke off.");
-  const isBlack = share(width * height, (at) => (light[at] ?? 0) > DARK) <= NOISE;
-  return { width: picture.width, height: picture.height, isBlack, bars: isBlack ? [] : barsIn(light, width, height) };
+  const { isBlack, bars } = readLight(light, width, height);
+  return { width: picture.width, height: picture.height, isBlack, bars };
+}
+
+/** Of the width or the height. A wider one is a wall or a door, and one that touches the edge is a bar. */
+const THICKEST = 0.04;
+/** How much of what is right beside a line has light in it. */
+const BESIDE = 0.6;
+
+/** Where thin black lines go from one edge to the other, as fractions of the picture. Several frames in one look like that. */
+function linesIn(light: Uint8Array, width: number, height: number, isAcross: boolean): number[] {
+  const [deep, long] = isAcross ? [height, width] : [width, height];
+  const lit = (at: number): number => share(long, (place) => (light[isAcross ? at * width + place : place * width + at] ?? 0) > DARK);
+  const found: number[] = [];
+  for (let at = 1; at < deep - 1; at++) {
+    if (lit(at) > NOISE) continue;
+    const from = at;
+    while (at < deep && lit(at) <= NOISE) at++;
+    const isThin = at - from >= 2 && (at - from) / deep <= THICKEST;
+    if (isThin && from > 2 && at < deep - 2 && lit(from - 2) >= BESIDE && lit(at + 1) >= BESIDE) found.push((from + at) / 2 / deep);
+  }
+  return found;
 }
 
 const share = (count: number, is: (at: number) => boolean): number => {

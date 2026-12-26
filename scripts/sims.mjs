@@ -40,6 +40,7 @@ const SIMS = {
       ["spending", "forget-metered", "an-older-file-is-noticed"],
       ["spending", "let-outside-in", "local-work-never-buys"],
       ["spending", "bill-local-work", "local-work-never-buys"],
+      ["spending", "forget-refusal", "turned-down-needs-a-new-yes"],
       ["leases", "any-lease", "stale-lease-writes-nothing"],
       ["leases", "late-word", "stale-lease-writes-nothing"],
     ],

@@ -2,9 +2,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
 import { probe } from "../../../../engines/media/probe.ts";
 import { type PaidStep, type Recipe, recipe } from "../../../web/src/protocol/index.ts";
+import type { Moderation } from "../../../web/src/protocol/kinds.ts";
 import { Refused } from "../http.ts";
 import { defineJob, type JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
+import { Trouble } from "../providers/keyed.ts";
 import { type Made, NotSent, type Provider, type Standing } from "../providers/provider.ts";
 import { type Hashes, orderWithHashes, providerOf, ReferenceChangedError } from "./order.ts";
 
@@ -83,8 +85,8 @@ async function send(ctx: JobContext, provider: Provider, wanted: Recipe, frozen:
     log("a provider did not take a job", { job: ctx.jobId, error: detail(error) });
     const isCertain = error instanceof NotSent;
     await tell(ctx, isCertain
-      ? { type: "unsent", error: error.message }
-      : { type: "unclear", error: "The provider's answer got lost, so it may or may not be making this one." });
+      ? { type: "unsent", error: error.message, ...(error.moderation && { moderation: error.moderation }) }
+      : { type: "unclear", error: "The provider's answer got lost, so it may or may not be making this one.", ...(error instanceof Trouble && error.moderation && { moderation: error.moderation }) });
     return undefined;
   }
   try {
@@ -104,18 +106,29 @@ async function follow(ctx: JobContext, provider: Provider, id: string, input: In
     return;
   }
   const { chargedCenticredits: charged } = end;
+  // Whatever it cost, the same thing is never sent there again without another yes.
+  const refused = end.state !== "succeeded" && end.moderation && { moderation: end.moderation };
   if (charged === undefined) {
-    const assetId = end.state === "succeeded" ? await keepUnsettled(ctx, provider, id, input) : undefined;
+    const kept = end.state === "succeeded" ? await unlessRefused(() => keepUnsettled(ctx, provider, id, input)) : undefined;
+    if (kept?.no) {
+      await tell(ctx, { type: "unclear", error: `${kept.no.message} The provider's records don't show for certain what it cost.`, moderation: kept.no.moderation });
+      return;
+    }
+    const assetId = kept?.is;
     const how = end.state === "succeeded" ? "It is finished and kept in the library" : end.why.replace(/\.$/, "");
-    await tell(ctx, { type: "unclear", error: `${how}, but the provider's records don't show for certain what it cost.`, ...(assetId && { result: { assetId } }) });
+    await tell(ctx, { type: "unclear", error: `${how}, but the provider's records don't show for certain what it cost.`, ...(assetId && { result: { assetId } }), ...refused });
     return;
   }
   if (end.state !== "succeeded") {
-    await tell(ctx, { type: "settled", outcome: end.state, chargedCenticredits: charged, error: end.why });
+    await tell(ctx, { type: "settled", outcome: end.state, chargedCenticredits: charged, error: end.why, ...refused });
     return;
   }
   ctx.progress(undefined, "Bringing it home");
-  const made = await provider.fetch(id, ctx.folder, ctx.signal);
+  const { is: made, no } = await unlessRefused(() => provider.fetch(id, ctx.folder, ctx.signal));
+  if (no) {
+    await tell(ctx, { type: "settled", outcome: "failed", chargedCenticredits: charged, error: no.message, moderation: no.moderation });
+    return;
+  }
   try {
     const assetId = await store(ctx, provider, made, input);
     await tell(ctx, { type: "settled", outcome: "succeeded", chargedCenticredits: charged, result: { assetId } });
@@ -123,6 +136,18 @@ async function follow(ctx: JobContext, provider: Provider, id: string, input: In
     if (!(error instanceof Refused) || error.status !== 422) throw error;
     const why = `The provider finished this one, but ALM couldn't keep it. ${error.message}`;
     await tell(ctx, { type: "settled", outcome: "failed", chargedCenticredits: charged, error: why });
+  }
+}
+
+type Refusal = { message: string; moderation: Moderation };
+
+/** Some say that a job is over, and only that their filter kept what came of it once somebody asks for the file. */
+async function unlessRefused<T>(work: () => Promise<T>): Promise<{ is: T; no?: undefined } | { is?: undefined; no: Refusal }> {
+  try {
+    return { is: await work() };
+  } catch (error) {
+    if (!(error instanceof Trouble) || !error.moderation) throw error;
+    return { no: { message: error.message, moderation: error.moderation } };
   }
 }
 

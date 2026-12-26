@@ -110,7 +110,7 @@ function overNobody(): Subject {
   return {
     provider,
     calls: () => calls,
-    orders: { good: order("good"), refused: order("[refuse]"), lost: order("[lost]"), refunded: order("[refund]") },
+    orders: { good: order("good"), refused: order("[refuse]"), lost: order("[lost]"), refunded: order("[nsfw]") },
     price: 450,
   };
 }
@@ -220,6 +220,24 @@ describe("higgsfield's charges", () => {
     // An earlier failure of the same model is behind the 99, and the refund may be its own.
     const end = await settle([job("hidden", 0, "failed")]);
     assert.deepEqual([end.state, "chargedCenticredits" in end], ["failed", false]);
+  });
+
+  it("says what its filter had against a job, whatever became of the credits", async () => {
+    for (const [status, moderation] of [["nsfw", "nsfw"], ["ip_detected", "ip_detected"], ["content_policy", "content_policy"], ["failed", undefined]] as const) {
+      const ended = { ...job("ours", 0, status), result_url: null };
+      const settle = async (money: Transaction[]) => {
+        let clock = 0;
+        const provider = higgsfield({ now: () => clock, cli: async ([group, action]) => (group === "account" ? { items: money, cursor: null } : action === "get" ? ended : [ended]) });
+        await provider.poll("ours", never);
+        clock += 3_600_000;
+        const end = await provider.poll("ours", never);
+        assert(end.state === "failed" || end.state === "refunded");
+        return [end.state, end.moderation, end.chargedCenticredits];
+      };
+      assert.deepEqual(await settle([refund(60, 18.75), spend(0.05, 18.75)]), ["refunded", moderation, 0], status);
+      assert.deepEqual(await settle([spend(0.05, 18.75)]), ["failed", moderation, 1875], status);
+      assert.deepEqual(await settle([]), ["failed", moderation, undefined], status);
+    }
   });
 
   it("won't settle on a charge that no job explains", () => {
