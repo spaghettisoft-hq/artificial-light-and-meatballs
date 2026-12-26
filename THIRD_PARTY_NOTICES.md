@@ -24,6 +24,14 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 | --- | --- | --- |
 | [Lightning CSS](https://github.com/parcel-bundler/lightningcss) | MPL-2.0 | Vite uses it while building the web app. It is unchanged, and no part of it is in the result. |
 
+## On the website
+
+| What | License | Note |
+| --- | --- | --- |
+| The logos in `apps/site/src/logos.ts` | The drawings are from [Lobe Icons](https://github.com/lobehub/lobe-icons), MIT, Copyright LobeHub. Higgsfield's is after its own website | **The logos are trademarks of their owners.** They only say which tools ALM works with. The MIT license of this repository gives nobody a right to them. |
+| The pictures and clips of "Are You Eating?" | Ours, under the license of this repository | Drawn with OpenAI's image model and moved with Kling, through accounts of Spaghettisoft, LLC. Nobody in them is real. |
+| Hubot Sans, Mona Sans and JetBrains Mono, from [Fontsource](https://fontsource.org) | OFL-1.1 | `apps/site/public/licenses` has the text, which goes with the font files. |
+
 ## Models, downloaded to the user's machine
 
 They are not in this repository or in an installer. `engines/tools/catalog.json` pins each file by its size and SHA-256, and names its license and where it comes from. Only the ones a person chose are downloaded, or the recommended ones.

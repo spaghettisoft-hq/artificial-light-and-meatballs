@@ -20,3 +20,4 @@ apps/desktop/src-tauri/offline/
 *.p8
 *.p12
 *.dump
+apps/site/public/media/

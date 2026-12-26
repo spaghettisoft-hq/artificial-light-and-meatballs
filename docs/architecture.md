@@ -24,6 +24,7 @@ flowchart LR
 | Domain | `crates/core`, `crates/protocol` | Types, rules and state machines with no IO, and the wire types |
 | Engines | `engines` | Media, voices and cuts, as plain functions over files |
 | Prompts | `agents` | What the writers, the crew and the panel are told |
+| Website | `apps/site` | One static page for GitHub Pages, and no part of the app. It reads the mascot and the colors from `apps/web`, and the providers and prices from `providers/registry.json` |
 
 ## What holds it together
 

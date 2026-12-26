@@ -38,6 +38,7 @@ jobs:
       web: ${{ steps.classify.outputs.web }}
       worker: ${{ steps.classify.outputs.worker }}
       desktop: ${{ steps.classify.outputs.desktop }}
+      site: ${{ steps.classify.outputs.site }}
       full: ${{ steps.classify.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -345,6 +346,33 @@ jobs:
         # It builds the web app first, by itself.
         run: npm --prefix apps/web run e2e:onboarding
 
+  # The website: its numbers, its types, and a whole visit in both browsers. The clips are files of a release and not of
+  # this repository, so here the page shows a still in place of each.
+  site:
+    needs: scope
+    if: needs.scope.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the website
+        run: npm --prefix apps/site ci --no-audit --no-fund
+      - name: Test the numbers on it
+        run: npm --prefix apps/site test
+      - name: Check its types and build it
+        run: npm --prefix apps/site run build
+      - name: Install both browsers, and the libraries and fonts they need
+        # Playwright calls sudo by itself, and only for the system's packages.
+        run: node apps/site/node_modules/@playwright/test/cli.js install --with-deps chromium webkit
+      - name: Visit it
+        run: npm --prefix apps/site run e2e
+
   # Random orders of what can go wrong, with crashes and damaged files, against the real server and the web app's real
   # outbox. One seed never changes, and one is new each time. Both are printed, so a failure can be run again.
   sims:
@@ -591,7 +619,7 @@ jobs:
 
   ci-merge-gate:
     name: ci-merge-gate
-    needs: [scope, hygiene, portable, server, worker, e2e, sims, desktop-cross, macos]
+    needs: [scope, hygiene, portable, server, worker, e2e, site, sims, desktop-cross, macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -608,12 +636,13 @@ jobs:
             .scope.outputs as $scope
             | (.scope.result == "success")
             and (.hygiene.result == "success")
-            and ([$scope.core, $scope.server, $scope.web, $scope.worker, $scope.desktop] | all(. == "true" or . == "false"))
+            and ([$scope.core, $scope.server, $scope.web, $scope.worker, $scope.desktop, $scope.site] | all(. == "true" or . == "false"))
             and ([
               { result: .portable.result, needed: ($scope.core == "true" or $scope.web == "true") },
               { result: .server.result, needed: ($scope.server == "true") },
               { result: .worker.result, needed: ($scope.worker == "true") },
               { result: .e2e.result, needed: ($scope.web == "true" or $scope.server == "true" or $scope.worker == "true") },
+              { result: .site.result, needed: ($scope.site == "true") },
               { result: .sims.result, needed: ($scope.server == "true" or $scope.web == "true") },
               { result: ."desktop-cross".result, needed: ($scope.desktop == "true" or env.EVENT_NAME != "pull_request") },
               { result: .macos.result, needed: ($scope.desktop == "true" or env.EVENT_NAME != "pull_request") }

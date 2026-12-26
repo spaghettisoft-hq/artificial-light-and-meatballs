@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en" data-theme="studio-dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Artificial Light and Meatballs</title>
+    <meta name="description" content="A free, open-source AI film studio for your own computer. Get the film right before you pay for a clip." />
+    <meta property="og:title" content="AI video shouldn’t be a slot machine" />
+    <meta property="og:description" content="A free, open-source AI film studio for your own computer. Get the film right before you pay for a clip." />
+    <meta property="og:image" content="https://alm.spaghettisoft.com/social.png" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://alm.spaghettisoft.com/" />
+    <link rel="icon" href="../web/public/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="../web/public/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the page</a>
+    <header class="top" id="top">
+      <a class="name" href="#top"><img src="../web/public/icons/icon-64.png" alt="" width="32" height="32" />Artificial Light and Meatballs</a>
+      <nav aria-label="Page">
+        <a href="#how">How it works</a>
+        <a href="#saves">What it saves</a>
+        <a href="#works-with">Works with</a>
+        <a href="https://github.com/spaghettisoft-hq/artificial-light-and-meatballs">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <section class="hero">
+        <div class="head">
+          <h1>AI video shouldn’t be a slot machine</h1>
+          <div>
+            <p class="say">You write a prompt, pull the lever and pay for whatever comes out. Artificial Light and Meatballs is a free film studio for your own computer, where you get the film right before you pay for a clip.</p>
+            <p class="acts"><a class="button" href="#how">Show me the other way</a><a class="link" href="#install">Try it</a></p>
+          </div>
+        </div>
+        <div class="machine" id="machine">
+          <div class="light" aria-hidden="true"></div>
+          <div class="him"><svg id="projectionist" aria-hidden="true"></svg><div id="lever"></div></div>
+          <div class="reels">
+            <p class="prompt">A grandmother launches a meatball into space because her grandson isn’t eating</p>
+            <canvas id="reels" width="1500" height="520" role="img" aria-label="Three frames of a film that spin like the reels of a slot machine"></canvas>
+            <div class="under">
+              <p id="says" role="status">Go on. One pull.</p>
+              <p class="tally"><span id="tally">0 clips</span><b id="spent">$0.00</b></p>
+              <button class="button" id="pull" type="button"><span id="pull-word">Pull the lever</span><small>%PULL%</small></button>
+            </div>
+          </div>
+        </div>
+        <p class="fine">%PULL% is five seconds of Kling 4 at 1080p on fal.ai, rounded up to a whole cent. We drew the mistakes. The price is real. The money here isn’t.</p>
+      </section>
+
+      <section class="turn" id="how">
+        <h2>Same models. Better order.</h2>
+        <p class="lead">Everything that makes a film good happens before the expensive part, so that’s where ALM spends its time. This is the app, making the same film from the same sentence.</p>
+      </section>
+
+      <section class="table">
+        <div class="window" id="table-window"><video id="table" src="media/table.mp4" poster="./src/pictures/table.webp" muted playsinline loop preload="metadata" aria-label="ALM turning one sentence into three drafts, one script and a storyboard"></video></div>
+        <ol class="chapters" id="chapters">
+          <li><button type="button" data-at="0"><b>You type one line</b><span>Or hold ⌥ and say it. Speech becomes text on your own computer.</span></button></li>
+          <li><button type="button" data-at="4.7"><b>Three writers start</b><span>Claude, GPT and Gemini work from the same line. None of them sees the others.</span></button></li>
+          <li><button type="button" data-at="13.5"><b>One editor decides</b><span>It builds one script from their best lines. A line you keep stays word for word.</span></button></li>
+          <li><button type="button" data-at="23.9"><b>It becomes scenes</b><span>Each one gets a title, a camera and its own place on the wall.</span></button></li>
+          <li><button type="button" data-at="32.3"><b>Then pictures</b><span>A drawing for every scene, with the same faces and places all the way through.</span></button></li>
+        </ol>
+        <p class="note" id="bill-note"><b>No new bill.</b> The writing runs on the Claude, ChatGPT or Gemini plan you already have, and the drawing on ChatGPT’s.</p>
+      </section>
+
+      <section class="steps" id="steps">
+        <div class="stick">
+          <div class="held"><div class="window" id="step-window">
+            <video data-step src="media/fix.mp4" poster="./src/pictures/fix.webp" muted playsinline loop preload="metadata" aria-label="Drawing on a storyboard card and typing what should change"></video>
+            <video data-step src="media/cut.mp4" poster="./src/pictures/cut.webp" muted playsinline loop preload="metadata" aria-label="Changing a line and playing the rough cut"></video>
+            <img data-step src="./src/pictures/quote.webp" alt="The Production room, with the price of the film above the button that shoots it" />
+            <video data-step src="media/shoot.mp4" poster="./src/pictures/shoot.webp" muted playsinline loop preload="metadata" aria-label="Takes arriving in the film one after another"></video>
+          </div></div>
+        </div>
+        <div class="column">
+          <article class="step">
+            <h2>Point at what’s wrong</h2>
+            <p>Go through the storyboard one card at a time. Draw on the picture, say what should change, press Return. Only that scene is made again, and the next card is already up.</p>
+            <p class="costs">Your ChatGPT plan</p>
+            <div class="slot"></div>
+          </article>
+          <article class="step">
+            <h2>Watch it before it exists</h2>
+            <p>Space plays the film from the first line you write. Change a word and the timing follows. Nothing renders and nothing is billed, because a rough cut is code: your lines, your pictures, and voices that run on your computer. Try forty versions.</p>
+            <p class="costs free">$0.00</p>
+            <div class="slot"></div>
+          </article>
+          <article class="step">
+            <h2>See the price first</h2>
+            <p>One number, and it’s the most ALM may spend. The exact prompts are there to read. Agents can ask for money. Only you can press the button.</p>
+            <p class="costs free">Still $0.00</p>
+            <div class="slot"></div>
+          </article>
+          <article class="step">
+            <h2>Then pull once</h2>
+            <p>Takes land in the film right where their drawings were. ALM looks at each one, picks the better take and tells you why. If an answer gets lost on the way, nothing is ever bought twice.</p>
+            <p class="costs paid">What you said yes to</p>
+            <div class="slot"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="saves" id="saves">
+        <h2 id="saves-title">Count the meatballs</h2>
+        <p class="lead">One meatball is one dollar of video. Move the sliders to match the way you work.</p>
+        <div class="dials">
+          <p><label for="seconds">Your film <output id="seconds-says" for="seconds"></output></label><input id="seconds" type="range" min="15" max="90" step="5" value="60" /></p>
+          <p><label for="tries">Tries for each shot, straight to video <output id="tries-says" for="tries"></output></label><input id="tries" type="range" min="1" max="16" value="12" /></p>
+        </div>
+        <div class="plates">
+          <p class="bill"><span>Straight to video</span><b id="straight"></b><small id="straight-clips"></small></p>
+          <p class="bill rough"><span>Rough cut first</span><b id="rough"></b><small id="rough-clips"></small></p>
+          <canvas id="plates" role="img" aria-label="Two plates of meatballs, one meatball for each dollar"></canvas>
+        </div>
+        <p class="times"><b id="times" role="status"></b><span>Five-second shots of Kling 4 at %PER_SECOND% a second. ALM’s plate is its own shooting plan: one take for each shot, and a second for at most a quarter of them, the ones that matter most. What you save depends on how many clips you’d throw away.</span></p>
+      </section>
+
+      <section class="works-with" id="works-with">
+        <h2>It works with what you already pay for</h2>
+        <p class="lead">ALM starts the official apps you’re signed in to. It never sees your account, and there’s no second subscription.</p>
+        <div class="pays">
+          <!-- providers -->
+        </div>
+      </section>
+
+      <section class="keys">
+        <h2>It has opinions, and keys for them</h2>
+        <ul>
+          <li><kbd class="wide">Space</kbd><p><b>There is always a film.</b> Whatever you have right now plays, from any room.</p></li>
+          <li><kbd class="wide">Return</kbd><p><b>One thing at a time.</b> Every screen has one next step, and it’s the button that’s lit.</p></li>
+          <li><kbd>N</kbd><p><b>Say it where you see it.</b> The film stops, you type the note, and it plays on.</p></li>
+          <li><kbd>1</kbd><p><b>Pick with your ears.</b> Takes play in sync with the same sound. One key chooses.</p></li>
+          <li><kbd>⌘Z</kbd><p><b>Everything comes back.</b> That goes for what an agent changed, too.</p></li>
+        </ul>
+      </section>
+
+      <section class="plug">
+        <img src="./src/art/unplugged.svg" alt="" width="340" height="210" loading="lazy" />
+        <div>
+          <h2>Something new came out? Plug it in.</h2>
+          <p class="lead">An engine for video, pictures or voices is one entry in a list and one adapter with five functions: quote, submit, poll, fetch and cancel. Add yours, and the price, the cap and the settings already know about it. Your own agents connect over MCP. They can edit and propose, and spend only what you approved.</p>
+          <pre tabindex="0" role="region" aria-label="An entry for a video engine"><code id="entry">{
+  "id": "your-engine",
+  "label": "Your engine",
+  "category": "media",
+  "adapter": "your-engine",
+  "auth": { "kind": "apiKey", "slot": "your-engine" },
+  "capabilities": ["video"],
+  "locality": "outside",
+  "billing": { "kind": "quoted", "unit": "usd" },
+  "limits": { "concurrent": 2 },
+  "http": { "baseUrl": "https://api.example.com" },
+  "enabledByDefault": true
+}</code></pre>
+        </div>
+      </section>
+
+      <section class="house" id="install">
+        <h2>There is no house</h2>
+        <p class="lead">Nobody takes a cut. ALM is free, open source and MIT licensed. No account with us and no server of ours. Your films stay in a folder on your computer.</p>
+        <div class="split">
+          <div>
+            <div class="command"><p><b id="command-title">Try the demo</b><button type="button" id="copy">Copy</button></p><pre id="command" tabindex="0" role="region" aria-labelledby="command-title">git clone https://github.com/spaghettisoft-hq/artificial-light-and-meatballs.git
+cd artificial-light-and-meatballs
+mise trust &amp;&amp; mise install
+mise run dev</pre></div>
+            <p class="fine">That’s a studio with two storyboards to play with, and it’s gone when you press Ctrl+C. <a href="https://github.com/spaghettisoft-hq/artificial-light-and-meatballs#try-it">Add the writers</a>, or <a href="https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/blob/main/apps/desktop/README.md#build">build the Mac app</a>, which keeps your films.</p>
+            <p class="acts"><a class="button" href="https://github.com/spaghettisoft-hq/artificial-light-and-meatballs">Get it on GitHub</a><a class="link" href="https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/blob/main/CONTRIBUTING.md">Write an adapter</a></p>
+            <p class="fine">It’s early. There’s no installer yet, so today it runs from source, on macOS or Linux, with mise, Rust and FFmpeg. Installers come with the first beta.</p>
+          </div>
+          <a class="by" href="https://www.spaghettisoft.com/">
+            <img src="./src/pictures/spaghettisoft.webp" alt="" width="880" height="344" loading="lazy" />
+            <span><small>Provided to the community by</small><b>SpaghettiSoft</b>A father and son who write spaghetti code, professionally.</span>
+          </a>
+        </div>
+        <div class="seats" aria-hidden="true"><img src="./src/art/seats.svg" alt="" /><img src="./src/art/seats.svg" alt="" /></div>
+      </section>
+
+      <svg id="thread" aria-hidden="true"><defs><linearGradient id="thread-light" gradientUnits="userSpaceOnUse" x1="0" x2="0"><stop class="near" /><stop class="far" offset="1" /></linearGradient></defs><path class="way" /><path class="lit" /><g class="stops"></g><circle class="tip" r="3.5" /></svg>
+    </main>
+
+    <footer>
+      <img src="../../brand/mark/c/lockup.svg" alt="Artificial Light and Meatballs" width="430" height="172" loading="lazy" />
+      <p>Artificial Light and Meatballs is an independent project of Spaghettisoft, LLC. It is not affiliated with the companies whose tools it works with, and their names and logos belong to them. You’re responsible for following your providers’ terms.</p>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

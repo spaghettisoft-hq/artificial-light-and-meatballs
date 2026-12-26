@@ -1,0 +1,25 @@
+{
+  "release": "site-media-1",
+  "files": [
+    {
+      "name": "cut.mp4",
+      "bytes": 4189779,
+      "sha256": "89718748997a1d75b924681ea76163f7a28bf16a82889e07db429f5edc909c92"
+    },
+    {
+      "name": "fix.mp4",
+      "bytes": 1538525,
+      "sha256": "1f7fe5d44bfb782363be59acd5f95bcd0e2885ef63649dad7423a65a149f5b7e"
+    },
+    {
+      "name": "shoot.mp4",
+      "bytes": 6050164,
+      "sha256": "098f78cf2697c0afa0e99de10b49caaf13d4921a9c525451309c71f39fecdb5a"
+    },
+    {
+      "name": "table.mp4",
+      "bytes": 1755424,
+      "sha256": "777189566449c899838ab6d6e4e5584172298093e40410d4766b592534db280f"
+    }
+  ]
+}
