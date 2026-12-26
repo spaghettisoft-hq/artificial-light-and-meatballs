@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Mix, Section } from "../../protocol";
 import { mergeCut, tieLine } from "../../store";

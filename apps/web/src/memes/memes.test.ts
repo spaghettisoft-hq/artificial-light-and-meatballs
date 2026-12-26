@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { canCrop, isStill, LAYOUTS, type Meme, nameOf, readMeme, relayout, slotsOf, typeInto, windowOf, withLines, writeMeme } from "./meme";
 import type { Film } from "../film";

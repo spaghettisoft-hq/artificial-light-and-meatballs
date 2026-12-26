@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, expectTypeOf, it } from "vitest";
 import good from "../../../../fixtures/engine/good.json" with { type: "json" };
 import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };

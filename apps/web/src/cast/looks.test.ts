@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DataOf } from "../protocol";
 import { inLook, patchInLook } from "./looks";

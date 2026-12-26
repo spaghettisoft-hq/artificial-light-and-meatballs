@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import { DRAFT, Phrases, type Phrase, THOUGHT } from "./phrases";
 import { RATE, Resampler } from "./sound";

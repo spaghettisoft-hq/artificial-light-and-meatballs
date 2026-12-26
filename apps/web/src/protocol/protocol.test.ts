@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { compareRank, credits, type JobInputs, newId, type PaidStep, parseEntity, type PatchOf, type QuoteRequest, quoteRequest, rankBetween } from "./index";
 

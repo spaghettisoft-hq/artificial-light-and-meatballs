@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { inWords, money, priceAt, sumByUnit } from "./credits";
 import { canonicalId, PROVIDERS, unitOf, vendorName, writtenName } from "./providers";

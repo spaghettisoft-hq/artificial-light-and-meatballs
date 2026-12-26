@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import { newestOf, shownOf } from "./takes";
 import type { EntityOf } from "./types";

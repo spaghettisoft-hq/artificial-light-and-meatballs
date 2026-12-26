@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import type { EntityOf } from "../protocol";
 import type { Reader } from "../store/reader";

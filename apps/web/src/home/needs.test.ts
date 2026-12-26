@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
 import { spendingLine } from "../production/spending";
 import type { DataOf, Kind, Recipe } from "../protocol";

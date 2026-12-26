@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Film } from "./film";
 import { noteFrame, sceneInMind, targetAt } from "./notes";

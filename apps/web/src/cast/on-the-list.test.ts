@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import type { Reader } from "../store/reader";
 import { onTheList } from "./on-the-list";

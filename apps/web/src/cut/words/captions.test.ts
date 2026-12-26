@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Entity } from "../../film";
 import type { Section } from "../../protocol";
