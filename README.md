@@ -42,7 +42,7 @@ Your projects and media stay on your computer, and only what you ask a provider 
 | **Your plans** | Writing, notes and fixes. ChatGPT draws, too | Claude, ChatGPT and Gemini, through the official apps you're signed in to |
 | **Your computer** | Rough cuts, voices, dictation and export | ALM's own tools |
 | | Writing | Ollama and LM Studio |
-| **Your API keys** | Writing, with a monthly cap for each key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
+| **Your API keys** | Writing, billed by use, up to a monthly cap you set for each key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
 | **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
 | | Finished voices, after a quote | Higgsfield and ElevenLabs |
 

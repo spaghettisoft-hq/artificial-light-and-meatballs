@@ -7,7 +7,7 @@ type Provider = { id: string; label: string; billing: { kind: Billing } };
 const ROWS: readonly { billing: Billing; title: string; about: string; first?: string }[] = [
   { billing: "subscription", title: "Your plans", about: "Writing, notes and fixes. ChatGPT draws, too. Nothing extra to pay." },
   { billing: "free", title: "Your computer", about: "ALM’s own tools do rough cuts, voices, dictation and export. Ollama and LM Studio write. Always free.", first: '<li><img src="../web/public/icons/icon-128.png" alt="" width="40" height="40" /><span>ALM’s own tools</span></li>' },
-  { billing: "metered", title: "Your API keys", about: "For the writing, if you’d rather. Each one gets a monthly cap." },
+  { billing: "metered", title: "Your API keys", about: "For the writing, if you’d rather. They bill every use, up to the monthly cap you set." },
   { billing: "quoted", title: "Your credits", about: "Takes, pictures and finished voices. You see the price first." },
 ];
 
