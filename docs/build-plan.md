@@ -1,12 +1,12 @@
 # Artificial Light and Meatballs — Architecture & Build Plan
 
-> **This is where ALM is going, and most of it isn't built yet.** [Architecture](architecture.md) describes what is in the repository today, and the [milestones](#5-phased-build-milestones-m0--m5) say what lands when.
+> **This is where ALM is going, and most of it isn't built yet.** [Architecture](architecture.md) describes what is in the repository today, and the [milestones](#5-phased-build-milestones-m0--m5) say what lands when. [What comes after M4](#6-post-m4-structural-overhaul-track-a--track-b) changes the rooms.
 
 **Organization:** `spaghettisoft-hq` (Spaghettisoft, LLC)  
 **Repository:** `spaghettisoft-hq/artificial-light-and-meatballs`  
 **Binary / Bundle ID / URL Scheme / Data Dir:** `alm` · `com.spaghettisoft.alm` · `alm://` · `spaghettisoft/alm/` *(no spaces in our own names)*  
 **License:** MIT (with on-demand FFmpeg & model downloads into `spaghettisoft/alm/tools/` on first run)  
-**Independence:** Artificial Light and Meatballs is an independent open-source project and is not affiliated with OpenAI, Anthropic, Google, xAI, Higgsfield, fal.ai, or ElevenLabs. Users are responsible for complying with their providers' terms.  
+**Independence:** Artificial Light and Meatballs is an independent open-source project and is not affiliated with OpenAI, Anthropic, Google, xAI, Higgsfield, fal.ai, Kie AI, or ElevenLabs. Users are responsible for complying with their providers' terms.  
 **Target Platforms:** Windows 10/11 (`x64`), macOS 14+ on Apple silicon (`arm64`), Linux (`x64` — AppImage, `.deb`, AUR `alm-bin` for Arch/Omarchy)
 
 ---
@@ -38,7 +38,7 @@ flowchart TB
   subgraph Cloud["External Providers (User's Own Accounts)"]
     Subs["Subscription Plans (First-Class)<br/>ChatGPT · Claude · Gemini"]
     APIs["Direct API Keys<br/>OpenRouter · OpenAI · Anthropic · Gemini · xAI (Grok) · Ollama"]
-    Prod["Production Media<br/>Higgsfield · fal.ai · ElevenLabs"]
+    Prod["Production Media<br/>Higgsfield · fal.ai · Kie AI · ElevenLabs"]
   end
 
   UI <-->|"HTTP + SSE + UI SDK bridge (loopback)"| API
@@ -112,34 +112,55 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 
 ## 2. How the Programmatic Ideation & Agent Pipeline Works
 
-The studio does **not** hand an unconstrained coding agent the keys to your computer. Every creative action is a **deterministic, typed job** (`apps/worker/src/jobs/*`) where LLMs act as sandboxed specialists behind strict Zod schemas and an isolated per-run MCP proxy (`Desk`):
+The studio does **not** hand an unconstrained coding agent the keys to your computer. Every creative action is a **deterministic, typed job** (`apps/worker/src/jobs/*`) where LLMs act as sandboxed specialists behind strict Zod schemas and an isolated per-run MCP proxy (`Desk`).
+
+A Video / Film project moves through five rooms in production order, **Script → Rough Cut → Produce → Edit → Publish**, and its story is **Scene → Beat → Shot**. The jobs below keep their names, and each one belongs to a room. [Track A](#6-post-m4-structural-overhaul-track-a--track-b) is what builds these rooms:
 
 ```mermaid
 flowchart LR
-  Idea["1. Idea<br/>(Typed or spoken, transcribed locally)"]
-  Pitch["2. Writers' Room (pitch job)<br/>1–3 models write blind in parallel<br/>Streamed live via partial JSON"]
-  Edit["3. Editor (write job)<br/>Synthesizes 1 script from all takes<br/>Preserves user's exact lines<br/>Saves alternate ways per scene"]
-  Draw["4. Storyboard (draw job)<br/>Draws empty sets first for consistency<br/>Then frames w/ cast & product refs"]
-  Tune["5. Interactive Review & Crew (crew job)<br/>Fast warm session for voice/markup notes<br/>Scoped MCP Desk for structured edits"]
-  Rough["6. Free Rough Cut<br/>Local voices + live timeline<br/>Judge the joke before spending $0.01"]
-  Prod["7. Paid Production<br/>Quote -> Human Cap Approval -> Generate<br/>(Higgsfield / fal.ai / ElevenLabs)"]
-  Panel["8. Screening Panel & Export<br/>6 independent critics -> MP4 / PPTX"]
+  subgraph Script["Script"]
+    Idea["1a. Idea<br/>(Typed or spoken, transcribed locally)"]
+    Import["1b. Existing script<br/>(Uploaded or pasted, kept verbatim)"]
+    Pitch["2. Writers' Room (pitch job)<br/>1–3 models write blind in parallel<br/>Streamed live via partial JSON"]
+    Merge["3. Editor (write job)<br/>Synthesizes 1 script from all takes<br/>Preserves user's exact lines<br/>Saves alternate ways per scene"]
+    Story["Scenes, beats & shots"]
+  end
+  subgraph Rough["Rough Cut"]
+    Draw["4. Storyboard (draw job)<br/>Draws empty sets first for consistency<br/>Then frames w/ cast & product refs"]
+    Tune["5. Card-by-card tuning & Crew (crew job)<br/>Fast warm session for voice/markup notes<br/>Scoped MCP Desk for structured edits"]
+    Free["6. Free rough cut<br/>Local voices + live timeline<br/>Judge the joke before spending $0.01"]
+  end
+  subgraph Produce["Produce"]
+    Prod["7. Paid takes<br/>Exact prompt & references -> Quote -> Human Cap Approval -> Generate<br/>(Higgsfield / fal.ai / Kie AI / ElevenLabs)"]
+  end
+  subgraph Edit["Edit"]
+    Cut["8. Picture, Sound & Captions<br/>One clip again, under its own quote & cap"]
+    Panel["9. Review<br/>6 independent critics + pinned notes<br/>-> approved cut"]
+  end
+  subgraph Publish["Publish"]
+    Out["10. Versions, Shorts & Export<br/>Rights check -> MP4 for each platform"]
+  end
 
-  Idea --> Pitch --> Edit --> Draw --> Tune --> Rough --> Prod --> Panel
+  Idea --> Pitch --> Merge --> Story
+  Import --> Story
+  Story --> Draw --> Tune --> Free --> Prod --> Cut --> Panel --> Out
 ```
 
-1. **Blind Multi-Vendor Writers' Room (`pitch` → `write`):** Enabled writers (e.g., Claude + ChatGPT + Gemini + Grok) write independently from the same brief, brand kit, and cast sheets, streaming partial JSON straight onto cards. The **Editor** merges the best beats into one script, locks any dialogue the user wrote verbatim, saves real alternate approaches per scene, and writes everything in one atomic, undoable change.
-2. **Consistency-First Storyboard Drawing (`draw`):** Draws an empty set once per location before placing characters in it, attaches cast/product reference sheets, and passes clean + numbered markup frames when the user draws on a picture. Respects subscription usage windows automatically.
-3. **Sandboxed Crew, Scoped `Desk`, & Real-Time UI Control (`crew` + UI SDK + `json-render`):**
+1. **Script — Blind Multi-Vendor Writers' Room (`pitch` → `write`):** Enabled writers (e.g., Claude + ChatGPT + Gemini + Grok) write independently from the same brief, brand kit, and cast sheets, streaming partial JSON straight onto cards. The **Editor** merges the best beats into one script, locks any dialogue the user wrote verbatim, saves real alternate approaches per scene, and writes everything in one atomic, undoable change. All of it happens in Script, and the director goes on to Rough Cut when they are ready. A script they already have skips the writers and keeps every word.
+2. **Rough Cut — Consistency-First Storyboard Drawing (`draw`):** Draws an empty set once per location before placing characters in it, attaches cast/product reference sheets, and passes clean + numbered markup frames when the user draws on a picture. Respects subscription usage windows automatically.
+3. **Every room — Sandboxed Crew, Scoped `Desk`, & Real-Time UI Control (`crew` + UI SDK + `json-render`):**
    - Spins up an ephemeral loopback MCP proxy (`Desk`) locked to *one* project and an allowlist of studio tools—zero shell/file tools, zero spending approval. Every edit is signed, live over SSE, and undone with one `Ctrl/Cmd+Z`.
    - **Real-time UI awareness & control (`@ui-sdk/core/agent`):** Every interactive control in the studio registers with UI SDK primitives so the crew/voice agent receives a live structured `snapshot` of the current screen and can execute `act()` actions directly (navigate rooms, jump to scenes, play/pause, pick takes, mute tracks, open dialogs)—building straight toward a voice-only directing flow.
    - **Streaming GenUI (`@json-render/core` + `@json-render/react`):** The agent composes dynamic views (take comparisons, cost quotes, pitch diffs, character cards, onboarding steps) by streaming strict Zod-validated JSON patches (`SpecStream`) mapped to our tested component catalog—never arbitrary HTML/JSX.
-4. **Unified `ModelRunner` & `Provider` Layer:**
+4. **Behind every room — Unified `ModelRunner` & `Provider` Layer:**
    - **Providers are plugins.** `providers/registry.json` is the only list of providers: their names, what they can do, how they sign in, their models and their currency unit. Each has one adapter file. **Adding a provider is one registry entry and one adapter,** with no edits to the core, the API, the UI or the worker. All four read the registry.
    - **Money in the provider's own unit.** Quotes, caps and the ledger use what the provider charges in, such as credits or US dollars, and never add different units together. A metered API key also gets a **standing monthly cap**, and work that would go over it stops and asks.
    - **Subscription CLI Runners (First-Class):** `codex` (native binary + browser OAuth + subscription storyboard drawing), `claude` (official CLI + browser OAuth + guided Windows Git Bash check), `gemini` (official Gemini CLI via our bundled Node + Google OAuth).
    - **Direct API Runners:** OpenRouter (1-key multi-vendor), Anthropic, OpenAI, Google Gemini, xAI (Grok), and local Ollama / LM Studio—keys stored in OS Keychain.
-   - **Paid Production Providers (`quote` / `submit` / `poll` / `fetch` / `cancel`):** Keep **Higgsfield** (in-app login) + add **`fal.ai`** (1 pay-per-use key covering Flux/Nano Banana/GPT-Image storyboard fallback *and* Kling/Veo/Seedance video takes) + direct **ElevenLabs** API key.
+   - **Paid Production Providers (`quote` / `submit` / `poll` / `fetch` / `cancel`):** Keep **Higgsfield** (in-app login) + add **`fal.ai`** (1 pay-per-use key covering Flux/Nano Banana/GPT-Image storyboard fallback *and* Kling/Veo/Seedance video takes) + direct **ElevenLabs** API key. **Kie AI** joins them on Track A as one more plugin.
+5. **Produce — Locked Prompts & Paid Takes (`quote` → `generate`):** Each shot shows the exact prompt and references that will be sent, and to whom. A quote covers only that, and the director approves it with a cap. If a paid job's outcome is unknown, it is never submitted again.
+6. **Edit — Picture, Sound, Captions & Review:** The cut, its mix and its captions are in one room with the panel of 6 critics, the pinned notes and the approval. Regenerating a clip is a paid take like any other, with its own quote and cap, and it makes a new version of the cut.
+7. **Publish — Versions & Export:** The approved cut goes out in the shape and length each platform wants, or in part as a Short. Every file passes the rights check first. A Presentation goes through Rehearse and Export instead, and comes out as a PPTX or a PDF.
 
 ---
 
@@ -205,3 +226,37 @@ To avoid the trap of **5,000 brittle mock unit tests that slow CI down while rea
 | **M3 — Unified Provider Layer + UI SDK & `json-render` Agent Surface** | **Make providers plugins:** `providers/registry.json` is the single source of truth, with one adapter file for each provider, so a new one needs no edits anywhere else. Track money in each provider's own currency unit, and give metered API keys a standing monthly cap. Refactor agents behind `ModelRunner`: first-class managed CLI runners (`codex`, `claude` + Windows Git Bash helper, `gemini`) + direct API runners (OpenRouter, Anthropic, OpenAI, Gemini, xAI/Grok, Ollama) with OS Keychain storage. Add `fal.ai` (storyboard fallback + video takes), in-app Higgsfield login, and direct ElevenLabs API key. Migrate studio interactive controls to **Vercel Labs UI SDK (`@ui-sdk/core` + `/agent` `snapshot`/`act`)** and wire **`@json-render/core` + `/react`** (`defineCatalog` + `SpecStream`) for live agent-driven UI control and GenUI views. Enforce the `private` workspace as local-only: no cloud model or provider may read it. | Full-stack E2E passes: writers → storyboard → production quote/submit, **plus** voice/crew agent drives real UI controls via UI SDK `snapshot`/`act` and renders a live `json-render` component card. A fake provider is added with one registry entry and one adapter file and nothing else, and a metered key stops at its monthly cap. |
 | **M4 — Value-First Onboarding, Animated Mascot & First Beta** | Build the [progressive onboarding, training and setup flow](#3-progressive-value-first-onboarding-with-animated-mascot) with the animated **Projectionist**: a default or uploaded image → a live change with no LLM → connect an LLM for 2 more scenes → iterate free on the rough cut → connect Higgsfield or `fal.ai` (or skip), approve a quote and cap, and send the exact locked prompt for the final take. Background downloads, inline mic priming, auto-detected CLIs, Help → Redacted Diagnostics ZIP, and `.github/workflows/release.yml`. | **Ship Windows `.exe` (+ Mac `.dmg` & Linux AppImage) to a small group of beta testers** and validate fresh download → onboarding → finished rough cut & video with zero terminal commands. |
 | **M5 — Public Open-Source Launch Polish** | Apple Developer ID notarization + Windows Azure Trusted Signing (under **Spaghettisoft, LLC**), demo video in `README.md`, AUR `alm-bin` publish, verified `spaghettisoft.com` org badge, and public GitHub Releases auto-update test. | Clean Gatekeeper-approved `.dmg`, SmartScreen-clean `.exe`, and working Linux AppImage/AUR auto-updating from GitHub Releases. |
+
+---
+
+## 6. Post-M4 Structural Overhaul: Track A & Track B
+
+After M4, two tracks give the studio its final shape. They can run side by side, and neither changes what the milestones above say. **Track A** rebuilds the rooms without any new engine. **Track B** builds the **ALM Engine** and picks the local audio models. The reasons are in [Decisions](decisions.md), and what each room has to feel like is in [Experience](experience.md).
+
+### Track A — Non-Engine Structural Overhaul
+
+| Part | What it brings |
+| :--- | :--- |
+| **Shell & routing** | Video / Film has `Script \| Rough Cut \| Produce \| Edit \| Publish`. Presentation has `Script \| Rough Cut \| Rehearse \| Export`. Image and Meme keep one room each. Old addresses redirect: `/write` → `/script`, `/board` → `/rough-cut`, `/production` → `/produce`, `/cut` → `/edit`, `/review` → `/edit?view=review` (`/rehearse` on a Presentation). The wire keeps `type: "commercial"` for Video / Film. |
+| **Entry** | A new project asks what the director is making first. A Brand Kit can be attached, or a brief uploaded, right there. Both are optional. |
+| **Script** | Two ways in: import a script (`.docx`, `.pdf`, `.fountain`, `.md`, `.txt`, or pasted) with every word kept, or build one from an idea with ALM. The writers and the editor's merge stay here. |
+| **Rough Cut** | `Wall \| Outline \| Shots`, card-by-card tuning, Cast and Sets, Director framing (how close, from where, how it moves), and a 9:16 safe zone. The duplicate Script and Dialogue tabs go. |
+| **Produce** | Shows how a card became its prompt and references, before anything is shot. Clips go out as `video_references` in full quality (except `silentOnly` clips, which keep sending only their audio-stripped proxy), and the locked prompt lists them. Kie AI is a new plugin: one registry entry and one adapter. |
+| **Edit** | `Picture \| Sound \| Captions \| Review`. Review brings the critics, pinned notes, before and after, screening mode and approval. **Regenerate Clip** generates a fresh take under its own quote and cap and swaps it into the cut (making a new version if the cut is approved). |
+| **Publish** | Presets for each platform, framing by hand with safe-zone overlays, a Shorts and clips extractor of its own, and rights-checked export, one file or a batch. |
+
+### Track B — ALM Engine & Audio Bake-Off
+
+- **ALM Previs Engine:** a 3D previs mode for each scene or shot, where the director places the camera and the people and sees the move before any take is paid for.
+- **ALM Post-FX Engine:** fixes to a clip made in code on this machine, next to Regenerate Clip. What code can fix needs no new take.
+- **Local audio bake-off:** candidate audio models that run on this machine are compared on the same material. The winners become the recommended defaults in the [catalog](#local-tools--model-catalog-m2), and pass its license check first.
+
+### Where the Two Tracks Meet
+
+Track A leaves three extension seams, and each works without the engine:
+
+| Seam | What Track A ships | What Track B adds |
+| :--- | :--- | :--- |
+| **Rough Cut:** the mode of a scene or shot | Drawings and Director framing | 3D previs as one more mode |
+| **Produce:** `video_references` | The director's own clips, in full quality (audio-stripped proxy for `silentOnly` clips) | Previs renders, sent the same way and listed in the same locked prompt |
+| **Edit:** the actions on a clip | Regenerate Clip | Post-FX in code, as a new version that can be undone |
