@@ -169,6 +169,8 @@ const shot = z.object({
   params,
   frames,
   pickedTakeId: maybe(text),
+  /** Clips that show a model what to follow, in their order. */
+  videoReferenceAssetIds: maybe(z.array(text)),
 });
 
 export const recipe = z.object({
@@ -500,6 +502,8 @@ const paid = z.object({
   state: z.enum(["quoted", "approved", "reserved", "submitted", "succeeded", "failed", "refunded", "unknown"]),
   /** It cost more than was set aside, and the provider waits until the director lets it go on. */
   stoppedProvider: maybe(z.boolean()),
+  /** It wasn't sent, because a file it uses isn't the one it was priced with any more. Only another yes may try it again. */
+  referenceChanged: maybe(z.boolean()),
 });
 
 const job = z.object({

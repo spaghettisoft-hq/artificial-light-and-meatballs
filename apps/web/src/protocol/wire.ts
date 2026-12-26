@@ -216,7 +216,7 @@ export type JobResults = {
   kit: { draft: Partial<DataOf<"brand">> };
   proof: { assetIds: string[] };
   /** One price for each item, in the same order. */
-  quote: { centicredits: number[]; balanceCenticredits?: number };
+  quote: { centicredits: number[]; balanceCenticredits?: number; referenceHashes?: Record<string, string>[] };
   produce: { takes: { shotId: string; takes: number; why: string }[] } | { cutId?: string };
   /** `skipped` says why a paid voice isn't on its line. Its sound is stored all the same. */
   generate: { assetId: string; skipped?: string };
@@ -234,8 +234,8 @@ export const quoteRequest = z.object({
 });
 export type QuoteRequest = z.infer<typeof quoteRequest>;
 
-/** The result of a `quote` job: one price for each item, in the same order. */
-export const quoteResult = z.object({ centicredits: z.array(z.number()), balanceCenticredits: z.optional(z.number()) });
+/** The result of a `quote` job: one price for each item, in the same order, and the SHA-256 of what goes out for each of its files. */
+export const quoteResult = z.object({ centicredits: z.array(z.number()), balanceCenticredits: z.optional(z.number()), referenceHashes: z.optional(z.array(z.record(z.string(), z.string()))) });
 
 /** `POST /api/approvals` */
 export type ApprovalRequest = {
@@ -260,7 +260,8 @@ export type SettleRequest = { chargedCenticredits: number };
 export type PaidStep =
   | { type: "submitting" }
   | { type: "accepted"; providerJobId: string }
-  | { type: "unsent"; error: string }
+  /** `referenceChanged` when a file isn't the one it was priced with any more. Nobody tries that one again without a new yes. */
+  | { type: "unsent"; error: string; referenceChanged?: boolean }
   | {
       type: "settled";
       outcome: "succeeded" | "failed" | "refunded";

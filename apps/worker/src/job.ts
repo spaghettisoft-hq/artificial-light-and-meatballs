@@ -87,9 +87,9 @@ export type JobType<Input extends Shape = Shape, Result extends Shape = Shape> =
    * For a job that ends at an endpoint of its own, such as a paid one. It calls `ctx.handOver()` right
    * before the step that can't be taken back. After that the worker only keeps the lease, because a
    * failure here says nothing about whether money was spent. `failed` reports a failure from before
-   * it, such as bad input.
+   * it, such as bad input. `error` is the sentence for it, and `cause` is what was thrown.
    */
-  endsItself?: { failed: (job: Pick<JobContext, "http" | "jobId" | "lease">, error: string) => Promise<void> };
+  endsItself?: { failed: (job: Pick<JobContext, "http" | "jobId" | "lease">, error: string, cause: unknown) => Promise<void> };
   /** Runs once when the worker starts, for a tool that is slow the first time. After `stopping` aborts, nobody closes what it opens. */
   warm?: (tools: Tools, stopping: AbortSignal) => Promise<void>;
 };

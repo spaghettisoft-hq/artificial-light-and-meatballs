@@ -4,6 +4,9 @@ import { PROVIDERS } from "../../protocol/providers";
 import registry from "../../../../../providers/registry.json" with { type: "json" };
 import catalogue from "./catalogue.json" with { type: "json" };
 
+/** What a file can be used as. A provider may have a word of its own for each, which `uses` has. */
+export type Role = "start_image" | "end_image" | "image_references" | "video_references" | "audio_references";
+
 type Setting = { options?: string[]; usual?: string | number | boolean; required?: boolean };
 type Entry = { id: string; name: string; makes: "video" | "image" | "audio"; accepts: Partial<Record<string, Setting>> };
 
@@ -11,7 +14,9 @@ export type Model = Entry & {
   /** Who makes it, by their id in the registry. */
   provider: string;
   /** What this provider calls each use of a file, where that isn't what everybody else does. */
-  uses?: Readonly<Record<string, string>>;
+  uses?: Readonly<Partial<Record<Role, string>>>;
+  /** How many files it takes for a use, where the registry says so. */
+  most?: Readonly<Partial<Record<Role, number>>>;
   /** It makes nothing without a picture to start on. */
   needsStart?: boolean;
   /** The registry has what it costs, so its price is worked out on this computer. Everybody else is sent the prompt and the files for a price. */
@@ -32,8 +37,12 @@ export type Materials = {
   /** What the people and the place look like. */
   people: readonly string[];
   places: readonly string[];
+  /** Clips the model is to follow, such as how somebody moves, in their order. */
+  videos?: readonly string[] | undefined;
   /** A recorded performance of the line. A scratch voice doesn't count. */
   voice?: string | undefined;
+  /** Other sounds for it to go by, in their order. They come after the voice. */
+  audio?: readonly string[] | undefined;
 };
 
 /** Whose models the catalogue has. A shot goes to them until the director chooses somebody else for it. */
@@ -62,10 +71,36 @@ export const models: readonly Model[] = [
   ...entries.filter(({ id }) => !CURATED.some((picked) => picked.id === id)).map((entry) => ({ ...entry, provider: PROVIDER })),
 ];
 
-/** The part of an entry in the registry that says which clips it makes. The rest is for the worker, which reads all of it strictly. */
+/** Every word a provider has for a use, ours first. */
+const WORDS: Readonly<Record<Role, readonly string[]>> = {
+  start_image: ["start_image", "start_image_url", "first_frame_url"],
+  end_image: ["end_image", "end_image_url", "last_frame_url"],
+  image_references: ["image_references", "image_urls", "input_urls"],
+  video_references: ["video_references", "video_urls", "video_url", "reference_video_urls"],
+  audio_references: ["audio_references", "audio_urls", "audio_url"],
+};
+const ROLES = Object.keys(WORDS) as Role[];
+
+/** What a file is used as, in our word for it, whatever its provider calls that. */
+export const roleOf = (word: unknown): Role | undefined => ROLES.find((role) => WORDS[role].some((one) => one === word));
+
+const LABELS: Readonly<Record<Role, string>> = { start_image: "Start frame", end_image: "End frame", image_references: "Reference image", video_references: "Video reference", audio_references: "Audio reference" };
+
+/** The same for the director. */
+export const roleLabel = (role: Role | undefined): string => (role ? LABELS[role] : "Reference");
+
+const choice = z.object({ options: z.array(z.string()).check(z.minLength(1)), usual: z.string() });
+/** The part of an entry in the registry that says which clips it makes. A length is what makes it one for clips. The rest is for the worker, which reads all of it strictly. */
 const endpoint = z.object({
-  settings: z.object({ duration: z.object({ from: z.number(), to: z.number(), usual: z.number() }), resolution: z.object({ options: z.array(z.string()).check(z.minLength(1)), usual: z.string() }) }),
-  files: z.object({ start_image_url: z.object({ isNeeded: z.optional(z.boolean()) }), end_image_url: z.optional(z.unknown()) }),
+  label: z.optional(z.string()),
+  good: z.optional(z.string()),
+  settings: z.object({
+    duration: z.union([z.object({ from: z.number(), to: z.number(), usual: z.number() }), choice]),
+    resolution: z.optional(choice),
+    aspect_ratio: z.optional(choice),
+    generate_audio: z.optional(z.object({ usual: z.boolean() })),
+  }),
+  files: z.record(z.string(), z.object({ most: z.optional(z.number()), isNeeded: z.optional(z.boolean()) })),
   price: z.optional(z.unknown()),
 });
 const withEndpoints = z.object({ id: z.string(), http: z.object({ dialect: z.object({ endpoints: z.record(z.string(), z.unknown()) }) }) });
@@ -73,24 +108,39 @@ const withEndpoints = z.object({ id: z.string(), http: z.object({ dialect: z.obj
 /** "Kling v4" for `kling/v4/image-to-video`. */
 const nameIn = (path: string): string => path.split("/").slice(0, 2).join(" ").replace(/^./, (letter) => letter.toUpperCase());
 
-/** What the providers beside the catalogue make clips with, from their own entries in the registry. */
-const elsewhere: readonly Model[] = registry.providers.flatMap((entry) => {
+/** What one provider makes clips with, from its own entry in the registry. An endpoint without a length makes something else. */
+export function clipModelsIn(entry: unknown): Model[] {
   const { id: provider, http } = withEndpoints.safeParse(entry).data ?? {};
   return Object.entries(http?.dialect.endpoints ?? {}).flatMap(([id, raw]): Model[] => {
-    const { settings, files, price } = endpoint.safeParse(raw).data ?? {};
+    const { label, good, settings, files, price } = endpoint.safeParse(raw).data ?? {};
     if (!provider || !settings || !files) return [];
-    const { duration, resolution } = settings;
+    const { duration, ...others } = settings;
+    const lengths = "options" in duration ? duration.options.map(Number) : [duration.from, duration.to];
+    const uses = ROLES.flatMap((role) => {
+      const word = WORDS[role].find((one) => Object.hasOwn(files, one));
+      return word ? [{ role, word, ...files[word] }] : [];
+    });
     return [{
-      id, provider, name: nameIn(id), makes: "video", seconds: [duration.from, duration.to],
-      accepts: { duration: { usual: duration.usual }, resolution, start_image: {}, ...(files.end_image_url !== undefined && { end_image: {} }) },
+      id, provider, name: label ?? nameIn(id), makes: "video", ...(good && { good }), seconds: [Math.min(...lengths), Math.max(...lengths)],
+      accepts: { ...others, duration: "options" in duration ? duration : { usual: duration.usual }, ...Object.fromEntries(uses.map(({ role }) => [role, {}])) },
       // The smallest is good enough to judge a take by, and costs the least.
-      set: { resolution: resolution.options[0] ?? resolution.usual },
-      uses: { start_image: "start_image_url", end_image: "end_image_url" }, needsStart: files.start_image_url.isNeeded ?? false, isPricedHere: price !== undefined,
+      ...(others.resolution && { set: { resolution: others.resolution.options[0] ?? others.resolution.usual } }),
+      uses: Object.fromEntries(uses.map(({ role, word }) => [role, word])), most: Object.fromEntries(uses.flatMap(({ role, most }) => (most === undefined ? [] : [[role, most]]))),
+      needsStart: uses.some(({ role, isNeeded }) => role === "start_image" && isNeeded), isPricedHere: price !== undefined,
     }];
   });
-});
+}
+
+/** What the providers beside the catalogue make clips with. One that isn't switched on in this release isn't offered anywhere. */
+export const elsewhere: readonly Model[] = registry.providers.filter(({ enabledByDefault }) => enabledByDefault).flatMap(clipModelsIn);
 
 export const modelNamed = (id: string | undefined): Model | undefined => [...models, ...elsewhere].find((one) => one.id === id);
+
+/** What to call a model where others have the same name: "Kling v4 at fal.ai". The catalogue's own need no more than theirs. */
+export function fullName({ name, provider }: Model): string {
+  const label = PROVIDERS.get(provider)?.label;
+  return provider === PROVIDER || !label || name.includes(label) ? name : `${name} at ${label}`;
+}
 
 /** Everybody who can make a clip. */
 export const filmers: readonly string[] = [...PROVIDERS.values()].filter(({ id, category, capabilities }) => category === "media" && capabilities.includes("video") && (id === PROVIDER || elsewhere.some(({ provider }) => provider === id))).map(({ id }) => id);
@@ -141,22 +191,39 @@ export function settingsFor(model: Model, seconds: number, aspect: DataOf<"proje
 /** What each file is for comes from `roles`, never from a setting. */
 const MEDIA = /^(start_image|end_image|(image|video|audio)_references)$/;
 
-/** The settings saved on a shot that this model takes, with a value it allows. The rest were meant for another model. */
-export function savedFor({ accepts, seconds: [shortest, longest] = [0, Infinity] }: Model, saved: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const isTaken = ([name, value]: [string, unknown]): boolean => {
+/** The settings saved on a shot that this model takes, each with a value it allows and as it is sent. The rest were meant for another model. */
+export function savedFor(model: Model, saved: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { accepts, seconds: [shortest, longest] = [0, Infinity] } = model;
+  const taken = Object.entries(saved).flatMap(([name, value]): [string, unknown][] => {
     const setting = Object.hasOwn(accepts, name) && !MEDIA.test(name) ? accepts[name] : undefined;
-    if (!setting) return false;
-    if (setting.options) return setting.options.includes(String(value));
-    return name !== "duration" || (Number(value) >= shortest && Number(value) <= longest);
-  };
-  return Object.fromEntries(Object.entries(saved).filter(isTaken));
+    if (!setting) return [];
+    const isWritten = typeof value === "string" || typeof value === "number";
+    if (setting.options) {
+      const option = isWritten ? String(value) : undefined;
+      if (option === undefined || !setting.options.includes(option)) return [];
+      return [[name, name === "duration" ? asChosen(model, option) : option]];
+    }
+    if (name === "duration") {
+      const seconds = typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value.trim())) ? Number(value) : NaN;
+      return Number.isInteger(seconds) && seconds >= shortest && seconds <= longest ? [[name, seconds]] : [];
+    }
+    return typeof setting.usual === "boolean" && typeof value !== "boolean" ? [] : [[name, value]];
+  });
+  return Object.fromEntries(taken);
 }
+
+/** One of the lengths to choose from. The registry's are sent letter by letter, and the catalogue's as a number. */
+const asChosen = ({ provider }: Model, option: string): string | number => (provider === PROVIDER ? Number(option) : option);
 
 const MOST_PEOPLE = 3;
 
-function rolesFor({ id, makes, accepts }: Model, { start, end, people, places, voice }: Materials): Map<string, string> {
-  const roles = new Map<string, string>();
-  const add = (asset: string | undefined, role: string) => asset && !roles.has(asset) && roles.set(asset, role);
+/** What each file is for. The first use of a file counts, so none goes out twice. */
+function rolesFor({ id, makes, provider, accepts, most }: Model, { start, end, people, places, videos = [], voice, audio = [] }: Materials): Map<string, Role> {
+  const roles = new Map<string, Role>();
+  const add = (asset: string | undefined, role: Role): void => {
+    if (!asset || roles.has(asset) || [...roles.values()].filter((one) => one === role).length >= (most?.[role] ?? Infinity)) return;
+    roles.set(asset, role);
+  };
   if (id === "intone") {
     // It wants exactly two pictures, the person and then the place.
     add(people[0], "image_references");
@@ -164,30 +231,38 @@ function rolesFor({ id, makes, accepts }: Model, { start, end, people, places, v
     add(voice, "audio_references");
     return roles;
   }
-  if (accepts.start_image) add(start, "start_image");
-  if (accepts.end_image && start) add(end, "end_image");
-  // A first frame may show somebody from behind. Without their picture Kling makes up a face once they turn around.
   const modes = accepts.mode?.options ?? [];
   const takesAll = makes === "image" || modes.includes("omni_reference");
-  const takesPeople = takesAll || (modes.includes("reference-to-video") && ![...roles.values()].includes("end_image"));
+  const follows = accepts.video_references !== undefined && videos.length > 0;
+  if (accepts.start_image) add(start, "start_image");
+  // Kling takes clips to follow in one mode and a last frame in another. The clip is what he put there himself.
+  const hasEnd = !(follows && !takesAll && modes.includes("reference-to-video"));
+  if (accepts.end_image && start && hasEnd) add(end, "end_image");
+  // A first frame may show somebody from behind. Without their picture Kling makes up a face once they turn around.
+  // An entry in the registry lists only what goes together.
+  const takesPeople = takesAll || provider !== PROVIDER || (modes.includes("reference-to-video") && ![...roles.values()].includes("end_image"));
   if (accepts.image_references && (roles.size === 0 || takesPeople)) {
     const isPlaceKnown = roles.size > 0 && !takesAll;
     for (const asset of [...people.slice(0, MOST_PEOPLE), ...(isPlaceKnown ? [] : places.slice(0, 1)), ...(makes === "image" ? [start] : [])]) add(asset, "image_references");
   }
+  if (follows) for (const clip of videos) add(clip, "video_references");
+  if (accepts.audio_references) for (const sound of [voice, ...audio]) add(sound, "audio_references");
   return roles;
 }
 
-function modeFor(options: readonly string[], used: ReadonlySet<string>): string | undefined {
+function modeFor(options: readonly string[], used: ReadonlySet<Role>): string | undefined {
   if (options.includes("omni_reference")) return used.size > 0 ? "omni_reference" : "t2v";
   if (!options.includes("image-to-video")) return undefined;
-  if (used.has("image_references")) return "reference-to-video";
+  if (used.has("image_references") || used.has("video_references")) return "reference-to-video";
   return used.has("start_image") ? "image-to-video" : "text-to-video";
 }
 
 /** Whole seconds, never shorter than the shot if the model can help it. A clip that is too long is trimmed by the film. */
-function lengthFor({ accepts, seconds: limits = [2, 15] }: Model, wanted: number): number {
-  const options = accepts.duration?.options?.map(Number);
-  if (options) return options.find((one) => one >= wanted) ?? Math.max(...options);
+function lengthFor(model: Model, wanted: number): number | string {
+  const { accepts, seconds: limits = [2, 15] } = model;
+  const options = accepts.duration?.options?.toSorted((a, b) => Number(a) - Number(b));
+  const chosen = options?.find((one) => Number(one) >= wanted) ?? options?.at(-1);
+  if (chosen !== undefined) return asChosen(model, chosen);
   return Math.min(limits[1], Math.max(limits[0], Math.ceil(wanted)));
 }
 

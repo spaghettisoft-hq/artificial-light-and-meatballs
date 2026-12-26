@@ -14,6 +14,7 @@ import type { Edit } from "./edit/shots";
 import type { Lens } from "./lens";
 import { Opening } from "./Opening";
 import { addFile } from "./shot/shot-commands";
+import { RegenerateQuestion } from "./shot/Regenerate";
 import { ShotPanel } from "./shot/ShotPanel";
 import { Listening } from "./sound/Listening";
 import { Hands } from "./strip/hands";
@@ -96,6 +97,7 @@ export function Cutting({ projectId, projectFilm, lens, isPhone, hasFilm, onMake
           </>
         )}
       </div>
+      <RegenerateQuestion desk={desk} projectId={projectId} />
       {cut.data.status === "approved" && (
         <footer className="cut-foot" ref={inCorner}>
           <NextRoom look="primary" />

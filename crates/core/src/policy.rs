@@ -276,14 +276,19 @@ pub fn check(to: &Destination, parcel: &Parcel) -> Vec<Problem> {
 ///
 /// A cut brings what somebody watching it sees and hears, but not its own render. A beat, a shot and a take don't bring
 /// their whole scene, a person doesn't bring the pictures nobody
-/// chose, and a kit doesn't bring its icon, its cast and places, the pictures of its product and its look, or the version before it. A drawing that
-/// uses such a picture names it itself.
+/// chose, a shot doesn't bring the clips it asks a model to follow, and a kit doesn't bring its icon, its cast and places, the pictures of its product and its look, or the version before it. A drawing that
+/// uses such a picture names it itself, and so does a take that was made after such a clip.
 pub fn brings(data: &Data) -> Vec<Uuid> {
     if let Data::Cut(cut) = data {
         return shown_and_heard(cut);
     }
     if let Data::Character(person) = data {
         return pointed_at(&Data::from(person.as_chosen()));
+    }
+    if let Data::Shot(shot) = data {
+        let mut shot = shot.clone();
+        shot.video_reference_asset_ids.clear();
+        return pointed_at(&Data::Shot(shot));
     }
     if let Data::Brand(kit) = data {
         let mut look = kit.clone();

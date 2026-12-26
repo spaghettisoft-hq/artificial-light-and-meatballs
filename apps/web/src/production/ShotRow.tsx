@@ -11,6 +11,7 @@ import { isForDrawing } from "./drawing";
 import { ModelPicker } from "./ModelPicker";
 import { PromptField } from "./PromptField";
 import { coveredBeats, frameOf, peopleIn, placeOf, shotFrames, shotName, shotTitle, takeInFilm, takesOf, watchable } from "./read";
+import { ShotFiles } from "./SentFiles";
 import { hasFootage, type Standing, standingOf } from "./standing";
 import { TakeRow } from "./TakeRow";
 import { Gossip, Threading } from "./Threading";
@@ -106,6 +107,7 @@ function OpenShot({ shot, name, booking, actions, isBusy }: OpenShotProps) {
     <div className="shot-more">
       <TakeRow shot={shot} onHold={actions.hold} />
       <PromptField shot={shot} name={name} />
+      <ShotFiles shot={shot} />
       <VoiceLines shot={shot} booking={booking} />
       <div className="shot-acts">
         <ModelPicker shot={shot} />

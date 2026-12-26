@@ -49,6 +49,7 @@ fn input(shot_id: Uuid, provider: &str) -> GenerateInput {
         take_id: Uuid::nil(),
         recipe: recipe(provider),
         people: BTreeSet::new(),
+        reference_hashes: BTreeMap::new(),
     }
 }
 
@@ -60,6 +61,7 @@ fn voice(beat_id: Uuid) -> GenerateInput {
         speaker: None,
         recipe: recipe("fake"),
         people: BTreeSet::new(),
+        reference_hashes: BTreeMap::new(),
     }
 }
 
@@ -99,6 +101,13 @@ fn settled(outcome: Settlement, charged: u64) -> Step {
         charged_centicredits: charged,
         result: None,
         error: None,
+    }
+}
+
+fn unsent(error: &str) -> Step {
+    Step::Unsent {
+        error: error.to_owned(),
+        reference_changed: false,
     }
 }
 
@@ -210,9 +219,7 @@ fn a_job_the_provider_named_is_followed_up_and_never_sent_again() {
     account.report(job(0), accepted("a1"), true).unwrap();
     account.report(job(0), accepted("a1"), true).unwrap();
     assert!(account.report(job(0), accepted("b2"), true).is_err());
-    let unsent = Step::Unsent {
-        error: "no".to_owned(),
-    };
+    let unsent = unsent("no");
     assert!(account.report(job(0), unsent, true).is_err());
     account.lose_worker(job(0)).unwrap();
     assert_eq!(account.jobs[&job(0)].status, JobStatus::Queued);
@@ -353,10 +360,7 @@ fn nothing_is_bought_again_for_a_shot_whose_last_take_is_unclear() {
     assert_eq!(state(&account, 1), PaidState::Approved);
     assert_eq!(state(&account, 2), PaidState::Reserved);
     start(&mut account, 2);
-    let gone = Step::Unsent {
-        error: "No".to_owned(),
-    };
-    account.report(job(2), gone, true).unwrap();
+    account.report(job(2), unsent("No"), true).unwrap();
     release([&mut account], BTreeSet::new());
     assert_eq!(state(&account, 1), PaidState::Approved);
     account.settle_unknown(job(0), 100).unwrap();
@@ -561,7 +565,8 @@ enum Act {
         percent: u64,
         answered: bool,
     },
-    GiveUp(usize),
+    /// Nothing was sent, maybe because a file changed after its price.
+    GiveUp(usize, bool),
     /// The worker lost track, with or without the file.
     Unclear(usize, bool),
     /// The worker dies, or its lease runs out while it is still at work.
@@ -596,7 +601,8 @@ fn act() -> impl Strategy<Value = Act> {
         8 => (worker.clone(), outcome, percent, prop::bool::weighted(0.8)).prop_map(
             |(worker, outcome, percent, answered)| Act::Finish { worker, outcome, percent, answered }
         ),
-        1 => worker.clone().prop_map(Act::GiveUp),
+        1 => (worker.clone(), any::<bool>())
+            .prop_map(|(worker, changed)| Act::GiveUp(worker, changed)),
         2 => (worker.clone(), any::<bool>())
             .prop_map(|(worker, has_file)| Act::Unclear(worker, has_file)),
         3 => (worker, any::<bool>())
@@ -697,9 +703,12 @@ impl World {
                 percent,
                 answered,
             } => self.finish(*worker, *outcome, *percent, *answered),
-            Act::GiveUp(worker) => {
-                let error = "refused".to_owned();
-                let _refused = self.report(*worker, Step::Unsent { error });
+            Act::GiveUp(worker, reference_changed) => {
+                let step = Step::Unsent {
+                    error: "refused".to_owned(),
+                    reference_changed: *reference_changed,
+                };
+                let _refused = self.report(*worker, step);
             }
             Act::Unclear(worker, has_file) => {
                 let error = "timed out".to_owned();
@@ -853,6 +862,10 @@ impl World {
             if paid.state == PaidState::Unknown {
                 prop_assert_eq!(paid.reserved_centicredits, self.set_aside[id]);
             }
+            if paid.reference_changed {
+                let end = (paid.state, paid.charged_centicredits);
+                prop_assert_eq!(end, (PaidState::Failed, Some(0)), "a changed file");
+            }
             // The provider got it, so ALM must not say it never did.
             if self.sent.contains_key(id) {
                 prop_assert!(!matches!(
@@ -913,6 +926,7 @@ fn credits_and_dollars_never_add_up() {
     let prices = QuoteResult {
         centicredits: vec![100, 23],
         balance_centicredits: None,
+        reference_hashes: None,
     };
     assert_eq!(prices.total("fal").unwrap().to_string(), "$1.23");
     assert_eq!(prices.total("fake").unwrap().to_string(), "1.23 credits");
@@ -922,4 +936,114 @@ fn credits_and_dollars_never_add_up() {
     account.approval.provider = "fal".to_owned();
     let refused = account.add(job(0), APPROVAL, &input(SHOT, "higgsfield"), 100);
     assert_eq!(refused.unwrap_err().code, "needs_approval");
+}
+
+#[test]
+fn a_quote_names_the_very_file_of_each_reference_or_none_at_all() {
+    let (one, two) = (Uuid::from_u128(71), Uuid::from_u128(72));
+    let item = |files: Vec<Uuid>| QuoteItem {
+        subject: Subject::Shot(SHOT),
+        recipe: Recipe {
+            reference_asset_ids: files,
+            ..recipe("fake")
+        },
+    };
+    let hash = "0a".repeat(32);
+    let of = |ids: &[Uuid], hash: &str| -> BTreeMap<Uuid, String> {
+        ids.iter().map(|id| (*id, hash.to_owned())).collect()
+    };
+    let items = [item(vec![two, one, two]), item(vec![])];
+    let check = |reference_hashes| {
+        let prices = QuoteResult {
+            centicredits: vec![100, 100],
+            balance_centicredits: None,
+            reference_hashes,
+        };
+        prices.check_references(&items).map_err(|error| error.code)
+    };
+    assert_eq!(check(None), Ok(()), "a worker from before");
+    assert_eq!(
+        check(Some(vec![of(&[one, two], &hash), BTreeMap::new()])),
+        Ok(())
+    );
+    let wrong = [
+        vec![],
+        vec![of(&[one, two], &hash)],
+        vec![of(&[one], &hash), BTreeMap::new()],
+        vec![of(&[one, two, SHOT], &hash), BTreeMap::new()],
+        vec![BTreeMap::new(), of(&[one, two], &hash)],
+        vec![of(&[one, two], &hash.to_uppercase()), BTreeMap::new()],
+        vec![of(&[one, two], &"0".repeat(63)), BTreeMap::new()],
+        vec![of(&[one, two], &"g".repeat(64)), BTreeMap::new()],
+    ];
+    for hashes in wrong {
+        assert_eq!(
+            check(Some(hashes.clone())),
+            Err("invalid_data"),
+            "{hashes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_paid_job_keeps_the_files_it_was_priced_with() {
+    let file = Uuid::from_u128(71);
+    for mut input in [input(SHOT, "fake"), voice(BEAT)] {
+        let written = serde_json::to_value(&input).unwrap();
+        assert_eq!(written.get("referenceHashes"), None);
+        assert_eq!(
+            serde_json::from_value::<GenerateInput>(written).unwrap(),
+            input,
+            "one from before"
+        );
+        let (GenerateInput::Take {
+            reference_hashes, ..
+        }
+        | GenerateInput::Voice {
+            reference_hashes, ..
+        }) = &mut input;
+        reference_hashes.insert(file, "0a".repeat(32));
+        let written = serde_json::to_value(&input).unwrap();
+        assert_eq!(
+            written["referenceHashes"][file.to_string()],
+            "0a".repeat(32)
+        );
+        assert_eq!(
+            serde_json::from_value::<GenerateInput>(written).unwrap(),
+            input
+        );
+    }
+}
+
+#[test]
+fn a_job_whose_file_changed_after_its_price_says_so_for_good() {
+    let changed: Step = serde_json::from_value(serde_json::json!({
+        "type": "unsent", "error": "A file changed.", "referenceChanged": true
+    }))
+    .unwrap();
+    for is_out in [false, true] {
+        let mut account = approved(1000, &[400]);
+        start(&mut account, 0);
+        if is_out {
+            account.report(job(0), Step::Submitting {}, true).unwrap();
+        }
+        account.report(job(0), changed.clone(), true).unwrap();
+        // The answer to the first report got lost.
+        account.report(job(0), changed.clone(), true).unwrap();
+        let paid = account.jobs[&job(0)].paid.as_ref().unwrap();
+        assert!(paid.reference_changed);
+        assert_eq!(
+            (paid.state, paid.charged_centicredits),
+            (PaidState::Failed, Some(0))
+        );
+        assert_eq!(account.approval.reserved_centicredits, 0);
+        let written = serde_json::to_value(paid).unwrap();
+        assert_eq!(written["referenceChanged"], true);
+    }
+
+    let mut account = approved(1000, &[400]);
+    start(&mut account, 0);
+    account.report(job(0), unsent("No"), true).unwrap();
+    let paid = serde_json::to_value(&account.jobs[&job(0)].paid).unwrap();
+    assert_eq!(paid.get("referenceChanged"), None, "any other end");
 }

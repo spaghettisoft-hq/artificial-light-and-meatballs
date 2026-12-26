@@ -1,8 +1,9 @@
+import { posterOf } from "../media";
 import type { Recipe } from "../protocol";
 import { same, type Store } from "../store";
 import type { Shot } from "../story/read";
 import { framingsOf } from "./guide";
-import { type Model, type Materials, modelNamed, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
+import { type Model, type Materials, modelNamed, type Role, roleOf, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
 import { composePrompt, linesToSay, type PromptSource } from "./prompt";
 import { coveredBeats, faceName, facesIn, materialsOf, pictureOf, promptSource, shotFrames } from "./read";
 
@@ -34,7 +35,7 @@ export const recipeKey = (store: Store, shot: Shot): string =>
 /** What the words of a clip are made from, as `recipeFor` sends them. The page shows and compares the same. */
 export function clipSource(store: Store, shot: Shot, { params } = settingsNow(store, shot)): PromptSource {
   const roles = (params.roles ?? {}) as Record<string, string>;
-  const isPictured = (id: string | undefined) => id !== undefined && roles[id] === "image_references" && Object.values(roles).includes("start_image");
+  const isPictured = (id: string | undefined) => id !== undefined && roleOf(roles[id]) === "image_references" && Object.values(roles).some((use) => roleOf(use) === "start_image");
   return { ...promptSource(store, shot), pictured: facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : [])) };
 }
 
@@ -50,23 +51,49 @@ const settingsNow = (store: Store, shot: Shot) => settingsFor(modelFor(store, sh
 
 /**
  * Whether this is what a price for the shot would be asked for now. Pictures that are cut for a camera move are files
- * of their own with every cut, so of those it only compares what they are for.
+ * of their own with every cut, so of those it only compares what they are for and where they come.
  */
 export function isRecipeOfNow(store: Store, shot: Shot, recipe: Recipe): boolean {
   const isCut = hasCutPictures(store, shot);
   const factsOf = ({ provider, model, prompt, params: { roles = {}, ...params }, referenceAssetIds }: Recipe) => {
-    const useOf = (id: string): string => String((roles as Record<string, unknown>)[id] ?? "");
-    return { provider, model, prompt, params, files: referenceAssetIds.map((id) => (isCut && /^(start|end)_image/.test(useOf(id)) ? useOf(id) : `${id} ${useOf(id)}`)).toSorted() };
+    // They go out one after the other, and the first picture of two isn't the second. So their order counts too.
+    const files = referenceAssetIds.map((id) => {
+      const use = (roles as Record<string, unknown>)[id];
+      const isCutOut = isCut && ["start_image", "end_image"].includes(roleOf(use) ?? "");
+      return [use, isCutOut ? undefined : id];
+    });
+    return { provider, model, prompt, params, files };
   };
   return same(factsOf(recipe), factsOf(recipeWith(store, shot, materialsNow(store, shot))));
 }
 
+/** What a price for this shot would be asked for now, without waiting for the pictures of a camera move. */
+export const recipeNow = (store: Store, shot: Shot): Recipe => recipeWith(store, shot, materialsNow(store, shot));
+
+/** One file that goes out: what it is for, its name, and its picture if it has one. */
+export type Outbound = { id: string; role: Role | undefined; name: string; poster: string | null };
+
+/** The files of a recipe in the order they go out. A shot says what the pictures of a camera move will be cut from. */
+export function outboundOf(store: Store, { referenceAssetIds: ids, params }: Pick<Recipe, "referenceAssetIds" | "params">, shot?: Shot): Outbound[] {
+  const roles = (params.roles ?? {}) as Record<string, unknown>;
+  const start = shot && materialsOf(store, shot).start;
+  const isMoving = ids.includes("end");
+  return ids.map((id) => {
+    const asset = store.get("asset", id === "end" ? start : id);
+    const name = asset?.data.name ?? "a file";
+    const when = !isMoving ? "" : id === "end" ? " as the camera ends" : id === start ? " as the camera starts" : "";
+    return { id, role: roleOf(roles[id]), name: name + when, poster: asset ? posterOf(asset.data) : null };
+  });
+}
+
 /** The files that a price for this shot would send, by name. A camera move makes two of the first picture. */
-export function filesToSend(store: Store, shot: Shot): string[] {
-  const { start } = materialsOf(store, shot);
-  const ids = settingsNow(store, shot).referenceAssetIds;
-  const nameOf = (id: string | undefined): string => store.get("asset", id)?.data.name ?? "a picture";
-  return ids.map((id) => (!ids.includes("end") ? nameOf(id) : id === "end" ? `${nameOf(start)} as the camera ends` : id === start ? `${nameOf(id)} as the camera starts` : nameOf(id)));
+export const filesToSend = (store: Store, shot: Shot): string[] => outboundOf(store, recipeNow(store, shot), shot).map(({ name }) => name);
+
+/** The clips he put with a shot that its model has no use for. They stay here. */
+export function clipsLeftOut(store: Store, shot: Shot): string[] {
+  const { videos = [] } = materialsOf(store, shot);
+  const sent = new Set(settingsNow(store, shot).referenceAssetIds);
+  return videos.filter((id) => !sent.has(id)).map((id) => store.get("asset", id)?.data.name ?? "a clip");
 }
 
 function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {

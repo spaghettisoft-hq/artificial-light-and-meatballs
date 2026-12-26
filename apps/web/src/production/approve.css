@@ -70,6 +70,10 @@
     overflow-wrap: anywhere;
   }
 
+  .approve-locked .sent-files {
+    margin-top: var(--alm-space-2);
+  }
+
   .approve-faces {
     margin-bottom: var(--alm-space-2);
   }

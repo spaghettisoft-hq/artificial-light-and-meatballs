@@ -156,7 +156,9 @@
 
   .shot-tools {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: var(--alm-space-1);
     margin: 0 calc(-1 * var(--alm-space-2));
   }
 
@@ -171,6 +173,31 @@
   .shot-tools .lucide {
     width: 16px;
     height: 16px;
+  }
+
+  /* One new take of the clip, and what became of it */
+
+  .cut-shot .trouble {
+    padding: 0;
+  }
+
+  .clip-news {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: var(--alm-space-3);
+    align-items: center;
+  }
+
+  .clip-news p {
+    display: grid;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    line-height: 1.45;
+  }
+
+  .clip-news strong {
+    color: var(--alm-text-primary);
+    font-weight: 560;
   }
 
   .shot-hint {

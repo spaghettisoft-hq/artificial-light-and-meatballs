@@ -54,41 +54,88 @@
     min-height: 48px;
   }
 
-  .shoot-shots {
+  .shoot-sent {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-    gap: var(--alm-space-1);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--alm-space-3);
+    padding-top: var(--alm-space-4);
+    border-top: 1px solid var(--alm-border-hairline);
   }
 
-  .shoot-shots li {
-    position: relative;
+  .shoot-sent > p {
+    font-weight: 560;
+  }
+
+  .shoot-shots {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--alm-space-6);
+  }
+
+  .shoot-shots > li {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: var(--alm-space-2) var(--alm-space-3);
+    align-items: center;
+  }
+
+  .shoot-shots > li > :is(.shoot-prompt, .sent-files) {
+    grid-column: 1 / -1;
+  }
+
+  .shoot-still {
     overflow: hidden;
     aspect-ratio: 16 / 9;
     background: var(--alm-stage);
-    color: var(--alm-stage-ink);
   }
 
-  .shoot-shots img {
+  .shoot-still img {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
 
-  .shoot-shots :is(span, b) {
-    position: absolute;
-    bottom: 0;
-    padding: 1px var(--alm-space-1);
-    background: var(--alm-stage-veil);
-    font-size: 11px;
-    font-weight: 500;
+  .shoot-name {
+    font-weight: 560;
+    overflow-wrap: anywhere;
   }
 
-  .shoot-shots span {
-    left: 0;
+  .shoot-name .data,
+  .shoot-facts > p:not(.shoot-name) {
+    color: var(--alm-text-secondary);
+    font-weight: 400;
   }
 
-  .shoot-shots b {
-    right: 0;
+  .shoot-facts > p:not(.shoot-name),
+  .shoot-prompt {
+    font-size: var(--alm-text-small);
+    line-height: 1.5;
+  }
+
+  .shoot-prompt summary {
+    min-height: var(--alm-control);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .shoot-prompt summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Every space and line of it is part of what is sent. */
+  .shoot-prompt summary > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    color: var(--alm-text-primary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .shoot-prompt[open] summary > span {
+    display: block;
+    -webkit-line-clamp: none;
   }
 
   .shoot-opening > .button-quiet {

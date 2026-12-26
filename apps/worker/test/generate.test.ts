@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ffmpeg } from "../../../engines/tool.ts";
 import { type DataOf, newId, parseEntities, type QuoteRequest, type Recipe, syncResponse } from "../../web/src/protocol/index.ts";
 import { byName } from "../src/providers/index.ts";
+import type { Order } from "../src/providers/provider.ts";
 import { until } from "./fake-api.ts";
 import { fakeProvider, type Moment, submissions } from "./fake-provider.ts";
 import { quietly } from "./quiet.ts";
@@ -18,7 +20,16 @@ after(() => rm(records, { recursive: true, force: true }));
 /** How many jobs the provider had at once. */
 let most = 0;
 const provider = fakeProvider({ folder: records });
-const watched = { ...provider, poll: async (...args: Parameters<typeof provider.poll>) => {
+/** The SHA-256 of each file it was sent, by the words of the job: for a price, and for a take. */
+const heard = { quote: new Map<string, string[]>(), submit: new Map<string, string[]>() };
+const hashesOf = (order: Order): Promise<string[]> => Promise.all(order.references.map(async ({ path }) => createHash("sha256").update(await readFile(path)).digest("hex")));
+const watched = { ...provider, quote: async (...args: Parameters<typeof provider.quote>) => {
+  heard.quote.set(args[0].recipe.prompt, await hashesOf(args[0]));
+  return provider.quote(...args);
+}, submit: async (order: Order) => {
+  heard.submit.set(order.recipe.prompt, await hashesOf(order));
+  return provider.submit(order);
+}, poll: async (...args: Parameters<typeof provider.poll>) => {
   busy.add(args[0]);
   most = Math.max(most, busy.size);
   const now = await provider.poll(...args);
@@ -165,6 +176,52 @@ it("keeps a take whose shot changed or went away, with the recipe it was made fr
   assert.equal(take.data.recipe.prompt, "A ladle in the rain [slow]");
   const asset = await library.find("asset", take.data.assetId ?? "", null);
   assert.match(asset?.data.name ?? "", /^A ladle in the rain/, "a name he can find it by in the library");
+});
+
+describe("a clip to follow", () => {
+  const clip = async (name: string, more: { silentOnly?: boolean } = {}) => {
+    const path = at(name);
+    const length = 1 + (++clips) / 10;
+    await ffmpeg(["-f", "lavfi", "-i", `testsrc=s=1920x1080:r=24:d=${length}`, "-f", "lavfi", "-i", `sine=d=${length}`, "-pix_fmt", "yuv420p", "-c:a", "aac", path]);
+    return derived(await upload(path, { mime: "video/mp4", projectId, ...more }));
+  };
+  let clips = 0;
+  const follow = (prompt: string, ids: readonly string[]) => recipe(prompt, { params: { duration: 1, roles: Object.fromEntries(ids.map((id) => [id, "video_references"])) }, referenceAssetIds: [...ids] });
+
+  it("goes out in full quality, and as the copy without sound when it is silent-only", async () => {
+    const [loud, silent] = [await clip("loud.mp4"), await clip("silent.mp4", { silentOnly: true })];
+    assert(loud.data.derived.proxy && loud.data.derived.proxy !== loud.data.sha256);
+    const [job] = await settled(await approve(follow("Walk like this", [silent.id, loud.id])));
+    assert.equal(job?.paid?.state, "succeeded");
+    const wanted = [silent.data.derived.proxy, loud.data.sha256];
+    assert.deepEqual(heard.quote.get("Walk like this"), wanted, "in their order");
+    assert.deepEqual(heard.submit.get("Walk like this"), wanted);
+    // What was priced is written on the job, and is what went out.
+    assert.deepEqual(job.input.referenceHashes, { [silent.id]: silent.data.derived.proxy, [loud.id]: loud.data.sha256 });
+  });
+
+  it("isn't sent, and costs nothing, when it turned silent after the yes", async () => {
+    const loud = await clip("later.mp4");
+    // Three slow ones fill the provider, so the take has its yes and still waits here.
+    const slow = await Promise.all([1, 2, 3].map((n) => approve(recipe(`In the way ${n} [slow]`))));
+    const id = await approve(follow("Too late", [loud.id]));
+    assert.deepEqual(heard.quote.get("Too late"), [loud.data.sha256]);
+    const now = await library.find("asset", loud.id, null);
+    assert(now);
+    await patch(now, { silentOnly: true });
+    const [job] = await settled(id, 60_000);
+    assert.deepEqual([job?.status, job?.paid?.state, job?.paid?.chargedCenticredits], ["failed", "failed", 0]);
+    assert.match(job?.error ?? "", /changed after it was priced, so nothing was sent/);
+    assert.equal(job?.paid?.referenceChanged, true, "nobody tries it again without another yes");
+    assert.equal(heard.submit.has("Too late"), false);
+    assert.equal(await submissions(records, "Too late"), 0);
+    // A new price is for the copy without sound, and that one goes out.
+    const [again] = await settled(await approve(follow("In time", [loud.id])), 60_000);
+    const silent = await derived(loud.id);
+    assert.equal(again?.paid?.state, "succeeded");
+    assert.deepEqual(heard.submit.get("In time"), [silent.data.derived.proxy]);
+    await Promise.all(slow.map((one) => settled(one)));
+  });
 });
 
 it("has three in the works at once and no more, and one take of a shot", async () => {

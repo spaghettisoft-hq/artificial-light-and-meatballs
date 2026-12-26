@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::ops::Not;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -174,9 +175,39 @@ pub struct QuoteResult {
     pub centicredits: Vec<u64>,
     /// What the director has left at the provider, when it says so.
     pub balance_centicredits: Option<u64>,
+    /// The SHA-256 of the very file that goes out for each reference, for each item in the same order.
+    /// A worker from before this was written down leaves it out.
+    #[serde(default)]
+    pub reference_hashes: Option<Vec<BTreeMap<Uuid, String>>>,
 }
 
 impl QuoteResult {
+    /// Refuses hashes that don't say exactly which file goes out for each reference of each item.
+    pub fn check_references(&self, items: &[QuoteItem]) -> Result<(), Refusal> {
+        let Some(all) = &self.reference_hashes else {
+            return Ok(());
+        };
+        if all.len() != items.len() {
+            return Err(Refusal::invalid(
+                "A quote's `referenceHashes` need one entry for each item.",
+            ));
+        }
+        for (hashes, item) in all.iter().zip(items) {
+            let wanted: BTreeSet<&Uuid> = item.recipe.reference_asset_ids.iter().collect();
+            if !hashes.keys().eq(wanted) {
+                return Err(Refusal::invalid(
+                    "A quote's `referenceHashes` have to name each file of its item, and no other.",
+                ));
+            }
+            if !hashes.values().all(|hash| is_sha256(hash)) {
+                return Err(Refusal::invalid(
+                    "Each of a quote's `referenceHashes` has to be a SHA-256 in small hex letters.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The sum, if every price and the sum itself make sense. A quote is for one provider, so all of it is in
     /// what that one counts in.
     pub fn total(&self, provider: &str) -> Result<Money, Refusal> {
@@ -185,6 +216,13 @@ impl QuoteResult {
             sum.plus(Money::at(provider, *price))
         })
     }
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The input of a `generate` job. ALM writes it from a quote.
@@ -200,6 +238,9 @@ pub enum GenerateInput {
         /// Who the quote was about.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         people: BTreeSet<Uuid>,
+        /// The files as they were priced, by their asset. The worker sends these or nothing.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        reference_hashes: BTreeMap<Uuid, String>,
     },
     Voice {
         quote_id: Uuid,
@@ -210,6 +251,8 @@ pub enum GenerateInput {
         recipe: Recipe,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         people: BTreeSet<Uuid>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        reference_hashes: BTreeMap<Uuid, String>,
     },
 }
 
@@ -223,6 +266,18 @@ impl GenerateInput {
     pub const fn people(&self) -> &BTreeSet<Uuid> {
         match self {
             Self::Take { people, .. } | Self::Voice { people, .. } => people,
+        }
+    }
+
+    /// The files it was priced with, by their asset. Empty when it has none, or is from before ALM wrote them down.
+    pub const fn reference_hashes(&self) -> &BTreeMap<Uuid, String> {
+        match self {
+            Self::Take {
+                reference_hashes, ..
+            }
+            | Self::Voice {
+                reference_hashes, ..
+            } => reference_hashes,
         }
     }
 
@@ -252,7 +307,12 @@ pub enum Step {
     /// The provider took the job and gave it this id.
     Accepted { provider_job_id: String },
     /// The provider certainly never took the job, so nothing was charged.
-    Unsent { error: String },
+    Unsent {
+        error: String,
+        /// A file isn't the one it was priced with any more, so nobody may try it again without a new yes.
+        #[serde(default, skip_serializing_if = "Not::not")]
+        reference_changed: bool,
+    },
     /// The provider finished, and its own records say what it charged after any refund.
     Settled {
         outcome: Settlement,
@@ -365,6 +425,7 @@ impl Account {
             provider_job_id: None,
             state,
             stopped_provider: false,
+            reference_changed: false,
         });
         self.jobs.insert(id, job);
         Ok(())
@@ -503,11 +564,8 @@ impl Account {
         let job = self.jobs.get_mut(&id).ok_or_else(moved_on)?;
         if job.status != JobStatus::Running {
             // The answer to the last report got lost, so the worker sent it again.
-            return if has_happened(job, &step) {
-                Ok(())
-            } else {
-                Err(moved_on())
-            };
+            let is_repeat = has_happened(job, &step);
+            return is_repeat.then_some(()).ok_or_else(moved_on);
         }
         let paid = job.paid.as_mut().ok_or_else(moved_on)?;
         let done = match (paid.state, step) {
@@ -540,11 +598,14 @@ impl Account {
                     }
                 }
             }
-            (PaidState::Reserved, Step::Unsent { error }) => {
-                close(job, &error, JobStatus::Failed);
-                Ok(())
-            }
-            (PaidState::Submitted, Step::Unsent { error }) if paid.provider_job_id.is_none() => {
+            (
+                PaidState::Reserved | PaidState::Submitted,
+                Step::Unsent {
+                    error,
+                    reference_changed,
+                },
+            ) if paid.provider_job_id.is_none() => {
+                paid.reference_changed = reference_changed;
                 close(job, &error, JobStatus::Failed);
                 Ok(())
             }

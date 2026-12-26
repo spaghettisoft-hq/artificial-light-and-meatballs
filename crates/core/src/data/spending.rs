@@ -67,6 +67,10 @@ pub struct Paid {
     /// This job cost more than its reservation, and nobody has let the provider go on since.
     #[serde(default, skip_serializing_if = "Not::not")]
     pub stopped_provider: bool,
+    /// It wasn't sent, because a file it uses isn't the one it was priced with any more. Only another yes from the
+    /// director may try it again.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub reference_changed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

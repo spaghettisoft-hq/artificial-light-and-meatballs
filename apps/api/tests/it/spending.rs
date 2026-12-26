@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::harness::{Alm, Story, character_data, config_in, create, ok, patch, refusal};
+use crate::harness::{Alm, Story, character_data, config_in, create, delete, ok, patch, refusal};
 use crate::media::{file, upload};
 use crate::provider::{Dies, Mood, Provider, claim, report, work};
 
@@ -794,7 +794,7 @@ async fn a_paid_voice_never_goes_on_other_words() {
         let story = alm.story().await;
         let (approval, claimed) = voiced(&alm, story).await;
         let op = if change.is_null() {
-            crate::harness::delete(story.beat, 1)
+            delete(story.beat, 1)
         } else {
             patch(story.beat, 1, change)
         };
@@ -905,8 +905,7 @@ async fn a_voice_follows_the_same_rules_before_it_goes_out() {
     )]))
     .await;
     let claimed = ask_for("Two").await;
-    alm.change(json!([crate::harness::delete(story.beat, 3)]))
-        .await;
+    alm.change(json!([delete(story.beat, 3)])).await;
     let refused = report(&alm, &claimed, json!({ "type": "submitting" })).await;
     assert_eq!(refusal(refused).await.0, "bad_reference");
 }
@@ -1762,4 +1761,198 @@ async fn takes_whose_approval_ran_out_while_alm_was_off_are_let_go_of() {
     wait_until(&alm, first[0].0, "/status", "queued").await;
     let second = wait_until(&alm, second[0].0, "/status", "cancelled").await;
     assert_eq!(second["paid"]["chargedCenticredits"], 0);
+}
+
+/// A file in the library, for something to send.
+async fn asset(alm: &Alm, project: Uuid, bytes: &[u8]) -> Uuid {
+    let mut request = file(bytes);
+    request["projectId"] = json!(project);
+    request["rights"] = json!("cleared");
+    upload(alm, &request, bytes).await["assetId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn a_take_goes_out_with_the_files_it_was_priced_with() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let clip = asset(&alm, story.project, b"a clip").await;
+    let hash = "0a".repeat(32);
+    let mut with_file = item(shot, "Turn");
+    with_file["recipe"]["referenceAssetIds"] = json!([clip]);
+    let line = json!({ "beatId": story.beat, "recipe": recipe("Hello") });
+    let id = Uuid::now_v7();
+    let request = json!({ "id": id, "projectId": story.project, "items": [with_file, item(shot, "Go"), line] });
+    ok::<Value>(alm.post("/api/quotes", &request).await).await;
+    let claimed = claim(&alm, "mini", &["quote"]).await.unwrap();
+    let path = format!("/api/worker/jobs/{id}");
+    let done = |hashes: Value| {
+        json!({ "lease": claimed["lease"], "status": "succeeded",
+            "result": { "centicredits": [400, 400, 400], "referenceHashes": hashes } })
+    };
+    let wrong = [
+        json!([]),
+        json!([{}, {}, {}]),
+        json!([{ clip.to_string(): hash }, {}]),
+        json!([{ clip.to_string(): hash }, { clip.to_string(): hash }, {}]),
+        json!([{ clip.to_string(): hash.to_uppercase() }, {}, {}]),
+        json!([{ clip.to_string(): "0a" }, {}, {}]),
+        json!([{ "pot.mp4": hash }, {}, {}]),
+    ];
+    for hashes in wrong {
+        let refused = alm.post(&path, &done(hashes)).await;
+        assert_eq!(refusal(refused).await.0, "invalid_data");
+    }
+    let right = done(json!([{ clip.to_string(): hash }, {}, {}]));
+    ok::<Value>(alm.post(&path, &right).await).await;
+
+    let approval = ask(&alm, id, 1200).await;
+    decide(&alm, approval, 1200).await;
+    let jobs = jobs(&alm, approval).await;
+    let hashes: Vec<Option<&Value>> = jobs
+        .iter()
+        .map(|(_, job)| job["input"].get("referenceHashes"))
+        .collect();
+    assert_eq!(
+        hashes,
+        [Some(&json!({ clip.to_string(): hash })), None, None]
+    );
+    // The worker reads them where it gets the job.
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    assert_eq!(
+        claimed["job"]["data"]["input"]["referenceHashes"],
+        json!({ clip.to_string(): hash })
+    );
+}
+
+#[sqlx::test]
+async fn a_shot_follows_clips_that_are_there_and_a_take_brings_only_what_it_used() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let clip = asset(&alm, story.project, b"how she walks").await;
+    let elsewhere = asset(&alm, alm.project().await, b"another film").await;
+    for wrong in [elsewhere, story.beat, Uuid::now_v7()] {
+        let ops = json!([patch(shot, 1, json!({ "videoReferenceAssetIds": [wrong] }))]);
+        assert_eq!(alm.refused(ops).await.0, "bad_reference");
+    }
+    alm.change(json!([patch(
+        shot,
+        1,
+        json!({ "videoReferenceAssetIds": [clip] })
+    )]))
+    .await;
+    assert_eq!(
+        alm.data(shot).await["videoReferenceAssetIds"],
+        json!([clip])
+    );
+
+    // Blocked, it stops the take that would send it, and none that doesn't.
+    alm.change(json!([patch(clip, 1, json!({ "rights": "blocked" }))]))
+        .await;
+    quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
+    let mut follows = item(shot, "Turn");
+    follows["recipe"]["referenceAssetIds"] = json!([clip]);
+    let request = json!({ "id": Uuid::now_v7(), "projectId": story.project, "items": [follows] });
+    let refused = alm.post("/api/quotes", &request).await;
+    assert_eq!(refusal(refused).await.0, "rights_blocked");
+
+    alm.change(json!([patch(
+        shot,
+        2,
+        json!({ "videoReferenceAssetIds": null })
+    )]))
+    .await;
+    assert_eq!(alm.data(shot).await.get("videoReferenceAssetIds"), None);
+}
+
+/// The approval of a take that follows a clip in the library, priced with the file that `hashes` names for it.
+async fn follows(alm: &Alm, clip: Uuid, story: Story, hashes: Value) -> Uuid {
+    let mut with_file = item(alm.shot(story).await, "Turn");
+    with_file["recipe"]["referenceAssetIds"] = json!([clip]);
+    with_file["recipe"]["params"] = json!({ "roles": { clip.to_string(): "video_references" } });
+    let id = Uuid::now_v7();
+    let request = json!({ "id": id, "projectId": story.project, "items": [with_file] });
+    ok::<Value>(alm.post("/api/quotes", &request).await).await;
+    let claimed = claim(alm, "mini", &["quote"]).await.unwrap();
+    let mut result = json!({ "centicredits": [400] });
+    if !hashes.is_null() {
+        result["referenceHashes"] = json!([hashes]);
+    }
+    let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
+    ok::<Value>(alm.post(&format!("/api/worker/jobs/{id}"), &done).await).await;
+    let approval = ask(alm, id, 400).await;
+    decide(alm, approval, 400).await;
+    approval
+}
+
+#[sqlx::test]
+async fn a_clip_that_turns_silent_after_the_worker_has_it_never_goes_out() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let (original, small, silent) = ("0a".repeat(32), "0b".repeat(32), "0c".repeat(32));
+    let mut take = 0_u8;
+    let mut clip = async || {
+        take += 1;
+        asset(&alm, story.project, &[take; 9]).await
+    };
+    let submitting = json!({ "type": "submitting" });
+    let refused = async |clip: Uuid, hashes: Value, change: Vec<Value>| {
+        let approval = follows(&alm, clip, story, hashes).await;
+        let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+        for (rev, fields) in (1..).zip(change) {
+            alm.change(json!([patch(clip, rev, fields)])).await;
+        }
+        let answer = report(&alm, &claimed, submitting.clone()).await;
+        assert_eq!(refusal(answer).await.0, "reference_changed");
+        let (_, job) = jobs(&alm, approval).await.remove(0);
+        assert_eq!(job["status"], "failed");
+        assert_eq!(job["paid"]["state"], "failed");
+        assert_eq!(job["paid"]["chargedCenticredits"], 0);
+        assert_eq!(job["paid"]["referenceChanged"], true);
+        assert_eq!(alm.data(approval).await["reservedCenticredits"], 0);
+    };
+    let turn = json!({ "silentOnly": true });
+    let copied = json!({ "derived": { "proxy": silent } });
+
+    // Its copy without sound isn't there yet, and then it is. The yes was to the one with sound.
+    let of = |clip: Uuid, hash: &str| json!({ clip.to_string(): hash });
+    let one = clip().await;
+    refused(one, of(one, &original), vec![turn.clone()]).await;
+    let one = clip().await;
+    refused(one, of(one, &original), vec![turn.clone(), copied.clone()]).await;
+    // One from before ALM wrote the files down.
+    let one = clip().await;
+    refused(one, Value::Null, vec![turn.clone(), copied.clone()]).await;
+
+    // One that is gone never goes either.
+    let one = clip().await;
+    let approval = follows(&alm, one, story, of(one, &small)).await;
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    alm.change(json!([delete(one, 1)])).await;
+    let answer = report(&alm, &claimed, submitting.clone()).await;
+    assert_eq!(refusal(answer).await.0, "reference_changed");
+    let (_, job) = jobs(&alm, approval).await.remove(0);
+    assert_eq!(job["paid"]["state"], "failed");
+    assert_eq!(job["paid"]["referenceChanged"], true);
+
+    // Priced as the copy without sound, it goes. So does one that has its sound.
+    let one = clip().await;
+    alm.change(json!([patch(one, 1, turn)])).await;
+    alm.change(json!([patch(one, 2, copied)])).await;
+    let approval = follows(&alm, one, story, of(one, &silent)).await;
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    ok::<Value>(report(&alm, &claimed, submitting.clone()).await).await;
+    let error = json!({ "type": "unsent", "error": "No." });
+    ok::<Value>(report(&alm, &claimed, error).await).await;
+    let (_, job) = jobs(&alm, approval).await.remove(0);
+    assert_eq!(job["paid"].get("referenceChanged"), None);
+    let one = clip().await;
+    follows(&alm, one, story, Value::Null).await;
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    ok::<Value>(report(&alm, &claimed, submitting).await).await;
 }

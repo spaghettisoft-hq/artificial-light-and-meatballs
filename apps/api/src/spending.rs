@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use alm_core::author::AuthorType;
 use alm_core::change::Snapshot;
 use alm_core::data::spending::{Approval, ApprovalStatus, PaidState};
-use alm_core::data::{Beat, Data, Kind, Take, production::TakeStatus};
+use alm_core::data::{Asset, Beat, Data, Kind, Take, library::Sha256Hex, production::TakeStatus};
 use alm_core::job::{Job, JobStatus, JobType};
 use alm_core::spending::{
     Account, Decision, GenerateInput, Money, QuoteInput, QuoteItem, QuoteResult, Settlement, Step,
@@ -36,6 +36,9 @@ use crate::{App, Shared, jobs, policy, recovery};
 
 /// How long a request stands when nobody says.
 const LASTS: Duration = Duration::days(7);
+
+/// A file isn't the one that the director said yes to. It is for the job's `referenceChanged` too.
+const REFERENCE_CHANGED: &str = "reference_changed";
 
 /// `POST /api/quotes`
 pub(crate) async fn quote(
@@ -426,6 +429,32 @@ fn label(step: &Step, what: &str) -> String {
     }
 }
 
+/// Refuses when a file that a job would send is gone, or turned silent after it was priced. The worker looks too, and
+/// has the files by then. A clip can turn silent in between, and the one with sound on the worker's disk must not go.
+async fn check_files(db: &mut SqliteConnection, input: &Fields) -> Result<(), ApiError> {
+    let input: GenerateInput = read(input.clone())?;
+    let ids = &input.recipe().reference_asset_ids;
+    let found = store::load(db, ids).await?;
+    for id in ids {
+        let Some(asset) = found
+            .get(id)
+            .filter(|entity| entity.kind == Kind::Asset && !entity.deleted)
+        else {
+            let why = "A file this take uses isn't in the library any more, so nothing was sent.";
+            return Err(Refusal::new(REFERENCE_CHANGED, why).into());
+        };
+        let asset: Asset = read(asset.data.clone())?;
+        let priced = input.reference_hashes().get(id).map(String::as_str);
+        let copy = asset.derived.proxy.as_ref().map(Sha256Hex::as_str);
+        // Only its copy without sound may go, and only if that is what was priced.
+        if asset.silent_only && (copy.is_none() || priced != copy) {
+            let why = "A file this take uses changed after it was priced, so nothing was sent. Ask for a new price.";
+            return Err(Refusal::new(REFERENCE_CHANGED, why).into());
+        }
+    }
+    Ok(())
+}
+
 /// One provider job can't pay for two takes.
 async fn check_unclaimed(
     db: &mut SqliteConnection,
@@ -497,7 +526,11 @@ pub(crate) async fn refuse(
     error: String,
 ) -> Result<(), ApiError> {
     let mut open = Open::of_job(&mut write.tx, job).await?;
-    open.account.report(job, Step::Unsent { error }, true)?;
+    let step = Step::Unsent {
+        error,
+        reference_changed: false,
+    };
+    open.account.report(job, step, true)?;
     open.store(write, "A take can't go out", author).await?;
     Ok(())
 }
@@ -676,7 +709,7 @@ pub(crate) async fn people_in(
     Ok(policy::people_in(db, project, &subjects).await?.by_subject)
 }
 
-/// A quote's answer has one price for each item it was asked about.
+/// A quote's answer has one price for each item it was asked about, and may say which files it was for.
 pub(crate) fn check_prices(input: &Fields, result: Option<&Fields>) -> Result<(), Refusal> {
     let QuoteInput { items } = read(input.clone())?;
     let prices: QuoteResult = read_strictly(result.cloned().unwrap_or_default())?;
@@ -684,6 +717,7 @@ pub(crate) fn check_prices(input: &Fields, result: Option<&Fields>) -> Result<()
         let why = "A quote's result needs one price in `centicredits` for each item.";
         return Err(Refusal::invalid(why));
     }
+    prices.check_references(&items)?;
     let provider = items.first().map_or("", |item| &item.recipe.provider);
     prices.total(provider).map(|_total| ())
 }
@@ -947,7 +981,12 @@ impl Open {
     }
 
     fn add_all(&mut self, quote: &Quote) -> Result<(), Refusal> {
-        for (item, price) in quote.items.iter().zip(&quote.prices.centicredits) {
+        let priced = quote.items.iter().zip(&quote.prices.centicredits);
+        for (index, (item, price)) in priced.enumerate() {
+            // The yes is to these very files. One that changes afterwards isn't sent.
+            let hashes = quote.prices.reference_hashes.as_ref();
+            let reference_hashes = hashes.and_then(|all| all.get(index));
+            let reference_hashes = reference_hashes.cloned().unwrap_or_default();
             let mut recipe = item.recipe.clone();
             recipe.cost_centicredits = Some(*price);
             let quote_id = quote.id;
@@ -960,6 +999,7 @@ impl Open {
                     take_id: Uuid::now_v7(),
                     recipe,
                     people,
+                    reference_hashes,
                 },
                 Subject::Beat(beat_id) => {
                     let gone = || Refusal::new("bad_reference", "That line isn't in ALM any more.");
@@ -971,6 +1011,7 @@ impl Open {
                         speaker: beat.speaker.clone(),
                         recipe,
                         people,
+                        reference_hashes,
                     }
                 }
             };
@@ -1135,8 +1176,11 @@ impl Open {
         match &step {
             Step::Submitting {} => {
                 if let Err(refusal) = self.may_send(db, id).await? {
-                    let error = refusal.message.clone().into_owned();
-                    return Ok((Step::Unsent { error }, Some(refusal)));
+                    let step = Step::Unsent {
+                        error: refusal.message.clone().into_owned(),
+                        reference_changed: refusal.code == REFERENCE_CHANGED,
+                    };
+                    return Ok((step, Some(refusal)));
                 }
             }
             Step::Accepted { provider_job_id } => {
@@ -1174,7 +1218,11 @@ impl Open {
         let Some(job) = self.account.jobs.get(&id).filter(ready) else {
             return Ok(Ok(()));
         };
-        match policy::check(db, self.project_of(id), job.r#type, &job.input).await {
+        let allowed = match check_files(db, &job.input).await {
+            Ok(()) => policy::check(db, self.project_of(id), job.r#type, &job.input).await,
+            refused => refused,
+        };
+        match allowed {
             Ok(()) => Ok(Ok(())),
             Err(ApiError::Refused(refusal)) => Ok(Err(refusal)),
             Err(error) => Err(error),
@@ -1505,6 +1553,7 @@ mod tests {
                 provider_job_id: None,
                 state: PaidState::Reserved,
                 stopped_provider: false,
+                reference_changed: false,
             });
             open.account.jobs.insert(id, job);
             clock.set(at);

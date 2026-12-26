@@ -141,6 +141,7 @@ export class Runner {
     let folder: string | undefined;
     let report: Report | undefined;
     let handedOver = false;
+    let cause: unknown;
     try {
       renewing = this.renew(held, news, finished.signal);
       log("started", { ...about, attempt: job.data.attempt });
@@ -174,12 +175,13 @@ export class Runner {
       } else {
         log("failed", { ...about, error: detail(error) });
         report = { status: "failed", error: plainMessage(error, type.type) };
+        cause = error;
       }
     } finally {
       if (folder) await rmWithRetry(folder, { recursive: true }).catch(() => undefined);
     }
     try {
-      if (report) await this.settle(type, held, report, handedOver, { ...about, ms: Math.round(performance.now() - started) });
+      if (report) await this.settle(type, held, { report, cause }, handedOver, { ...about, ms: Math.round(performance.now() - started) });
     } finally {
       // The lease is kept until the API knows the end. Otherwise it would hand out the job again.
       finished.abort();
@@ -188,10 +190,10 @@ export class Runner {
   }
 
   /** Tells the API how a job ended, or lets the job's own endpoint do that. */
-  private async settle(type: JobType, held: Held, report: Report, handedOver: boolean, about: Record<string, unknown>): Promise<void> {
+  private async settle(type: JobType, held: Held, { report, cause }: { report: Report; cause: unknown }, handedOver: boolean, about: Record<string, unknown>): Promise<void> {
     try {
       if (!type.endsItself) await this.finish(held, report);
-      else if (report.status === "failed" && !handedOver) await type.endsItself.failed({ http: this.http, jobId: held.id, lease: held.lease }, report.error);
+      else if (report.status === "failed" && !handedOver) await type.endsItself.failed({ http: this.http, jobId: held.id, lease: held.lease }, report.error, cause);
       if (report.status === "succeeded") log("finished", about);
     } catch (error) {
       log("could not report a job", { ...about, error: detail(error) });
