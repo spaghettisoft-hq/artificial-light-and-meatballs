@@ -34,7 +34,7 @@ test("a new cut has only a button, and a 60 keeps the scenes that tell the story
   await film.go(page, "Publish");
   await expect(row(page)).toHaveCount(0);
   const made = await make(page, "Make a 60", parent);
-  await expect(row(page).getByRole("button")).toHaveText(["16:9", "60s"]);
+  await expect(row(page).getByRole("button")).toHaveText(["YouTube 16:9", "60s"]);
   expect(made.data).toMatchObject({ targetFrames: 1440, parentId: parent.id, name: `${parent.data.name}, 60 seconds` });
   expect(framesOf(made)).toBeLessThanOrEqual(60 * 24);
   expect(framesOf(made)).toBeGreaterThan(50 * 24);
@@ -55,7 +55,7 @@ test("a new cut has only a button, and a 60 keeps the scenes that tell the story
   // The one that goes out: short and upright.
   const both = await make(page, "Make a 9:16", parent);
   expect(both.data).toMatchObject({ targetFrames: 1440, format: { width: 1080, height: 1920 } });
-  await expect(row(page).getByRole("button")).toHaveText(["16:9", "60s", "60s 9:16"]);
+  await expect(row(page).getByRole("button")).toHaveText(["YouTube 16:9", "60s", "60s 9:16"]);
 });
 
 test("a 9:16 is framed by hand while it plays, and takes what is new in its film", async ({ page }) => {
@@ -94,7 +94,7 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
   await film.patch(tall.id, { name: "The one for Instagram" });
   await film.patch(tall.id, { status: "approved" });
   await expect(page.locator(".cut-name")).toContainText("The one for Instagram");
-  await show(page, "16:9");
+  await show(page, "YouTube 16:9");
   await expect(page.locator(".cut-name")).toContainText(parent.data.name);
   // The timing is Edit's, and the version hears about it in Publish.
   await film.go(page, "Edit");
@@ -107,7 +107,7 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
   await page.keyboard.press("k");
 
   await film.go(page, "Publish");
-  await show(page, "9:16");
+  await show(page, "Shorts / TikTok / Reels 9:16");
   const news = page.getByText(`${parent.data.name} has something new: The kitchen.`);
   await expect(news).toBeVisible();
   await expect(page.getByRole("button", { name: "Leave this one" })).toHaveCount(0);
@@ -119,7 +119,7 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
   expect((await next())?.data.sections[0]).toMatchObject({ focus: { x: framed } });
   expect((await now(tall)).data).toMatchObject({ status: "approved" });
   expect((await now(tall)).data.sections[0]?.frames).toBe(tall.data.sections[0]?.frames);
-  await expect(row(page).getByRole("button")).toHaveText(["16:9", "9:16"]);
+  await expect(row(page).getByRole("button")).toHaveText(["YouTube 16:9", "Shorts / TikTok / Reels 9:16"]);
 });
 
 test("a version has the change he made a moment before, and is framed with the keyboard too", async ({ page }) => {
@@ -175,7 +175,8 @@ test("a 9:16 goes out with captions on it, under a name that he would type", asy
   const choice = page.locator(".export-choice");
   await choice.click();
   const box = (name: RegExp) => page.getByRole("checkbox", { name });
-  await expect(box(/^9:16/)).toHaveCount(0);
+  await expect(box(/^Square 1:1/)).toBeVisible();
+  await expect(box(/^Shorts \/ TikTok \/ Reels 9:16/)).toHaveCount(0);
   await box(/^Captions on the picture/).click();
   for (const name of [/^Master/, /^Captions SRT/]) if ((await box(name).getAttribute("aria-checked")) === "true") await box(name).click();
   await page.keyboard.press("Escape");

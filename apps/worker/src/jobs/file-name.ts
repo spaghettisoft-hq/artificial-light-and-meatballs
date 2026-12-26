@@ -4,11 +4,13 @@ import type { Production } from "./production.ts";
 
 /**
  * What the director would call a file: "The Window, 30 seconds, 9x16, captions.mp4". A wide film doesn't say its
- * shape, and neither does a whole one its length.
+ * shape, and neither does a whole one its length. A Short says which one it is: "The Window, Short 2, 9x16.mp4".
  */
 export function fileName({ project, cut, film }: Pick<Production, "project" | "cut" | "film">, words: readonly string[], ending: string, shape = shapeOf(film)?.replace(":", "x")): string {
   const seconds = cut?.data.targetFrames && Math.round(cut.data.targetFrames / film.fps);
-  const parts = [project.data.title.trim() || "Untitled", ...(seconds ? [`${seconds} seconds`] : []), ...(shape && shape !== "16x9" ? [shape] : []), ...words];
+  // The name may end in its shape, and that is said once.
+  const short = cut?.data.clip && cut.data.name.replace(/, \d+:\d+$/u, "").trim();
+  const parts = [project.data.title.trim() || "Untitled", ...(short ? [short] : []), ...(seconds ? [`${seconds} seconds`] : []), ...(shape && shape !== "16x9" ? [shape] : []), ...words];
   return `${safeStem(parts.join(", "))}.${ending}`;
 }
 

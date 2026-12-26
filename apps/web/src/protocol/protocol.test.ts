@@ -42,6 +42,17 @@ describe("parseEntity", () => {
     expect(read({ targetFrames: 0 })).toBeNull();
   });
 
+  it("reads which part of a film a Short is, and leaves a whole cut without one", () => {
+    const data = { name: "Short 1", number: 2, status: "draft", sections: [], mix: { tracks: [], scores: [], duckDb: -12, targetLufs: -14 }, format: { width: 1080, height: 1920, fps: 24 }, basis: {} };
+    const read = (extra: object) => parseEntity({ ...envelope, kind: "cut", data: { ...data, ...extra } });
+    expect(read({})?.data).not.toHaveProperty("clip");
+    expect(read({ clip: { fromFrame: 0, toFrame: 288 } })?.data).toMatchObject({ clip: { fromFrame: 0, toFrame: 288 } });
+    for (const clip of [{ fromFrame: -1, toFrame: 48 }, { fromFrame: 0, toFrame: 0 }, { fromFrame: 0.5, toFrame: 48 }, { fromFrame: 0 }]) expect(read({ clip })).toBeNull();
+    // It ends after it starts, and both fit in what the studio keeps.
+    for (const [fromFrame, toFrame] of [[1, 1], [2, 1], [0, 4_294_967_296], [4_294_967_296, 4_294_967_297]]) expect(read({ clip: { fromFrame, toFrame } })).toBeNull();
+    expect(read({ clip: { fromFrame: 4_294_967_294, toFrame: 4_294_967_295 } })).not.toBeNull();
+  });
+
   it("keeps what says that money needs the director", () => {
     const paid = {
       provider: "higgsfield",

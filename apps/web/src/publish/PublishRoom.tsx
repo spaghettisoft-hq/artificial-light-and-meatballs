@@ -3,9 +3,13 @@ import "../cut/family/family.css";
 import "./publish.css";
 import { useMemo } from "react";
 import { EmptyReview } from "../art";
+import { toggleGuide, tallShareOf, useGuide } from "../board/safe-zone";
+import { SafeZoneOverlay, SafeZoneToggle } from "../board/SafeZoneOverlay";
 import { cutsOf } from "../cut/actions";
 import { CutName } from "../cut/CutName";
+import { useChoices } from "../cut/export/choices";
 import { ExportBar } from "../cut/export/ExportBar";
+import { useBatchExport } from "../cut/export/use-batch-export";
 import { makeVersion } from "../cut/family/child";
 import { News, Shorter } from "../cut/family/Family";
 import { Framing, FramingHint } from "../cut/family/Framing";
@@ -20,10 +24,18 @@ import { CUT_IT, RoomLink } from "../shell/NextRoom";
 import { moveTo } from "../shell/router";
 import { useSelect, useStore } from "../store";
 import { EmptyState, useMedia } from "../ui";
+import { ShortsPanel } from "./ShortsPanel";
 
 const show = (id: string) => moveTo({ cut: id });
 
-/** Where the film goes out: every shape and length it needs, what stays in the frame of each, and the files. */
+/** What an app puts over this cut on a phone. It looks by itself whether it is on, so the picture under it stays as it is. */
+function SafeZone({ cutId }: { cutId: string }) {
+  const isOn = useGuide();
+  const format = useSelect((each) => each.get("cut", cutId)?.data.format);
+  return isOn && format && <SafeZoneOverlay share={tallShareOf(format.width / format.height)} />;
+}
+
+/** Where the film goes out: every shape and length it needs, its Shorts, what stays in the frame of each, and the files. */
 export default function PublishRoom({ projectId }: { projectId: string }) {
   const store = useStore();
   const projectFilm = useProjectFilm(projectId);
@@ -38,6 +50,7 @@ export default function PublishRoom({ projectId }: { projectId: string }) {
     const id = desk.cut && makeVersion(store, desk.cut, variant, cutsOf(store, projectId));
     if (id) show(id);
   };
+  const batch = useBatchExport(desk, projectId, cut, cuts, useChoices());
   const cutId = cut?.id;
   const onStage = useMemo<OnStage>(
     () => ({
@@ -46,6 +59,7 @@ export default function PublishRoom({ projectId }: { projectId: string }) {
           <>
             <Opening desk={desk} cutId={cutId} />
             {!isPhone && <Framing desk={desk} />}
+            <SafeZone cutId={cutId} />
           </>
         ),
       }),
@@ -57,7 +71,8 @@ export default function PublishRoom({ projectId }: { projectId: string }) {
   useOnStage(projectFilm, onStage);
   useCommands([
     { id: "make-cut", title: "Make a cut from the storyboard", group: "Cutting", words: "freeze new version", run: make },
-    ...(cut && !isPhone ? variantsFor(cut, cuts).map(({ id, title, variant }) => ({ id, title, group: "Publishing", words: "version length shape vertical square cutdown short", run: () => makeIt(variant) })) : []),
+    ...(cut ? [{ id: "safe-zone", title: "Toggle 9:16 safe-zone guide", group: "Publishing", words: "phone tall vertical shorts reels tiktok crop", run: toggleGuide }] : []),
+    ...(cut && !isPhone ? variantsFor(cut, cuts).map(({ id, title, variant }) => ({ id, title, group: "Publishing", words: "version length shape vertical square cutdown short youtube tiktok reels", run: () => makeIt(variant) })) : []),
   ]);
   if (!cut) {
     return (
@@ -74,6 +89,7 @@ export default function PublishRoom({ projectId }: { projectId: string }) {
     <div className="cut publish">
       <header className="cut-head">
         <CutName cuts={cuts} cut={cut} onCut={show} onMake={hasFilm ? make : undefined} />
+        <SafeZoneToggle>Safe zone</SafeZoneToggle>
       </header>
       <div className="cut-body">
         <Versions cut={cut} cuts={cuts} onCut={show} onMake={isPhone ? undefined : makeIt} />
@@ -84,8 +100,9 @@ export default function PublishRoom({ projectId }: { projectId: string }) {
             <Shorter desk={desk} cut={cut} cuts={cuts} />
           </>
         )}
+        <ShortsPanel desk={desk} cut={cut} cuts={cuts} onCut={show} canMake={!isPhone} />
       </div>
-      <ExportBar key={cut.id} desk={desk} cut={cut} cuts={cuts} />
+      <ExportBar key={cut.id} desk={desk} cut={cut} cuts={cuts} batch={batch} onCut={show} />
     </div>
   );
 }

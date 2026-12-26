@@ -4,7 +4,7 @@ import { type DataOf, newId, type Section } from "../../protocol";
 import type { Store } from "../../store";
 import { nextNumber } from "../first-cut";
 import type { Cut, Edit } from "../edit/shots";
-import { familyOf, sizeOf, sourceFor, type Variant, versionName } from "./names";
+import { familyOf, isShort, sizeOf, sourceFor, type Variant, versionName } from "./names";
 import { propose } from "./proposal";
 import { blocksOf, filling, musicOf, only, remembering, sceneOf } from "./scenes";
 
@@ -21,7 +21,7 @@ export function makeVersion(store: Store, cut: Cut, variant: Variant, cuts: read
   const edit = "seconds" in variant ? only(whole, propose(blocksOf(whole), variant.seconds * fps)) : filling(whole);
   const format = "shape" in variant ? { ...sizeOf(variant.shape, kept.format), fps } : kept.format;
   const version: DataOf<"cut"> = {
-    ...kept, ...edit, sections: shaped(store, projectId, edit.sections, format), format, number: nextNumber(store, projectId), name: versionName(film, { format, targetFrames }), status: "draft",
+    ...kept, ...edit, sections: shaped(store, projectId, edit.sections, format), format, number: nextNumber(store, projectId), name: versionName(isShort(source) ? source : film, { format, targetFrames }), status: "draft",
     parentId: source.id,
     versionOf: source.data.versionOf ?? source.id,
     ...(targetFrames && { targetFrames }),
@@ -63,6 +63,8 @@ const levelsOf = ({ mix: { tracks, scores, activeScoreId, duckDb, targetLufs } }
 
 /** What changed in the film since this version last looked, and isn't in it already. Null when nothing of it matters here. */
 export function newsFrom(before: Edit, newest: Cut, child: Cut): News | null {
+  // A Short has a few frames of the film, often from the middle of a scene. Taking a whole scene would make another Short of it.
+  if (isShort(child)) return null;
   const { data: now } = newest;
   const own = remembering(child.data, before);
   const here = new Set(blocksOf(child.data).map(({ id }) => id));

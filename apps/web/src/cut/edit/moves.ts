@@ -96,6 +96,12 @@ function runsFrom(section: Section, frames: number): Section {
   return { ...section, move: { ...move, offset: Math.min(move.frames, Math.max(0, move.offset + frames)) } } as Section;
 }
 
+/** Some of a shot, from a frame inside it. It looks the same there as it does in the whole one. */
+export function sectionPart(section: Section, from: number, frames: number): Section {
+  if (from === 0 && frames === section.frames) return section;
+  return { ...later(section.type === "still" ? partOf(section) : section, from), frames };
+}
+
 /** Two shots where there was one. Nothing looks or sounds different until one of them changes. */
 export function split(edit: Edit, frame: number): Edit {
   const shot = shotAt(edit, frame);

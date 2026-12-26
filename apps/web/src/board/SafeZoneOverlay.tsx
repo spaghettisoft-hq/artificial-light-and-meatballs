@@ -1,4 +1,5 @@
 import "./safe-zone.css";
+import type { ReactNode } from "react";
 import { Button } from "../ui";
 import { COVERED, toggleGuide, useGuide, useTallShare } from "./safe-zone";
 
@@ -26,14 +27,18 @@ export function SafeZoneOverlay({ share }: { share: number }) {
   );
 }
 
-/** Turns it on and off. */
+/** Turns it on and off, in Rough Cut. */
 export function SafeZoneButton({ projectId }: { projectId: string }) {
-  const isOn = useGuide();
   const share = useTallShare(projectId);
-  if (share === undefined) return null;
+  return share !== undefined && <SafeZoneToggle>9:16</SafeZoneToggle>;
+}
+
+/** Turns it on and off. On in one room, it is on in the others too. */
+export function SafeZoneToggle({ children }: { children: ReactNode }) {
+  const isOn = useGuide();
   return (
     <Button look="quiet" className="safe-zone-button" aria-label="9:16 safe zone" aria-pressed={isOn} data-tip={isOn ? "Hide the 9:16 safe zone" : "Show the 9:16 safe zone"} onClick={toggleGuide}>
-      9:16
+      {children}
     </Button>
   );
 }

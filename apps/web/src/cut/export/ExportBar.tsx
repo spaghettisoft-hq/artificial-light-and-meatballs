@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { Question } from "../../clearing/Question";
 import { productOf } from "../../products/products";
 import type { EntityOf } from "../../protocol";
@@ -6,38 +6,59 @@ import { useCommands } from "../../shell/commands";
 import { moveTo, useSpot } from "../../shell/router";
 import { inCorner } from "../../splicey/ground";
 import { useSelect, useStore } from "../../store";
-import { Button, Popover, SegmentedControl } from "../../ui";
-import { BareButton } from "../../ui/Button";
-import { Check, ChevronDown } from "../../ui/icons";
+import { Button } from "../../ui";
 import type { Desk } from "../desk";
 import type { Cut } from "../edit/shots";
-import { familyOf, shapeOf } from "../family/names";
-import { type Audience, type Choices, choose, filesFor, GUEST_PAGE, type Limits, offered, sentenceFor, useChoices } from "./choices";
+import { BatchExport } from "./BatchExport";
+import { Choice } from "./Choice";
+import { GUEST_PAGE, limitsFor, useChoices } from "./choices";
 import { clearScores, fixesFor, musicIn } from "./fixes";
 import { Tray } from "./Tray";
+import type { Batch } from "./use-batch-export";
 import { type Export, useExport } from "./use-export";
+import { WaysOut } from "./WaysOut";
+
+type ExportBarProps = { desk: Desk; cut: Cut; cuts: readonly Cut[]; /** The same for several cuts of the film at once. */ batch: Batch; onCut: (id: string) => void };
 
 /** One button. It says what it will make, and what is in the way. The files arrive here while he works. */
-export function ExportBar({ desk, cut, cuts }: { desk: Desk; cut: Cut; cuts: readonly Cut[] }) {
+export function ExportBar({ desk, cut, cuts, batch, onCut }: ExportBarProps) {
   const choices = useChoices();
-  const limits = useMemo<Limits>(() => {
-    const framed = familyOf(cut, cuts).flatMap(({ data }) => (data.targetFrames === cut.data.targetFrames ? [shapeOf(data.format)] : []));
-    return { framed, isApproved: cut.data.status === "approved" };
-  }, [cut, cuts]);
+  const limits = useMemo(() => limitsFor(cut, cuts), [cut, cuts]);
   const made = useExport(desk, cut, choices, limits);
-  const { job, problems, isChecking, start, makePage } = made;
+  const { job, problems, isChecking, start, makePage, leave } = made;
   // He asked for it right after he approved the cut, in Review.
   const isAsked = useSpot((at) => at.open === GUEST_PAGE);
   const wanted = useSpot((at) => at.cut);
   const isHere = useSelect((each) => each.hasProject(cut.projectId ?? ""));
+  const { isOpen: isBatch, close } = batch;
   useEffect(() => {
     // Until the film is here, this may be another cut than the one he approved.
     if (!isAsked || !isHere) return;
     moveTo({ open: undefined });
-    if (limits.isApproved && (wanted === undefined || wanted === cut.id)) makePage();
-  }, [isAsked, isHere, wanted, cut.id, limits.isApproved, makePage]);
+    if (limits.isApproved && (wanted === undefined || wanted === cut.id)) {
+      // The page is of this cut alone.
+      close();
+      makePage();
+    }
+  }, [isAsked, isHere, wanted, cut.id, limits.isApproved, makePage, close]);
+  const openBatch = () => {
+    // Or this one would still start by itself once its rights are clear.
+    leave();
+    batch.open();
+  };
   const isRunning = job?.data.status === "queued" || job?.data.status === "running";
-  useCommands([{ id: "export", title: `Export ${cut.data.name}`, group: "Publishing", keys: "mod+e", words: "render ship download file master", run: () => start() }]);
+  useCommands([
+    // It does what the button on screen does.
+    { id: "export", title: isBatch ? "Export the chosen cuts" : `Export ${cut.data.name}`, group: "Publishing", keys: "mod+e", words: "render ship download file master", run: () => (isBatch ? batch.start() : start()) },
+    ...(batch.items.length > 1 && !isBatch ? [{ id: "export-several", title: "Export several cuts at once", group: "Publishing", words: "batch all versions shorts everything", run: openBatch }] : []),
+  ]);
+  if (isBatch) {
+    return (
+      <footer className="export" ref={inCorner}>
+        <BatchExport desk={desk} batch={batch} cuts={cuts} choices={choices} onCut={onCut} />
+      </footer>
+    );
+  }
   return (
     <footer className="export" ref={inCorner}>
       {problems.length > 0 && <Problems desk={desk} made={made} />}
@@ -50,54 +71,12 @@ export function ExportBar({ desk, cut, cuts }: { desk: Desk; cut: Cut; cuts: rea
           Export
         </Button>
       )}
+      {batch.items.length > 1 && problems.length === 0 && (
+        <Button look="quiet" className="export-several" onClick={openBatch}>
+          Several at once
+        </Button>
+      )}
     </footer>
-  );
-}
-
-/** What it will make, in one line. A press on it changes that. */
-function Choice({ choices, limits, name }: { choices: Choices; limits: Limits; name: string }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const { audience, burn } = choices;
-  const made = filesFor(choices, limits);
-  return (
-    <>
-      <BareButton ref={button} type="button" className="export-choice" aria-haspopup="dialog" aria-expanded={open} onPointerDown={(event) => open && event.preventDefault()} onClick={() => setOpen((was) => !was)}>
-        {sentenceFor(choices, limits, name)}
-        <ChevronDown />
-      </BareButton>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={button} label="What to make" side="top" className="export-menu">
-        <SegmentedControl<Audience>
-          label="Who it is for"
-          value={audience}
-          options={[
-            { value: "public", label: "For everyone" },
-            { value: "private", label: "Private review" },
-          ]}
-          onChange={(next) => choose({ audience: next })}
-        />
-        <ul>
-          {offered(audience, limits).map(({ kind, label, detail }) => {
-            const isOn = made.includes(kind);
-            return (
-              <li key={kind}>
-                <BareButton type="button" role="checkbox" aria-checked={isOn} onClick={() => choose({ files: isOn ? made.filter((each) => each !== kind) : [...made, kind] })}>
-                  <Check />
-                  <span>{label}</span>
-                  <small>{detail}</small>
-                </BareButton>
-              </li>
-            );
-          })}
-          <li className="export-burn">
-            <BareButton type="button" role="checkbox" aria-checked={burn} onClick={() => choose({ burn: !burn })}>
-              <Check />
-              <span>Captions on the picture</span>
-            </BareButton>
-          </li>
-        </ul>
-      </Popover>
-    </>
   );
 }
 
@@ -115,19 +94,7 @@ function Problems({ desk, made }: { desk: Desk; made: Export }) {
         {...(music && { music })}
         {...(workspace && { workspace })}
         onCleared={(ids) => clearScores(desk, ids)}
-        waysOut={(problem) =>
-          fixesFor(store, desk, problem).map((fix) =>
-            "href" in fix ? (
-              <a key={fix.label} href={fix.href}>
-                {fix.label}
-              </a>
-            ) : (
-              <BareButton key={fix.label} type="button" onClick={fix.run}>
-                {fix.label}
-              </BareButton>
-            ),
-          )
-        }
+        waysOut={(problem) => <WaysOut fixes={fixesFor(store, desk, problem)} />}
       />
       <div className="problems-end">
         {!made.isForGuests && (

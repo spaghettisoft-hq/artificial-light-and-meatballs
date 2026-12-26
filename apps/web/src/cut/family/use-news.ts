@@ -3,12 +3,12 @@ import { parseEntity } from "../../protocol";
 import { type Store, useStore } from "../../store";
 import type { Cut, Edit } from "../edit/shots";
 import { type News, newsFrom } from "./child";
-import { editionsOf } from "./names";
+import { editionsOf, isShort } from "./names";
 
 /** What changed in the film since this version was made, or since he last settled it. */
 export function useNews(cut: Cut, cuts: readonly Cut[]): News | null {
   const store = useStore();
-  const editions = cut.data.versionOf ? editionsOf(cut, cuts) : [];
+  const editions = cut.data.versionOf && !isShort(cut) ? editionsOf(cut, cuts) : [];
   const newest = editions.at(-1);
   const seen = editions.findLast(({ id }) => cut.data.basis[id] !== undefined);
   const rev = seen && cut.data.basis[seen.id];
