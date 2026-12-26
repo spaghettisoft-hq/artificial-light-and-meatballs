@@ -11,7 +11,8 @@ export function Listening({ desk, cut, projectId, isPhone }: { desk: Desk; cut: 
   const mix = useEdit(desk)?.mix ?? cut.data.mix;
   const isLocked = cut.data.status === "approved";
   const scores = <Scores desk={desk} mix={mix} projectId={projectId} isLocked={isLocked} canChange={!isPhone} />;
-  if (isPhone) return scores;
+  // He can't add one here, so without music there is nothing to press.
+  if (isPhone) return mix.scores.length > 0 ? scores : <p className="shot-hint">There is no music in this cut yet.</p>;
   return (
     <div className="listening">
       {scores}

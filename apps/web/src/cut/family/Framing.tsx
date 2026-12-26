@@ -20,7 +20,7 @@ const SAME_SHAPE = 0.02;
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 /** The shot on screen when its picture has another shape than the frame, and by how much. */
-export function useFramed(desk: Desk): { section: Shown; spare: number } | null {
+function useFramed(desk: Desk): { section: Shown; spare: number } | null {
   const section = useSyncExternalStore(
     (notify) => {
       const stops = [desk.player.onFrame(notify), desk.subscribe(notify)];
@@ -37,6 +37,13 @@ export function useFramed(desk: Desk): { section: Shown; spare: number } | null 
   const spare = asset.width / asset.height / (format.width / format.height);
   if (Math.abs(spare - 1) < SAME_SHAPE) return null;
   return { section, spare };
+}
+
+/** Said until he has done it once, and only where there is something to choose. */
+export function FramingHint({ desk }: { desk: Desk }) {
+  const isKnown = framingLesson.useKnows();
+  const canFrame = useFramed(desk) !== null;
+  return canFrame && !isKnown && <p className="framing-hint">Drag the picture to choose what stays in the frame. It can play meanwhile.</p>;
 }
 
 /** Drag the picture to choose what stays in a frame of another shape. It keeps playing under his hand. */

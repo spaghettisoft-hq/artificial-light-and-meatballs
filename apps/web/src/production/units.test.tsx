@@ -109,6 +109,6 @@ it("shows a price from fal.ai on a card in dollars, and offers no button that as
   await quote("q", ["fal"]);
   const card = `{"op":"add","path":"/root","value":"a"}\n${JSON.stringify({ op: "add", path: "/elements/a", value: { type: "CostQuote", props: { quoteId: "q" } } })}`;
   render(<StoreProvider store={store}><Reply text={card} /></StoreProvider>);
-  expect(screen.getByRole("region", { name: "Price" }).textContent).toBe("1 shot$1.23 to fal.aiProduction can’t buy from fal.ai yet.");
+  expect(screen.getByRole("region", { name: "Price" }).textContent).toBe("1 shot$1.23 to fal.aiProduce can’t buy from fal.ai yet.");
   expect(screen.queryByRole("button")).toBeNull();
 });

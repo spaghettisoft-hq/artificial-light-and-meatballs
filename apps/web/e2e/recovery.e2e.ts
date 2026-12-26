@@ -110,7 +110,7 @@ test("a line he wrote after the last backup survives a broken database, and he i
   };
 
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${machine.url}/p/${project}/write`);
+  await page.goto(`${machine.url}/p/${project}/script`);
   const field = page.locator('[data-script="page"] textarea').filter({ hasText: "It is ten p.m." });
   const words = page.locator('[data-script="page"]');
   await expect(field).toBeVisible();

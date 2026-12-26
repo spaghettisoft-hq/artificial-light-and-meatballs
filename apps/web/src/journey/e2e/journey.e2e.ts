@@ -26,13 +26,19 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
     await walk.type(IDEA);
     await walk.press("Enter");
     await expect(page.locator(".hold-seat")).toHaveCount(3);
-    await expect(page).toHaveURL(/\/board/);
+    await expect(page).toHaveURL(/\/script/);
   });
   const project = new Project(/\/p\/([^/?]+)/.exec(page.url())?.[1] ?? "");
 
   // Three writers, one script and the drawings, while he does nothing. The end card is set by the film.
   const drawn = page.locator("[data-card] .card-frame img");
-  await walk.job("Come back to a drawn storyboard", 0, async () => {
+  await walk.job("Come back to a script, where he left it", 0, async () => {
+    await expect(page.locator(".write-page [data-scene]")).toHaveCount(3);
+    await expect(page.locator(".hold")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/script/);
+  });
+  await walk.job("See it, drawn", 1, async () => {
+    await walk.click(page.getByRole("link", { name: "Move to Rough Cut" }));
     await expect(page.locator("[data-card]")).toHaveCount(3);
     await expect(page.locator("[data-card] .alm-card-title")).toHaveText("Nothing to hide.");
     await expect(drawn).toHaveCount(2);
@@ -70,13 +76,13 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
   });
 
   const approve = page.getByRole("button", { name: /^Approve \d/ });
-  await page.getByRole("link", { name: "Storyboard", exact: true }).click();
+  await page.getByRole("link", { name: "Rough Cut", exact: true }).click();
   await walk.job("See the new script drawn before paying for a clip", 0, async () => {
     await expect(drawn).toHaveCount(2, { timeout: 60_000 });
     expect(await project.all("approval")).toHaveLength(0);
   });
 
-  await page.getByRole("link", { name: "Production", exact: true }).click();
+  await page.getByRole("link", { name: "Produce", exact: true }).click();
   await walk.job("Price every shot and approve it once", 2, async () => {
     await walk.click(page.getByRole("button", { name: /^Shoot all \d/ }));
     await expect(approve).toBeEnabled();
@@ -106,8 +112,10 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
   });
 
   const room = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  const lens = (name: string) => page.locator(".cut-head .segmented").getByText(name, { exact: true }).click();
 
-  await room("Review");
+  await room("Edit");
+  await lens("Review");
   await walk.job("Say what is wrong and move on", 2, async () => {
     await walk.press("n");
     await walk.type("Shorter. She already knows.");
@@ -128,11 +136,13 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
     await expect(page.locator('.note[data-stage="done"]')).toContainText("Cut the second half.");
   });
 
-  await room("Production");
+  await room("Produce");
   await walk.job("Go from the last take to a cut", 1, async () => {
     // ALM put it together by itself once every shot had its take, and says so where he is.
     await expect(page.getByText("Your first cut is ready")).toBeVisible();
-    await walk.click(page.getByRole("link", { name: "Cut", exact: true }));
+    await walk.click(page.getByRole("link", { name: "Edit", exact: true }));
+    // He comes back to the lens he left it with.
+    await lens("Picture");
     await expect(page.locator(".cut-name")).toContainText("Cut 01");
     await page.keyboard.press("k");
   });
@@ -160,6 +170,7 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
     await expect(page.locator(".alm-stage-play").getByRole("button", { name: "Pause" })).toBeVisible();
     await page.keyboard.press("k");
   });
+  await room("Publish");
   await walk.job("Hand over the file", 1, async () => {
     await walk.press("ControlOrMeta+e");
     const problems = page.getByRole("region", { name: "Before everyone sees it" });
@@ -172,7 +183,8 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
     expect(await facts(await readFile(await download.path()))).toMatchObject({ size: "1920x1080", hasSound: true });
   });
 
-  await room("Review");
+  await room("Edit");
+  await lens("Review");
   await walk.job("Show the cut to the panel", 1, async () => {
     await walk.click(page.getByRole("button", { name: "Show Cut 01 to the panel" }));
     await expect(page.locator('.note[data-stage="finding"]').first()).toBeVisible({ timeout: 120_000 });
@@ -193,9 +205,8 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
     await expect(page.getByText("Cut 01 is approved and locked.")).toBeVisible();
   });
 
-  await expect(page.getByRole("link", { name: "Export it" })).toBeVisible();
-
-  await room("Cut");
+  await page.getByRole("link", { name: "Export it" }).click();
+  await expect(page).toHaveURL(/\/publish/);
   await walk.job("Send it out as a 9:16 with captions on it", 5, async () => {
     await walk.click(page.getByRole("button", { name: "Another shape or length" }));
     await walk.click(page.getByRole("menuitem", { name: "Make a 9:16" }));
@@ -220,6 +231,7 @@ test("starts a film without a mouse, takes a step back from another room, and fi
   await expect(page.getByRole("textbox", { name: "A new idea" })).toBeFocused();
   await page.keyboard.type("A key, without a mouse.");
   await page.keyboard.press("Enter");
+  await page.getByRole("link", { name: "Move to Rough Cut" }).press("Enter");
   await expect(page.locator("[data-card]")).toHaveCount(3);
   await page.getByRole("link", { name: "3 drafts" }).press("Enter");
   // The lines are there to walk along once they are written.
@@ -236,15 +248,16 @@ test("starts a film without a mouse, takes a step back from another room, and fi
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("storyboard");
-  await expect(page.getByRole("option", { name: "Go to Storyboard" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Go to Rough Cut" })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/board/);
-  await page.getByRole("link", { name: "Review", exact: true }).click();
+  await expect(page).toHaveURL(/\/rough-cut/);
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.locator(".cut-head .segmented").getByText("Review", { exact: true }).click();
   await expect(page.locator(".review")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByRole("status").filter({ hasText: "Undid “Edit line”." })).toBeVisible();
 
-  await page.getByRole("link", { name: "Storyboard", exact: true }).click();
+  await page.getByRole("link", { name: "Rough Cut", exact: true }).click();
   await page.locator("[data-card]").nth(1).focus();
   await expect(page).toHaveURL(/scene=/);
   // Each voice that lands moves the scenes after it by a few frames, and his place moves with them.

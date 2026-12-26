@@ -146,7 +146,7 @@ test("goes from the last Ready to a first cut with one press", async ({ page }) 
   await expect(shot.locator(".take-tile[data-in-film]")).toContainText("2");
 
   await page.getByRole("button", { name: "Watch it" }).click();
-  await expect(page).toHaveURL(/\/review\?/);
+  await expect(page).toHaveURL(/\/edit\?.*view=review/);
   // It plays by itself.
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(page.locator("video").first()).toBeAttached();

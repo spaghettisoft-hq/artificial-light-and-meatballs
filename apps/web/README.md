@@ -13,22 +13,23 @@ What to reach for when you build a room. `docs/experience.md` is the bar and `DE
 | `src/onboarding` | The first run, at `/welcome`. `flow.ts` says what the next step is and goes back when the film lacks something, `starter.ts` makes the first film once whatever crashes, `edits.ts` is the first change with no model, and `writing.ts` asks for two more scenes, once in however many windows. `ConnectCard.tsx` connects anybody by what their entry in `providers/registry.json` needs, and names nobody. Only the place is kept, in the settings. |
 | `src/script` | Script text on screen. Put `BeatRow` and `Field` inside a `ScriptSurface` and they get the same keys, menus, speakers and alternates everywhere. |
 | `src/cards` | One scene at a time. So far: they draw on a picture, and what they draw and say share one clock and stay on this device until it is sent. |
-| `src/board` | The wall, the outline, the shot list and one opened scene. `BeforeScenes` is the wall before there is a script, and `RunLine` says how far ALM is and what the one way on is. |
-| `src/board/hold` | The screen while they write, and its way into the wall. `model.ts` reads who sits there and what they wrote, and knows nothing about the drawing. `version.ts` finds where each line came from, and says nothing where it can't tell. `cutting.ts` is the script being cut into scenes: what stands where, and when. `ink.ts` draws, and only while something changes. |
+| `src/board` | The wall, the outline, the shot list and one opened scene. It is the Rough Cut room. `BeforeScenes` is the wall before there is a script, and leads to it. `visual-mode.ts` is where another way to show a scene goes in, such as a 3D previs. `RunLine` says how far ALM is and what the one way on is. |
+| `src/script/hold` | The screen in Script while they write, and its way onto the page. `model.ts` reads who sits there and what they wrote, and knows nothing about the drawing. `version.ts` finds where each line came from, and says nothing where it can't tell. `cutting.ts` is the script being cut into scenes: what stands where, and when. `ink.ts` draws, and only while something changes. |
 | `src/memes` | One screen from a dropped clip to a file. `meme.ts` reads and writes a meme as a cut, for the room, the writers and the crew. |
 | `src/artboard` | Words typed and moved on a picture, crash-safe, and Copy, Share and Download. `bench.css` is the layout for one large picture with others beside it. |
-| `src/review` | The Review room. `orders.ts` gets the notes they sent to the crew, even after a crash or a lost connection. `note-stage.ts` says where each note is. |
-| `src/cut` | The Cut room. `edit/` is everything a hand can do to a cut, as pure functions from one edit to the next. `desk.ts` plays an edit while it is made and saves it as one step. `strip/` is their hands on the strip, `family/` its other shapes and lengths, and `words/` its captions. |
-| `src/clearing` | The one question before a film goes out to everyone: who said yes, what is ours, and what comes from somebody else. `sort.ts` knows which is which. The Cut room and a workspace's page both ask it. |
+| `src/review` | The Review lens of Edit. `orders.ts` gets the notes they sent to the crew, even after a crash or a lost connection. `note-stage.ts` says where each note is. |
+| `src/cut` | The Edit room. `CutRoom` has the lenses, `Cutting` is the three that change the cut. Only the lens on screen puts anything on the stage. `edit/` is everything a hand can do to a cut, as pure functions from one edit to the next. `desk.ts` plays an edit while it is made and saves it as one step. `strip/` is their hands on the strip, `family/` its other shapes and lengths, and `words/` its captions. |
+| `src/publish` | The Publish room. It lays the versions, the framing and the export from `src/cut` out on a desk of its own. |
+| `src/clearing` | The one question before a film goes out to everyone: who said yes, what is ours, and what comes from somebody else. `sort.ts` knows which is which. Publish and a workspace's page both ask it. |
 | `src/images` | Posters, social cards, thumbnails and logos. `options.ts` makes five designs from what they have, `versions.ts` is every write, and `places.ts` is the geometry of dragging, snapping and new shapes. None of the three knows about React. |
 | `src/film` | `buildFilm(entities)` turns a project into a film that plays now, and `filmFromCut` does the same for a saved cut. Pure, no DOM, and the render worker runs it too. |
-| `src/presentations` | The Rehearse room and the audience's window at `/show/{project}`. `Talk` moves the one playhead. Both windows have one, and either can lead. |
+| `src/presentations` | The Rehearse and Export rooms, and the audience's window at `/show/{project}`. `Talk` moves the one playhead. Both windows have one, and either can lead. |
 | `src/voices` | Asks for scratch voices as the director writes, a few at a time from the line they are on. It never writes to a beat. The film finds each sound by its words, so undo needs no help. |
 | `src/player` | `FilmPlayer`, the one player, with `Stage`, `Strip`, `SyncGrid`, `Compare` and the cards. See below. |
 | `src/media` | Addresses of stored files, waveforms, filmstrips, one shared `speaker` for sound, and drag and drop between rooms. |
 | `src/products` | The shelves on Projects, a product's page, and what an idea is for. `products.ts` says what a product is. |
 | `src/library`, `src/cast`, `src/brands` | The library pages. Other rooms reuse `Picker` and `characterWords`. See below. |
-| `src/writers` | The three pitches, the lines they keep, earlier rounds and what to borrow. It is the Write room with `view=pitches`. `start.ts` starts a run, from an idea to a drawn wall, and goes on with one. |
+| `src/writers` | The three pitches, the lines they keep, earlier rounds and what to borrow. It is Script with `view=pitches`. `start.ts` starts a run, from an idea to a drawn wall, and goes on with one. |
 | `src/crew` | Asking for work and hearing back: the crew panel, other ways to say a line, and undoing a whole request. |
 | `src/protocol` | Types and parsers for `docs/protocol.md`, IDs, ranks and credits. |
 
@@ -99,7 +100,7 @@ player.setScore("score-id");                     // under what is playing, with 
 
 ## Shoot a film
 
-`src/production` is the room, and `queue/` in it is the page in the rail.
+`src/production` is the Produce room, and `queue/` in it is the page in the rail.
 
 - `Booking` holds what is chosen and the one way to pay. `shoot(ids)` prices them, uses an approval that still covers them, and otherwise opens the dialog. Nothing else may call the approval endpoints.
 - `standingOf(store, shot)` says what is going on with a shot. The room, the strip and the stage all read it.

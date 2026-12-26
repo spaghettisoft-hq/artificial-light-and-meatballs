@@ -25,7 +25,7 @@ export function Opening({ booking, plan }: OpeningProps) {
   const isTooMuch = price?.left !== undefined && price.left < price.total;
   const sentence = isThinking ? "Going through the shots" : planSentence(shots.length, takes.size);
   const shoot = () => {
-    if (price) void booking.approve(price.total, `Every scene Ready, as of change ${store.cursor ?? 0}`, "The whole film, from Production");
+    if (price) void booking.approve(price.total, `Every scene Ready, as of change ${store.cursor ?? 0}`, "The whole film, from Produce");
   };
   return (
     <section className="shoot-opening" aria-label="The shoot">

@@ -135,7 +135,7 @@ export function CardStack({ projectId }: { projectId: string }) {
     if (isElsewhere) return cards.goOnHere();
     if (isWatching) return watch(false);
     const place = here();
-    if (isDone && place.kind === "project") return go(hrefOf({ ...place, room: project?.data.type === "presentation" ? "rehearse" : "production", at: {} }));
+    if (isDone && place.kind === "project") return go(hrefOf({ ...place, room: project?.data.type === "presentation" ? "rehearse" : "produce", at: {} }));
     if (!shown || !lit) return;
     if (lit === "next") return leave(false, () => undefined);
     const { phase, waiting, level } = talkingNow(boxOf(shown.id));

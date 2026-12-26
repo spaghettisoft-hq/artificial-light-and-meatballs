@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { MenuList } from "../ui";
 import { BareButton } from "../ui/Button";
-import { Check, ChevronDown } from "../ui/icons";
+import { ChevronDown } from "../ui/icons";
 import type { Cut } from "./edit/shots";
 import { headingOf } from "./family/names";
 
@@ -25,12 +25,7 @@ export function CutName({ cuts, cut, onCut, onMake }: CutNameProps) {
       >
         <span title={cut.data.name}>{headingOf(cut, cuts)}</span>
         <ChevronDown />
-        {isApproved && (
-          <small title="Approved">
-            <Check />
-            <span>Approved</span>
-          </small>
-        )}
+        {isApproved && <small>Approved</small>}
       </BareButton>
       <MenuList
         open={open}

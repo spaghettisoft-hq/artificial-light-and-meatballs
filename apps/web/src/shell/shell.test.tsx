@@ -71,7 +71,7 @@ describe("a room that breaks", () => {
   it("says so, leaves the rest of the app and his words alone, and opens again", async () => {
     // React reports every error it catches, which is what the console is for.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const board = rooms.find(({ id }) => id === "board");
+    const board = rooms.find(({ id }) => id === "rough-cut");
     if (!board) throw new Error("There is no board.");
     let isBroken = true;
     const Board = () => {
@@ -80,11 +80,11 @@ describe("a room that breaks", () => {
     };
     vi.spyOn(board, "load").mockResolvedValue({ default: Board });
     await openApp();
-    act(() => go(projectHref(PROJECT, {}, "write")));
+    act(() => go(projectHref(PROJECT, {}, "script")));
     await userEvent.type(await screen.findByRole("textbox", { name: "Line" }), " Twice.");
-    act(() => go(projectHref(PROJECT, {}, "board")));
+    act(() => go(projectHref(PROJECT, {}, "rough-cut")));
     expect((await screen.findByRole("alert")).textContent).toContain("This room tripped over a cable. Your words are safe.");
-    expect(screen.getByRole("link", { name: "Write" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Script" })).toBeDefined();
     expect(store.get("beat", "b1")?.data.line).toBe("The tree you rode your bike into. Twice.");
     isBroken = false;
     await userEvent.click(screen.getByRole("button", { name: "Open it again" }));
@@ -96,7 +96,7 @@ describe("a room that breaks", () => {
 describe("a film with no shots yet", () => {
   it("is shot in one press", async () => {
     await openApp();
-    act(() => go(projectHref(PROJECT, {}, "production")));
+    act(() => go(projectHref(PROJECT, {}, "produce")));
     expect(await screen.findByRole("button", { name: "Shoot it" })).toBeDefined();
   });
 });
@@ -104,23 +104,23 @@ describe("a film with no shots yet", () => {
 describe("moving between rooms", () => {
   it("goes to a room by its name in Cmd+K, and never asks the crew about it", async () => {
     await openApp();
-    act(() => go(projectHref(PROJECT, { scene: "s1" }, "write")));
+    act(() => go(projectHref(PROJECT, { scene: "s1" }, "script")));
     await screen.findByRole("textbox", { name: "Line" });
     await userEvent.keyboard("{Control>}k{/Control}{Meta>}k{/Meta}");
     await userEvent.type(await screen.findByRole("combobox"), "storyb{Enter}");
-    await waitFor(() => expect(here()).toMatchObject({ room: "board", at: { scene: "s1" } }));
+    await waitFor(() => expect(here()).toMatchObject({ room: "rough-cut", at: { scene: "s1" } }));
     expect(store.list("job").filter(({ data }) => data.type === "crew")).toHaveLength(0);
     await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
-    expect(here()).toMatchObject({ room: "production" });
+    expect(here()).toMatchObject({ room: "produce" });
   });
 
   it("says what Cmd+Z took back when the words are in another room", async () => {
     await openApp();
-    act(() => go(projectHref(PROJECT, {}, "write")));
+    act(() => go(projectHref(PROJECT, {}, "script")));
     await userEvent.type(await screen.findByRole("textbox", { name: "Line" }), " Twice.");
     act(() => void store.undo());
     act(() => void store.redo());
-    act(() => go(projectHref(PROJECT, {}, "review")));
+    act(() => go(projectHref(PROJECT, { view: "review" }, "edit")));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Line" })).toBeNull());
     await userEvent.keyboard(/Mac/.test(navigator.userAgent) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}");
     expect(await screen.findByText("Undid “Edit line”.")).toBeDefined();
@@ -130,16 +130,16 @@ describe("moving between rooms", () => {
 describe("what comes next", () => {
   it("is offered at the end of the script, and at the end of the wall, at the same place in the film", async () => {
     await openApp();
-    act(() => go(projectHref(PROJECT, { scene: "s1", view: "script" }, "write")));
-    const wall = await screen.findByRole("link", { name: "See it on the wall" });
+    act(() => go(projectHref(PROJECT, { scene: "s1", view: "script" }, "script")));
+    const wall = await screen.findByRole("link", { name: "Move to Rough Cut" });
     // The line joins the address once he has been there for a moment.
-    expect([`/p/${PROJECT}/board?scene=s1`, `/p/${PROJECT}/board?scene=s1&beat=b1`]).toContain(wall.getAttribute("href"));
-    act(() => go(projectHref(PROJECT, { scene: "s1" }, "board")));
+    expect([`/p/${PROJECT}/rough-cut?scene=s1`, `/p/${PROJECT}/rough-cut?scene=s1&beat=b1`]).toContain(wall.getAttribute("href"));
+    act(() => go(projectHref(PROJECT, { scene: "s1" }, "rough-cut")));
     // Shooting comes after his yes to every scene.
     expect(await screen.findByRole("button", { name: "Go through them" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Shoot it" })).toBeNull();
     act(() => setStatus(store, store.list("scene", PROJECT).map(({ id }) => id), "approved"));
-    expect((await screen.findByRole("link", { name: "Shoot it" })).getAttribute("href")).toContain("/production?");
+    expect((await screen.findByRole("link", { name: "Shoot it" })).getAttribute("href")).toContain("/produce?");
   });
 });
 
@@ -354,7 +354,7 @@ describe("a project", () => {
     expect(await screen.findByText(/not on the shelf/)).toBeDefined();
     act(() => go(projectHref(PROJECT, {}, "holodeck")));
     expect(await screen.findByRole("textbox", { name: "Line" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Write" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Script" }).getAttribute("aria-current")).toBe("page");
   });
 });
 
@@ -434,9 +434,9 @@ describe("two commands on one key", () => {
 
 describe("addresses", () => {
   it("keeps the exact spot in the URL", () => {
-    const href = "/p/p1/board?scene=s1&f=48";
+    const href = "/p/p1/rough-cut?scene=s1&f=48";
     const place = parsePlace(href);
-    expect(place).toEqual({ kind: "project", id: "p1", room: "board", at: { scene: "s1", f: 48 } });
+    expect(place).toEqual({ kind: "project", id: "p1", room: "rough-cut", at: { scene: "s1", f: 48 } });
     expect(hrefOf(place)).toBe(href);
     expect(parsePlace("/p/p1?f=-3")).toMatchObject({ at: {} });
   });

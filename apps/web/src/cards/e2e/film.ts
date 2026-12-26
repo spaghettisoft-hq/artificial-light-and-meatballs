@@ -99,7 +99,7 @@ export async function statuses(film: Film): Promise<string[]> {
 
 export async function openCards(page: Page, { project }: Film): Promise<void> {
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${project}/board`);
+  await page.goto(`${base()}/p/${project}/rough-cut`);
   await page.getByRole("button", { name: "Go through them" }).click();
   await expect(card(page)).toBeVisible();
 }

@@ -99,7 +99,7 @@ test("six scenes from the first card to all ready, with the keyboard alone", asy
   await expect(page.getByRole("heading", { name: "All 6 scenes are ready" })).toBeVisible();
   await expect.poll(() => statuses(film)).toEqual(Array(6).fill("approved"));
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/production/);
+  await expect(page).toHaveURL(/\/produce/);
 });
 
 test("he goes on before the answer is there, and a scene that wasn't clear comes back to him", async ({ page }) => {
@@ -219,7 +219,7 @@ test.describe("on his phone", () => {
   test("six scenes from the first card to all ready, with a thumb alone", async ({ page }) => {
     const film = await newFilm();
     await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-    await page.goto(`${process.env.ALM_E2E_URL}/p/${film.project}/board`);
+    await page.goto(`${process.env.ALM_E2E_URL}/p/${film.project}/rough-cut`);
     await page.getByRole("button", { name: "Go through them" }).tap();
     await isScene(page, 1);
     expect(await tooSmall(page)).toEqual([]);
@@ -256,8 +256,8 @@ test.describe("on his phone", () => {
     await swipe(page, 0, -140);
     await expect(page.getByRole("heading", { name: "All 6 scenes are ready" })).toBeVisible();
     await expect.poll(() => statuses(film)).toEqual(Array(6).fill("approved"));
-    await page.getByRole("link", { name: "Next: Production" }).tap();
-    await expect(page).toHaveURL(/\/production/);
+    await page.getByRole("link", { name: "Next: Produce" }).tap();
+    await expect(page).toHaveURL(/\/produce/);
   });
 });
 
@@ -313,7 +313,7 @@ test("another way a scene could go comes up with one key, and one more scene fol
   const film = await newFilm(3);
   await giveWays(film);
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${film.project}/board`);
+  await page.goto(`${base()}/p/${film.project}/rough-cut`);
   // The mark on the wall opens that card.
   await page.getByRole("button", { name: "2 other ways this could go" }).click();
   await isScene(page, 1);
@@ -350,7 +350,7 @@ test("he says yes to all that are done from the wall, and one undo takes it back
   // ALM draws them, so each shows what its words say. It starts two at once, and nobody here starts a third.
   const drawnFilm = async () => {
     const film = await newFilm(2, { isDrawn: false });
-    await page.goto(`${base()}/p/${film.project}/board`);
+    await page.goto(`${base()}/p/${film.project}/rough-cut`);
     await page.getByRole("button", { name: "Draw all 2" }).click();
     await expect.poll(async () => (await entities(film)).filter((one) => one.kind === "take" && one.data.status === "ready").length, { timeout: DRAWN_MS + 8000 }).toBe(2);
     return film;

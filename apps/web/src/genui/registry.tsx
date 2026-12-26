@@ -37,7 +37,7 @@ function Frame({ label, title, children }: { label: string; title?: string | und
 
 const Gone = ({ children }: { children: string }) => <p className="genui-quiet">{children}</p>;
 
-/** As many as Production has side by side. */
+/** As many as Produce has side by side. */
 const MOST = 4;
 
 function TakeComparison({ shotId, takeIds, caption }: CardProps<"TakeComparison">) {
@@ -52,7 +52,7 @@ function TakeComparison({ shotId, takeIds, caption }: CardProps<"TakeComparison"
       <ul className="genui-takes">
         {takes.map((take) => <li key={take.id}><Tile take={take} isInFilm={take.id === inFilm} /></li>)}
       </ul>
-      <Button look="quiet" onClick={() => go(projectHref(shot.projectId ?? "", { shot: shotId }, "production"))}>See them in Production</Button>
+      <Button look="quiet" onClick={() => go(projectHref(shot.projectId ?? "", { shot: shotId }, "produce"))}>See them in Produce</Button>
     </Frame>
   );
 }

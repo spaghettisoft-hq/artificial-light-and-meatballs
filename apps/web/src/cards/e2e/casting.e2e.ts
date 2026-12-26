@@ -7,7 +7,7 @@ const kroftNow = async (id: string) => (await people()).find((one) => one.id ===
 
 async function openWall(page: Page, { project }: Film): Promise<void> {
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${project}/board`);
+  await page.goto(`${base()}/p/${project}/rough-cut`);
 }
 
 test("he meets somebody new, has them changed, and their scenes are drawn once he says Go", async ({ page }) => {

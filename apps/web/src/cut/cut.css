@@ -11,31 +11,44 @@
   }
 
   .cut > .empty-state {
-    grid-row: 1 / -1;
+    grid-row: 2 / -1;
     margin: auto;
+  }
+
+  /* The way on, once the cut can't change any more. */
+  .cut-foot {
+    display: grid;
+    padding: var(--alm-space-3) var(--alm-space-4) var(--alm-space-4);
+  }
+
+  .cut-foot > .button {
+    min-height: max(40px, var(--alm-control));
   }
 
   .cut .empty-state-art {
     width: min(200px, 50vw);
   }
 
+  /* Which cut it is, and under it the ways to work on it. Side by side where the room is as wide as the window. */
   .cut-head {
-    display: flex;
-    gap: var(--alm-space-2);
-    align-items: center;
-    justify-content: space-between;
+    display: grid;
+    gap: var(--alm-space-1);
     padding: var(--alm-space-1) var(--alm-space-4) var(--alm-space-3);
-    container: cut-head / inline-size;
+  }
+
+  .cut-head > .cut-name {
+    justify-self: start;
+    max-width: 100%;
   }
 
   .cut-head .segmented {
-    flex: none;
+    justify-self: start;
     gap: 0;
-    margin-right: calc(-1 * var(--alm-space-2));
+    margin-left: calc(-1 * var(--alm-space-2));
   }
 
   .cut-head .segmented > label {
-    padding: 0 var(--alm-space-2);
+    padding: 0 var(--alm-space-3);
   }
 
   .cut-name {
@@ -55,8 +68,7 @@
     white-space: nowrap;
   }
 
-  .cut-name .lucide,
-  .export-choice .lucide {
+  .cut-name .lucide {
     flex: none;
     width: 15px;
     height: 15px;
@@ -68,32 +80,6 @@
     color: var(--alm-accent-done);
     font: 560 var(--alm-text-small) / 1 var(--alm-font-sans);
     letter-spacing: 0;
-  }
-
-  .cut-name small .lucide {
-    display: none;
-    color: inherit;
-  }
-
-  /* Beside the three views there is no room for the word, and which cut it is matters more. */
-  @container cut-head (max-width: 400px) {
-    .cut-name small {
-      display: grid;
-    }
-
-    .cut-name small .lucide {
-      display: block;
-    }
-
-    .cut-name small > * {
-      grid-area: 1 / 1;
-    }
-
-    .cut-name small > span {
-      width: 1px;
-      overflow: hidden;
-      opacity: 0;
-    }
   }
 
   .cut-body {
@@ -476,159 +462,16 @@
     background: var(--alm-accent-primary);
   }
 
-  /* Export */
-
-  .export {
-    display: grid;
-    gap: var(--alm-space-2);
-    padding: var(--alm-space-3) var(--alm-space-4) var(--alm-space-4);
-  }
-
-  .export > .button {
-    min-height: max(40px, var(--alm-control));
-  }
-
-  .export-choice {
-    min-height: var(--alm-control);
-    color: var(--alm-text-secondary);
-    text-align: start;
-    text-wrap: pretty;
-  }
-
-  .export-choice .lucide {
-    display: inline-block;
-    margin-left: 4px;
-    vertical-align: -2px;
-  }
-
-  .export-menu {
-    width: 296px;
-    padding: var(--alm-space-2);
-  }
-
-  .export-menu > ul {
-    margin-top: var(--alm-space-2);
-  }
-
-  .export-menu > ul button {
-    display: flex;
-    gap: var(--alm-space-3);
-    align-items: center;
-    width: 100%;
-    min-height: var(--alm-control);
-    padding: 0 var(--alm-space-2);
-    border-radius: 6px;
-    text-align: start;
-  }
-
-  .export-menu > ul button:is(:hover, :focus-visible) {
-    background: var(--alm-bg-hover);
-  }
-
-  .export-menu > ul .lucide {
-    width: 16px;
-    height: 16px;
-    color: var(--alm-accent-primary);
-  }
-
-  .export-menu > ul [aria-checked="false"] .lucide {
-    visibility: hidden;
-  }
-
-  .export-menu > ul small {
-    margin-left: auto;
-    color: var(--alm-text-secondary);
-    font-size: var(--alm-text-small);
-  }
-
-  .export-burn {
-    margin-top: var(--alm-space-2);
-    padding-top: var(--alm-space-2);
-    border-top: 1px solid var(--alm-border-hairline);
-  }
-
-  .problems-end {
-    display: flex;
-    gap: var(--alm-space-2);
-  }
-
-  .export-failed {
-    color: var(--alm-accent-danger);
-  }
-
-  .export-progress {
-    display: grid;
-    gap: var(--alm-space-2);
-    padding: var(--alm-space-2) 0;
-  }
-
-  .export-progress p {
-    display: flex;
-    justify-content: space-between;
-    color: var(--alm-text-secondary);
-  }
-
-  .tray {
-    max-height: 34dvh;
-    margin: 0 calc(-1 * var(--alm-space-2));
-    overflow: hidden auto;
-    animation: rise var(--glide);
-  }
-
-  .tray li {
-    display: flex;
-    align-items: center;
-    border-radius: var(--alm-radius-sm);
-  }
-
-  .tray li > a:first-child {
-    display: grid;
-    flex: 1;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: var(--alm-space-3);
-    align-items: center;
-    min-height: 44px;
-    padding: 4px var(--alm-space-2);
-  }
-
-  .tray .data {
-    color: var(--alm-text-secondary);
-  }
-
-  .tray-picture {
-    display: grid;
-    place-items: center;
-    height: 32px;
-    overflow: hidden;
-    color: var(--alm-text-secondary);
-  }
-
-  .tray-picture img {
-    width: 100%;
-    height: 100%;
-    background: var(--alm-stage);
-    object-fit: contain;
-  }
-
-  @media (hover: hover) {
-    .tray li:hover {
-      background: var(--alm-bg-hover);
-    }
-  }
-
   @media (max-width: 1000px) {
-    /* What it makes and the button share a line, so the room above keeps its height. */
-    .export:has(> .export-choice) {
+    .cut-head {
       grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--alm-space-3);
       align-items: center;
     }
 
-    .export > :not(.export-choice, .button) {
-      grid-column: 1 / -1;
-    }
-
-    .export > .button {
-      min-width: 128px;
+    .cut-head > .segmented {
+      grid-column: 2;
+      margin: 0 calc(-1 * var(--alm-space-2)) 0 0;
     }
 
     /* The music on one side and the levels on the other. */

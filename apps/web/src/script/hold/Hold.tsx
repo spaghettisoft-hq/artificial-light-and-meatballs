@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { stopRun } from "../../crew/jobs";
 import { prefersReducedMotion } from "../../motion";
 import { useCommands } from "../../shell/commands";
+import { moveTo } from "../../shell/router";
+import { inCorner } from "../../splicey/ground";
 import { useEntity, useStore } from "../../store";
 import { scenesOf } from "../../story/read";
 import { useTheme } from "../../theme/theme";
@@ -14,7 +16,7 @@ import { footWords, newsOf } from "./news";
 import { lettersIn, rowsOf } from "./rows";
 import { layTable, type Spot, type Table } from "./table";
 import { landedIn, madeSoFar, piecesOf } from "./version";
-import { placesOn } from "./wall";
+import { placesOn } from "./places";
 import { WholeTake } from "./WholeTake";
 import { useNow } from "./use-now";
 import { clock, SeatWords, VersionWords } from "./Words";
@@ -22,9 +24,9 @@ import { clock, SeatWords, VersionWords } from "./Words";
 type Props = {
   projectId: string;
   hold: Holding;
-  /** The scenes are on the wall, under this. */
+  /** The scenes are on the page, under this. */
   isLanding: boolean;
-  /** The wall may be seen. */
+  /** The page may be seen. */
   onShow: () => void;
   onEnd: () => void;
 };
@@ -34,7 +36,7 @@ const JUST_NOW_MS = 6_000;
 
 /**
  * While the writers and the editor work: their words, and one line of light that is the table they sit at. Once
- * the scenes are there, what was written goes to its place on the wall. Nothing waits for that, and any press
+ * the scenes are there, what was written goes to its place in the script. Nothing waits for that, and any press
  * ends it.
  */
 export function Hold({ projectId, hold, isLanding, onShow, onEnd }: Props) {
@@ -45,6 +47,8 @@ export function Hold({ projectId, hold, isLanding, onShow, onEnd }: Props) {
   const [wide = 16, high = 9] = (project?.aspect ?? "16:9").split(":").map(Number);
   const [table, setTable] = useState<Table>();
   const [reading, setReading] = useState<string | null>(null);
+  /** Where it was before the scenes came. The page under it may be laid out in another way, and nothing in here jumps. */
+  const place = useRef<{ left: number; top: number; width: number; height: number }>(undefined);
   const shown = useRef(new Map<string, number>());
   const rows = useMemo(() => hold.seats.map(({ lines }) => rowsOf(lines)), [hold]);
   const version = useMemo(() => madeSoFar(hold, idea), [hold, idea]);
@@ -57,6 +61,7 @@ export function Hold({ projectId, hold, isLanding, onShow, onEnd }: Props) {
     const lay = (): void => {
       const box = element.getBoundingClientRect();
       if (box.width === 0) return;
+      place.current = { left: box.left, top: box.top, width: box.width, height: box.height };
       setTable(layTable(box, lensIn(), hold.seats.length));
       ink.current?.fit();
     };
@@ -94,12 +99,12 @@ export function Hold({ projectId, hold, isLanding, onShow, onEnd }: Props) {
     const ahead = ink.current?.land(landedIn(store, scenesOf(store, projectId), now.hold, now.idea)) ?? 0;
     const end = (): void => latest.current.onEnd();
     const timers = [
-      // The wall has had time to stand by then.
+      // The page has had time to stand by then.
       setTimeout(() => {
-        const wall = document.querySelector(".scene-wall");
+        const page = document.querySelector<HTMLElement>(".write-page > .room-scroll");
         const strip = document.querySelector(".strip")?.getBoundingClientRect();
         const box = root.current?.getBoundingClientRect();
-        if (wall && box) ink.current?.aim(placesOn(wall), { left: box.left, right: box.right, y: strip && strip.height > 0 ? strip.top : box.bottom });
+        if (page && box) ink.current?.aim(placesOn(page), { left: box.left, right: box.right, y: strip && strip.height > 0 ? strip.top : box.bottom });
       }, LANDING.leaves - 60 - ahead),
       setTimeout(() => latest.current.onShow(), LANDING.shows - ahead),
       setTimeout(end, LANDING.ends - ahead),
@@ -130,7 +135,7 @@ export function Hold({ projectId, hold, isLanding, onShow, onEnd }: Props) {
   const isMaking = hold.editor?.version !== undefined;
   const open = hold.seats.find(({ id }) => id === reading);
   return (
-    <section ref={root} className="hold" aria-label="What is being written" data-landing={isLanding ? "" : undefined} data-phone={table?.isPhone ? "" : undefined} style={{ "--words": table && root.current ? `${table.words - root.current.getBoundingClientRect().top}px` : undefined, "--seats": table?.isPhone ? 1 : Math.max(1, hold.seats.length) }}>
+    <section ref={root} className="hold" aria-label="What is being written" data-landing={isLanding ? "" : undefined} data-phone={table?.isPhone ? "" : undefined} style={{ "--words": table && root.current ? `${table.words - root.current.getBoundingClientRect().top}px` : undefined, "--seats": table?.isPhone ? 1 : Math.max(1, hold.seats.length), ...(isLanding && place.current && { position: "fixed", inset: "auto", ...place.current }) }}>
       <canvas ref={canvas} className="hold-ink" aria-hidden="true" />
       {hold.editor && !isMaking && !isLanding && <EditorLine words={hold.editor.words} since={hold.editor.since} isLive={isLive} table={table} root={root.current} />}
       <div className="hold-in">
@@ -199,8 +204,9 @@ function Foot({ hold, isStopping, onStop, onGo }: { hold: Holding; isStopping: b
   const { state, why } = hold;
   if (state === "going" || state === "waiting") {
     return (
-      <footer className="hold-foot">
+      <footer className="hold-foot" ref={inCorner}>
         <span>{footWords(hold)}</span>
+        <Drafts />
         <Button look="quiet" disabled={isStopping} onClick={onStop}>
           {isStopping ? "Stopping" : "Stop"}
         </Button>
@@ -208,14 +214,22 @@ function Foot({ hold, isStopping, onStop, onGo }: { hold: Holding; isStopping: b
     );
   }
   return (
-    <footer className="hold-foot">
+    <footer className="hold-foot" ref={inCorner}>
       <span className={state === "failed" ? "turn-failed" : undefined}>{state === "stopped" ? "Stopped. What they wrote is still here." : (why ?? "Nothing came of it.")}</span>
+      <Drafts />
       <Button look="primary" onClick={onGo}>
         {state === "stopped" ? "Go on" : "Try again"}
       </Button>
     </footer>
   );
 }
+
+/** He can keep lines and pick one himself, also after he stopped them. */
+const Drafts = () => (
+  <Button look="quiet" onClick={() => moveTo({ view: "pitches" })}>
+    See the drafts
+  </Button>
+);
 
 /** Said when it changes, and not when he comes in. */
 function useNews(hold: Holding): string {

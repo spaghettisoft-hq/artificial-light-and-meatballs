@@ -15,24 +15,13 @@
     --side-gap: var(--alm-space-5);
   }
 
-  /* The way on, under the last line and in line with it. */
-  .page-of-script:has(+ .next-room) {
-    padding-bottom: var(--alm-space-6);
-  }
-
-  .next-room {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--alm-space-3);
-    align-items: center;
-    max-width: 840px;
-    margin: 0 auto;
-    padding: 0 var(--alm-gutter) 40vh calc(var(--alm-gutter) + 132px + var(--alm-space-5) - var(--alm-space-4));
-  }
-
   /* A room keeps its head still and scrolls the rest, so nothing slides under the running time. */
 
   .write-room {
+    height: 100%;
+  }
+
+  .write-page {
     display: grid;
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     height: 100%;
@@ -78,6 +67,7 @@
 
   .write-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     width: 100%;
     max-width: 840px;
@@ -99,6 +89,11 @@
     contain-intrinsic-height: auto calc(130px + var(--lines, 1) * 40px);
     content-visibility: auto;
     scroll-margin: var(--alm-space-6);
+  }
+
+  /* It is always in sight. WebKit forgets what is in it for a moment when the caret leaves, and a press on a button in it would be lost. */
+  .scene.blank-page {
+    content-visibility: visible;
   }
 
   /* The list of names may reach past the end of the scene he is in. */
@@ -506,12 +501,6 @@
     height: var(--alm-control);
     outline: none;
     font-size: var(--alm-text-body);
-  }
-
-  /* Dialogue only */
-
-  .page-of-script[data-dialogue] :is(.scene > .field, .beat > .field-action, .beat[data-unspoken]) {
-    display: none;
   }
 
   /* A blank page has the shape of the first scene */

@@ -82,7 +82,7 @@ test("a film's idea waits as he left it, and changing it later asks whether the 
   };
   await expect.poll(film).toBeDefined();
   await page.goto(`${base()}/p/${await film()}/write`);
-  await expect(page).toHaveURL(/\/write\?view=idea$/);
+  await expect(page).toHaveURL(/\/script\?view=idea$/);
   const idea = page.getByRole("textbox", { name: "The idea" });
   await expect(idea).toHaveValue(all);
   await idea.focus();
@@ -93,8 +93,10 @@ test("a film's idea waits as he left it, and changing it later asks whether the 
   await page.reload();
   await expect(idea).toHaveValue(/ The end\.$/);
   await page.getByRole("button", { name: /^Start the writers/ }).click();
-  await expect(page).toHaveURL(/\/board/);
-  const address = page.url().replace(/\/board.*$/, "/write?view=idea");
+  // He stays where the script will be.
+  await expect(page).toHaveURL(/\/script(\?|$)/);
+  await expect(page).not.toHaveURL(/view=/);
+  const address = page.url().replace(/\/script.*$/, "/script?view=idea");
   // As many as are set, which another test may be changing.
   await expect(page.locator(".hold-seat").first()).toBeVisible();
   await page.goto(address);

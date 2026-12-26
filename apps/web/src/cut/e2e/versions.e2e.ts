@@ -31,6 +31,7 @@ const now = async ({ id }: Cut) => (await film.cuts()).find((each) => each.id ==
 test("a new cut has only a button, and a 60 keeps the scenes that tell the story", async ({ page }) => {
   await film.open(page);
   const parent = await film.freshCut(page);
+  await film.go(page, "Publish");
   await expect(row(page)).toHaveCount(0);
   const made = await make(page, "Make a 60", parent);
   await expect(row(page).getByRole("button")).toHaveText(["16:9", "60s"]);
@@ -60,6 +61,7 @@ test("a new cut has only a button, and a 60 keeps the scenes that tell the story
 test("a 9:16 is framed by hand while it plays, and takes what is new in its film", async ({ page }) => {
   await film.open(page);
   const parent = await film.freshCut(page);
+  await film.go(page, "Publish");
   const tall = await make(page, "Make a 9:16", parent);
   const view = page.getByRole("slider", { name: "What stays in the frame" });
   const ratio = async () => {
@@ -94,6 +96,8 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
   await expect(page.locator(".cut-name")).toContainText("The one for Instagram");
   await show(page, "16:9");
   await expect(page.locator(".cut-name")).toContainText(parent.data.name);
+  // The timing is Edit's, and the version hears about it in Publish.
+  await film.go(page, "Edit");
   await page.waitForTimeout(700);
   await page.keyboard.press("Home");
   await page.keyboard.press("Shift+ArrowRight");
@@ -102,6 +106,7 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
   await expect.poll(async () => (await now(parent)).data.sections[0]?.frames).toBe(49);
   await page.keyboard.press("k");
 
+  await film.go(page, "Publish");
   await show(page, "9:16");
   const news = page.getByText(`${parent.data.name} has something new: The kitchen.`);
   await expect(news).toBeVisible();
@@ -120,13 +125,14 @@ test("a 9:16 is framed by hand while it plays, and takes what is new in its film
 test("a version has the change he made a moment before, and is framed with the keyboard too", async ({ page }) => {
   await film.open(page);
   const parent = await film.freshCut(page);
-  await page.getByText("Sound", { exact: true }).click();
+  await film.go(page, "Sound");
   const fader = page.getByRole("slider", { name: "Music level" });
   await fader.focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   const level = await fader.inputValue();
   // No pause here: the fader is not saved yet.
+  await film.go(page, "Publish");
   await page.getByRole("button", { name: "Another shape or length" }).click();
   await page.getByRole("menuitem", { name: "Make a 9:16" }).click();
   const tall = async () => (await film.cuts()).find(({ data }) => data.versionOf === parent.id);
@@ -159,10 +165,13 @@ test("a 9:16 goes out with captions on it, under a name that he would type", asy
   await film.decide("The Host", "parodySigned");
   await film.open(page);
   const parent = await film.freshCut(page);
+  await film.go(page, "Publish");
   await make(page, "Make a 15", parent);
   await make(page, "Make a 9:16", parent);
-  await page.getByText("Sound", { exact: true }).click();
+  await film.go(page, "Edit");
+  await film.go(page, "Sound");
   await page.getByRole("button", { name: "1 Slow boil" }).click();
+  await film.go(page, "Publish");
   const choice = page.locator(".export-choice");
   await choice.click();
   const box = (name: RegExp) => page.getByRole("checkbox", { name });
@@ -179,9 +188,9 @@ test("a page for guests comes from an approved cut only", async ({ page, browser
   await film.decide("The Host", "parodySigned");
   await film.open(page);
   const cut = await film.freshCut(page);
-  await page.getByText("Sound", { exact: true }).click();
+  await film.go(page, "Sound");
   await page.getByRole("button", { name: "1 Slow boil" }).click();
-  await page.waitForTimeout(700);
+  await film.go(page, "Publish");
   const choice = page.locator(".export-choice");
   const box = (name: RegExp) => page.getByRole("checkbox", { name });
   await choice.click();
@@ -204,7 +213,8 @@ test("a page for guests comes from an approved cut only", async ({ page, browser
   await box(/^Web/).click();
   await box(/^Guest page/).click();
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "Review", exact: true }).click();
+  await film.go(page, "Edit");
+  await film.go(page, "Review");
   await page.getByRole("link", { name: "Make a page for guests" }).click();
   await expect.poll(async () => (await film.exports(cut.id)).map(({ data }) => [data.status, data.input.presets]), { timeout: 300_000 }).toEqual([["succeeded", [expect.stringMatching(/^page@/)]], ["succeeded", ["page"]]]);
   await expect(page).not.toHaveURL(/open=/);

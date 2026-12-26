@@ -27,7 +27,10 @@ export type Room = {
   label: string;
   /** Which projects have it, in the order `rooms` lists them. */
   for: readonly ProjectType[];
-  layout: Layout | ((at: Spot) => Layout);
+  /** `isHeld` is while the writers and the editor are at work, or their script lies there unfinished. */
+  layout: Layout | ((at: Spot, isHeld: boolean) => Layout);
+  /** What else he may call it in Cmd+K, such as the name it had before. */
+  words?: string;
   /** The stage plays the cut in the address here. Everywhere else it plays the live film. */
   cuts?: true;
   /** He does the talking here, so nobody makes scratch voices meanwhile. */
@@ -46,29 +49,35 @@ export type Page = {
   isAside?: true;
 };
 
-/** In the order a film is made. Review comes last. */
+/** In the order a film is made. */
 export const rooms: readonly Room[] = [
   {
-    id: "write",
-    label: "Write",
+    id: "script",
+    label: "Script",
     for: ["commercial", "presentation"],
-    layout: ({ view }) => (view === "pitches" || view === "idea" ? "alone" : "lead"),
+    layout: ({ view }, isHeld) => (view === "pitches" || view === "idea" || (isHeld && view !== "blank") ? "alone" : "lead"),
+    words: "write writers idea",
     load: () => import("../script/WriteRoom"),
   },
   {
-    id: "board",
-    label: "Storyboard",
+    id: "rough-cut",
+    label: "Rough Cut",
     for: ["commercial", "presentation"],
     layout: ({ open }) => (open ? "beside" : "alone"),
+    words: "storyboard board wall",
     load: () => import("../board/BoardRoom"),
   },
   { id: "meme", label: "Meme", for: ["meme"], layout: "solo", load: () => import("../memes/MemeRoom") },
-  { id: "production", label: "Production", for: ["commercial"], layout: "beside", load: () => import("../production/ProductionRoom") },
-  { id: "cut", label: "Cut", for: ["commercial"], layout: "beside", cuts: true, load: () => import("../cut/CutRoom") },
+  { id: "produce", label: "Produce", for: ["commercial"], layout: "beside", words: "production shoot takes", load: () => import("../production/ProductionRoom") },
+  { id: "edit", label: "Edit", for: ["commercial"], layout: "beside", cuts: true, words: "cut review notes", load: () => import("../cut/CutRoom") },
+  { id: "publish", label: "Publish", for: ["commercial"], layout: "beside", cuts: true, words: "export versions", load: () => import("../publish/PublishRoom") },
   { id: "rehearse", label: "Rehearse", for: ["presentation"], layout: "alone", spoken: true, load: () => import("../presentations/RehearseRoom") },
+  { id: "export", label: "Export", for: ["presentation"], layout: "beside", words: "powerpoint pdf slides", load: () => import("../presentations/ExportRoom") },
   { id: "image", label: "Image", for: ["image"], layout: "solo", load: () => import("../images/ImageRoom") },
-  { id: "review", label: "Review", for: ["commercial", "presentation"], layout: "beside", cuts: true, load: () => import("../review/ReviewRoom") },
 ];
+
+/** Where a room of a film leads in a project that has another one for it. A talk is judged by saying it. */
+const INSTEAD: Partial<Record<ProjectType, Readonly<Record<string, string>>>> = { presentation: { edit: "rehearse" } };
 
 /** The rail, and what is under it. */
 export const pages: readonly Page[] = [
@@ -142,8 +151,9 @@ export function lazily<Props>(load: Loader<Props>): ComponentType<Props> | LazyE
 export const roomsFor = (type: ProjectType, from: readonly Room[] = rooms): readonly Room[] =>
   from.filter((room) => room.for.includes(type));
 
-/** The room in the URL if this project has it, or the project's first room. */
+/** The room in the URL if this project has it or one like it, or the project's first room. */
 export function roomIn(type: ProjectType, id: string | null, from: readonly Room[] = rooms): Room | null {
   const available = roomsFor(type, from);
-  return available.find((room) => room.id === id) ?? available[0] ?? null;
+  const find = (name: string | null | undefined) => available.find((room) => room.id === name);
+  return find(id) ?? find(INSTEAD[type]?.[id ?? ""]) ?? available[0] ?? null;
 }

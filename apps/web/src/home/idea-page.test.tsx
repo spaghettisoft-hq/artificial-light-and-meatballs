@@ -85,7 +85,7 @@ describe("an idea of more than a few lines", () => {
     await send();
     expect(films()[0]?.idea).toBe(LONG);
     await waitFor(() => expect(jobs()).toEqual([["pitch", expect.objectContaining({ round: 1, run: expect.any(String) as string })]]));
-    expect(here()).toMatchObject({ kind: "project", room: "board" });
+    expect(here()).toMatchObject({ kind: "project", room: "script" });
   });
 
   it("goes straight to scenes from its own button, or waits for later", async () => {

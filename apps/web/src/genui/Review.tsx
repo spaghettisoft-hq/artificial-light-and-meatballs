@@ -15,7 +15,7 @@ type Open = { booking: Booking; purpose: Purpose };
 
 /**
  * Holds the question about money for every card. It is outside of Splicey, who moves into whatever dialog is open and
- * would take his own along. The booking is its own too, so what the director has chosen in Production stays chosen.
+ * would take his own along. The booking is its own too, so what the director has chosen in Produce stays chosen.
  */
 export function ReviewProvider({ onAsk, children }: { /** The question comes up. */ onAsk?: () => void; children: ReactNode }) {
   const store = useStore();

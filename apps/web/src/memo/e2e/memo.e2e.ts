@@ -25,7 +25,7 @@ async function newFilm(scenes = ["Kitchen"]): Promise<string> {
 test("a note on a scene is said, and goes by itself once its last words are here", async ({ context, page }) => {
   await pretend(context);
   const film = await newFilm();
-  await page.goto(`${URL_()}/p/${film}/board`);
+  await page.goto(`${URL_()}/p/${film}/rough-cut`);
   const line = page.getByRole("textbox", { name: "What should change in Kitchen" });
   await line.click();
   // The caret is in the line, so the key talks to it.
@@ -153,7 +153,7 @@ test.describe("a page of words, told on a phone", () => {
 test("a film's idea is told in several phrases, each of them once, and the last one lands though he has left", async ({ context, page }) => {
   await pretend(context);
   const film = await newFilm();
-  await page.goto(`${URL_()}/p/${film}/write?view=idea`);
+  await page.goto(`${URL_()}/p/${film}/script?view=idea`);
   const idea = page.getByRole("textbox", { name: "The idea" });
   await expect(idea).toBeVisible();
   await page.getByRole("button", { name: "Talk", exact: true }).click();
@@ -161,14 +161,14 @@ test("a film's idea is told in several phrases, each of them once, and the last 
   for (const index of [0, 1]) await page.evaluate((each) => window.speak(each), index);
   await expect(idea).toHaveValue(/^I have an idea for .+\.\s+A man is talking to his fridge\.?$/i);
   await page.evaluate(() => window.speak(2));
-  await page.getByRole("link", { name: "Storyboard", exact: true }).click();
+  await page.getByRole("link", { name: "Rough Cut", exact: true }).click();
   const told = async () => {
     const { entities } = await (await fetch(`${URL_()}/api/sync?scope=studio`)).json() as { entities: { id: string; data: { idea?: string } }[] };
     return entities.find(({ id }) => id === film)?.data.idea ?? "";
   };
   const all = /^I have an idea for .+\.\s+A man is talking to his fridge\.?\s+And the fridge says,? over and out\.?$/i;
   await expect.poll(told).toMatch(all);
-  await page.goto(`${URL_()}/p/${film}/write?view=idea`);
+  await page.goto(`${URL_()}/p/${film}/script?view=idea`);
   await expect(idea).toHaveValue(all);
 });
 
@@ -197,7 +197,7 @@ test("he plays a film and then talks", async ({ context, page }) => {
   ];
   const made = await page.request.post(`${URL_()}/api/changes`, { headers: { "X-ALM": "1" }, data: { id: randomUUID(), label: "A film", ops } });
   expect(made.ok()).toBe(true);
-  await page.goto(`${URL_()}/p/${project}/board`);
+  await page.goto(`${URL_()}/p/${project}/rough-cut`);
   await expect(page.locator(".alm-strip canvas")).toBeVisible();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.sessionType() === "playback");
@@ -324,7 +324,7 @@ const isOpen = (page: Page) => page.evaluate(() => window.isOpen());
 test("it stays on from one card to the next, shows when its card is out of sight, and one key ends it", async ({ context, page, browserName }) => {
   await pretend(context);
   const film = await newFilm(["Kitchen", "Street", "Roof", "Shop", "Beach", "Cellar", "Attic", "Garden", "Garage"]);
-  await page.goto(`${URL_()}/p/${film}/board`);
+  await page.goto(`${URL_()}/p/${film}/rough-cut`);
   const line = (name: string) => page.getByRole("textbox", { name: `What should change in ${name}` });
   await line("Kitchen").click();
   await tapTwice(page);
@@ -358,7 +358,7 @@ test("it stays on from one card to the next, shows when its card is out of sight
 test("Escape ends the listening first, and only then closes the sheet", async ({ context, page, browserName }) => {
   await pretend(context);
   const film = await newFilm();
-  await page.goto(`${URL_()}/p/${film}/board`);
+  await page.goto(`${URL_()}/p/${film}/rough-cut`);
   await expect(page.getByRole("textbox", { name: "What should change in Kitchen" })).toBeVisible();
   await page.keyboard.press("c");
   await expect(box(page)).toBeFocused();

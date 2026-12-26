@@ -193,7 +193,7 @@ export class Booking {
       return;
     }
     const id = newId();
-    const reason = what ?? `${countOf(quote.shotIds.length, quote.lines.size)}, from Production`;
+    const reason = what ?? `${countOf(quote.shotIds.length, quote.lines.size)}, from Produce`;
     this.set({ asking: undefined });
     await this.start(async () => {
       this.store.take(await this.store.api.askApproval({ id, quoteId: quote.id, capCenticredits, reason, basis }));
@@ -269,7 +269,7 @@ export class Booking {
   }
 
   close(): void {
-    // Production offers whatever is still chosen, and a drawing is not for there.
+    // Produce offers whatever is still chosen, and a drawing is not for there.
     if (this.state.stills) this.choose([]);
     this.set({ asking: undefined });
   }

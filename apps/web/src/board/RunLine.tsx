@@ -1,3 +1,4 @@
+import "./run-line.css";
 import { stopRun } from "../crew/jobs";
 import { type Step, stepsOf, useRun } from "../production/going";
 import type { Run } from "../production/run";
@@ -10,7 +11,7 @@ import { lastRound, roundOf } from "../writers/rounds";
 import { goOn } from "../writers/start";
 import { Draw, drawWithCredits } from "./Draw";
 
-/** One line for all that ALM does by itself on this wall: where it is, why it waits, and the one way on. */
+/** One line for all that ALM does by itself with this film: where it is, why it waits, and the one way on. */
 export function RunLine({ projectId }: { projectId: string }) {
   const run = useRun(projectId);
   const hasScenes = useSceneIds(projectId).length > 0;
@@ -69,7 +70,7 @@ function Drafts({ projectId }: { projectId: string }) {
     return roundOf(pitches, lastRound(pitches)).filter(({ data }) => data.status !== "failed").length;
   });
   if (count === 0) return null;
-  return <a href={projectHref(projectId, { view: "pitches" }, "write")}>{count === 1 ? "1 draft" : `${count} drafts`}</a>;
+  return <a href={projectHref(projectId, { view: "pitches" }, "script")}>{count === 1 ? "1 draft" : `${count} drafts`}</a>;
 }
 
 /** Something is used up. It goes on by itself, so the only button is for not waiting. */

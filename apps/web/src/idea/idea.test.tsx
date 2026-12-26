@@ -27,7 +27,7 @@ async function film(more: Partial<DataOf<"project">> = {}, scenes: SceneSketch[]
   ({ store, studio } = await openFilm(scenes, { idea: LONG, stage: "idea", ...more }));
 }
 const show = (view?: string) => {
-  go(projectHref(PROJECT, view ? { view } : {}, "write"));
+  go(projectHref(PROJECT, view ? { view } : {}, "script"));
   return render(<StoreProvider store={store}><WriteRoom projectId={PROJECT} /></StoreProvider>);
 };
 const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "The idea" });
@@ -58,7 +58,10 @@ describe("a film's idea", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Start the writers/ }));
     await waitFor(() => expect(jobs("pitch")).toHaveLength(1));
     expect(jobs("pitch")[0]?.data.input).toMatchObject({ round: 1, run: expect.any(String), ideaMark: ideaMark(`${LONG}\nHost: Over.`) });
-    expect(here()).toMatchObject({ room: "board" });
+    // He stays in Script, and reads along.
+    expect(here()).toMatchObject({ room: "script" });
+    expect(here()).not.toHaveProperty("at.view");
+    expect(await screen.findAllByText("Waiting for a turn")).toHaveLength(3);
   });
 
   it("leaves a short one over the empty script", async () => {
@@ -76,7 +79,7 @@ describe("a film's idea", () => {
     const pitch = { round: 1, writer: { vendor: "anthropic", model: "m" }, title: "Hum", premise: "", lines: [{ id: "l1", text: "Over.", kept: true }], why: "", status: "ready" };
     await studio.write({ label: "Wrote", ops: [{ op: "create", kind: "pitch", id: "x1", projectId: PROJECT, data: pitch }, { op: "patch", id: first!.id, baseRev: first!.rev, patch: { status: "succeeded" } }] });
     await waitFor(() => expect(store.get("pitch", "x1")).toBeDefined());
-    act(() => go(projectHref(PROJECT, { view: "idea" }, "write")));
+    act(() => go(projectHref(PROJECT, { view: "idea" }, "script")));
     expect(question()).toBeNull();
     // A space more is the same idea.
     await userEvent.click(field());
@@ -105,7 +108,7 @@ describe("a film's idea", () => {
     await userEvent.click(screen.getByRole("button", { name: "Write again" }));
     await waitFor(() => expect(jobs("pitch")).toHaveLength(2));
     expect(jobs("pitch").map(({ data }) => data.input.run).sort()).toEqual(["r1", undefined]);
-    expect(here()).toMatchObject({ room: "write", at: { view: "pitches" } });
+    expect(here()).toMatchObject({ room: "script", at: { view: "pitches" } });
     expect(store.list("scene", PROJECT)).toHaveLength(1);
   });
 
@@ -147,7 +150,7 @@ it("is one press away from the script, and back", async () => {
   expect(field().value).toBe(LONG);
   expect(screen.queryByRole("button", { name: /^Start the writers/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Back to the script" }));
-  expect(here()).toMatchObject({ kind: "project", room: "write" });
+  expect(here()).toMatchObject({ kind: "project", room: "script" });
   expect(screen.queryByRole("textbox", { name: "The idea" })).toBeNull();
 });
 
@@ -198,7 +201,7 @@ describe("an idea he tells", () => {
   const room = (isOnPage: boolean) => <StoreProvider store={store}><LateWords projectId={PROJECT} />{isOnPage ? <WriteRoom projectId={PROJECT} /> : <IdeaChanged projectId={PROJECT} />}</StoreProvider>;
 
   it("is all there before ALM asks, so nobody writes from half of it", async () => {
-    go(projectHref(PROJECT, { view: "idea" }, "write"));
+    go(projectHref(PROJECT, { view: "idea" }, "script"));
     render(room(true));
     await userEvent.click(screen.getByRole("button", { name: "Talk" }));
     await waitFor(() => expect(hear).toBeDefined());
@@ -219,7 +222,7 @@ describe("an idea he tells", () => {
   it("keeps the first words of a film that had none, though he has left the page", async () => {
     store.change("A link only", (tx) => tx.patch("project", PROJECT, { idea: null }));
     expect(idea()).toBeUndefined();
-    go(projectHref(PROJECT, { view: "idea" }, "write"));
+    go(projectHref(PROJECT, { view: "idea" }, "script"));
     const page = render(room(true));
     await userEvent.click(screen.getByRole("button", { name: "Talk" }));
     await waitFor(() => expect(hear).toBeDefined());
@@ -230,7 +233,7 @@ describe("an idea he tells", () => {
   });
 
   it("gets its last words too when he has left the page, once", async () => {
-    go(projectHref(PROJECT, { view: "idea" }, "write"));
+    go(projectHref(PROJECT, { view: "idea" }, "script"));
     const page = render(room(true));
     await userEvent.click(screen.getByRole("button", { name: "Talk" }));
     await waitFor(() => expect(hear).toBeDefined());

@@ -190,7 +190,7 @@ describe("a run that couldn't finish", () => {
   it("is one line for the scenes without a drawing, and none once they have one", async () => {
     await board(0);
     for (const id of ["s1", "s2"]) await job(`draw-${id}`, { type: "draw", input: { shotId: `shot-${id}` }, status: "failed", error: "It was refused." });
-    expect(needsOf(store)).toMatchObject([{ text: "Look at 2 scenes without a drawing", about: "The Window · It was refused.", href: `/p/${PROJECT}/board` }]);
+    expect(needsOf(store)).toMatchObject([{ text: "Look at 2 scenes without a drawing", about: "The Window · It was refused.", href: `/p/${PROJECT}/rough-cut` }]);
     expect(news()).toBeUndefined();
     await create("asset", "his", picture("his"), null);
     await change("s1", { frameAssetId: "his" });
@@ -222,9 +222,9 @@ describe("a film that got drawn while he was away", () => {
     expect(screen.getByText("Drawing 2 of 2")).toBeTruthy();
     await change("1", { status: "succeeded" });
     await waitFor(() => expect(ready()).toBeTruthy());
-    expect(screen.queryByText("Storyboard")).toBeNull();
+    expect(screen.queryByText("Rough Cut")).toBeNull();
     fireEvent.click(ready() as HTMLElement);
-    expect(here()).toEqual({ kind: "project", id: PROJECT, room: "board", at: { scene: "s1", f: 0, open: "scene" } });
+    expect(here()).toEqual({ kind: "project", id: PROJECT, room: "rough-cut", at: { scene: "s1", f: 0, open: "scene" } });
   });
 
   it("comes first on Home when he is back, and doesn't jump there while he looks", async () => {
@@ -243,20 +243,20 @@ describe("a film that got drawn while he was away", () => {
 
   it("is no news when it was in front of him, also when he opens it another way", async () => {
     await done();
-    const place = { kind: "project" as const, id: PROJECT, room: "write", at: {} };
+    const place = { kind: "project" as const, id: PROJECT, room: "script", at: {} };
     const page = render(<StoreProvider store={store}><ProjectScreen place={place} onCrew={() => undefined} /></StoreProvider>);
     await change("1", { status: "succeeded" });
     await waitFor(() => expect(news()).toBeUndefined());
     page.unmount();
     cover();
     expect(ready()).toBeNull();
-    expect(screen.getByText("Storyboard")).toBeTruthy();
+    expect(screen.getByText("Rough Cut")).toBeTruthy();
   });
 
   it("stays news while the page with it lies behind another window", async () => {
     await done();
     const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const place = { kind: "project" as const, id: PROJECT, room: "write", at: {} };
+    const place = { kind: "project" as const, id: PROJECT, room: "script", at: {} };
     render(<StoreProvider store={store}><ProjectScreen place={place} onCrew={() => undefined} /></StoreProvider>);
     await change("1", { status: "succeeded" });
     await vi.waitFor(() => expect(news()).toBe("Ready to watch"));

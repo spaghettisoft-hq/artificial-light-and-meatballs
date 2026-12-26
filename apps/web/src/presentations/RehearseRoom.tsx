@@ -5,11 +5,11 @@ import { useOnStage, useProjectFilm } from "../player";
 import { useFullscreen } from "../player/use-fullscreen";
 import { useQuiet } from "../player/use-quiet";
 import { useOnlyKeysOf } from "../shell/commands";
+import { NextRoom } from "../shell/NextRoom";
 import { inCorner } from "../splicey/ground";
 import { useEntity } from "../store";
 import { Button, EmptyState, IconButton, MenuButton } from "../ui";
 import { ArrowLeft, ArrowRight, Ellipsis, Maximize, Minimize, Presentation } from "../ui/icons";
-import { ExportTalk } from "./ExportTalk";
 import { GROUP, talkCommands, useTalkKeys } from "./keys";
 import { Pictures } from "./Pictures";
 import { Prompter } from "./Prompter";
@@ -115,7 +115,7 @@ const Rehearsal = memo(function Rehearsal({ talk, projectId }: { talk: Talk; pro
         <span className="talk-tools">
           {!full && (
             <span className="talk-wide">
-              <ExportTalk projectId={projectId} />
+              <NextRoom />
             </span>
           )}
           <MenuButton

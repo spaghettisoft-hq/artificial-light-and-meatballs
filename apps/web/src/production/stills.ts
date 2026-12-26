@@ -59,12 +59,12 @@ export function drawingNews(store: Store, scene: Scene): { type: "drawing" | "fa
   const [shot] = shotsOf(store, scene);
   const standing = shot && standingOf(store, shot);
   if (shot && standing?.type !== "running" && askedFor(store, shot)) return { type: "drawing", words: "Next in line" };
-  // A clip on its way has a place of its own, in Production.
+  // A clip on its way has a place of its own, in Produce.
   if (!standing || standing.type === "idle" || !isForDrawing(standing.take.data)) return undefined;
   if (standing.type === "running") return { type: "drawing", words: standing.message };
   // He stopped it himself, and the line above the wall says so.
   if (store.get("job", standing.take.data.jobId)?.data.status === "cancelled") return undefined;
-  // With a picture up, it is Production that says why the next one failed.
+  // With a picture up, it is Produce that says why the next one failed.
   return standing.type === "failed" && !scenePicture(store, scene.id) ? { type: "failed", words: standing.why } : undefined;
 }
 

@@ -57,7 +57,7 @@ async function drawn(id: string, number: number, params: object = {}): Promise<v
 }
 
 async function openWall(): Promise<void> {
-  go(projectHref(PROJECT, {}, "board"));
+  go(projectHref(PROJECT, {}, "rough-cut"));
   render(<StoreProvider store={store}><App /></StoreProvider>);
   await screen.findByRole("article", { name: "The sofa" });
 }

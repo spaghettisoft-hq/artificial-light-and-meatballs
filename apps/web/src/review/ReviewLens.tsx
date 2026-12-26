@@ -1,16 +1,16 @@
 import "./review.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { EmptyReview, Premiere } from "../art";
 import { useProjectFilm } from "../player";
 import { useCommands } from "../shell/commands";
-import { moveTo, useSpot } from "../shell/router";
+import { useSpot } from "../shell/router";
 import { inCorner } from "../splicey/ground";
 import { useEntity, useSelect, useStore } from "../store";
 import { Button, EmptyState } from "../ui";
 import { countNotes, explainDismissal, explainUnfinished, followUp, sendNotes } from "./actions";
 import { Changes } from "./Changes";
 import { Composer } from "./Composer";
-import { CutBar, type View } from "./CutBar";
+import { setView, useCuts, viewIn, watch } from "./CutBar";
 import { Finish } from "./Finish";
 import { Log } from "./Log";
 import { NoteList } from "./NoteList";
@@ -25,12 +25,9 @@ import { Verdict } from "./Verdict";
 import { WhyNot } from "./WhyNot";
 
 const GROUP = "Review";
-const viewIn = (view: string | undefined): View => (view === "log" || view === "compare" ? view : "notes");
-const setView = (view: View) => moveTo({ view: view === "notes" ? undefined : view });
-const watch = (cutId: string | undefined) => moveTo({ cut: cutId, note: undefined });
 
-/** Watch, say what is wrong, and see it done. */
-export default function ReviewRoom({ projectId }: { projectId: string }) {
+/** Watch, say what is wrong, and see it done. It judges a cut, or the live film before there is one. */
+export function ReviewLens({ projectId }: { projectId: string }) {
   const store = useStore();
   const projectFilm = useProjectFilm(projectId);
   const { player } = projectFilm;
@@ -102,7 +99,6 @@ export default function ReviewRoom({ projectId }: { projectId: string }) {
   return (
     <div className="review" data-view={view}>
       <header className="review-head">
-        <CutBar cuts={cuts} cutId={cut?.id} onCut={watch} view={view} onView={setView} />
         <Composer composer={composer} player={player} />
         <Verdict player={player} />
       </header>
@@ -143,13 +139,4 @@ export default function ReviewRoom({ projectId }: { projectId: string }) {
 function Quiet({ hasLog }: { hasLog: boolean }) {
   const line = hasLog ? "Every note is done. Stick a fork in it." : "Watch it. When something bugs you, stop and start typing.";
   return <EmptyState art={<EmptyReview size="100%" />} line={line} />;
-}
-
-/** The cuts there are to watch, newest first. One with nothing in it yet is left out. */
-function useCuts(projectId: string) {
-  const all = useSelect((store) => store.list("cut", projectId));
-  return useMemo(
-    () => all.filter(({ data }) => data.sections.length > 0 || data.renderAssetId).sort((a, b) => b.data.number - a.data.number),
-    [all],
-  );
 }

@@ -1020,7 +1020,7 @@ describe("what can be drawn", () => {
 
 describe("on the wall", () => {
   const show = (store: Store) => {
-    go(projectHref(PROJECT, {}, "board"));
+    go(projectHref(PROJECT, {}, "rough-cut"));
     return render(<StoreProvider store={store}><BoardRoom projectId={PROJECT} /></StoreProvider>);
   };
   const priced = () => vi.spyOn(open!.store.api, "quote").mockImplementation(async ({ id, items }) => {
@@ -1091,7 +1091,7 @@ describe("on the wall", () => {
     await screen.findByRole("button", { name: /^Approve 1.5/ });
     await userEvent.click(screen.getByRole("button", { name: "Add a picture of Dave" }));
     expect(here()).toMatchObject({ kind: "page", page: "cast" });
-    expect(filmBefore()).toMatchObject({ id: PROJECT, room: "board" });
+    expect(filmBefore()).toMatchObject({ id: PROJECT, room: "rough-cut" });
     unmount();
     const dave = store.list("character").find(({ data }) => data.name === "Dave") ?? expect.fail("Dave isn't cast.");
     await add("asset", "photo", file("image"), null);

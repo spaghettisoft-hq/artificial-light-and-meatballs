@@ -18,7 +18,7 @@ it("moves the mark with the playhead, and lights no line while the film rests", 
     player = useProjectFilm(PROJECT).player;
     return null;
   };
-  go(`/p/${PROJECT}/write`);
+  go(`/p/${PROJECT}/script`);
   render(
     <StoreProvider store={store}>
       <WriteRoom projectId={PROJECT} />

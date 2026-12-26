@@ -15,7 +15,7 @@ import { same, useSelect, useStore } from "../store";
 import { AskWord, Button, IconButton, InlineText, KeyHint, type MenuItem, SegmentedControl } from "../ui";
 import { BareButton } from "../ui/Button";
 import { ArrowRight, FileText, Link, X } from "../ui/icons";
-import { canPitch, captureIdea, type Draft, followIdea, isMemeStuff, isSilent, landsOnWall, linkIn } from "./capture";
+import { canPitch, captureIdea, type Draft, followIdea, isMemeStuff, isSilent, isWatched, linkIn } from "./capture";
 import { tidyPaste } from "./clean-paste";
 import { addMore, keepDraft, lookForMore, savedDraft, type SavedDraft } from "./draft";
 import { useEndInSight } from "./end-in-sight";
@@ -126,9 +126,9 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
   useEffect(() => {
     if (!started && (goes !== undefined || was !== undefined)) setDraft((old) => ({ ...old, goes: undefined, was: undefined }));
   }, [started, goes, was]);
-  // By the time he presses Return, the wall is there.
+  // By the time he presses Return, the room is there.
   useEffect(() => {
-    const room = roomIn(type, "board");
+    const room = roomIn(type, "script");
     if (started && hasWriters && room) void preload(room.load);
   }, [started, hasWriters, type]);
 
@@ -165,8 +165,8 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
     keepDraft({ text: "" });
     talk.forget();
     settleWords(BOX);
-    // The words go up to the top of the wall, or shrink into the new film's cover.
-    if (typed && landsOnWall(what)) {
+    // The words go up to the page they are written on, or shrink into the new film's cover.
+    if (typed && isWatched(what)) {
       // As large as a letter, and not as the box, which has another shape there and would stretch them.
       const letter = Number.parseFloat(getComputedStyle(field.current ?? document.body).fontSize);
       leaveFrom(`idea:${id}`, { left: typed.left, top: typed.top, width: letter, height: letter });

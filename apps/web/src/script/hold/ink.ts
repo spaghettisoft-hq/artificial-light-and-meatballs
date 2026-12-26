@@ -6,7 +6,7 @@ import type { Hold } from "./model";
 import type { Row } from "./rows";
 import type { Frame, Stroke, Table } from "./table";
 import type { Piece, VersionRow } from "./version";
-import type { Place } from "./wall";
+import type { Place } from "./places";
 
 /** What there is to draw. `shown` is how many letters of a take are there by now. */
 export type Picture = {
@@ -85,7 +85,7 @@ export class Ink {
     const before = this.picture;
     const now = performance.now();
     if (before && !before.editor && picture.editor && !this.isCalm) this.editorCame = now;
-    // The rows that are on their way to the wall stay as they are.
+    // The rows that are on their way to the page stay as they are.
     this.picture = this.landed === undefined || !before ? picture : { ...picture, version: before.version };
     if (this.landed === undefined) {
       this.receive(before ? now : Number.NEGATIVE_INFINITY, 40);
@@ -125,7 +125,7 @@ export class Ink {
       const first = version.find((row) => row.group === group && stood.has(row.key));
       const at = first && this.scissors.sceneOf(first.key, now);
       const scene = sheet.find(({ index }) => index === at);
-      // Two scenes on the wall never come out of the same frame.
+      // Two scenes never come out of the same frame.
       const isTaken = scene !== undefined && this.framed.includes(scene.frame);
       if (scene && !isTaken) this.framed[group] = scene.frame;
       const [x, y] = scene && !isTaken ? scene.title : ((first && stood.get(first.key)) ?? [0, 0]);
@@ -140,7 +140,7 @@ export class Ink {
     return row && this.picture ? this.picture.table.column(row.row, deepOf(version), row.length) : [0, 0, 0];
   }
 
-  /** Called when the wall stands, right before the rows leave for it. */
+  /** Called when the page stands, right before the rows leave for it. */
   aim(places: readonly Place[], edge: { left: number; right: number; y: number }): void {
     this.places = places;
     this.edge = edge;
@@ -226,7 +226,7 @@ export class Ink {
     pen.stroke();
   }
 
-  /** `flat` is how far it has become the edge that the wall stands on. It leaves room for the marks until then. */
+  /** `flat` is how far it has become the edge that the page stands on. It leaves room for the marks until then. */
   private line(until: number, bright: (at: number) => number, flat: number): void {
     const { pen, picture, edge } = this;
     if (!pen || !picture) return;
@@ -367,18 +367,14 @@ export class Ink {
       else this.fly(row, home, part, alpha, thick, seats.findIndex(({ id }) => typeof row.from === "object" && id === row.from.seat));
     }
     if (isCut) this.cuts(now);
-    if (since >= 0) for (const [group, frame] of this.framed.entries()) if (frame) this.leave(frame, this.places[group]?.frame, since, group / Math.max(1, this.framed.length), gone);
-    if (apart === 0) return;
-    pen.lineWidth = 1;
-    pen.strokeStyle = this.colors.soft;
-    for (const [index, { frame }] of this.places.entries()) {
-      if (this.framed[index]) continue;
-      const open = settle(between(since, LANDING.leaves + 450 + index * 45, LANDING.lands));
-      if (open === 0 || frame.top > window.innerHeight) continue;
-      const half = (frame.width / 2) * open;
-      pen.globalAlpha = 0.3 * open * (1 - gone);
-      pen.strokeRect(frame.left + frame.width / 2 - half + 0.5, frame.top + 0.5, half * 2 - 1, frame.height - 1);
-    }
+    if (since < 0) return;
+    // The page has words and no pictures, so the frames go out where they stand while their rows leave them.
+    for (const [group, frame] of this.framed.entries()) if (frame) this.outline(frame, 1, 0.5 * (1 - this.wayOf(group / Math.max(1, this.framed.length), since)));
+  }
+
+  /** How far a scene is on its way to the page. They leave one after the other, and `late` is which one, from 0 to 1. */
+  private wayOf(late: number, since: number): number {
+    return ease(between(since, LANDING.leaves + late * 350, LANDING.lands - 350 + late * 350));
   }
 
   /** The cuts, and the frames with the number and the title of each scene. */
@@ -411,14 +407,6 @@ export class Ink {
     pen.setLineDash([]);
   }
 
-  /** A frame of the sheet becomes the one on the wall. One whose card is a scroll away goes down and out. */
-  private leave(from: Frame, to: DOMRect | undefined, since: number, late: number, gone: number): void {
-    const start = LANDING.leaves + late * 350;
-    const way = ease(between(since, start, LANDING.lands - 350 + late * 350));
-    if (!to) return this.outline({ ...from, y: from.y + way * 400 }, 1, 0.5 * (1 - way));
-    this.outline({ x: mix(from.x, to.left, way), y: mix(from.y, to.top, way), wide: mix(from.wide, to.width, way), high: mix(from.high, to.height, way) }, 1, mix(0.5, 0.3, way) * (1 - gone));
-  }
-
   /** From the page it was on. His own words come from the lens, as his idea did, and new ones are written in place. */
   private fly({ from, kind }: VersionRow, home: Stroke, part: number, alpha: number, thick: number, seat: number): void {
     const { table, seats } = this.picture!;
@@ -434,14 +422,13 @@ export class Ink {
     this.stroke(at, "soft", alpha * way ** 4, thick);
   }
 
-  /** Every scene goes to its card. What the card has no room for goes in under its last line. */
+  /** Every scene goes to its place on the page. What has no row of its own there goes in under its last line. */
   private settle(row: VersionRow, home: Stroke, since: number, alpha: number, thick: number): void {
     const { version } = this.picture!;
     const place = this.places[row.group];
     const color: Color = row.kind === "title" ? "text" : "soft";
     const groups = (version.at(-1)?.group ?? 0) + 1;
-    const start = LANDING.leaves + (row.group / groups) * 350;
-    const way = ease(between(since, start, LANDING.lands - 350 + (row.group / groups) * 350));
+    const way = this.wayOf(row.group / groups, since);
     const go = (to: Stroke, bright: number, end: number): void => this.stroke([mix(home[0], to[0], way), mix(home[1], to[1], way), mix(home[2], to[2], way)], color, bright, mix(thick, end, way));
     if (!place) {
       this.stroke([home[0], home[1] + way * 400, home[2]], color, alpha * (1 - way), thick);
@@ -457,7 +444,5 @@ export class Ink {
     const last = place.rows.at(-1) ?? place.title;
     if (own) go(own, mix(alpha, 0.6 * Math.sign(alpha), way), 1.8);
     else if (last) go([last[0], last[1] + 8, last[2]], alpha * (1 - way) ** 1.5, 1);
-    // What is said first stands in the frame too, until there is a picture.
-    for (const [at, said] of place.said.entries()) if (Math.floor((at / place.said.length) * rows.length) === index) go(said, alpha * way, 2);
   }
 }

@@ -37,7 +37,7 @@ export function Rest({ projectId, player, stack, since, wishOf, isWatching }: Re
         <h2>{stack.length === 1 ? "The scene is ready" : `All ${stack.length} scenes are ready`}</h2>
         <ul className="cards-all">{stack.map(({ id }) => <Picture key={id} id={id}><Check /></Picture>)}</ul>
         {!isTalk && <PlanAhead projectId={projectId} />}
-        <RoomLink room={isTalk ? "rehearse" : "production"} look="primary">{isTalk ? "Next: Rehearse" : "Next: Production"}</RoomLink>
+        <RoomLink room={isTalk ? "rehearse" : "produce"} look="primary">{isTalk ? "Next: Rehearse" : "Next: Produce"}</RoomLink>
       </main>
     );
   }
@@ -53,7 +53,7 @@ export function Rest({ projectId, player, stack, since, wishOf, isWatching }: Re
   );
 }
 
-/** Production opens with a plan and its price. Both take a moment, so they are asked for while he still sees this. */
+/** Produce opens with a plan and its price. Both take a moment, so they are asked for while he still sees this. */
 function PlanAhead({ projectId }: { projectId: string }) {
   const store = useStore();
   usePlan(bookingFor(store, projectId), projectId);

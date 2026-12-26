@@ -1,0 +1,47 @@
+@layer rooms {
+  /* Where ALM is with this film, and the one way on. */
+  .run-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-1) var(--alm-space-4);
+    align-items: center;
+    min-height: var(--alm-control);
+    color: var(--alm-text-secondary);
+  }
+
+  .run-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-4);
+    color: var(--alm-text-muted);
+  }
+
+  .run-steps > li {
+    white-space: nowrap;
+  }
+
+  .run-steps > [data-state="now"] {
+    color: var(--alm-text-primary);
+  }
+
+  .run-steps > [data-state="done"]::before {
+    margin-inline-end: 6px;
+    color: var(--alm-accent-done);
+    content: "✓";
+  }
+
+  .run-line a:not(.button) {
+    color: inherit;
+  }
+
+  .run-line a:not(.button):hover {
+    color: var(--alm-text-primary);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 640px) {
+    .run-steps > [data-state="next"] {
+      display: none;
+    }
+  }
+}

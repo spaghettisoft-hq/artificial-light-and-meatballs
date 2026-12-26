@@ -34,6 +34,8 @@ export function stepsOf(store: Store, projectId: string, run: Run): Step[] {
   const of = (type: string) => jobs.find(({ data }) => data.type === type)?.data;
   const write = of("write");
   const isHis = write?.input.from === "idea";
+  /** What is done with it before the studio has words for that. The editor has a table of its own. */
+  const doing = isHis ? "Breaking it into scenes" : write?.input.pitchId ? "Turning the pitch into scenes" : undefined;
   const words = { drafts: writersWords(writersIn(store, of("pitch")?.input).length), script: isHis ? "Scenes" : "One script", drawings: "Drawings" } as const;
   const order = ["drafts", "script", "drawings"] as const;
   const from = of("pitch") ? 0 : write ? 1 : 2;
@@ -42,7 +44,7 @@ export function stepsOf(store: Store, projectId: string, run: Run): Step[] {
     const at = index + from;
     if (at !== now) return { id: step, text: words[step], state: at < now ? "done" : "next" };
     if (step === "drawings") return { id: step, text: drawingWords(run, jobs.filter(({ data }) => data.type === "draw" && ["queued", "running"].includes(data.status) && !isInLine(data.progress?.message)).length), state: "now" };
-    return { id: step, text: (step === "script" && (write?.progress?.message ?? (isHis && "Breaking it into scenes"))) || words[step], state: "now" };
+    return { id: step, text: (step === "script" && (write?.progress?.message ?? doing)) || words[step], state: "now" };
   });
 }
 

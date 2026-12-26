@@ -11,13 +11,15 @@ import { PageFoot } from "../home/PageFoot";
 import { canTalk, isAllSaid, leaveWordsOut, TalkButton, TalkNote, useTalk } from "../memo";
 import { productOf } from "../products/products";
 import { EditableText } from "../shell/EditableText";
-import { go, moveTo, projectHref } from "../shell/router";
+import { moveTo } from "../shell/router";
 import { useEntity, useSelect, useStore } from "../store";
 import { scenesOf } from "../story/read";
 import { isScript } from "../writers/own-script";
 import { startFromScript, startRun } from "../writers/start";
 import { IDEA_LABEL, IdeaChanged } from "./IdeaChanged";
 import { ideaBox, keepSaid } from "./said";
+
+const to = (label: string, view: string | undefined) => ({ label, onBack: () => moveTo({ view }) });
 
 /** A film's idea on a page of its own, as he left it. Everything he writes there is in the film at once. */
 export function FilmIdea({ projectId }: { projectId: string }) {
@@ -45,7 +47,7 @@ export function FilmIdea({ projectId }: { projectId: string }) {
     // Something is missing, and he should see that before it goes.
     if (talking.isMissing) return;
     next(store, projectId);
-    go(projectHref(projectId, {}, "board"));
+    moveTo({ view: undefined });
   }, [next, isAllHere, talking.isMissing, store, projectId]);
   if (!project) return null;
   const { type, idea = "" } = project.data;
@@ -87,7 +89,7 @@ export function FilmIdea({ projectId }: { projectId: string }) {
         isScript={canStart && isScript(idea)}
         act={canStart ? "Start the writers" : undefined}
         onAct={() => start(startRun)}
-        back={hasScript ? { label: "Back to the script", onBack: () => moveTo({ view: undefined }) } : hasPitches ? { label: "Back to the pitches", onBack: () => moveTo({ view: "pitches" }) } : undefined}
+        back={hasScript ? to("Back to the script", undefined) : hasPitches ? to("Back to the pitches", "pitches") : hasBegun ? to("Back to the writers", undefined) : to("Write it myself", "blank")}
         onScript={() => start(startFromScript)}
       />
     </div>

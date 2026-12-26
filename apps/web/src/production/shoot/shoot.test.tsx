@@ -33,7 +33,7 @@ async function film(status: "open" | "approved" = "approved"): Promise<Store> {
 }
 
 function show(): void {
-  go(projectHref(PROJECT, {}, "production"));
+  go(projectHref(PROJECT, {}, "produce"));
   render(
     <StoreProvider store={open.store}>
       <ProductionRoom projectId={PROJECT} />
@@ -106,7 +106,7 @@ it("says how far it is, then that the cut is ready, and which shots need him", a
   expect(here()).toMatchObject({ at: { shot: "lid-shot" } });
   const play = vi.spyOn(FilmPlayer.prototype, "play").mockReturnValue(undefined);
   await userEvent.click(watch);
-  expect(here()).toMatchObject({ room: "review", at: { cut: "cut", f: 0 } });
+  expect(here()).toMatchObject({ room: "edit", at: { view: "review", cut: "cut", f: 0 } });
   await waitFor(() => expect(play).toHaveBeenCalled());
 });
 
@@ -177,7 +177,7 @@ it("turns down the clip that plays with X, and never the drawing he called Ready
   await add("take", "drawn", { shotId: "pot-shot", number: 1, assetId: "drawing", recipe: { ...recipe, provider: "codex" }, status: "ready" });
   store.change("Ready", (tx) => tx.patch("shot", "pot-shot", { pickedTakeId: "drawn" }));
   await add("take", "shot", { shotId: "pot-shot", number: 2, assetId: "clip", recipe, status: "ready" });
-  go(projectHref(PROJECT, { shot: "pot-shot" }, "production"));
+  go(projectHref(PROJECT, { shot: "pot-shot" }, "produce"));
   render(
     <StoreProvider store={store}>
       <ProductionRoom projectId={PROJECT} />

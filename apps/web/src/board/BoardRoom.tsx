@@ -14,20 +14,15 @@ import { PlayButton } from "../script/PlayButton";
 import { RunningTime } from "../script/RunningTime";
 import { useSceneCommands } from "../script/scene-commands";
 import { SceneBreaks } from "../script/SceneBreaks";
-import { ScriptPage } from "../script/ScriptPage";
 import { ScriptSurface } from "../script/ScriptSurface";
 import { useScript } from "../script/ui-state";
 import { NextRoom } from "../shell/NextRoom";
 import { go, here, hrefTo, moveTo, useSpot } from "../shell/router";
-import { useKeptScroll } from "../shell/scroll";
 import { useEntity, useSceneIds, useSelect, useStore } from "../store";
 import { isLocked, scenesOf } from "../story/read";
 import { Button, SegmentedControl, Skeleton } from "../ui";
 import { BeforeScenes } from "./BeforeScenes";
 import { drawItems, DrawPrice } from "./Draw";
-import { Hold } from "./hold/Hold";
-import { useHold } from "./hold/model";
-import { useHolding } from "./hold/use-holding";
 import { RunLine } from "./RunLine";
 import { ScenePanel } from "./ScenePanel";
 import { SelectionBar } from "./SelectionBar";
@@ -43,12 +38,11 @@ import { does } from "../ui/is";
 const VIEWS = [
   { value: "wall", label: "Wall" },
   { value: "outline", label: "Outline" },
-  { value: "script", label: "Script" },
-  { value: "dialogue", label: "Dialogue" },
   { value: "shots", label: "Shots" },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
 
+/** Any other view, such as the script that was here once, is the wall. */
 const viewIn = (value: string | undefined): View => VIEWS.find((each) => each.value === value)?.value ?? "wall";
 
 const currentScene = () => {
@@ -106,37 +100,31 @@ function Board({ projectId }: { projectId: string }) {
     requestAnimationFrame(() => root.current && focusCaret(root.current, { id, field: "title", at: 0 }));
   });
   useEffect(() => selection.keep(ids), [selection, ids]);
-  // Leaving for the script, the picture he was on goes along.
+  // Leaving for a room with the picture, the one he was on goes along.
   useLayoutEffect(() => () => leaveCard(currentScene()), []);
 
-  const { hold, landing, onShow, onEnd } = useHolding(useHold(projectId), ids.length > 0, view === "wall");
-  if (ids.length === 0 && !hold) return isHere ? <BeforeScenes projectId={projectId} /> : <Loading />;
+  if (ids.length === 0) return isHere ? <BeforeScenes projectId={projectId} /> : <Loading />;
   return (
     <>
-      {hold && <Hold key={hold.run} projectId={projectId} hold={hold} isLanding={landing !== undefined} onShow={onShow} onEnd={onEnd} />}
-      {ids.length > 0 && (
-        <>
-          {scene && <ScenePanel scene={scene} ids={ids} what={opened === "history" ? "history" : "scene"} />}
-          <div className="board" data-view={view} data-landing={landing} hidden={isOpen}>
-            <header className="board-head">
-              <SegmentedControl label="View" value={view} options={VIEWS} onChange={(value) => moveTo({ view: value === "wall" ? undefined : value })} />
-              <RunLine projectId={projectId} />
-              {!isWriting && canAll && <Button look="quiet" className="all-good" onClick={() => sayAllGood(store, projectId)} {...does(SAYS_YES)}>They’re all good</Button>}
-              {!isWriting && people && <Button look="quiet" className="people-way" onClick={() => moveTo({ view: "casting", card: people })}>The people</Button>}
-              {!isWriting && <Button look={hasOpen && !hasNew ? "primary" : "quiet"} className="cards-way" onClick={() => go(hrefTo({ view: "cards" }))}>Go through them</Button>}
-              <span className="board-end">
-                <PlayButton projectId={projectId} />
-                <RunningTime projectId={projectId} />
-                <SceneBreaks projectId={projectId} />
-                {!hasOpen && <NextRoom {...(isFilm && { look: "primary" })} />}
-              </span>
-            </header>
-            <Lens view={view} ids={ids} projectId={projectId} selection={selection} isShown={!isOpen} />
-          </div>
-          <DrawPrice projectId={projectId} />
-          {!isOpen && <SelectionBar selection={selection} />}
-        </>
-      )}
+      {scene && <ScenePanel scene={scene} ids={ids} what={opened === "history" ? "history" : "scene"} />}
+      <div className="board" data-view={view} hidden={isOpen}>
+        <header className="board-head">
+          <SegmentedControl label="View" value={view} options={VIEWS} onChange={(value) => moveTo({ view: value === "wall" ? undefined : value })} />
+          <RunLine projectId={projectId} />
+          {!isWriting && canAll && <Button look="quiet" className="all-good" onClick={() => sayAllGood(store, projectId)} {...does(SAYS_YES)}>They’re all good</Button>}
+          {!isWriting && people && <Button look="quiet" className="people-way" onClick={() => moveTo({ view: "casting", card: people })}>The people</Button>}
+          {!isWriting && <Button look={hasOpen && !hasNew ? "primary" : "quiet"} className="cards-way" onClick={() => go(hrefTo({ view: "cards" }))}>Go through them</Button>}
+          <span className="board-end">
+            <PlayButton projectId={projectId} />
+            <RunningTime projectId={projectId} />
+            <SceneBreaks projectId={projectId} />
+            {!hasOpen && <NextRoom {...(isFilm && { look: "primary" })} />}
+          </span>
+        </header>
+        <Lens view={view} ids={ids} projectId={projectId} selection={selection} isShown={!isOpen} />
+      </div>
+      <DrawPrice projectId={projectId} />
+      {!isOpen && <SelectionBar selection={selection} />}
     </>
   );
 }
@@ -145,19 +133,8 @@ type LensProps = { view: View; ids: readonly string[]; projectId: string; select
 
 function Lens({ view, ids, projectId, selection, isShown }: LensProps) {
   if (view === "shots") return <ShotList ids={ids} />;
-  if (view === "script" || view === "dialogue") return <Script key={view} projectId={projectId} view={view} />;
   const density: Density = view;
   return <Wall ids={ids} density={density} selection={selection} isShown={isShown} top={<NewPeople projectId={projectId} />} />;
-}
-
-function Script({ projectId, view }: { projectId: string; view: "script" | "dialogue" }) {
-  const scroll = useKeptScroll(`${projectId}/board/${view}`);
-  return (
-    <div className="room-scroll" ref={scroll}>
-      <NewPeople projectId={projectId} />
-      <ScriptPage dialogue={view === "dialogue"} />
-    </div>
-  );
 }
 
 function Loading() {

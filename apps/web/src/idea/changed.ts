@@ -41,7 +41,7 @@ export async function writeAgain(store: Store, projectId: string): Promise<void>
   const isFirst = scenesOf(store, projectId).length === 0;
   if (isFirst) startRun(store, projectId);
   else startWriters(store, projectId);
-  go(isFirst ? projectHref(projectId, {}, "board") : projectHref(projectId, { view: "pitches" }, "write"));
+  go(projectHref(projectId, isFirst ? {} : { view: "pitches" }, "script"));
 }
 
 export function leaveIt(store: Store, projectId: string): void {

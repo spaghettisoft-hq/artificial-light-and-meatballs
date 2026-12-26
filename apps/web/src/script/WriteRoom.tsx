@@ -9,10 +9,14 @@ import { useSelect } from "../store";
 import { scenesOf } from "../story/read";
 import { Button } from "../ui";
 import PitchRoom from "../writers/PitchRoom";
+import { isOneLongScene } from "../writers/own-script";
 import { useWritingUp, WritingUp } from "../writers/WritingUp";
+import { Hold } from "./hold/Hold";
+import { useHold } from "./hold/model";
+import { useHolding } from "./hold/use-holding";
 import { PlayButton } from "./PlayButton";
 import { RunningTime } from "./RunningTime";
-import { SceneBreaks } from "./SceneBreaks";
+import { hasLanded, SceneBreaks } from "./SceneBreaks";
 import { useSceneCommands } from "./scene-commands";
 import { ScriptPage } from "./ScriptPage";
 import { ScriptSurface } from "./ScriptSurface";
@@ -22,38 +26,57 @@ import { useScript } from "./ui-state";
 /** What fits over the empty script. */
 const LINE = 220;
 
-/** Where the words are: the idea, the pitches until one is picked, and then the script. */
+/** `blank` is the empty page he asked for, also when something else could be shown. A view of another room is none of these. */
+const VIEWS = ["pitches", "idea", "blank"] as const;
+const viewIn = (view: string | undefined) => VIEWS.find((each) => each === view);
+
+/** Where the words are: the idea, the writers at work on it, the pitches, and then the script. He is never sent anywhere else for them. */
 export default function WriteRoom({ projectId }: { projectId: string }) {
-  const view = useSpot((at) => at.view);
+  const view = useSpot((at) => viewIn(at.view));
   const hasPitches = useSelect((store) => store.list("pitch", projectId).length > 0);
   const hasScript = useSelect((store) => scenesOf(store, projectId).length > 0);
   const writing = useWritingUp(projectId);
-  const goesToPitches = view === undefined && hasPitches && !hasScript && !writing;
+  const { hold, landing, onShow, onEnd } = useHolding(useHold(projectId), hasScript, view === undefined);
+  // Until the film is here, its script may still come.
+  const isHere = useSelect((store) => store.hasProject(projectId));
+  const isWaiting = isHere && view === undefined && !hasScript && !writing && !hold;
+  const goesToPitches = isWaiting && hasPitches;
   // Nobody has begun on it, so his words are the idea. A short one is over the empty script.
   const isLong = useSelect((store) => (store.get("project", projectId)?.data.idea?.trim().length ?? 0) > LINE);
-  const goesToIdea = view === undefined && isLong && !hasPitches && !hasScript && !writing;
+  const goesToIdea = isWaiting && isLong && !hasPitches;
   useEffect(() => {
     if (goesToPitches) moveTo({ view: "pitches" });
     if (goesToIdea) moveTo({ view: "idea" });
   }, [goesToPitches, goesToIdea]);
   if (view === "idea" || goesToIdea) return <FilmIdea projectId={projectId} />;
   if (view === "pitches" || goesToPitches) return <PitchRoom projectId={projectId} />;
-  // After a failure he may still choose the blank page. Not "script", because the storyboard has a view of that name.
-  const isWritingUp = !hasScript && (isGoing(writing) || (writing && view !== "blank"));
-  return isWritingUp ? <WritingUp projectId={projectId} work={writing} /> : <Script projectId={projectId} hasPitches={hasPitches} />;
-}
-
-/** The script, and nothing else. The film's length sits quietly at the top. */
-function Script({ projectId, hasPitches }: { projectId: string; hasPitches: boolean }) {
-  const scroll = useKeptScroll(`${projectId}/write`);
-  const writing = useWritingUp(projectId);
-  const hasScript = useSelect((store) => scenesOf(store, projectId).length > 0);
-  const hasIdea = useSelect((store) => Boolean(store.get("project", projectId)?.data.idea?.trim())) && hasScript;
+  const isHeld = hold !== undefined && view === undefined;
+  // He may choose the blank page at any time, also while they write.
+  if (!isHeld && !hasScript && view !== "blank" && writing) return <WritingUp projectId={projectId} work={writing} />;
   return (
     <ScriptSurface projectId={projectId} className="write-room">
+      {isHeld && <Hold key={hold.run} projectId={projectId} hold={hold} isLanding={landing !== undefined} onShow={onShow} onEnd={onEnd} />}
+      {(!isHeld || hasScript) && <Script projectId={projectId} hasPitches={hasPitches} landing={landing} />}
+    </ScriptSurface>
+  );
+}
+
+type ScriptProps = { projectId: string; hasPitches: boolean; /** What the writers wrote is on its way to its place on the page. */ landing: "covered" | "shown" | undefined };
+
+/** The script, and nothing else. The film's length sits quietly at the top. */
+function Script({ projectId, hasPitches, landing }: ScriptProps) {
+  const scroll = useKeptScroll(`${projectId}/write`);
+  const work = useWritingUp(projectId);
+  // Its scenes are there already, and the rest of the job is about the drawings.
+  const isWriting = useSelect((store) => isGoing(work) && !hasLanded(store, projectId, work));
+  const hasScript = useSelect((store) => scenesOf(store, projectId).length > 0);
+  const isUncut = useSelect((store) => isOneLongScene(store, projectId));
+  const hasIdea = useSelect((store) => Boolean(store.get("project", projectId)?.data.idea?.trim()));
+  return (
+    <div className="write-page" data-landing={landing}>
       <div className="write-head">
-        {isGoing(writing) ? (
-          <Doing work={writing} fallback="Writing a new script" />
+        {isWriting && work ? (
+          <Doing work={work} fallback="Writing a new script" />
         ) : (
           hasPitches && (
             <Button look="quiet" className="write-pitches" onClick={() => moveTo({ view: "pitches" })}>
@@ -61,26 +84,22 @@ function Script({ projectId, hasPitches }: { projectId: string; hasPitches: bool
             </Button>
           )
         )}
-        {hasIdea && !isGoing(writing) && (
+        {hasIdea && !isWriting && (
           <Button look="quiet" className="write-pitches" onClick={() => moveTo({ view: "idea" })}>
             Idea
           </Button>
         )}
         {/* At the top, because a script that is one long scene has its end far below. */}
-        {!isGoing(writing) && <SceneBreaks projectId={projectId} />}
+        {!isWriting && <SceneBreaks projectId={projectId} />}
         <PlayButton projectId={projectId} />
         <RunningTime projectId={projectId} />
+        {hasScript && !isWriting && <NextRoom look={isUncut ? "quiet" : "primary"} />}
       </div>
       <WriteKeys />
       <div className="room-scroll" ref={scroll}>
         <ScriptPage />
-        {hasScript && !isGoing(writing) && (
-          <p className="next-room">
-            <NextRoom />
-          </p>
-        )}
       </div>
-    </ScriptSurface>
+    </div>
   );
 }
 

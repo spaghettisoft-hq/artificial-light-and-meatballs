@@ -172,12 +172,12 @@ it("never goes over an idea he has begun since", async () => {
   expect(box().value).toBe("The second one");
 });
 
-it("takes the words out of the box again when he does it again, and shows him the wall", async () => {
+it("takes the words out of the box again when he does it again, and shows him who writes", async () => {
   const id = send("A lamp that hums.");
   press("undo");
   home();
   press("redo");
-  expect(here()).toMatchObject({ kind: "project", id, room: "board" });
+  expect(here()).toMatchObject({ kind: "project", id, room: "script" });
   expect(films()).toEqual(["A lamp that hums."]);
   expect(box().value).toBe("");
   expect(keptIdeas()).not.toContain("lamp");
@@ -331,6 +331,6 @@ it("goes after the memes once they are there", async () => {
 it("names the key that brings it back, on the page of a film that went", async () => {
   const id = send("A lamp that hums.");
   press("undo");
-  show(<ProjectScreen place={{ kind: "project", id, room: "board", at: {} }} onCrew={vi.fn()} />);
+  show(<ProjectScreen place={{ kind: "project", id, room: "rough-cut", at: {} }} onCrew={vi.fn()} />);
   expect(screen.getByText("You took this project back. Cmd+Shift+Z brings it again.")).toBeTruthy();
 });

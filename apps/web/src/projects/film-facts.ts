@@ -50,12 +50,13 @@ export function ratioOf({ aspect }: Pick<DataOf<"project">, "aspect">): number {
   return width / height;
 }
 
+/** In the words of the rooms. What is stored has the names they had before. */
 export const STAGES: Record<DataOf<"project">["stage"], string> = {
   idea: "Idea",
   writing: "Writing",
-  board: "Storyboard",
-  production: "Production",
-  cut: "Cut",
+  board: "Rough Cut",
+  production: "Produce",
+  cut: "Edit",
   review: "Review",
   done: "Done",
 };

@@ -48,13 +48,13 @@ export function quotedIn(store: Store, quoteId: string): Quoted | undefined {
   const price = status === "succeeded" ? priceIn(job) : undefined;
   return {
     projectId, provider, centicredits: price?.total, isCap: false, shots: takes.size, lines: lines.size, isStills,
-    // It asks again before anything is bought, and Production asks whoever each shot goes to by now.
-    why: price && !isFrom(store, order) ? `Production can’t buy from ${providerName(provider)} yet.` : price || !isOver ? undefined : (error ?? "There is no price for this."),
+    // It asks again before anything is bought, and Produce asks whoever each shot goes to by now.
+    why: price && !isFrom(store, order) ? `Produce can’t buy from ${providerName(provider)} yet.` : price || !isOver ? undefined : (error ?? "There is no price for this."),
     isAway: isAway(store, [...takes.keys()], [...lines.keys()]),
   };
 }
 
-/** Whether Production would still ask the same provider for these. Drawings and voices are always from the one with the catalogue. */
+/** Whether Produce would still ask the same provider for these. Drawings and voices are always from the one with the catalogue. */
 function isFrom(store: Store, { provider, takes, isStills }: Pick<NonNullable<ReturnType<typeof orderIn>>, "provider" | "takes" | "isStills">): boolean {
   if (isStills || takes.size === 0) return provider === PROVIDER;
   return [...takes.keys()].every((id) => {

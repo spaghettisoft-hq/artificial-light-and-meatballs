@@ -7,7 +7,6 @@ import { go, here } from "../shell/router";
 import { type Store, StoreProvider } from "../store";
 import { openFilm, PROJECT, type SceneSketch } from "../test/film";
 import type { FakeStudio } from "../test/studio";
-import { startFromScript } from "../writers/start";
 import BoardRoom from "./BoardRoom";
 
 let store: Store;
@@ -19,7 +18,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
   localStorage.clear();
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
 });
 afterEach(() => {
   cleanup();
@@ -52,55 +51,31 @@ async function film(scenes: SceneSketch[], idea = "A lamp that hums.", drawn = 0
 }
 const show = () => render(<StoreProvider store={store}><BoardRoom projectId={PROJECT} /></StoreProvider>);
 const button = (name: string) => screen.findByRole("button", { name });
-const writers = () => [...document.querySelectorAll(".hold-seat")].map((seat) => `${seat.querySelector("h2")?.textContent}: ${seat.querySelector(".hold-far")?.firstChild?.textContent}`);
-const steps = () => within(document.querySelector<HTMLElement>(".run-steps")!).getAllByRole("listitem").map((one) => [one.textContent, one.dataset.state]);
 
 describe("a wall that fills itself", () => {
-  it("shows who writes from the moment he asks, even before the studio knows", async () => {
-    await film([]);
-    studio.isDown = true;
-    show();
-    await userEvent.click(await button("Start"));
-    expect(writers()).toEqual(["Claude: Waiting for a turn", "GPT: Waiting for a turn", "Gemini: Waiting for a turn"]);
-    // Nobody has heard of it, so there is nothing to end but his own request.
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(await button("Start")).toBeTruthy();
+  it("has nothing to show before there is a script, and leads to where it is written", async () => {
+    await film([], "");
+    const { unmount } = show();
+    expect((await screen.findByRole("link", { name: "Write the first line" })).getAttribute("href")).toBe(`/p/${PROJECT}/script`);
+    await patch(PROJECT, { idea: "A lamp that hums." });
+    await screen.findByRole("link", { name: "Go to the script" });
+    // They write in Script, and none of it shows on the wall.
+    await job("j1", { type: "pitch", status: "running", input: { round: 1 } });
+    await screen.findByRole("link", { name: "Watch them write" });
+    expect(document.querySelector(".hold")).toBeNull();
+    unmount();
   });
 
-  it("has a place for each writer he set, and the run that is going keeps its own", async () => {
-    await film([]);
-    store.settings.change({ writers: ["openai"] });
-    show();
-    expect(await screen.findByText(/^One writer, one script/)).toBeTruthy();
-    await userEvent.click(await button("Start"));
-    expect(writers()).toEqual(["GPT: Waiting for a turn"]);
-    await vi.waitFor(() => expect(store.list("job", PROJECT)).toHaveLength(1));
-    // As the studio does it, the job has what was set when he asked.
-    await patch(store.list("job", PROJECT)[0]!.id, { input: { ...store.list("job", PROJECT)[0]!.data.input, settings: { writers: ["openai"] } } });
-    act(() => store.settings.change({ writers: ["anthropic", "openai", "google"] }));
-    await vi.waitFor(() => expect(store.list("job", PROJECT)[0]?.data.input.settings).toBeTruthy());
-    expect(writers()).toEqual(["GPT: Waiting for a turn"]);
-  });
-
-  it("has his idea on top, and lets him change it", async () => {
-    await film([]);
-    show();
-    const idea = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "The idea" });
-    await userEvent.type(idea, " Loudly.");
-    expect(store.get("project", PROJECT)?.data.idea).toBe("A lamp that hums. Loudly.");
-  });
-
-  it("keeps what they wrote to read while it becomes one script, and says what happens to it", async () => {
-    await film([]);
-    await draft("draft-1", "The Hum", { lines: [{ id: "l1", speaker: "Dave", text: "It hums.", kept: false }] });
-    await draft("draft-2", "", { status: "failed", why: "Codex has used up its subscription for now.", writer: { vendor: "openai", model: "m" } });
-    await job("j1", { type: "pitch", input: { round: 1 } });
-    await job("j2", { type: "write", status: "running", input: { from: "drafts", round: 1 }, progress: { message: "The other writers are reading it" } });
-    show();
-    await waitFor(() => expect(writers()).toEqual(["Claude: Done, 1 line", "GPT: Can’t write"]));
-    expect(screen.getByText("It hums.")).toBeTruthy();
-    expect(screen.getByText("Codex has used up its subscription for now.")).toBeTruthy();
-    expect(document.querySelector(".hold-editor")?.textContent).toMatch(/^The other writers are reading it(\d:\d\d)?$/);
+  it("has three views of the scenes, and an old link to the script or the dialogue shows the wall", async () => {
+    await film(TWO);
+    for (const view of ["script", "dialogue"]) {
+      go(`/p/${PROJECT}/rough-cut?view=${view}`);
+      const { unmount } = show();
+      await screen.findByRole("article", { name: "Kitchen" });
+      expect(within(screen.getByRole("radiogroup", { name: "View" })).getAllByRole<HTMLInputElement>("radio").map((one) => [one.value, one.checked])).toEqual([["wall", true], ["outline", false], ["shots", false]]);
+      expect(document.querySelector(".page-of-script")).toBeNull();
+      unmount();
+    }
   });
 
   it("says nothing about cutting once the scenes hang there, while the job still starts the drawings", async () => {
@@ -111,18 +86,6 @@ describe("a wall that fills itself", () => {
     show();
     await waitFor(() => expect(document.querySelector(".board-end")).not.toBeNull());
     expect(document.querySelector(".board-end")?.textContent).not.toContain("Cutting it into scenes");
-  });
-
-  it("gives an idea full of dialogue to the writers, and makes scenes of it only when he says that it is the script", async () => {
-    await film([], "A talk show.\n\nHost: How does it work?\nBruno: You press it.\nPercy: Then you talk.");
-    show();
-    await userEvent.click(await button("Start"));
-    await waitFor(() => expect(jobs("pitch")).toHaveLength(1));
-    expect(jobs("write")).toHaveLength(0);
-    act(() => startFromScript(store, PROJECT));
-    await waitFor(() => expect(steps()).toEqual([["Breaking it into scenes", "now"], ["Drawings", "next"]]));
-    await waitFor(() => expect(jobs("write")[0]?.data.input).toMatchObject({ from: "idea" }));
-    expect(jobs("pitch")).toHaveLength(1);
   });
 
   it("counts the drawings, stops on one press and goes on as a new run", async () => {
@@ -194,9 +157,9 @@ describe("a wall that fills itself", () => {
     const { unmount } = show();
     expect((await screen.findByRole("link", { name: "1 draft" })).getAttribute("href")).toContain("view=pitches");
     await userEvent.click(await button("Watch it"));
-    expect(here()).toMatchObject({ room: "board", at: { scene: "s1", open: "scene" } });
+    expect(here()).toMatchObject({ room: "rough-cut", at: { scene: "s1", open: "scene" } });
     unmount();
-    go(`/p/${PROJECT}/board`);
+    go(`/p/${PROJECT}/rough-cut`);
     show();
     await screen.findByRole("article", { name: "Kitchen" });
     expect(screen.queryByRole("button", { name: "Watch it" })).toBeNull();
@@ -206,54 +169,10 @@ describe("a wall that fills itself", () => {
     await film(TWO, "A lamp.", 2);
     await job("j1", { type: "draw", input: { shotId: "shot-s2", takeId: "t1" } }, "run-9");
     act(() => watchBoard(store, PROJECT));
-    go(`/p/${PROJECT}/board`);
+    go(`/p/${PROJECT}/rough-cut`);
     show();
     await screen.findByRole("article", { name: "Kitchen" });
     expect(screen.queryByRole("button", { name: "Watch it" })).toBeNull();
-  });
-
-  it("goes on with the script when only that is missing, and says what went wrong", async () => {
-    await film([]);
-    await draft("draft-1", "The Hum");
-    await job("j1", { type: "pitch" });
-    await job("j2", { type: "write", status: "failed", error: "Claude has used up its subscription for now.", input: { from: "drafts", round: 1 } });
-    show();
-    await screen.findByText("Claude has used up its subscription for now.");
-    await userEvent.click(await button("Try again"));
-    await waitFor(() => expect(jobs("write")).toHaveLength(2));
-    expect(jobs("write")[1]?.data.input).toEqual({ from: "drafts", round: 1, run: expect.any(String) });
-  });
-
-  it("stops only after a request that is under way has arrived, so nothing starts behind his back", async () => {
-    await film([]);
-    const order: string[] = [];
-    let arrive = () => {};
-    vi.spyOn(store.api, "createJob").mockImplementation(async () => {
-      await new Promise<void>((resolve) => (arrive = resolve));
-      order.push("job");
-      return [];
-    });
-    vi.spyOn(store.api, "stopRun").mockImplementation(async () => {
-      order.push("stop");
-      return [];
-    });
-    show();
-    await userEvent.click(await button("Start"));
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(order).toEqual([]);
-    arrive();
-    await waitFor(() => expect(order).toEqual(["job", "stop"]));
-  });
-
-  it("tries his own script again, and not the drafts from before it", async () => {
-    await film([], "A talk show.");
-    await draft("draft-1", "The Hum");
-    await job("01a29000-0000-j1", { type: "pitch" }, "run-0");
-    await job("01a29000-0001-j2", { type: "write", status: "failed", error: "Claude stopped before it finished.", input: { from: "idea" } });
-    show();
-    await userEvent.click(await button("Try again"));
-    await waitFor(() => expect(jobs("write")).toHaveLength(2));
-    expect(jobs("write")[1]?.data.input).toEqual({ from: "idea", run: expect.any(String) });
   });
 
   it("draws around somebody he blocked", async () => {

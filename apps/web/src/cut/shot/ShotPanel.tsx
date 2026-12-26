@@ -11,8 +11,7 @@ import type { CardSection } from "../cards/styles";
 import { CardPanel } from "../cards/CardPanel";
 import type { Desk } from "../desk";
 import { shotAt, shotsOf } from "../edit/shots";
-import { useFramed } from "../family/Framing";
-import { framingLesson, stripLesson } from "./first-time";
+import { stripLesson } from "./first-time";
 import { addFile, addTitle, cutHere, shotCommands, showTake, takeOut } from "./shot-commands";
 import { takesFor } from "./takes";
 
@@ -25,8 +24,6 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
   const [adding, setAdding] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   const knowsStrip = stripLesson.useKnows();
-  const knowsFraming = framingLesson.useKnows();
-  const canFrame = useFramed(desk) !== null;
   const shown = section && section.type !== "card" ? section.assetId : undefined;
 
   useCommands([
@@ -72,8 +69,7 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
         </Button>
         <IconButton label="Take this shot out" keys="backspace" icon={<Trash2 />} onClick={() => takeOut(desk)} />
       </div>
-      {canFrame && !knowsFraming && <p className="shot-hint">Drag the picture to choose what stays in the frame. It can play meanwhile.</p>}
-      {!(canFrame && !knowsFraming) && !knowsStrip && <p className="shot-hint">Drag the end of a shot to trim it. Hold a shot to pick it up and move it.</p>}
+      {!knowsStrip && <p className="shot-hint">Drag the end of a shot to trim it. Hold a shot to pick it up and move it.</p>}
       <Picker
         anchor={add}
         open={adding}

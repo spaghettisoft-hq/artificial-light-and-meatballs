@@ -180,7 +180,7 @@ describe("a link to a scene of a film that isn't on this device yet", () => {
     // The studio's own list has the first scene of it, and the rest is on its way.
     fake.isWhole = false;
     fake.put(own.filter(({ id }) => !["s2", "b3"].includes(id)));
-    go("/p/r/board?scene=s2");
+    go("/p/r/rough-cut?scene=s2");
     render(
       <StoreProvider store={store}>
         <ProjectStage projectId="r" />

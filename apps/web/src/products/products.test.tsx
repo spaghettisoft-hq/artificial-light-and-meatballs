@@ -330,7 +330,7 @@ describe("the page", () => {
   it("moves several at once from the keyboard, and takes it back with one undo", async () => {
     await open(TWO);
     show();
-    const link = within(shelf("Whistle-Stop")).getAllByRole("link", { name: /, Cut$/ });
+    const link = within(shelf("Whistle-Stop")).getAllByRole("link", { name: /, Edit$/ });
     act(() => link[0]?.focus());
     await userEvent.keyboard("x{ArrowRight}x");
     const bar = screen.getByRole("region", { name: "Selected projects" });

@@ -52,13 +52,13 @@ export class Film {
     return { id, name: data.name };
   }
 
-  /** Opens Review on this device as it would be after a while of use. */
+  /** Opens Review, in Edit, on this device as it would be after a while of use. */
   async open(page: Page, query = ""): Promise<void> {
     await page.addInitScript(() => {
       sessionStorage.setItem("alm.launched", "1");
       sessionStorage.setItem("alm.open", "1");
     });
-    await page.goto(`${URL_OF_APP}/p/${this.id}/review${query}`);
+    await page.goto(`${URL_OF_APP}/p/${this.id}/edit?view=review${query.replace("?", "&")}`);
     await expect(page.locator(".review")).toBeVisible();
     await expect(page.locator(".alm-stage-time")).toContainText(/\/ [1-9]/);
     // The strip is there once the film is.

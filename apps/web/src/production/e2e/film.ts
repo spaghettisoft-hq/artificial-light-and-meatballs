@@ -52,7 +52,7 @@ export class Film {
       sessionStorage.setItem("alm.launched", "1");
       sessionStorage.setItem("alm.open", "1");
     });
-    await page.goto(`${APP}/p/${id}/production`);
+    await page.goto(`${APP}/p/${id}/produce`);
     return new Film(page, id);
   }
 

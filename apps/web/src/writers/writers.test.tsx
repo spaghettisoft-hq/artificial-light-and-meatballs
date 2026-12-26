@@ -78,7 +78,7 @@ describe("three writers", () => {
     const box = await screen.findByRole("textbox", { name: "A new idea" });
     await userEvent.type(box, "A chair nobody may sit in.{Enter}");
     const made = store.list("project").find(({ data }) => data.idea === "A chair nobody may sit in.");
-    expect(location.pathname).toBe(`/p/${made?.id}/board`);
+    expect(location.pathname).toBe(`/p/${made?.id}/script`);
     expect(await screen.findAllByText("Waiting for a turn")).toHaveLength(3);
     await waitFor(() => expect(jobs("pitch")).toHaveLength(1));
     expect(jobs("pitch")[0]).toMatchObject({ projectId: made?.id, data: { input: { round: 1, writers: [], run: expect.any(String) } } });
@@ -86,7 +86,7 @@ describe("three writers", () => {
 
   it("make a script from the pick and every line he kept", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?"), line("l2", "It’s going round.")])], ["pitch", "x2", pitch("openai", "Rain", [line("l3", "Mm.")])]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await userEvent.click(await screen.findByRole("button", { name: /going round/ }));
     await userEvent.click(screen.getByRole("button", { name: /Mm\./ }));
     const kept = screen.getByRole("complementary", { name: "Lines you kept" });
@@ -101,7 +101,7 @@ describe("three writers", () => {
 
   it("are read, kept from and picked without a mouse", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?"), line("l2", "Going round.")])], ["pitch", "x2", pitch("openai", "Rain", [line("l3", "Mm."), line("l4", "Wet.")])]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await screen.findByRole("button", { name: /Wet/ });
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
@@ -117,7 +117,7 @@ describe("three writers", () => {
   it("stay out of the way while the script is written, even before the studio’s event about it", async () => {
     await studio.write({ label: "Empty", ops: ["b1", "s1"].map((id) => ({ op: "delete", id, baseRev: 1 })) });
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")])]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     const write = await screen.findByRole("button", { name: "Write it" });
     studio.isSlow = true;
     await userEvent.click(write);
@@ -130,7 +130,7 @@ describe("three writers", () => {
 
   it("keep a line he liked before its writer was done, without touching the writer’s card", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")], { status: "writing" })]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     const button = await screen.findByRole("button", { name: /Where is it/ });
     await userEvent.click(button);
     expect(button.getAttribute("aria-pressed")).toBe("true");
@@ -141,7 +141,7 @@ describe("three writers", () => {
 
   it("keep it even when the writer starts over with other words", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")], { status: "writing" })]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await userEvent.click(await screen.findByRole("button", { name: /Where is it/ }));
     // He is somewhere else by the time it is done.
     act(() => go("/projects"));
@@ -151,7 +151,7 @@ describe("three writers", () => {
 
   it("start another round with R, pass on what he kept nothing from, and keep it findable", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where?", true)])], ["pitch", "x2", pitch("openai", "Rain", [line("l3", "Mm.")])]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await screen.findByRole("button", { name: /Another round/ });
     await userEvent.keyboard("r");
     await waitFor(() => expect(jobs("pitch")[0]?.data.input).toEqual({ round: 2, writers: [], ideaMark: expect.any(String) }));
@@ -164,21 +164,21 @@ describe("three writers", () => {
   it("leave the blank page open to him when a script could not be written", async () => {
     await studio.write({ label: "Empty", ops: ["b1", "s1"].map((id) => ({ op: "delete", id, baseRev: 1 })) });
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")])], ["job", "j1", { type: "write", input: { pitchId: "x1", keptLineIds: [] }, status: "failed", error: "Claude has used up its subscription for now.", attempt: 1 }]]);
-    await open(projectHref(FILM, {}, "write"));
+    await open(projectHref(FILM, {}, "script"));
     expect(await screen.findByText("Claude has used up its subscription for now.")).toBeDefined();
     await userEvent.click(screen.getByRole("button", { name: "Back to the pitches" }));
     await userEvent.click(await screen.findByRole("button", { name: "Write it myself" }));
     expect(await screen.findByRole("textbox", { name: "First line" })).toBeDefined();
     await userEvent.keyboard("Hello.");
-    const storyboard = screen.getByRole("link", { name: "Storyboard" }).getAttribute("href") ?? "";
-    act(() => go(storyboard));
+    const wall = screen.getByRole("link", { name: "Rough Cut" }).getAttribute("href") ?? "";
+    act(() => go(wall));
     expect(await screen.findByRole("button", { name: "New scene" })).toBeDefined();
   });
 
   it("step aside when the idea is a script already", async () => {
     await studio.write({ label: "Empty", ops: ["b1", "s1"].map((id) => ({ op: "delete", id, baseRev: 1 })) });
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")])]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await screen.findByRole("button", { name: /Another round/ });
     expect(screen.queryByRole("button", { name: /^Use it as the script/ })).toBeNull();
     await patch(FILM, { idea: "A talk show.\n\nHost: How does it work?\nBruno: You press it.\nPercy: Then you talk." });
@@ -190,21 +190,21 @@ describe("three writers", () => {
 
   it("save a line he keeps on the pitch he already picked", async () => {
     await agent([["pitch", "x1", pitch("anthropic", "Bus", [line("l1", "Where is it?")], { status: "picked" })]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     await userEvent.click(await screen.findByRole("button", { name: /Where is it/ }));
     expect(store.get("pitch", "x1")?.data.lines[0]?.kept).toBe(true);
   });
 
   it("say plainly why one of them can’t write", async () => {
     await agent([["pitch", "x1", pitch("openai", "", [], { status: "failed", why: "Codex has used up its subscription for now." })]]);
-    await open(projectHref(FILM, { view: "pitches" }, "write"));
+    await open(projectHref(FILM, { view: "pitches" }, "script"));
     expect(await screen.findByText("Codex has used up its subscription for now.")).toBeDefined();
   });
 });
 
 describe("the crew", () => {
   it("brings back words he cleared before it undoes anything in the film", async () => {
-    await open(projectHref(FILM, {}, "write"));
+    await open(projectHref(FILM, {}, "script"));
     act(() => void store.change("Rename it", (tx) => tx.patch("project", FILM, { title: "Found" })));
     await userEvent.click(await screen.findByRole("button", { name: "The crew" }));
     const field = await within(screen.getByRole("complementary", { name: "The crew" })).findByRole<HTMLTextAreaElement>("textbox", { name: "Ask the crew" });
@@ -218,13 +218,13 @@ describe("the crew", () => {
   const finish = async (id: string, result: object) => patch(id, { status: "succeeded", result });
 
   it("gets a sentence from Cmd+K with what is on screen, answers, and one Cmd+Z takes all of it back", async () => {
-    await open(projectHref(FILM, { scene: "s1", beat: "b1" }, "write"));
+    await open(projectHref(FILM, { scene: "s1", beat: "b1" }, "script"));
     await screen.findByRole("textbox", { name: "Line" });
     await userEvent.keyboard(`{${MOD}>}k{/${MOD}}`);
     await userEvent.type(await screen.findByRole("combobox"), "make him sorry about it{Enter}");
     await waitFor(() => expect(jobs("crew")).toHaveLength(1));
     const [job] = jobs("crew");
-    expect(job?.data.input).toEqual({ prompt: "make him sorry about it", context: expect.objectContaining({ room: "write", sceneId: "s1", beatId: "b1" }) });
+    expect(job?.data.input).toEqual({ prompt: "make him sorry about it", context: expect.objectContaining({ room: "script", sceneId: "s1", beatId: "b1" }) });
     const panel = await screen.findByRole("complementary", { name: "The crew" });
 
     const first = await patch("b1", { line: "Sorry." });
@@ -265,7 +265,7 @@ describe("the crew", () => {
     const kept = () => Object.keys(localStorage).filter((key) => key.startsWith("alm.asked."));
     const real = studio.fetch;
     studio.fetch = (path, init) => (isAway && path.startsWith("/api/jobs") ? Promise.reject(new Error("offline")) : real(path, init));
-    await open(projectHref(FILM, {}, "write"));
+    await open(projectHref(FILM, {}, "script"));
     await userEvent.click(await screen.findByRole("button", { name: "The crew" }));
     isAway = true;
     const panel = screen.getByRole("complementary", { name: "The crew" });
@@ -278,7 +278,7 @@ describe("the crew", () => {
   });
 
   it("leaves Cmd+Z for what he saw, and not for a pitch filling in or a voice", async () => {
-    await open(projectHref(FILM, {}, "write"));
+    await open(projectHref(FILM, {}, "script"));
     await screen.findByRole("textbox", { name: "Line" });
     await patch("b1", { line: "Sorry." });
     await patch("b1", { voiceAssetId: "v1" });

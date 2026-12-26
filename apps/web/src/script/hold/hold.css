@@ -1,8 +1,4 @@
 @layer rooms {
-  .board-room {
-    position: relative;
-  }
-
   .hold {
     position: absolute;
     z-index: 4;
@@ -207,10 +203,13 @@
     position: absolute;
     inset: auto 40px 18px;
     display: flex;
-    gap: var(--alm-space-4);
+    gap: var(--alm-space-1);
     align-items: center;
-    justify-content: space-between;
     color: var(--alm-text-muted);
+  }
+
+  .hold-foot > :first-child {
+    margin-inline-end: auto;
   }
 
   .hold-foot .turn-failed {
@@ -227,13 +226,14 @@
     transition: opacity 300ms linear;
   }
 
-  .board[data-landing],
-  .project:has(.board[data-landing]) .strip {
+  /* The picture and the filmstrip arrive with the page. */
+  .write-page[data-landing],
+  .project:has(.write-page[data-landing]) :is(.stage, .strip) {
     opacity: 0;
   }
 
-  .board[data-landing="shown"],
-  .project:has(.board[data-landing="shown"]) .strip {
+  .write-page[data-landing="shown"],
+  .project:has(.write-page[data-landing="shown"]) :is(.stage, .strip) {
     opacity: 1;
     transition: opacity 600ms linear;
   }

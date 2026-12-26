@@ -13,7 +13,7 @@ import type { FakeStudio } from "../test/studio";
 import { keep, kept } from "../shell/kept";
 import { dismissNote, leaveNote, NO_REASON, explainDismissal, explainUnfinished, sendNotes, whyName } from "./actions";
 import type { Note } from "./note-stage";
-import ReviewRoom from "./ReviewRoom";
+import CutRoom from "../cut/CutRoom";
 import { Screening } from "./Screening";
 import { WhyNot } from "./WhyNot";
 
@@ -32,7 +32,7 @@ const show = (children: (film: ProjectFilm) => React.ReactNode) =>
       <WithFilm>{children}</WithFilm>
     </StoreProvider>,
   );
-const room = () => show(() => <ReviewRoom projectId={PROJECT} />);
+const room = () => show(() => <CutRoom projectId={PROJECT} />);
 
 const noteAt = (id: string): Note => {
   const note = store.get("note", id);
@@ -52,7 +52,7 @@ beforeEach(async () => {
   HTMLElement.prototype.showPopover ??= () => undefined;
   HTMLElement.prototype.hidePopover ??= () => undefined;
   ({ store, studio } = await openFilm([{ id: "s1", title: "The tree" }, { id: "s2", title: "The bike" }, { id: "s3", title: "The end" }]));
-  go(projectHref(PROJECT, {}, "review"));
+  go(projectHref(PROJECT, { view: "review" }, "edit"));
   stopKeys = listenForKeys();
 });
 afterEach(() => {
@@ -98,11 +98,11 @@ describe("a reply he has not finished", () => {
 
 it("goes to a note's frame from Cmd+K, even when the room was opened on a frame", async () => {
   const id = write("Lose the bike", "s2");
-  go(projectHref(PROJECT, { f: 5 }, "review"));
+  go(projectHref(PROJECT, { view: "review", f: 5 }, "edit"));
   room();
   await screen.findByRole("textbox", { name: "Note" });
   act(() => film.player.seek(5));
-  act(() => go(projectHref(PROJECT, { note: id }, "review")));
+  act(() => go(projectHref(PROJECT, { view: "review", note: id }, "edit")));
   const at = film.player.getState().film?.scenes.find((scene) => scene.id === "s2")?.at;
   expect(at).toBeGreaterThan(5);
   await waitFor(() => expect(film.player.frame).toBe(at));
@@ -334,7 +334,7 @@ it("answers only to its own keys during a screening, whatever a guest presses", 
   // The room is still there behind it, with its keys.
   show((each) => (
     <>
-      <ReviewRoom projectId={PROJECT} />
+      <CutRoom projectId={PROJECT} />
       <Screening projectFilm={each} onLeave={() => undefined} />
     </>
   ));

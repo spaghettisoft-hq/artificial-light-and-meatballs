@@ -172,8 +172,8 @@ describe("takes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use take 1" }));
     expect(store.get("shot", "pot")?.data.pickedTakeId).toBe("t1");
     expect(screen.getByRole("button", { name: "Use take 1" }).getAttribute("aria-pressed")).toBe("true");
-    await userEvent.click(screen.getByRole("button", { name: "See them in Production" }));
-    expect(here()).toMatchObject({ kind: "project", id: PROJECT, room: "production", at: { shot: "pot" } });
+    await userEvent.click(screen.getByRole("button", { name: "See them in Produce" }));
+    expect(here()).toMatchObject({ kind: "project", id: PROJECT, room: "produce", at: { shot: "pot" } });
   });
 
   it.each([{ shotId: "gone", takeIds: ["t1"] }, { shotId: "pot", takeIds: ["gone"] }])("say so when they are gone: %j", (props) => {

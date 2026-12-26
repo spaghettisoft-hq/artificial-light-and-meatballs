@@ -35,7 +35,7 @@ async function add<K extends EditableKind | "job" | "approval">(kind: K, id: str
 }
 
 function show(spot: Spot = {}): void {
-  go(projectHref(PROJECT, spot, "production"));
+  go(projectHref(PROJECT, spot, "produce"));
   render(
     <StoreProvider store={open.store}>
       <ProductionRoom projectId={PROJECT} />
@@ -115,6 +115,7 @@ it("keeps asking about a picked take in the Queue, and settles at what the provi
     </StoreProvider>,
   );
   const needs = await screen.findByRole("region", { name: "Needs you" });
+  expect(within(needs).getByRole("link", { name: /The lid/ }).getAttribute("href")).toBe(`/p/${PROJECT}/produce?shot=shot`);
   // Its row is there once, not under Done as well.
   expect(screen.getAllByText("The lid")).toHaveLength(1);
   const charged = within(needs).getByRole("spinbutton", { name: "Credits it charged" });
@@ -122,6 +123,22 @@ it("keeps asking about a picked take in the Queue, and settles at what the provi
   await userEvent.type(charged, "22.55");
   await userEvent.click(within(needs).getByRole("button", { name: "It charged that" }));
   expect(settle).toHaveBeenCalledWith("lost", 2255);
+});
+
+it("leads from every row of the Queue to Produce", async () => {
+  const store = await film();
+  await add("shot", "shot", SHOT);
+  await add("approval", "one", request(500, { shotIds: ["shot"] }));
+  await add("job", "line", { type: "generate", input: { beatId: "b1", line: "Is that my pot?" }, attempt: 1, status: "running" });
+  await add("job", "shooting", { type: "generate", input: { shotId: "shot" }, attempt: 1, status: "running" });
+  await add("take", "t1", { shotId: "shot", number: 1, jobId: "shooting", recipe, status: "waiting" });
+  render(<StoreProvider store={store}><Queue /></StoreProvider>);
+  await screen.findByRole("region", { name: "Running" });
+  expect(screen.getAllByRole("link").map((row) => row.getAttribute("href"))).toEqual([
+    `/p/${PROJECT}/produce?shot=shot&open=request-one`,
+    `/p/${PROJECT}/produce?scene=kitchen`,
+    `/p/${PROJECT}/produce?shot=shot`,
+  ]);
 });
 
 it("starts from the next one's price when he settles the first of two", async () => {

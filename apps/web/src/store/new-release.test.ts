@@ -232,7 +232,7 @@ describe("another release under an open page", () => {
 
 describe("the newer page", () => {
   const stops: (() => void)[] = [];
-  beforeEach(() => go(`/p/${PROJECT}/cut`));
+  beforeEach(() => go(`/p/${PROJECT}/edit`));
   afterEach(() => {
     for (const stop of stops.splice(0)) stop();
     document.body.innerHTML = "";
@@ -243,8 +243,8 @@ describe("the newer page", () => {
     const load = vi.fn<(href: string) => void>();
     stops.push(followReleases(store, load));
     // Nothing is loaded while there is no newer one.
-    go(`/p/${PROJECT}/write`);
-    go(`/p/${PROJECT}/cut`);
+    go(`/p/${PROJECT}/script`);
+    go(`/p/${PROJECT}/edit`);
     expect(load).not.toHaveBeenCalled();
     release("/b.js");
     await vi.waitFor(() => expect(store.isOutdated).toBe(true));
@@ -253,14 +253,14 @@ describe("the newer page", () => {
 
   it("is what he gets when he goes to another room or page, and not within one", async () => {
     const { store, load } = await outdated();
-    go(`/p/${PROJECT}/cut?f=12`);
-    expect(here()).toMatchObject({ room: "cut", at: { f: 12 } });
+    go(`/p/${PROJECT}/edit?f=12`);
+    expect(here()).toMatchObject({ room: "edit", at: { f: 12 } });
     expect(load).not.toHaveBeenCalled();
     store.edit("beat", BEAT, "line", "Too hot.");
     go("/library");
     await vi.waitFor(() => expect(load).toHaveBeenCalledExactlyOnceWith("/library"));
     // The old page doesn't go there itself.
-    expect(here()).toMatchObject({ kind: "project", room: "cut" });
+    expect(here()).toMatchObject({ kind: "project", room: "edit" });
   });
 
   it("waits for another time when the move would cut something off", async () => {
@@ -278,7 +278,7 @@ describe("the newer page", () => {
     expect(here()).toEqual({ kind: "page", page: "library" });
     for (const { id } of store.uploads.incoming()) store.uploads.cancel(id);
     // A film that is to play there would not, on a page that has just loaded.
-    go(`/p/${PROJECT}/board`, { isHere: true });
+    go(`/p/${PROJECT}/rough-cut`, { isHere: true });
     expect(load).not.toHaveBeenCalled();
     go("/");
     await vi.waitFor(() => expect(load).toHaveBeenCalledExactlyOnceWith("/"));

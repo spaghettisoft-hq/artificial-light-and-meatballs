@@ -32,10 +32,10 @@ afterEach(() => {
   store.close();
 });
 
-async function show(room: "write" | "board", scenes: readonly SceneSketch[], at = ""): Promise<void> {
+async function show(room: "script" | "rough-cut", scenes: readonly SceneSketch[], at = ""): Promise<void> {
   ({ store, studio } = await openFilm(scenes));
   go(`/p/${PROJECT}/${room}${at}`);
-  const Room = room === "write" ? WriteRoom : BoardRoom;
+  const Room = room === "script" ? WriteRoom : BoardRoom;
   render(
     <StoreProvider store={store}>
       <Room projectId={PROJECT} />
@@ -76,14 +76,14 @@ const FILM: SceneSketch[] = [
 
 describe("writing", () => {
   it("starts from a blank page and makes speakers, lines and scenes with Return", async () => {
-    await show("write", []);
+    await show("script", []);
     await userEvent.type(await screen.findByRole("textbox", { name: "First line" }), "GAIL: Hello.");
     await userEvent.keyboard("{Enter}BRUNO: Hi.{Enter}ga{Tab}Bye.{Enter}{Enter}The bar{Enter}One.");
     expect(script()).toEqual([["", "GAIL: Hello.", "BRUNO: Hi.", "GAIL: Bye."], ["The bar", "One."]]);
   });
 
   it("waits for a word that is still being composed", async () => {
-    await show("write", []);
+    await show("script", []);
     const first = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "First line" });
     fireEvent.compositionStart(first);
     fireEvent.input(first, { target: { value: "に" }, isComposing: true });
@@ -95,7 +95,7 @@ describe("writing", () => {
   });
 
   it("clears the speaker, then joins the line above, with Backspace at the start", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     const second = lines()[1];
     act(() => {
       second?.focus();
@@ -108,7 +108,7 @@ describe("writing", () => {
   });
 
   it("moves between fields as one page, and the stage follows", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[1]?.focus());
     expect(spot()).toMatchObject({ scene: "s1", beat: "b2" });
     await userEvent.keyboard("{ArrowDown}");
@@ -118,7 +118,7 @@ describe("writing", () => {
   });
 
   it("never types into an approved scene until it is unlocked", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     const locked = screen.getByDisplayValue<HTMLTextAreaElement>("Call the Department.");
     atEnd(locked);
     await userEvent.keyboard("x{Backspace}");
@@ -132,7 +132,7 @@ describe("writing", () => {
   });
 
   it("pastes a script as one step", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     const last = screen.getByDisplayValue<HTMLTextAreaElement>("It rains.");
     atEnd(last);
     await userEvent.paste("GAIL: One.\nPERCY: Two.\n\n# The end\n\nThey leave.");
@@ -142,14 +142,14 @@ describe("writing", () => {
   });
 
   it("starts a new line with Shift and Return too, and never puts two lines in one", async () => {
-    await show("write", []);
+    await show("script", []);
     await userEvent.type(await screen.findByRole("textbox", { name: "First line" }), "GAIL: Hello.");
     await userEvent.keyboard("{Shift>}{Enter}{Enter}{/Shift}BRUNO: Hi.{Shift>}{Enter}{/Shift}gail: Bye.");
     expect(script()).toEqual([["", "GAIL: Hello.", "BRUNO: Hi.", "GAIL: Bye."]]);
   });
 
   it("leaves the first line with who says it and what they do, when more is dictated after it", async () => {
-    await show("write", [{ id: "s1", beats: [{ id: "b1", speaker: "Host", action: "Smiles.", line: "Hello." }] }]);
+    await show("script", [{ id: "s1", beats: [{ id: "b1", speaker: "Host", action: "Smiles.", line: "Hello." }] }]);
     const [field] = lines();
     if (field) fireEvent.input(field, { target: { value: "Hello.\nPercy: Hi." } });
     expect(script()).toEqual([["", "Host: Smiles.: Hello.", "Percy: Hi."]]);
@@ -159,14 +159,14 @@ describe("writing", () => {
   });
 
   it("keeps the line breaks of words on screen", async () => {
-    await show("write", [{ id: "s1", beats: [{ id: "b1", speaker: "On screen", line: "No feeds." }] }]);
+    await show("script", [{ id: "s1", beats: [{ id: "b1", speaker: "On screen", line: "No feeds." }] }]);
     atEnd(lines()[0]);
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}No likes.");
     expect(script()).toEqual([["", "On screen: No feeds.\nNo likes."]]);
   });
 
   it("reads a script that is dictated or dropped in, like one that is pasted", async () => {
-    await show("write", []);
+    await show("script", []);
     const first = await screen.findByRole("textbox", { name: "First line" });
     fireEvent.input(first, { target: { value: "Host: How does it work?\nPercy: You press it.\npercy: Then you talk." } });
     expect(script()).toEqual([["", "Host: How does it work?", "Percy: You press it.", "Percy: Then you talk."]]);
@@ -176,7 +176,7 @@ describe("writing", () => {
     expect(script()).toEqual([["", "Host: How does it work?", "Percy: You press it.", "Percy: Then you talk.", "Host: And the feed?", "Percy: No feed."]]);
   });
 
-  it.each(["write", "board"] as const)("offers to break a whole script in one scene into scenes, in %s", async (room) => {
+  it.each(["script", "rough-cut"] as const)("offers to break a whole script in one scene into scenes, in %s", async (room) => {
     const typed = Array.from({ length: 8 }, (_, at) => `Host: Question ${at}?`).join("\n");
     await show(room, [{ id: "s1", beats: [{ id: "b1", line: typed }] }]);
     await userEvent.click(await screen.findByRole("button", { name: "Break it into scenes" }));
@@ -189,13 +189,13 @@ describe("writing", () => {
   });
 
   it("does not offer it for a short scene, or for scenes he has already made", async () => {
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     expect(await screen.findByRole("button", { name: "New scene" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Break it into scenes" })).toBeNull();
   });
 
   it("tries other lines in place, and keeps the one that was there", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}");
     await userEvent.keyboard("Is anything ready?");
@@ -206,7 +206,7 @@ describe("writing", () => {
   });
 
   it("shows the line in the script once, above the others", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}First.{Enter}");
     await waitFor(() => expect(document.activeElement).toBe(lines()[0]));
@@ -220,21 +220,21 @@ describe("writing", () => {
   });
 
   it("keeps a typed line when he backs out of the list", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Is any{Escape}");
     expect(store.get("beat", "b1")?.data).toMatchObject({ line: "Is it ready?", alternates: [{ text: "Is it ready?" }, { text: "Is any" }] });
   });
 
   it("keeps a typed line when the arrows move on to another", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Is any ready?{ArrowUp}{Escape}");
     expect(store.get("beat", "b1")?.data).toMatchObject({ line: "Is it ready?", alternates: [{ text: "Is it ready?" }, { text: "Is any ready?" }] });
   });
 
   it("keeps a typed line when he presses another one instead", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Try this.{Enter}");
     // The caret goes back to the line on the next frame.
@@ -246,7 +246,7 @@ describe("writing", () => {
   });
 
   it("puts a new line in place of the chosen words", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => {
       lines()[0]?.focus();
       lines()[0]?.setSelectionRange(3, 5);
@@ -256,7 +256,7 @@ describe("writing", () => {
   });
 
   it("keeps an idea when he goes on to say why another line was passed on", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}First.{Enter}");
     await waitFor(() => expect(document.activeElement).toBe(lines()[0]));
@@ -267,7 +267,7 @@ describe("writing", () => {
   });
 
   it("finds a half typed idea again after a crash", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Is any");
     // The page goes away before anything can tidy up, so this is all that is left of it.
@@ -275,14 +275,14 @@ describe("writing", () => {
     cleanup();
     store.close();
     for (const [key, text] of left) localStorage.setItem(key, text);
-    await show("write", FILM);
+    await show("script", FILM);
     await waitFor(() => expect(store.get("beat", "b1")?.data.alternates.map(({ text }) => text)).toEqual(["Is it ready?", "Is any"]));
     expect(store.get("beat", "b1")?.data.line).toBe("Is it ready?");
     expect(drafts()).toEqual([]);
   });
 
   const twoWays = async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}First.{Enter}");
     await waitFor(() => expect(document.activeElement).toBe(lines()[0]));
@@ -310,7 +310,7 @@ describe("writing", () => {
   });
 
   it("does not write one line's idea over another's that has nowhere to go yet", async () => {
-    await show("write", [...FILM, { id: "s9", beats: [{ id: "b9", line: "Far away." }] }]);
+    await show("script", [...FILM, { id: "s9", beats: [{ id: "b9", line: "Far away." }] }]);
     // Left behind by a crash, for a film this device has not fetched again yet.
     saveDraft({ beatId: "elsewhere", text: "Said on the train" });
     act(() => lines()[0]?.focus());
@@ -319,7 +319,7 @@ describe("writing", () => {
   });
 
   it("changes a word everywhere, and shows what would change first", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     const mac = /Mac/.test(navigator.userAgent);
     fireEvent.keyDown(window, { key: "f", shiftKey: true, metaKey: mac, ctrlKey: !mac });
     const panel = await screen.findByRole("region", { name: "Find and replace" });
@@ -349,7 +349,7 @@ describe("when somebody else changes the line he is in", () => {
     ["Backspace at the start", 0, () => userEvent.keyboard("{Backspace}")],
     ["Delete at the end", 9, () => userEvent.keyboard("{Delete}")],
   ])("%s changes nothing, and asks which words he wants", async (_, at, press) => {
-    await show("write", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }, { id: "b2", line: "After." }] }]);
+    await show("script", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }, { id: "b2", line: "After." }] }]);
     const field = lines()[1];
     caretIn(field, at);
     await crewWrites("b1", { line: CREW });
@@ -368,7 +368,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("dictated lines stay in the field he is in, beside the other words, until he has chosen", async () => {
-    await show("write", [{ id: "s1", title: "The kitchen", beats: [{ id: "b1", line: "It rains." }] }]);
+    await show("script", [{ id: "s1", title: "The kitchen", beats: [{ id: "b1", line: "It rains." }] }]);
     const [field] = lines();
     caretIn(field, 9);
     await crewWrites("b1", { line: CREW });
@@ -384,7 +384,7 @@ describe("when somebody else changes the line he is in", () => {
 
   /** He joins two lines here while the studio is away, and writes in them in another window. */
   const joinApart = async (elsewhere: Record<string, string>) => {
-    await show("write", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }] }]);
+    await show("script", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }] }]);
     render(<StoreProvider store={store}><LostWords /></StoreProvider>);
     studio.isDown = true;
     caretIn(lines()[1], 0);
@@ -418,7 +418,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("cuts his words once he has chosen them", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     caretIn(lines()[0], 5);
     await crewWrites("b1", { line: CREW });
     await userEvent.keyboard("{Enter}");
@@ -429,7 +429,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("keeps the line when the crew emptied it, whatever Return would do to an empty one", async () => {
-    await show("write", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }] }]);
+    await show("script", [{ id: "s1", title: "The kitchen", beats: [{ id: "b0", line: "Before." }, { id: "b1", line: "It rains." }] }]);
     caretIn(lines()[1], 9);
     await crewWrites("b1", { line: "" });
     await userEvent.keyboard("{Enter}");
@@ -438,7 +438,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("never joins a scene by a heading he is not looking at", async () => {
-    await show("write", FILM.map((scene) => ({ ...scene, status: "open" as const })));
+    await show("script", FILM.map((scene) => ({ ...scene, status: "open" as const })));
     const heading = screen.getAllByRole<HTMLTextAreaElement>("textbox", { name: "Scene heading" })[1];
     caretIn(heading, 0);
     await crewWrites("s2", { title: "The pub" });
@@ -448,7 +448,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("does not take the press on a choice for leaving the field", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     caretIn(lines()[0], 5);
     await crewWrites("b1", { line: CREW });
     await userEvent.keyboard("{Enter}");
@@ -458,7 +458,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("keeps the list open and every key when the line is deleted under an idea", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Is any");
     await act(async () => void (await studio.write({ label: "Cut", ops: [{ op: "delete", id: "b1", baseRev: studio.entities.get("b1")?.rev ?? 0 }] })));
@@ -476,7 +476,7 @@ describe("when somebody else changes the line he is in", () => {
   });
 
   it("puts a half typed idea away when the line moves to another scene", async () => {
-    await show("write", FILM);
+    await show("script", FILM);
     act(() => lines()[0]?.focus());
     await userEvent.keyboard("{Tab}Is any");
     await crewWrites("b1", { sceneId: "s3" });
@@ -493,7 +493,7 @@ describe("who says a line", () => {
     return [speaker, characterId];
   };
   async function showCast(): Promise<void> {
-    await show("write", [{ id: "s1", title: "The kitchen", beats: [{ id: "b1", speaker: "Gail", characterId: "gail", line: "Is it ready?" }, { id: "b2", line: "No." }] }]);
+    await show("script", [{ id: "s1", title: "The kitchen", beats: [{ id: "b1", speaker: "Gail", characterId: "gail", line: "Is it ready?" }, { id: "b2", line: "No." }] }]);
     act(() => {
       store.change("Cast", (tx) => {
         for (const name of ["Gail", "Bruno"]) tx.create("character", { id: name.toLowerCase(), projectId: PROJECT, data: { name, ...FACE } });
@@ -549,7 +549,7 @@ describe("who says a line", () => {
 });
 
 it("leaves the arrows to an idea that is still being composed", async () => {
-  await show("write", FILM);
+  await show("script", FILM);
   act(() => lines()[0]?.focus());
   await userEvent.keyboard("{Tab}Is any");
   const entry = screen.getByRole<HTMLInputElement>("textbox", { name: "Another way to say it" });
@@ -561,7 +561,7 @@ describe("the wall", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-card="${id}"]`);
 
   it("offers who is in a shot as soon as there is a cast, and stops when it is undone", async () => {
-    await show("board", FILM, "?view=shots");
+    await show("rough-cut", FILM, "?view=shots");
     act(() => addFirstShots(store, ["s1"]));
     act(() => store.change("Add a character", (tx) => tx.create("character", { projectId: null, data: { name: "Gail", description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "fictional" } })));
     await waitFor(() => expect(document.querySelectorAll(".shot-people")).not.toHaveLength(0));
@@ -570,7 +570,7 @@ describe("the wall", () => {
   });
 
   it("does not offer to delete a shot of an approved scene, because its picture would go", async () => {
-    await show("board", FILM, "?view=shots");
+    await show("rough-cut", FILM, "?view=shots");
     act(() => addFirstShots(store, ["s1", "s2"]));
     const row = (id: string) => within(screen.getByRole("region", { name: id }));
     await waitFor(() => expect(row("The kitchen").queryByRole("button", { name: "Delete shot" })).not.toBeNull());
@@ -580,7 +580,7 @@ describe("the wall", () => {
   });
 
   it("marks the card in focus with one key, or all the chosen ones", async () => {
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     act(() => card("s1")?.focus());
     await userEvent.keyboard("a");
     expect(store.get("scene", "s1")?.data.status).toBe("approved");
@@ -589,13 +589,13 @@ describe("the wall", () => {
   });
 
   it("goes to a scene by its number, and Shift adds to what is already chosen", async () => {
-    await show("board", [...FILM, { id: "s4", title: "Four" }, { id: "s5", title: "Five" }]);
+    await show("rough-cut", [...FILM, { id: "s4", title: "Four" }, { id: "s5", title: "Five" }]);
     await userEvent.keyboard("1x3x{Shift>}{ArrowRight}{/Shift}r");
     expect(["s1", "s2", "s3", "s4", "s5"].map((id) => store.get("scene", id)?.data.status)).toEqual(["revise", "approved", "revise", "revise", "open"]);
   });
 
   it("moves every chosen card with one key, side by side", async () => {
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     await userEvent.keyboard("1x3x");
     const third = card("s3");
     if (third) fireEvent.keyDown(third, { key: "ArrowRight", altKey: true });
@@ -607,7 +607,7 @@ describe("the wall", () => {
   });
 
   it("moves a card with Option and an arrow, approved ones too", async () => {
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     const second = card("s2");
     if (second) fireEvent.keyDown(second, { key: "ArrowRight", altKey: true });
     expect(script().map(([title]) => title)).toEqual(["The kitchen", "The street", "The bar"]);
@@ -616,7 +616,7 @@ describe("the wall", () => {
   });
 
   it("opens a scene and comes back, and Escape in the words goes to their card", async () => {
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     act(() => card("s3")?.focus());
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
     await waitFor(() => expect(spot()).toMatchObject({ scene: "s3", open: "scene" }));
@@ -628,7 +628,7 @@ describe("the wall", () => {
   });
 
   it("shows the clip of a scene without a word", async () => {
-    await show("board", [{ id: "s1", title: "The pot" }]);
+    await show("rough-cut", [{ id: "s1", title: "The pot" }]);
     const assetId = studio.addMedia("pot.mp4", "video/mp4", "pot", { sha256: "pot", projectId: PROJECT });
     const shot = { sceneId: "s1", order: "a0", beatIds: [], title: "", camera: "", prompt: "", characterIds: [], params: {}, frames: 24, pickedTakeId: "t1" };
     const recipe = { provider: "upload", model: "", prompt: "", params: {}, referenceAssetIds: [] };
@@ -643,7 +643,7 @@ describe("the wall", () => {
   it("keeps the second of two pictures dropped on one card", async () => {
     globalThis.URL.createObjectURL = () => "blob:picture";
     globalThis.URL.revokeObjectURL = () => undefined;
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     const target = card("s1");
     for (const name of ["first.png", "second.png"]) {
       const file = new File([name], name, { type: "image/png" });
@@ -656,7 +656,7 @@ describe("the wall", () => {
   it("shows a dropped picture before it is stored, then keeps it", async () => {
     globalThis.URL.createObjectURL = () => "blob:picture";
     globalThis.URL.revokeObjectURL = () => undefined;
-    await show("board", FILM);
+    await show("rough-cut", FILM);
     const target = card("s1");
     const file = new File(["pixels"], "frame.png", { type: "image/png" });
     if (target) fireEvent.drop(target, { dataTransfer: { files: [file], types: ["Files"] } });
@@ -667,7 +667,7 @@ describe("the wall", () => {
 });
 
 it("puts a recording back with the words it says", async () => {
-  await show("write", [{ id: "s1", beats: [{ id: "b1", line: "It is ten.", speaker: "Gail" }] }]);
+  await show("script", [{ id: "s1", beats: [{ id: "b1", line: "It is ten.", speaker: "Gail" }] }]);
   const assetId = studio.addMedia("gail.wav", "audio/wav", "gail", { sha256: "gail", projectId: PROJECT });
   await studio.write({ label: "Paid", ops: [
     { op: "patch", id: assetId, baseRev: 1, patch: { origin: "generated", durationMs: 1000 } },

@@ -120,7 +120,7 @@ for (const theme of ["studio-dark", "studio-parchment"]) {
   test(`what he does on the page from before waits, and "Open it" sends it whole (${theme})`, async ({ page, browserName }) => {
     const made = await film();
     await page.addInitScript((id) => localStorage.setItem("alm.theme", id), theme);
-    const releases = await open(page, `/p/${made.id}/cut?cut=${made.cut}`);
+    const releases = await open(page, `/p/${made.id}/edit?cut=${made.cut}`);
     await page.getByText("Sound", { exact: true }).click();
     await expect(level(page)).toBeVisible();
     await releases.next();
@@ -148,7 +148,7 @@ const room = (page: Page, name: string) => page.getByRole("navigation", { name: 
 
 test("the next room he goes to is the new page, with every word, and nothing opens before that", async ({ page }) => {
   const made = await film();
-  const releases = await open(page, `/p/${made.id}/write`);
+  const releases = await open(page, `/p/${made.id}/script`);
   const line = page.locator(`[data-beat="${made.beat}"] .field-line textarea`);
   await line.click();
   await page.keyboard.press("End");
@@ -161,21 +161,21 @@ test("the next room he goes to is the new page, with every word, and nothing ope
   await page.clock.fastForward("10:00:00");
   await page.keyboard.type(" Now!");
   expect(await isNext(page)).toBe(false);
-  await room(page, "Storyboard").click();
+  await room(page, "Rough Cut").click();
   await expect.poll(() => isNext(page).catch(() => false)).toBe(true);
-  await expect(page).toHaveURL(new RegExp(`/p/${made.id}/board`));
+  await expect(page).toHaveURL(new RegExp(`/p/${made.id}/rough-cut`));
   await expect(line).toHaveValue("Is it ready? Not yet. Soon. Now!");
   await expect.poll(async () => (await inStudio(made)).line).toBe("Is it ready? Not yet. Soon. Now!");
   // The new page goes from room to room as always.
   await page.evaluate(() => Object.assign(globalThis, { isSame: true }));
-  await room(page, "Write").click();
+  await room(page, "Script").click();
   await expect(line).toHaveValue("Is it ready? Not yet. Soon. Now!");
   expect(await page.evaluate(() => "isSame" in globalThis)).toBe(true);
 });
 
 test("a film that plays goes on when he goes to another room, and the move after that is the new page", async ({ page }) => {
   const made = await film();
-  const releases = await open(page, `/p/${made.id}/cut?cut=${made.cut}`);
+  const releases = await open(page, `/p/${made.id}/edit?cut=${made.cut}`);
   await expect(page.getByText("Sound", { exact: true })).toBeVisible();
   await releases.next();
   // The page knows of it once the line is back.
@@ -183,13 +183,13 @@ test("a film that plays goes on when he goes to another room, and the move after
   await page.keyboard.press("Space");
   const pause = page.getByRole("button", { name: "Pause" }).first();
   await expect(pause).toBeVisible();
-  await room(page, "Review").click();
-  await expect(page).toHaveURL(/\/review/);
+  await room(page, "Publish").click();
+  await expect(page).toHaveURL(/\/publish/);
   await expect(pause).toBeVisible();
   expect(await isNext(page)).toBe(false);
   await page.keyboard.press("Space");
   await expect(pause).toHaveCount(0);
-  await room(page, "Cut").click();
+  await room(page, "Edit").click();
   await expect.poll(() => isNext(page).catch(() => false)).toBe(true);
-  await expect(page).toHaveURL(/\/cut/);
+  await expect(page).toHaveURL(/\/edit/);
 });

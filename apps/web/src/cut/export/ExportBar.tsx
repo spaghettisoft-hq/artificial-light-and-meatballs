@@ -28,13 +28,16 @@ export function ExportBar({ desk, cut, cuts }: { desk: Desk; cut: Cut; cuts: rea
   const { job, problems, isChecking, start, makePage } = made;
   // He asked for it right after he approved the cut, in Review.
   const isAsked = useSpot((at) => at.open === GUEST_PAGE);
+  const wanted = useSpot((at) => at.cut);
+  const isHere = useSelect((each) => each.hasProject(cut.projectId ?? ""));
   useEffect(() => {
-    if (!isAsked) return;
+    // Until the film is here, this may be another cut than the one he approved.
+    if (!isAsked || !isHere) return;
     moveTo({ open: undefined });
-    if (limits.isApproved) makePage();
-  }, [isAsked, limits.isApproved, makePage]);
+    if (limits.isApproved && (wanted === undefined || wanted === cut.id)) makePage();
+  }, [isAsked, isHere, wanted, cut.id, limits.isApproved, makePage]);
   const isRunning = job?.data.status === "queued" || job?.data.status === "running";
-  useCommands([{ id: "export", title: `Export ${cut.data.name}`, group: "Cutting", keys: "mod+e", words: "render ship download file master", run: () => start() }]);
+  useCommands([{ id: "export", title: `Export ${cut.data.name}`, group: "Publishing", keys: "mod+e", words: "render ship download file master", run: () => start() }]);
   return (
     <footer className="export" ref={inCorner}>
       {problems.length > 0 && <Problems desk={desk} made={made} />}

@@ -63,7 +63,7 @@ const note = (page: Page) => page.getByRole("textbox", { name: "What should chan
 for (const hasIt of [false, true]) {
   test(`a note on a card, when the studio ${hasIt ? "has it and the page never heard" : "never got it"}`, async ({ playwright }) => {
     const id = await film();
-    const { page, context } = await open(playwright, `/p/${id}/board`);
+    const { page, context } = await open(playwright, `/p/${id}/rough-cut`);
     await note(page).click();
     await page.keyboard.type("Make it rain.", { delay: 20 });
     await context.route("**/api/jobs", async (route) => void (hasIt && (await route.fetch())));
@@ -73,7 +73,7 @@ for (const hasIt of [false, true]) {
     await page.waitForTimeout(100);
     await die();
     expect(await asked(id)).toHaveLength(hasIt ? 1 : 0);
-    const { page: after } = await open(playwright, `/p/${id}/board`);
+    const { page: after } = await open(playwright, `/p/${id}/rough-cut`);
     await expect.poll(() => asked(id)).toEqual(["Make it rain."]);
     await calm(after);
     expect(await asked(id)).toEqual(["Make it rain."]);
@@ -83,7 +83,7 @@ for (const hasIt of [false, true]) {
 
 test("a wish to the crew", async ({ playwright }) => {
   const id = await film();
-  const { page, context } = await open(playwright, `/p/${id}/write`);
+  const { page, context } = await open(playwright, `/p/${id}/script`);
   const field = (one: Page) => one.getByRole("textbox", { name: "Ask the crew" });
   const show = async (one: Page) => {
     await one.getByRole("button", { name: "The crew" }).click();
@@ -97,7 +97,7 @@ test("a wish to the crew", async ({ playwright }) => {
   await expect(field(page)).toHaveValue("");
   await page.waitForTimeout(100);
   await die();
-  const { page: after } = await open(playwright, `/p/${id}/write`);
+  const { page: after } = await open(playwright, `/p/${id}/script`);
   await expect.poll(() => asked(id)).toEqual(["Cut the second joke."]);
   if (!(await field(after).isVisible())) await show(after);
   await expect(field(after)).toHaveValue("");
@@ -108,7 +108,7 @@ test("an idea, and the run that starts with it", async ({ playwright }) => {
   await context.route("**/api/jobs", () => undefined);
   await page.getByRole("textbox", { name: "A new idea" }).fill(`A lamp hums ${randomUUID().slice(0, 6)}`);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/p\/[^/]+\/board/);
+  await expect(page).toHaveURL(/\/p\/[^/]+\/script/);
   const id = /\/p\/([^/]+)\//.exec(page.url())?.[1] ?? "";
   await page.waitForTimeout(100);
   await die();

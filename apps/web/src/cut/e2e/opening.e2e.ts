@@ -32,7 +32,7 @@ async function open(page: Page, projectId: string): Promise<void> {
     sessionStorage.setItem("alm.launched", "1");
     sessionStorage.setItem("alm.open", "1");
   });
-  await page.goto(`${process.env.ALM_E2E_URL}/p/${projectId}/cut`);
+  await page.goto(`${process.env.ALM_E2E_URL}/p/${projectId}/edit`);
   await expect(page.locator(".alm-strip")).toBeVisible();
 }
 

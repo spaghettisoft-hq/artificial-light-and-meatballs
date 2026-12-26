@@ -71,7 +71,7 @@ export function madeSoFar(hold: Hold, idea: string): VersionRow[] {
 }
 
 /**
- * The scenes that landed, in the order of the wall. A row that was in the script already keeps its key, so it goes
+ * The scenes that landed, in the order of the script. A row that was in the script already keeps its key, so it goes
  * on from where it stands. The first scene of a part has the part's title.
  */
 export function landedIn(store: Reader, scenes: readonly EntityOf<"scene">[], hold: Hold, idea: string): VersionRow[] {

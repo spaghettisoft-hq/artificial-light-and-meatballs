@@ -47,11 +47,11 @@ it("puts money first, and opens each thing at its own spot", async () => {
   await add("approval", "ask", approval({}));
   expect(needsOf(store).map(({ text, href }) => [text, href])).toEqual([
     ["Let Higgsfield go on, or not", "/queue"],
-    ["Approve 40 credits", "/p/p1/production?shot=shot&open=request-ask"],
-    ["Settle an unclear charge", "/p/p1/production?shot=shot"],
-    ["Watch Cut 1", "/p/p1/review?cut=c1&f=0"],
-    ["Choose from 2 takes", "/p/p1/production?scene=kitchen&shot=shot"],
-    ["Look at 1 finished note", "/p/p1/review?note=n1"],
+    ["Approve 40 credits", "/p/p1/produce?shot=shot&open=request-ask"],
+    ["Settle an unclear charge", "/p/p1/produce?shot=shot"],
+    ["Watch Cut 1", "/p/p1/edit?cut=c1&view=review&f=0"],
+    ["Choose from 2 takes", "/p/p1/produce?scene=kitchen&shot=shot"],
+    ["Look at 1 finished note", "/p/p1/edit?note=n1&view=review"],
   ]);
 });
 
@@ -65,11 +65,23 @@ it("says each kind of thing once for a film, however many there are", async () =
   expect(needs[0]?.about).toBe("The Window · 18 credits held");
 });
 
+it("leads to where a run stopped: Script while nothing is written, and Rough Cut once a drawing is missing", async () => {
+  const store = await film();
+  const run = (type: string, input: Record<string, unknown>): DataOf<"job"> => ({ type, input: { run: "run-1", ...input }, status: "failed", error: `The ${type} stopped.`, attempt: 1 });
+  await add("job", "j1", run("write", { from: "drafts" }));
+  store.change("Empty it", (tx) => { for (const scene of store.list("scene", PROJECT)) tx.delete(scene.id); });
+  expect(needsOf(store).map(({ text, href }) => [text, href])).toEqual([["The write stopped.", "/p/p1/script"]]);
+  store.undo();
+  await add("shot", "shot", shot);
+  await add("job", "j2", run("draw", { shotId: "shot" }));
+  expect(needsOf(store).map(({ text, href }) => [text, href])).toEqual([["Look at 1 scene without a drawing", "/p/p1/rough-cut"]]);
+});
+
 it("finds the shot behind a voice whose charge is unclear", async () => {
   const store = await film();
   await add("shot", "shot", shot);
   await add("job", "voice", paidJob({}, { shotId: undefined, beatId: "b1" }));
-  expect(needsOf(store)[0]?.href).toBe("/p/p1/production?shot=shot");
+  expect(needsOf(store)[0]?.href).toBe("/p/p1/produce?shot=shot");
 });
 
 it("asks only about the newest cut, and is quiet when nothing waits or the film is put away", async () => {
