@@ -219,7 +219,7 @@ test("8. every kind of idea and the Capture button are in sight on a phone", asy
     const page = await context.newPage();
     await page.goto(base());
     await page.getByRole("textbox", { name: "A new idea" }).fill("Two ghosts share a flat");
-    for (const kind of ["Commercial", "Presentation", "Image", "Meme"]) {
+    for (const kind of ["Video / Film", "Presentation", "Image", "Meme"]) {
       const box = await page.locator(".idea .segmented label", { hasText: kind }).boundingBox();
       expect(box && box.x >= 0 && box.x + box.width <= width, `${kind} at ${width}`).toBe(true);
     }

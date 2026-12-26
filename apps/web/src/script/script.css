@@ -505,14 +505,69 @@
 
   /* A blank page has the shape of the first scene */
 
-  .blank-idea {
-    margin: var(--alm-space-7) 0 0 calc(var(--side) + var(--side-gap));
+  /* Under it, the two ways to begin are equally large, whatever is in them. */
+
+  .begin {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--alm-space-5);
+    margin-top: var(--alm-space-8);
+  }
+
+  .begin-way {
+    display: flex;
+    flex-direction: column;
+    gap: var(--alm-space-4);
+    padding: var(--alm-space-5);
+    border: 1px solid var(--alm-border-strong);
+    border-radius: var(--alm-radius-lg);
     color: var(--alm-text-secondary);
   }
 
-  .blank-idea > p {
-    margin-bottom: var(--alm-space-4);
+  .begin-way[data-over] {
+    border-color: var(--alm-accent-primary);
+    background: var(--alm-accent-primary-soft);
+  }
+
+  .begin-way > h2 {
+    color: var(--alm-text-primary);
+    font: 600 var(--alm-text-lead) / 1.35 var(--alm-font-display);
+    letter-spacing: -0.012em;
+  }
+
+  .begin-way > .begin-problem {
+    color: var(--alm-accent-attention);
+  }
+
+  .begin-idea {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--alm-space-3);
+    align-items: end;
+    max-height: 40vh;
+    overflow: hidden auto;
+    color: var(--alm-text-primary);
     white-space: pre-wrap;
+    scrollbar-width: thin;
+    scrollbar-color: var(--alm-border-strong) transparent;
+  }
+
+  div.begin-idea {
+    padding-bottom: var(--alm-space-2);
+    border-bottom: 1px solid var(--alm-border-strong);
+  }
+
+  div.begin-idea:focus-within {
+    border-color: var(--alm-accent-primary);
+  }
+
+  /* At the bottom of both, so they stand in one line. */
+  .begin-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-3);
+    align-items: center;
+    margin-top: auto;
   }
 
   /* How long it runs */
@@ -716,9 +771,13 @@
 
     .scene > .field-action,
     .scene > .field-sound,
-    .beat > .field-action,
-    .blank-idea {
+    .beat > .field-action {
       margin-left: 0;
+    }
+
+    .begin {
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: var(--alm-space-6);
     }
 
     .scene > .field-sound::before {

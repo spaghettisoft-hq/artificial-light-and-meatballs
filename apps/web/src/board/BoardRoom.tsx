@@ -1,3 +1,5 @@
+// First, so that everything of this room comes after it.
+import "../production/production.css";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { goodOf, sayAllGood, SAYS_YES } from "../cards/all-good";
 import { CardStack } from "../cards/CardStack";
@@ -6,6 +8,7 @@ import { CastingStack } from "../casting/CastingStack";
 import { NewPeople } from "../casting/NewPeople";
 import { castingFor } from "../casting/casting";
 import { undecided } from "../casting/people";
+import { useProjectFilm } from "../player";
 import { useRun } from "../production/going";
 import { leaveCard } from "../project/stage-flight";
 import { focusCaret } from "../script/fields";
@@ -16,21 +19,28 @@ import { useSceneCommands } from "../script/scene-commands";
 import { SceneBreaks } from "../script/SceneBreaks";
 import { ScriptSurface } from "../script/ScriptSurface";
 import { useScript } from "../script/ui-state";
+import { useCommands } from "../shell/commands";
 import { NextRoom } from "../shell/NextRoom";
 import { go, here, hrefTo, moveTo, useSpot } from "../shell/router";
-import { useEntity, useSceneIds, useSelect, useStore } from "../store";
-import { isLocked, scenesOf } from "../story/read";
+import { type Store, useEntity, useSceneIds, useSelect, useStore } from "../store";
+import { isLocked, type Scene, scenesOf } from "../story/read";
 import { Button, SegmentedControl, Skeleton } from "../ui";
 import { BeforeScenes } from "./BeforeScenes";
+import { CastSetsHeader } from "./CastSetsHeader";
+import { directItems, shotsToDirect, shotToDirect } from "./direct";
+import { DirectPanel } from "./DirectPanel";
 import { drawItems, DrawPrice } from "./Draw";
 import { RunLine } from "./RunLine";
+import { toggleGuide, useGuide, useTallShare } from "./safe-zone";
 import { ScenePanel } from "./ScenePanel";
 import { SelectionBar } from "./SelectionBar";
 import { Selection } from "./selection";
 import { ShotList } from "./ShotList";
+import { useBoardStage } from "./use-board-stage";
 import { type Density, Wall } from "./Wall";
 // Last, because it builds on the script's own styles.
 import "./board.css";
+import "./direct.css";
 import "./run.css";
 import "./tune.css";
 import { does } from "../ui/is";
@@ -50,6 +60,8 @@ const currentScene = () => {
   return place.kind === "project" ? place.at.scene : undefined;
 };
 
+const sceneItems = (store: Store, scene: Scene) => [...directItems(store, scene), ...drawItems(store, scene)];
+
 /** The film as a wall of frames. The other views are the same scenes with less, or more, showing. */
 export default function BoardRoom({ projectId }: { projectId: string }) {
   const ids = useSceneIds(projectId);
@@ -60,7 +72,7 @@ export default function BoardRoom({ projectId }: { projectId: string }) {
   // Outside of the script, which goes along with the film as it plays. A card stays where it is.
   if (isInCards && isHere && ids.length > 0) return <CardStack projectId={projectId} />;
   return (
-    <ScriptSurface projectId={projectId} className="board-room" moreForScene={drawItems}>
+    <ScriptSurface projectId={projectId} className="board-room" moreForScene={sceneItems}>
       <Board projectId={projectId} />
     </ScriptSurface>
   );
@@ -71,11 +83,26 @@ function Board({ projectId }: { projectId: string }) {
   const ids = useSceneIds(projectId);
   const view = useSpot((at) => viewIn(at.view));
   const opened = useSpot((at) => at.open);
+  const film = useProjectFilm(projectId);
   const sceneId = useSpot((at) => (at.open ? at.scene : undefined));
-  const scene = useEntity("scene", sceneId);
+  const beatId = useSpot((at) => (at.open === "direct" ? at.beat : undefined));
+  const askedId = useSpot((at) => (at.open === "direct" ? at.shot : undefined));
+  /** The shot whose camera is being directed. It stays the same one while the film plays on into another scene. */
+  const directed = useSelect((each) => {
+    if (opened !== "direct") return undefined;
+    const shot = each.get("shot", askedId);
+    const home = each.get("scene", shot?.data.sceneId ?? sceneId);
+    if (home?.projectId !== projectId) return undefined;
+    return shotsToDirect(each, home).find(({ id }) => id === shot?.id) ?? shotToDirect(each, home);
+  });
+  const scene = useEntity("scene", directed?.data.sceneId ?? sceneId);
   const [selection] = useState(() => new Selection());
   const isHere = useSelect((store) => store.hasProject(projectId));
   const isOpen = scene !== undefined;
+  const share = useTallShare(projectId);
+  const isGuided = useGuide();
+  useBoardStage({ film, shot: directed, beatId, share: isOpen && isGuided ? share : undefined });
+  useCommands(isOpen && share !== undefined ? [{ id: "safe-zone", title: "Toggle 9:16 safe-zone guide", group: "Scenes", words: "phone tall vertical shorts reels tiktok crop", run: toggleGuide }] : []);
   // He says yes to every scene before he shoots, so one way on shows at a time. A talk is rehearsed as it is.
   const hasOpen = useSelect((store) => store.get("project", projectId)?.data.type === "commercial" && !scenesOf(store, projectId).every(isLocked));
   const isFilm = useSelect((store) => store.get("project", projectId)?.data.type === "commercial");
@@ -91,7 +118,7 @@ function Board({ projectId }: { projectId: string }) {
   const { root } = useScript();
   const targets = () => {
     if (!isOpen && selection.current().size > 0) return ids.filter((id) => selection.has(id));
-    const current = currentScene();
+    const current = directed?.data.sceneId ?? currentScene();
     return current ? [current] : [];
   };
   useSceneCommands(targets, (id) => {
@@ -106,7 +133,7 @@ function Board({ projectId }: { projectId: string }) {
   if (ids.length === 0) return isHere ? <BeforeScenes projectId={projectId} /> : <Loading />;
   return (
     <>
-      {scene && <ScenePanel scene={scene} ids={ids} what={opened === "history" ? "history" : "scene"} />}
+      {scene && directed ? <DirectPanel film={film} scene={scene} shot={directed} /> : scene && <ScenePanel scene={scene} ids={ids} what={opened === "history" ? "history" : "scene"} />}
       <div className="board" data-view={view} hidden={isOpen}>
         <header className="board-head">
           <SegmentedControl label="View" value={view} options={VIEWS} onChange={(value) => moveTo({ view: value === "wall" ? undefined : value })} />
@@ -132,9 +159,10 @@ function Board({ projectId }: { projectId: string }) {
 type LensProps = { view: View; ids: readonly string[]; projectId: string; selection: Selection; isShown: boolean };
 
 function Lens({ view, ids, projectId, selection, isShown }: LensProps) {
-  if (view === "shots") return <ShotList ids={ids} />;
+  const bible = <CastSetsHeader projectId={projectId} />;
+  if (view === "shots") return <ShotList ids={ids} top={bible} />;
   const density: Density = view;
-  return <Wall ids={ids} density={density} selection={selection} isShown={isShown} top={<NewPeople projectId={projectId} />} />;
+  return <Wall ids={ids} density={density} selection={selection} isShown={isShown} top={<>{bible}<NewPeople projectId={projectId} /></>} />;
 }
 
 function Loading() {

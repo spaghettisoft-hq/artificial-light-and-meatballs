@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type DataOf, type Entity, type Kind } from "../../web/src/protocol/index.ts";
+import { kitOfCampaign } from "../../web/src/kit/kit-of.ts";
+import { type DataOf, type Entity, type EntityOf, type Kind } from "../../web/src/protocol/index.ts";
+import { kit } from "../src/jobs/kit.ts";
+import { type Answer, draftForBrand } from "../src/kits/draft.ts";
+import { describeMaterial, type Material } from "../src/kits/material.ts";
+import { Reading } from "../src/reading.ts";
 import { Snapshot } from "../src/snapshot.ts";
 import { briefFor, describeBrand, kitFor } from "../src/writers/brief.ts";
 import { strayRoles } from "../src/writers/roles.ts";
@@ -70,4 +75,22 @@ it("notices a role that is left in an action, where nobody is called that", () =
 it("says how a word is written, next to people who say it their own way", () => {
   assert.match(briefFor(film({}, one("character", "gail", { ...person("Gail"), mannerisms: "Say “ten pee em” as one phrase." }))), /# How a word is written\n\n.*In a line it is written as everybody writes it: “10 PM”\./);
   assert.doesNotMatch(briefFor(film({ brandId: undefined as never })), /How a word is written/);
+});
+
+it("drafts from a brief they brought, next to the book, and never over a word of the book", () => {
+  const shelf = new Reading([one("brand", "kit", brand)]);
+  const material: Material = { kit: kitOfCampaign(shelf, "kit"), brand: { ...one("brand", "kit", brand), kind: "brand", data: brand } as EntityOf<"brand">, campaign: undefined, shelf, films: [] };
+  const brief = "Acme talks like a dentist.\n\n- Orange, never red.";
+  assert.match(describeMaterial(material, brief), /^# What the book says already\n\nName: Whistle-Stop\n[\s\S]*Voice: Dry\.[\s\S]*\n\n# Brand brief\n\nAcme talks like a dentist\.\n\n- Orange, never red\.$/);
+  assert.equal(describeMaterial(material, " "), describeMaterial(material));
+  assert.doesNotMatch(describeMaterial(material), /Brand brief/);
+
+  const made: Answer = { look: "Glossy orange plastic.", voice: "Like a dentist.", humor: "Teeth.", serious: "Never.", taglines: ["Say aah."], rating: "G", swearing: "free", never: ["Red"], bannedWords: ["cheap"], colors: [{ name: "Orange", hex: "#ff8800" }] };
+  // The look, the voice, when it is serious, the rating and the banned words are the director's own.
+  assert.deepEqual(draftForBrand(brand, made, []), { humor: "Teeth.", taglines: ["Say aah."], colors: [{ name: "Orange", hex: "#FF8800" }], tone: { ...brand.tone, never: ["Red"] } });
+});
+
+it("takes a brief with the job, or none", () => {
+  assert.deepEqual(kit.input.parse({ productId: "kit", brief: " Dry. \n" }), { productId: "kit", brief: "Dry." });
+  assert.deepEqual(kit.input.parse({ productId: "kit", campaignId: "summer" }), { productId: "kit", campaignId: "summer" });
 });

@@ -172,8 +172,11 @@ export type JobInputs = {
     run?: string;
     settings?: JobSettings;
   };
-  /** Drafts what a workspace or a campaign doesn't say yet. `projectId` is null, and only one runs at a time for each. */
-  kit: { productId: string; campaignId?: string };
+  /**
+   * Drafts what a workspace or a campaign doesn't say yet. `projectId` is null, and only one runs at a time for each.
+   * `brief` is what the director wrote about the brand elsewhere, at most `LONGEST_BRIEF` letters of it.
+   */
+  kit: { productId: string; campaignId?: string; brief?: string };
   /** Draws a person, a place and a card in the look of a workspace or a campaign, for him to judge it by. */
   proof: { productId: string; campaignId?: string };
   /**
@@ -197,6 +200,8 @@ export type JobInputs = {
   transcribe: { memoId: string; from: number; to: number };
 };
 export type JobType = keyof JobInputs;
+/** A longer one is refused. */
+export const LONGEST_BRIEF = 24_000;
 
 /** What `job.result` holds once these jobs succeed. */
 export type JobResults = {

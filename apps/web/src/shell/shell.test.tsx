@@ -179,7 +179,7 @@ describe("capturing an idea for later", () => {
     const isChecked = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name }).checked;
     await userEvent.type(box, "A dog who sells umbrellas");
     paste();
-    expect(isChecked("Commercial")).toBe(true);
+    expect(isChecked("Video / Film")).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Remove dog.png" }));
     await userEvent.clear(box);
     paste();

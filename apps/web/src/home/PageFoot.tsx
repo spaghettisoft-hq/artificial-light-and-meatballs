@@ -11,8 +11,13 @@ import { BareButton } from "../ui/Button";
 import { ArrowRight } from "../ui/icons";
 
 type FilmType = DataOf<"project">["type"];
-const AN: Record<FilmType, string> = { commercial: "A commercial", presentation: "A talk", image: "An image", meme: "A meme" };
+const AN: Record<FilmType, string> = { commercial: "A video or film", presentation: "A talk", image: "An image", meme: "A meme" };
 const TYPES: readonly FilmType[] = ["commercial", "presentation", "image", "meme"];
+
+/** When it is for nobody in particular, as in "A video or film without a Brand Kit". */
+export const WITHOUT = "without a Brand Kit";
+/** Instead of what it is for, until a brief has said that. */
+export const READING = "reading your brief";
 
 /** "Whistle-Stop, Talk to your Grandma" */
 export const nameOf = (product: Product, campaign: Campaign | undefined): string => (campaign ? `${product.name}, ${campaign.data.name}` : product.name);
@@ -25,6 +30,8 @@ type PageFootProps = {
   campaign?: Campaign | undefined;
   /** What it can be for. None when there is nothing to choose from. */
   products?: readonly MenuItem[];
+  /** A brief he brought is being read. */
+  isReading?: boolean;
   /** The writers may see it, and can do something with it. */
   canStart: boolean;
   /** His text reads like a script already. */
@@ -39,7 +46,7 @@ type PageFootProps = {
 };
 
 /** Under a page of idea: what it will be, what the writers don't know yet, and what he can do with it. */
-export function PageFoot({ type, onType, product, campaign, products = [], canStart, isScript, act, onAct, onKeep, back, onScript }: PageFootProps) {
+export function PageFoot({ type, onType, product, campaign, products = [], isReading = false, canStart, isScript, act, onAct, onKeep, back, onScript }: PageFootProps) {
   const gaps = canStart && product ? kitGaps(product) : undefined;
   const why = useId();
   return (
@@ -50,8 +57,8 @@ export function PageFoot({ type, onType, product, campaign, products = [], canSt
           {products.length === 0 && product && ` for ${nameOf(product, campaign)}`}
           {products.length > 0 && (
             <>
-              {" "}
-              <AskWord mark={product && <ProductMark product={product} />} text={product ? `for ${nameOf(product, campaign)}` : "for no workspace yet"} set={false} label="What it is for" items={products} />
+              {isReading ? ", " : " "}
+              <AskWord mark={product && !isReading && <ProductMark product={product} />} text={isReading ? READING : product ? `for ${nameOf(product, campaign)}` : WITHOUT} set={false} label="What it is for" items={products} />
             </>
           )}
         </div>

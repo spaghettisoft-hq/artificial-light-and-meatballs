@@ -9,7 +9,7 @@ export function CaptureSheet({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Overlay open={open} onClose={onClose} label="Capture an idea" className="capture">
       <Beam lit={lit} />
-      <IdeaBox onActive={setLit} onCapture={onClose} />
+      <IdeaBox onActive={setLit} onCapture={onClose} onLeave={onClose} />
     </Overlay>
   );
 }

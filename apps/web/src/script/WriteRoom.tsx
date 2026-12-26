@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Doing } from "../crew/Doing";
 import { isGoing } from "../crew/jobs";
 import { FilmIdea } from "../idea/FilmIdea";
@@ -43,7 +43,11 @@ export default function WriteRoom({ projectId }: { projectId: string }) {
   const goesToPitches = isWaiting && hasPitches;
   // Nobody has begun on it, so his words are the idea. A short one is over the empty script.
   const isLong = useSelect((store) => (store.get("project", projectId)?.data.idea?.trim().length ?? 0) > LINE);
-  const goesToIdea = isWaiting && isLong && !hasPitches;
+  // On the empty script the idea can be written too, and nobody is taken away in the middle of a sentence for it.
+  const [begunOn, setBegunOn] = useState<string>();
+  const isOnBlank = isWaiting && !isLong && !hasPitches;
+  if (isOnBlank && begunOn !== projectId) setBegunOn(projectId);
+  const goesToIdea = isWaiting && isLong && !hasPitches && begunOn !== projectId;
   useEffect(() => {
     if (goesToPitches) moveTo({ view: "pitches" });
     if (goesToIdea) moveTo({ view: "idea" });

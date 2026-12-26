@@ -242,10 +242,12 @@ function renamed(text: string, before: string, after: string): string {
 
 /**
  * Somebody from the cast plays this one, everywhere in the film: who speaks, who is in the picture, and the name in
- * the words. Whoever was only made up for it goes.
+ * the words. Whoever was only made up for it goes. An approved scene opens for it, or stays as it is with
+ * `keepApproved`. Returns how many stayed.
  */
-export function putInPlace(store: Store, projectId: string, person: Person, other: Person): void {
+export function putInPlace(store: Store, projectId: string, person: Person, other: Person, { keepApproved = false }: { keepApproved?: boolean } = {}): number {
   const [before, after] = [person.data.name, other.data.name];
+  let [kept, changed] = [0, 0];
   decide(store, projectId, `${after} plays ${before}`, (tx) => {
     const swap = (ids: readonly string[]) => [...new Set(ids.map((id) => (id === person.id ? other.id : id)))];
     for (const scene of scenesOf(store, projectId)) {
@@ -258,6 +260,11 @@ export function putInPlace(store: Store, projectId: string, person: Person, othe
       const shots = shotsOf(store, scene).filter(({ data }) => [...data.characterIds, ...(data.leftOutIds ?? [])].includes(person.id));
       const next = { title: renamed(title, before, after), action: renamed(action, before, after) };
       if (beats.length + shots.length === 0 && next.title === title && next.action === action) continue;
+      if (keepApproved && isLocked(scene)) {
+        kept += 1;
+        continue;
+      }
+      changed += 1;
       const others = ways?.map((way) => ({ ...way, action: renamed(way.action, before, after), lines: way.lines.map((line) => ({ ...line, text: renamed(line.text, before, after), ...(line.speaker && { speaker: plainName(line.speaker) === plainName(before) ? after : line.speaker }) })) }));
       // One he said yes to opens for it.
       tx.patch("scene", scene.id, { ...next, ...(others && { ways: others }), ...(isLocked(scene) && { status: "revise" }) });
@@ -266,9 +273,12 @@ export function putInPlace(store: Store, projectId: string, person: Person, othe
     }
     const casting = store.get("project", projectId)?.data.casting ?? [];
     const isKnown = casting.some(({ characterId }) => characterId === person.id);
+    // Only approved scenes have them, and it was done for the rest before.
+    if (kept > 0 && changed === 0 && !isKnown) return;
     tx.patch("project", projectId, { casting: isKnown ? casting.map((each) => (each.characterId === person.id ? { ...each, characterId: other.id } : each)) : [...casting, { role: before, characterId: other.id }] });
-    if (person.data.stage === "mockup") tx.delete(person.id);
+    if (person.data.stage === "mockup" && kept === 0) tx.delete(person.id);
   });
+  return kept;
 }
 
 /** Whom ALM took from the cast by itself, and for which role. Whoever the script calls by their name is no surprise. */

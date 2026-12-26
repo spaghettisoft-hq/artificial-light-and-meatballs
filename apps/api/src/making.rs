@@ -113,6 +113,9 @@ async fn check_kit(db: &mut SqliteConnection, request: &JobRequest) -> Result<()
     if request.project_id.is_some() {
         return Err(Refusal::invalid("This is for a workspace, so leave out the project.").into());
     }
+    if request.r#type == JobType::Proof && input.brief.is_some() {
+        return Err(Refusal::invalid("Only a `kit` job reads a `brief`.").into());
+    }
     let is_live = |one: &alm_protocol::Entity, kind| one.kind == kind && !one.deleted;
     if newest_kit(db, input.product_id).await?.is_none() {
         return Err(Refusal::new("bad_reference", "That workspace isn't in ALM any more.").into());

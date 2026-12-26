@@ -5,26 +5,28 @@ import { campaignsOf } from "../campaigns/campaigns";
 import { canTalk, isAllSaid, leaveWordsOut, settleWords, TalkButton, TalkNote, talkingPrompt, useTalk } from "../memo";
 import { leaveFrom, prefersReducedMotion } from "../motion";
 import { isScript } from "../writers/own-script";
-import { canTell, goalForIdea, rememberProduct } from "../products/for-idea";
+import { canTell, type Goal, goalForIdea, rememberProduct } from "../products/for-idea";
 import { ProductMark } from "../products/Mark";
-import { type Product, productsOf } from "../products/products";
+import { NEW, type Product, productsOf } from "../products/products";
 import type { DataOf } from "../protocol";
 import { preload, roomIn } from "../shell/rooms";
+import { go, pageHref } from "../shell/router";
 import { isTouch } from "../shell/touch";
 import { same, useSelect, useStore } from "../store";
 import { AskWord, Button, IconButton, InlineText, KeyHint, type MenuItem, SegmentedControl } from "../ui";
 import { BareButton } from "../ui/Button";
-import { ArrowRight, FileText, Link, X } from "../ui/icons";
-import { canPitch, captureIdea, type Draft, followIdea, isMemeStuff, isSilent, isWatched, linkIn } from "./capture";
+import { ArrowRight, FileText, Link, Palette, Upload, X } from "../ui/icons";
+import { BRIEF_ACCEPT, bringBrief } from "./brief";
+import { canPitch, captureIdea, type Draft, followIdea, isMemeStuff, isSilent, isWatched, linkIn, titleFrom } from "./capture";
 import { tidyPaste } from "./clean-paste";
 import { addMore, keepDraft, lookForMore, savedDraft, type SavedDraft } from "./draft";
 import { useEndInSight } from "./end-in-sight";
 import { forgetPage, rememberPage, wasPage } from "./page-open";
-import { nameOf, PageFoot } from "./PageFoot";
+import { nameOf, PageFoot, READING, WITHOUT } from "./PageFoot";
 import { openForSaid, rememberSaid, type Said } from "./take-back";
 
 const TYPES: { value: DataOf<"project">["type"]; label: string }[] = [
-  { value: "commercial", label: "Commercial" },
+  { value: "commercial", label: "Video / Film" },
   { value: "presentation", label: "Presentation" },
   { value: "image", label: "Image" },
   { value: "meme", label: "Meme" },
@@ -65,11 +67,13 @@ type IdeaBoxProps = {
   onActive?: (active: boolean) => void;
   /** More than a few lines get the whole page, and this makes room for it. Without it the box only grows. */
   onPage?: (isPage: boolean) => void;
+  /** He goes to another page from here. */
+  onLeave?: () => void;
   autoFocus?: boolean;
 };
 
 /** The first thing on Home. It has focus on load. Return captures a line, and in anything longer it makes a new one. */
-export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaBoxProps) {
+export function IdeaBox({ onCapture, onActive, onPage, onLeave, autoFocus = true }: IdeaBoxProps) {
   const store = useStore();
   const [draft, setDraft] = useState(firstDraft);
   /** Until it is captured, Cmd+Z belongs to these words and not to the studio. */
@@ -122,10 +126,13 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
   /** No other window may go on with this before all he said is here. */
   const isOpen = !isAllSaid(talking) || talking.isMissing;
   useEffect(() => void keepDraft({ text, goes, was, isOpen }), [text, goes, was, isOpen]);
-  // With nothing left of it, the next one starts fresh.
+  // With nothing left of it, the next one starts fresh. What he chose before the first word is about the idea that comes, so it stays.
+  const wasStarted = useRef(started);
   useEffect(() => {
-    if (!started && (goes !== undefined || was !== undefined)) setDraft((old) => ({ ...old, goes: undefined, was: undefined }));
-  }, [started, goes, was]);
+    const isOver = wasStarted.current && !started;
+    wasStarted.current = started;
+    if (isOver) setDraft((old) => ({ ...old, goes: undefined, was: undefined }));
+  }, [started]);
   // By the time he presses Return, the room is there.
   useEffect(() => {
     const room = roomIn(type, "script");
@@ -137,6 +144,34 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
     change({ goes: chosen && { id: chosen.id, campaignId } });
     rememberProduct(chosen?.id ?? null);
   };
+  /** Reading a brief takes a moment. What he sends meanwhile waits for it, or it would be for no kit. */
+  const [isReading, setReading] = useState(false);
+  const briefs = useRef<HTMLInputElement>(null);
+  /** What it said when they pressed. ALM's own guess can be another one by the time they have found the file. */
+  const briefFor = useRef<Goal>(undefined);
+  const chooseBrief = (goal: Goal) => {
+    briefFor.current = goal;
+    briefs.current?.click();
+  };
+  const addBrief = async (added: readonly File[]) => {
+    if (added.length === 0) return;
+    const goal = briefFor.current ?? { product, campaign };
+    briefFor.current = undefined;
+    setReading(true);
+    try {
+      const id = await bringBrief(store, added, { product: goal.product, campaign: goal.campaign, title: titleFrom(text) });
+      if (!id) return;
+      change({ goes: { id, campaignId: goal.campaign?.id ?? null } });
+      rememberProduct(id);
+    } finally {
+      setReading(false);
+    }
+  };
+  /** His words wait in the box meanwhile. */
+  const buildKit = () => {
+    onLeave?.();
+    go(pageHref("products", NEW));
+  };
   const attach = (added: readonly File[]) => {
     // With words already there it illustrates them, and they stay what they were.
     setDraft((old) => ({ ...old, ...(!started && !hasChosen && isMemeStuff(added) && { type: "meme" as const }), files: [...old.files, ...added.map((file) => ({ file }))] }));
@@ -146,7 +181,7 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
   const isAbleToTell = useSelect((each) => canTell(each) || each.status === "offline" || goes !== undefined);
   const [waiting, setWaiting] = useState<Partial<Draft>>();
   /** The last words may name what it is for, so nothing goes anywhere without them. */
-  const isAllHere = isAllSaid(talking);
+  const isAllHere = isAllSaid(talking) && !isReading;
   const capture = (more: Partial<Draft> = {}) => {
     talk.stop();
     if (!isAbleToTell || !isAllHere) {
@@ -227,7 +262,8 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
       // What is attached is only here, and so is what he is saying.
       if (field.current?.value !== text || links.length + files.length > 0 || isOpen) return "nothing";
       keepDraft({ text, goes, was });
-      return isBack && text.trim() === "" ? "all" : "same";
+      // He has begun when he said what it is for, and choosing a brief takes him to another window and back.
+      return isBack && text.trim() === "" && goes === undefined ? "all" : "same";
     };
     void lookForMore(canTake).then(({ goesOn, more: found }) => {
       if (goesOn) putIn(goesOn);
@@ -264,17 +300,17 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
   /** Beside a page there is no switch, because its two buttons say which it is. */
   const start = () => capture(canStart ? { hasWriters: true } : {});
   const looksWritten = useMemo(() => isPage && isScript(text), [isPage, text]);
-  const goals: readonly MenuItem[] =
-    products.length > 0
-      ? [
-          ...products.flatMap((each) => [
-            { id: each.id, label: each.name, icon: <ProductMark product={each} />, checked: product?.id === each.id && !campaign, onSelect: () => pick(each) },
-            // Its campaigns stand under it, or he would have to open a second menu for them.
-            ...campaigns.filter(({ data }) => data.productId === each.id).map(({ id, data }) => ({ id, label: `${each.name}, ${data.name}`, icon: <ProductMark product={each} />, checked: campaign?.id === id, onSelect: () => pick(each, id) })),
-          ]),
-          { id: "none", label: "No workspace yet", checked: !product, divide: true, onSelect: () => pick(null) },
-        ]
-      : [];
+  const goals: readonly MenuItem[] = [
+    ...products.flatMap((each) => [
+      { id: each.id, label: each.name, icon: <ProductMark product={each} />, checked: product?.id === each.id && !campaign, onSelect: () => pick(each) },
+      // Its campaigns stand under it, or he would have to open a second menu for them.
+      ...campaigns.filter(({ data }) => data.productId === each.id).map(({ id, data }) => ({ id, label: `${each.name}, ${data.name}`, icon: <ProductMark product={each} />, checked: campaign?.id === id, onSelect: () => pick(each, id) })),
+    ]),
+    { id: "none", label: "No Brand Kit", checked: !product, divide: products.length > 0, onSelect: () => pick(null) },
+    ...(product ? [{ id: "add-brief", label: `Add a brief to ${nameOf(product, campaign)}`, icon: <Upload />, divide: true, onSelect: () => chooseBrief({ product, campaign }) }] : []),
+    { id: "brief", label: "Upload a brief for a new Brand Kit", icon: <Upload />, divide: !product, onSelect: () => chooseBrief({ product: undefined }) },
+    { id: "build", label: "Build a Brand Kit with ALM", icon: <Palette />, onSelect: buildKit },
+  ];
 
   return (
     <form
@@ -291,7 +327,7 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
         event.preventDefault();
         const dropped = [...event.dataTransfer.files];
         // Dropped on an empty box, it is all there is to say. That is a meme, and one step.
-        if (!started && isMemeStuff(dropped)) capture({ type: "meme", files: dropped.map((file) => ({ file })) });
+        if (!started && !hasChosen && isMemeStuff(dropped)) capture({ type: "meme", files: dropped.map((file) => ({ file })) });
         else attach(dropped);
       }}
     >
@@ -380,6 +416,20 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
           ))}
         </ul>
       )}
+      <input
+        ref={briefs}
+        type="file"
+        accept={BRIEF_ACCEPT}
+        multiple
+        hidden
+        aria-label="Upload a brand or style brief"
+        onChange={(event) => {
+          const added = [...(event.target.files ?? [])];
+          // Or the same file a second time would be no change.
+          event.target.value = "";
+          void addBrief(added);
+        }}
+      />
       {isPage ? (
         <PageFoot
           type={type}
@@ -390,6 +440,7 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
           product={product}
           campaign={campaign}
           products={goals}
+          isReading={isReading}
           canStart={canStart}
           isScript={looksWritten}
           act={canStart ? "Start the writers" : "Capture"}
@@ -398,7 +449,7 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
           onScript={() => capture({ isScript: true })}
         />
       ) : (
-      <div className="idea-options" inert={!isActive} data-shown={isActive ? "" : undefined}>
+      <div className="idea-options">
         <SegmentedControl
           label="What it will be"
           value={type}
@@ -408,32 +459,27 @@ export function IdeaBox({ onCapture, onActive, onPage, autoFocus = true }: IdeaB
             change({ type: next });
           }}
         />
-        {goals.length > 0 && (
-          <AskWord
-            mark={product && <ProductMark product={product} />}
-            text={product ? `for ${nameOf(product, campaign)}` : "for no workspace yet"}
-            set={false}
-            label="What it is for"
-            items={goals}
-          />
-        )}
-        {canStart && (
-          <Button
-            look="quiet"
-            aria-pressed={hasWriters}
-            onClick={() => {
-              keepWriters(!hasWriters);
-              change({ hasWriters: !hasWriters });
-            }}
-          >
-            {hasWriters ? "Starts right away" : "Kept for later"}
-          </Button>
-        )}
-        <BareButton type="submit" className="idea-send">
-          Capture
-          <KeyHint keys={isLine ? "enter" : "mod+enter"} />
-          <ArrowRight />
-        </BareButton>
+        <AskWord mark={product && !isReading && <ProductMark product={product} />} text={isReading ? READING : product ? `for ${nameOf(product, campaign)}` : WITHOUT} set={false} label="What it is for" items={goals} />
+        {/* It has its place from the start, so nothing moves when the first words come. */}
+        <div className="idea-go" inert={!isActive} data-shown={isActive ? "" : undefined}>
+          {canStart && (
+            <Button
+              look="quiet"
+              aria-pressed={hasWriters}
+              onClick={() => {
+                keepWriters(!hasWriters);
+                change({ hasWriters: !hasWriters });
+              }}
+            >
+              {hasWriters ? "Starts right away" : "Kept for later"}
+            </Button>
+          )}
+          <BareButton type="submit" className="idea-send">
+            Capture
+            <KeyHint keys={isLine ? "enter" : "mod+enter"} />
+            <ArrowRight />
+          </BareButton>
+        </div>
       </div>
       )}
     </form>

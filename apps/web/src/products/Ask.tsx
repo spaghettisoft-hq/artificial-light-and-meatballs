@@ -5,7 +5,7 @@ import { ProductMark } from "./Mark";
 import type { Product } from "./products";
 import { type Filter, type Kind, NONE, type Sort } from "./shelves";
 
-export const KINDS: Record<Kind, string> = { commercial: "Commercials", presentation: "Talks", image: "Images", meme: "Memes" };
+export const KINDS: Record<Kind, string> = { commercial: "Videos and films", presentation: "Talks", image: "Images", meme: "Memes" };
 const SORTS: Record<Sort, { words: string; label: string }> = {
   worked: { words: "last worked on first", label: "Last worked on" },
   newest: { words: "newest first", label: "Newest" },

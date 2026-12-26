@@ -30,8 +30,8 @@ export async function materialOf({ library, signal }: JobContext, workspaceId: s
 
 const quoted = (all: readonly string[]): string => all.map((one) => `“${one}”`).join(", ");
 
-/** The book as it is, and his work, for somebody who fills in what is missing. */
-export function describeMaterial({ kit, campaign, films }: Material): string {
+/** The book as it is, the brief they brought and their work, for somebody who fills in what is missing. */
+export function describeMaterial({ kit, campaign, films }: Material, brief = ""): string {
   const { tone } = kit;
   const book = [
     `Name: ${kit.name}`,
@@ -50,6 +50,7 @@ export function describeMaterial({ kit, campaign, films }: Material): string {
   return page(
     part("What the book says already", book.filter((line) => typeof line === "string" && line !== "") as string[]),
     campaign ? part("The campaign you fill in", [`Its name: ${campaign.data.name}`, `Their sentence: ${campaign.data.brief?.trim() || campaign.data.name}`]) : "",
+    part("Brand brief", brief),
     part("What they have made for it so far, the newest first", films.map(describeFilm).filter(Boolean).join("\n\n")),
   );
 }

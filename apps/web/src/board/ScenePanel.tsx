@@ -7,11 +7,14 @@ import { StatusButton } from "../script/StatusButton";
 import { useScript } from "../script/ui-state";
 import { useCommands } from "../shell/commands";
 import { useKeptScroll } from "../shell/scroll";
+import { useSelect, useStore } from "../store";
 import { formatLength } from "../story/length";
 import { isLocked, type Scene } from "../story/read";
 import { IconButton } from "../ui";
-import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, History as HistoryIcon } from "../ui/icons";
+import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Ellipsis, History as HistoryIcon } from "../ui/icons";
+import { canDirect, directScene } from "./direct";
 import { History } from "./History";
+import { SafeZoneButton } from "./SafeZoneOverlay";
 import { is } from "../ui/is";
 
 type ScenePanelProps = { scene: Scene; ids: readonly string[]; what: Opened };
@@ -20,6 +23,7 @@ type ScenePanelProps = { scene: Scene; ids: readonly string[]; what: Opened };
 export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
   const { id } = scene;
   const { projectId, ui } = useScript();
+  const store = useStore();
   const beatIds = useBeatIds(id);
   const frames = useSceneFrames(projectId, id);
   const fps = useFps(projectId);
@@ -32,6 +36,8 @@ export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
     if (next) openScene(next, what);
   };
   const isPast = what === "history";
+  const hasCamera = useSelect((each) => canDirect(each, scene));
+  const direct = () => directScene(store, scene);
   const edit = useEditHere(panel);
   useArrival(panel);
   useCommands([
@@ -39,6 +45,7 @@ export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
     { id: "scene-before", title: "Scene before", group: "Scenes", keys: ["[", "arrowup"], wins: true, run: () => step(-1) },
     { id: "scene-after", title: "Scene after", group: "Scenes", keys: ["]", "arrowdown"], wins: true, run: () => step(1) },
     { id: "edit-here", title: "Edit the words", group: "Scenes", keys: ["e", "enter"], run: edit },
+    ...(hasCamera ? [{ id: "direct", title: "Direct the camera", group: "Scenes", keys: "d", words: "move framing start end gesture pause", wins: true, run: direct }] : []),
   ]);
 
   return (
@@ -51,6 +58,8 @@ export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
         </span>
         <IconButton label="Scene after" keys="]" icon={<ChevronRight />} disabled={at >= ids.length - 1} onClick={() => step(1)} />
         <span className="panel-end">
+          <SafeZoneButton projectId={projectId} />
+          {hasCamera && <IconButton label="Direct camera" keys="d" icon={<Camera />} onClick={direct} />}
           <IconButton label="History" keys="h" icon={<HistoryIcon />} pressed={isPast} onClick={() => openScene(id, isPast ? "scene" : "history")} />
           <IconButton label="More for this scene" icon={<Ellipsis />} onClick={(event) => ui.openMenu({ kind: "scene", id, anchor: event.currentTarget })} />
         </span>

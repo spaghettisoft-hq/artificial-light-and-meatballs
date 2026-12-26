@@ -313,13 +313,31 @@ pub struct KitInput {
     /// The workspace: the first version of a product.
     pub product_id: Uuid,
     pub campaign_id: Option<Uuid>,
+    /// What the director wrote about the brand elsewhere, for a `kit` to draft from. Without the space
+    /// around it, and never empty.
+    pub brief: Option<String>,
 }
+
+/// The longest brief, in letters. That is about ten pages.
+const LONGEST_BRIEF: usize = 24_000;
 
 impl KitInput {
     /// Reads what somebody asks for.
     pub fn read(input: &Fields) -> Result<Self, Refusal> {
-        read_strictly(&serde_json::Value::Object(input.clone()))
-            .map_err(|error| Refusal::invalid(format!("That needs a `productId`: {error}.")))
+        let mut input = read_strictly::<Self>(&serde_json::Value::Object(input.clone()))
+            .map_err(|error| Refusal::invalid(format!("That needs a `productId`: {error}.")))?;
+        let brief = input.brief.take().map(|brief| brief.trim().to_owned());
+        input.brief = brief.filter(|brief| !brief.is_empty());
+        let letters = input
+            .brief
+            .as_ref()
+            .map_or(0, |brief| brief.chars().count());
+        if letters > LONGEST_BRIEF {
+            return Err(Refusal::invalid(
+                "ALM reads a brief of up to 24,000 letters. Send the part that says most about the brand.",
+            ));
+        }
+        Ok(input)
     }
 }
 
@@ -570,6 +588,30 @@ mod tests {
         assert_eq!(job.status, JobStatus::Failed);
         assert!(job.error.is_some());
         assert!(job.start().is_err());
+    }
+
+    #[test]
+    fn a_kit_can_come_with_a_brief_of_ten_pages() {
+        let read = |more: serde_json::Value| {
+            let mut input = serde_json::json!({ "productId": Uuid::from_u128(7) });
+            let more = more.as_object().cloned().unwrap();
+            input.as_object_mut().unwrap().extend(more);
+            KitInput::read(&serde_json::from_value(input).unwrap())
+        };
+        let brief = |text: &str| read(serde_json::json!({ "brief": text }));
+        assert_eq!(read(serde_json::json!({})).unwrap().brief, None);
+        assert_eq!(brief(" \n ").unwrap().brief, None);
+        let said = brief("\n Dry, never cruel.\n\nOrange. ").unwrap().brief;
+        assert_eq!(said.as_deref(), Some("Dry, never cruel.\n\nOrange."));
+        // Letters count and not bytes, or a brief in Greek would get half the room.
+        let longest = "\u{3b1}".repeat(LONGEST_BRIEF);
+        assert!(brief(&format!(" {longest} ")).is_ok());
+        assert_eq!(
+            brief(&format!("{longest}a")).unwrap_err().code,
+            "invalid_data"
+        );
+        assert!(read(serde_json::json!({ "brief": ["Dry."] })).is_err());
+        assert!(read(serde_json::json!({ "breif": "Dry." })).is_err());
     }
 
     #[test]

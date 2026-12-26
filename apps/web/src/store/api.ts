@@ -63,7 +63,7 @@ const FIRST_PART_BYTES = 1024 * 1024;
 /** The server pings every 15 seconds. Two missed pings mean the line is dead. */
 const SILENCE_MS = 40_000;
 
-export type UploadOptions = { signal?: AbortSignal; onProgress?: (fraction: number) => void };
+export type UploadOptions = { signal?: AbortSignal; onProgress?: (fraction: number) => void; /** The studio doesn’t have these bytes. The first of them wait until this is done. */ onMissing?: () => Promise<void> };
 
 /** The studio gives this many entries of a history at a time. */
 const HISTORY_PAGE = 500;
@@ -314,9 +314,10 @@ export class Api {
   }
 
   /** Uploads in parts and picks up where an interrupted upload stopped. Returns the asset ID. */
-  async upload(file: Blob, request: Omit<UploadRequest, "bytes">, { signal, onProgress }: UploadOptions = {}): Promise<string> {
+  async upload(file: Blob, request: Omit<UploadRequest, "bytes">, { signal, onProgress, onMissing }: UploadOptions = {}): Promise<string> {
     const start = uploadStart.parse(await this.json("/api/uploads", { ...request, bytes: file.size }));
     if ("assetId" in start) return start.assetId;
+    await onMissing?.();
     let offset = start.offset;
     let size = FIRST_PART_BYTES;
     for (;;) {

@@ -85,12 +85,19 @@ async fn a_campaign_is_in_a_workspace_and_a_film_is_in_a_campaign() {
         assert_eq!(again.0, "already_running");
         let whole = json!({ "productId": workspace });
         ok::<Entities>(start(&alm, r#type, None, whole).await).await;
+        let long = json!({ "productId": workspace, "brief": "a".repeat(24_001) });
+        let refused = refusal(start(&alm, r#type, None, long).await).await;
+        assert_eq!(refused.0, "invalid_data");
         let wrong = json!({ "productId": workspace, "campaignId": workspace });
         assert_eq!(
             refusal(start(&alm, r#type, None, wrong).await).await.0,
             "bad_reference"
         );
     }
+    // A brief is for a draft of the kit, however short it is.
+    let short = json!({ "productId": workspace, "brief": "short brief" });
+    let refused = refusal(start(&alm, "proof", None, short).await).await;
+    assert_eq!(refused.0, "invalid_data");
 }
 
 #[sqlx::test]
