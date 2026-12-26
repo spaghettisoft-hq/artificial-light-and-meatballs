@@ -16,7 +16,7 @@ test("Cmd+Z after Return ends the run, takes the film away and gives the words b
   const idea = `A lamp hums ${randomUUID().slice(0, 6)}`;
   await box.fill(idea);
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/p\/[^/]+\/board/);
+  await expect(page).toHaveURL(/\/p\/[^/]+\/script/);
   const id = /\/p\/([^/]+)\//.exec(page.url())?.[1] ?? "";
   const job = async () => (await film(id)).flatMap((one) => (one.kind === "job" ? [one.data.status] : []));
   await expect.poll(job).toEqual(["queued"]);

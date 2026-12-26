@@ -10,14 +10,21 @@ const jobsOf = (store: Store, type: KitJob, productId: string, campaignId: strin
     .filter(({ data }) => data.type === type && data.input.productId === productId && data.input.campaignId === campaignId)
     .toSorted((a, b) => (a.id < b.id ? 1 : -1));
 
-/** Asks ALM for something about a workspace or a campaign. Both kinds are free. Nobody has to wait on the page. */
-export async function startKitJob(store: Store, type: KitJob, productId: string, campaignId?: string): Promise<void> {
+/**
+ * Asks ALM for something about a workspace or a campaign. Both kinds are free. Nobody has to wait on the page. `brief`
+ * is for a `kit`: words from elsewhere to draft from. Says whether it started, and tells the director why when it didn't.
+ */
+export async function startKitJob(store: Store, type: KitJob, productId: string, campaignId?: string, brief?: string): Promise<boolean> {
   try {
     // It reads what he just said, so the studio has to have it.
     await settled(store, () => store.waitingCount === 0);
-    await store.startJob({ id: newId(), type, projectId: null, input: { productId, ...(campaignId && { campaignId }) } });
+    await store.startJob({ id: newId(), type, projectId: null, input: { productId, ...(campaignId && { campaignId }), ...(brief && { brief }) } });
+    return true;
   } catch (error) {
-    store.say(error instanceof RequestError && error.status < 500 ? error.message : "The studio is out of reach, so ALM didn’t start. Try again when it is back.");
+    const why = error instanceof RequestError && error.status < 500 ? error.message : "The studio is out of reach, so ALM didn’t start. Try again when it is back.";
+    // Nobody keeps the brief, so it has to come again.
+    store.say(brief ? `${why} Your brief wasn’t read, so bring it again later.` : why);
+    return false;
   }
 }
 

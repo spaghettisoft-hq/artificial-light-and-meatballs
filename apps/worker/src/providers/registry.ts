@@ -69,6 +69,7 @@ const ADAPTERS: ReadonlyMap<string, AdapterLoader> = new Map<string, AdapterLoad
   ["gemini-http", () => import("./adapters/gemini-http.ts")],
   ["higgsfield", () => import("./adapters/higgsfield.ts")],
   ["fal", () => import("./adapters/fal.ts")],
+  ["kie", () => import("./adapters/kie.ts")],
   ["elevenlabs", () => import("./adapters/elevenlabs.ts")],
 ]);
 

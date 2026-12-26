@@ -62,7 +62,7 @@ async function writeTalk(): Promise<string> {
       make("take", takeId, { shotId, number: 1, assetId, recipe, status: "picked" }),
     ],
   });
-  return `/p/${projectId}/write`;
+  return `/p/${projectId}/script`;
 }
 
 /** Seconds into the clip that is on screen. The one before may still be under it. */

@@ -70,7 +70,7 @@ export default function Queue() {
           <ul>
             {asked.map(({ id, projectId, data }) => (
               <li key={id}>
-                <a className="queue-row" href={projectHref(projectId ?? "", { ...(data.shotIds[0] && { shot: data.shotIds[0] }), open: requestSpot(id) }, "production")}>
+                <a className="queue-row" href={projectHref(projectId ?? "", { ...(data.shotIds[0] && { shot: data.shotIds[0] }), open: requestSpot(id) }, "produce")}>
                   <FirstFrame shotId={data.shotIds[0]} />
                   <span className="queue-text">
                     <strong>
@@ -114,7 +114,7 @@ function LineRow({ job }: { job: EntityOf<"job"> }) {
   const place = useSelect((store) => ({ film: store.get("project", job.projectId)?.data.title ?? "", scene: store.get("beat", String(beatId))?.data.sceneId ?? "" }));
   const news = isLost(job) ? "Lost track of this one" : job.data.status === "running" ? (job.data.progress?.message ?? "Starting") : "Waiting its turn";
   return (
-    <a className="queue-row" href={projectHref(job.projectId ?? "", { scene: place.scene }, "production")}>
+    <a className="queue-row" href={projectHref(job.projectId ?? "", { scene: place.scene }, "produce")}>
       <span className="shot-picture queue-line">
         <Mic aria-hidden="true" />
       </span>
@@ -165,7 +165,7 @@ function Row({ take, news, progress, isRunning = false }: { take: Take; news: st
       film: store.get("project", take.projectId)?.data.title ?? "",
       // The shot may be deleted. The take is still his, and the library has it.
       title: shot ? shotTitle(store, shot) : take.data.recipe.prompt.split(/[.\n]/)[0] || "A shot that is gone",
-      href: shot || !take.data.assetId ? projectHref(take.projectId ?? "", { shot: take.data.shotId }, "production") : pageHref("library", take.data.assetId),
+      href: shot || !take.data.assetId ? projectHref(take.projectId ?? "", { shot: take.data.shotId }, "produce") : pageHref("library", take.data.assetId),
       picture: pictureOf(store, take.data.assetId ?? scene?.data.frameAssetId),
     };
   });

@@ -18,7 +18,7 @@ import type { Size } from "./sizes";
 
 const PURPOSE = { title: "Make a new picture", basis: "Asked for in the picture room", reason: "A new picture" };
 
-/** The one card that spends, for this project. It is the same one as in Production. */
+/** The one card that spends, for this project. It is the same one as in Produce. */
 export function PictureApproval({ projectId }: { projectId: string }) {
   const booking = bookingFor(useStore(), projectId);
   return <ApproveDialog booking={booking} hasWatched={() => true} onPlay={() => undefined} purpose={PURPOSE} />;

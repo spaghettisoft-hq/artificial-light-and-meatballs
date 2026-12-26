@@ -27,7 +27,7 @@ let asks = 0;
 
 beforeEach(async () => {
   ({ store, studio } = await openFilm([{ id: "s1", title: "The couch", action: "Gail waves." }]));
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
   told = { words: "Do it.", known: { map: undefined, replies: [] } };
   for (const all of [answers, did, points]) all.length = 0;
   take = vi.spyOn(store.api, "takeAsk").mockResolvedValue();

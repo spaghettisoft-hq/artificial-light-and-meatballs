@@ -291,6 +291,7 @@ pub(super) async fn propose_shot(desk: &Desk<'_>, args: ProposeShot) -> Result<S
         params: args.params.unwrap_or_default(),
         frames: args.frames,
         picked_take_id: None,
+        video_reference_asset_ids: Vec::new(),
     };
     let all = desk.all(project, &[Kind::Shot]).await?;
     let last = of::<Shot>(&all)

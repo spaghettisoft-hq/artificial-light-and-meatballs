@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import * as z from "zod/mini";
 import { type EntityOf, quoteResult, type Recipe } from "../../../web/src/protocol/index.ts";
 import { Refused } from "../http.ts";
@@ -26,7 +27,7 @@ const again = (jobId: string): string => idFrom(jobId, "again");
 /**
  * What a yes still waits for, as a sentence, or nothing when all of it is over. A take that failed for
  * certain is tried once more on the way, if what he approved has room for it. One whose charge is unclear is
- * never touched, because it may have been paid for.
+ * never touched, because it may have been paid for, and neither is one whose files aren't the ones he approved.
  */
 export async function onTheWay(ctx: JobContext, now: Reading, yes: Yes): Promise<string | undefined> {
   const approval = now.get("approval", yes.approvalId);
@@ -57,7 +58,10 @@ async function tryAgain(ctx: JobContext, now: Reading, { id, data }: EntityOf<"a
     const quoteId = again(job.id);
     if (started.has(quoteId) || tries.has(String(job.data.input.quoteId))) continue;
     const quote = now.get("job", quoteId);
-    const price = quoteResult.safeParse(quote?.data.result).data?.centicredits[0] ?? job.data.paid?.quoteCenticredits ?? 0;
+    const result = quoteResult.safeParse(quote?.data.result).data;
+    // His yes was to the files of the first try. When the new price is for others, that is for him to say.
+    if (result && !isDeepStrictEqual(result.referenceHashes?.[0] ?? {}, job.data.input.referenceHashes ?? {})) continue;
+    const price = result?.centicredits[0] ?? job.data.paid?.quoteCenticredits ?? 0;
     if (price > left || quote?.data.status === "failed" || quote?.data.status === "cancelled") continue;
     left -= price;
     if (quote && isLive(quote)) isComing = true;
@@ -66,8 +70,8 @@ async function tryAgain(ctx: JobContext, now: Reading, { id, data }: EntityOf<"a
   return isComing;
 }
 
-/** It failed, and what it cost is known. */
-const didFail = ({ data }: Job): boolean => data.status === "failed" && (data.paid?.state === "failed" || data.paid?.state === "refunded");
+/** It failed, what it cost is known, and it was sent or could be. One whose files changed since the yes needs another yes. */
+const didFail = ({ data }: Job): boolean => data.status === "failed" && !data.paid?.referenceChanged && (data.paid?.state === "failed" || data.paid?.state === "refunded");
 
 /** The shot is still in the film, and none of its jobs is unclear. */
 function isStillWanted(now: Reading, { data }: Job, jobs: readonly Job[]): boolean {

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
+import { ffmpeg } from "../../../engines/tool.ts";
 import { type DataOf, type EntityOf, newId, parseEntities, type QuoteRequest, type Recipe, syncResponse } from "../../web/src/protocol/index.ts";
 import { byName } from "../src/providers/index.ts";
 import { until } from "./fake-api.ts";
@@ -13,7 +14,9 @@ import { openStudio } from "./studio.ts";
 
 const records = await mkdtemp(join(tmpdir(), "alm-records-"));
 after(() => rm(records, { recursive: true, force: true }));
-const { api, at, http, library, projectId, create, run } = await openStudio(byName([fakeProvider({ folder: records })]));
+/** What a take waits for before its files are looked at, as it does for a provider that needs some room. */
+let room = Promise.resolve();
+const { api, at, http, library, projectId, create, patch, upload, derived, run } = await openStudio(byName([{ ...fakeProvider({ folder: records }), ready: () => room }]));
 const agents = await fakeAgents(at("agents"));
 
 async function ask(path: string, body: object): Promise<void> {
@@ -98,4 +101,42 @@ it("never sends one again whose charge is unclear, keeps his cut, and does witho
   assert.equal(await submissions(records, "The spoon"), 1);
   assert.equal((await takesOf(pot.id)).at(-1)?.data.critic, undefined);
   assert.equal((await everything()).filter(({ kind }) => kind === "cut").length, 1);
+});
+
+it("never tries again by itself when a clip turned silent after the yes", async () => {
+  const path = at("walk.mp4");
+  await ffmpeg(["-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=1", "-f", "lavfi", "-i", "sine=d=1", "-pix_fmt", "yuv420p", "-c:a", "aac", path]);
+  const clip = await derived(await upload(path, { mime: "video/mp4" }));
+  const hall = await newShot("a3", "The hall");
+  let open = (): void => undefined;
+  room = new Promise((resolve) => (open = resolve));
+  const paths: string[] = [];
+  const really = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    if (init?.method === "POST") paths.push(new URL(String(input)).pathname);
+    return really(input, init);
+  };
+  try {
+    const wanted: Recipe = { ...recipe("Walk like this"), params: { duration: 1, roles: { [clip.id]: "video_references" } }, referenceAssetIds: [clip.id] };
+    const shooting = shoot([{ shotId: hall.id, recipe: wanted }]);
+    const [job] = await until(async () => {
+      const all = await jobs(({ type, input, status }) => type === "generate" && input.shotId === hall.id && status === "running");
+      return all.length > 0 && all;
+    }, "the take to be under way");
+    assert.deepEqual(job?.data.input.referenceHashes, { [clip.id]: clip.data.sha256 });
+    // From here on only the studio asks for anything.
+    const [quotes, more] = [/^\/api\/quotes$/, /^\/api\/approvals\/[^/]+\/jobs$/].map((one) => () => paths.filter((path) => one.test(path)).length);
+    assert.equal(quotes?.(), 1, "his own");
+    await patch(clip, { silentOnly: true });
+    open();
+    const done = await shooting;
+    assert.deepEqual([done.status, done.result], ["succeeded", {}], done.error);
+    const all = await jobs(({ type, input }) => type === "generate" && input.shotId === hall.id);
+    assert.deepEqual(all.map(({ data: { status, paid } }) => [status, paid?.state, paid?.chargedCenticredits, paid?.referenceChanged]), [["failed", "failed", 0, true]]);
+    assert.deepEqual([quotes?.(), more?.()], [1, 0]);
+    assert.equal(await submissions(records, "Walk like this"), 0);
+  } finally {
+    open();
+    globalThis.fetch = really;
+  }
 });

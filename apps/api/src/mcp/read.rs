@@ -334,6 +334,9 @@ fn describe_shot(item: &Item, shot: &Shot) -> String {
     if let Some(set) = shot.set_id {
         text.line(format_args!("    set={set}"));
     }
+    for clip in &shot.video_reference_asset_ids {
+        text.line(format_args!("    follows the clip asset={clip}"));
+    }
     if !shot.params.is_empty() {
         text.line(format_args!("    params: {}", json!(shot.params)));
     }

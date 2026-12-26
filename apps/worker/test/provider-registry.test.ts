@@ -19,14 +19,15 @@ const entryOf = (id: string): ProviderEntry => getProvider(id) ?? assert.fail(`T
 describe("the registry", () => {
   it("has everybody once, in the category they belong to", () => {
     assert.deepEqual(ids(providersByCategory("llm")), ["codex", "claude", "google", "openai", "anthropic", "gemini-api", "openrouter", "xai", "ollama", "lmstudio"]);
-    assert.deepEqual(ids(providersByCategory("media")), ["higgsfield", "fal"]);
+    assert.deepEqual(ids(providersByCategory("media")), ["higgsfield", "fal", "kie"]);
     assert.deepEqual(ids(providersByCategory("voice")), ["elevenlabs"]);
     assert.equal(new Set(ids(listProviders())).size, listProviders().length);
     assert.equal(getProvider("nobody"), undefined);
   });
 
-  it("has everybody switched on, now that each has its key, its cap and its price", () => {
-    assert.deepEqual(ids(listProviders().filter(({ enabledByDefault }) => !enabledByDefault)), []);
+  it("has everybody switched on who has a key, a cap and a price that were tried", () => {
+    // Kie AI waits until somebody has tried it with a real key: its prices, its field names and how files get there.
+    assert.deepEqual(ids(listProviders().filter(({ enabledByDefault }) => !enabledByDefault)), ["kie"]);
     for (const { id, billing, auth, models } of listProviders()) {
       if (billing.kind !== "metered") continue;
       assert.ok(auth.slot, id);
@@ -38,8 +39,8 @@ describe("the registry", () => {
   });
 
   it("finds providers by what they can do", () => {
-    assert.deepEqual(ids(providersByCapability("draw")), ["codex", "higgsfield", "fal"]);
-    assert.deepEqual(ids(providersByCapability("video")), ["higgsfield", "fal"]);
+    assert.deepEqual(ids(providersByCapability("draw")), ["codex", "higgsfield", "fal", "kie"]);
+    assert.deepEqual(ids(providersByCapability("video")), ["higgsfield", "fal", "kie"]);
     assert.deepEqual(ids(providersByCapability("tts")), ["higgsfield", "elevenlabs"]);
   });
 
@@ -61,7 +62,7 @@ describe("the registry", () => {
 
   it("counts dollars and credits apart", () => {
     const counted = (unit: string): string[] => ids(listProviders().filter(({ billing }) => billing.unit === unit));
-    assert.deepEqual(counted("credits"), ["higgsfield", "elevenlabs"]);
+    assert.deepEqual(counted("credits"), ["higgsfield", "kie", "elevenlabs"]);
     assert.deepEqual(counted("usd"), ["openai", "anthropic", "gemini-api", "openrouter", "xai", "fal"]);
   });
 });
@@ -182,6 +183,8 @@ describe("an adapter that keeps its promises", () => {
   });
   it("passes when it makes pictures, clips and voices", async () => {
     assert.deepEqual(await verifyAdapterContract(entryOf("fal"), fal(), bench), []);
+    const kie: Adapter = { id: "kie", unit: "credits", probe, media: { ...paid("kie"), makes: ["draw", "video"] } };
+    assert.deepEqual(await verifyAdapterContract(entryOf("kie"), kie, bench), []);
     assert.deepEqual(await verifyAdapterContract(entryOf("elevenlabs"), { id: "elevenlabs", unit: "credits", probe, voice: { speech: paid("elevenlabs") } }, bench), []);
     const all = paid("higgsfield");
     const higgsfield: Adapter = { id: "higgsfield", unit: "credits", probe, media: { ...all, makes: ["draw", "video"] }, voice: { speech: all } };

@@ -6,7 +6,7 @@ import { Refused } from "../http.ts";
 import { defineJob, type JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
 import { type Made, NotSent, type Provider, type Standing } from "../providers/provider.ts";
-import { orderOf, providerOf } from "./order.ts";
+import { type Hashes, orderWithHashes, providerOf, ReferenceChangedError } from "./order.ts";
 
 const POLL_MS = 3_000;
 /** The provider's id is worth waiting for, but not past the lease and the worker's own stop. */
@@ -17,10 +17,12 @@ const SILENCE_MS = 600_000;
 
 type Paid = Pick<JobContext, "http" | "jobId" | "lease">;
 
+/** The files it was priced with. A take from before ALM wrote them down has none. */
+const referenceHashes = z.optional(z.record(z.string(), z.string()));
 const input = z.union([
-  z.object({ quoteId: z.string(), shotId: z.string(), takeId: z.string(), recipe }),
+  z.object({ quoteId: z.string(), shotId: z.string(), takeId: z.string(), recipe, referenceHashes }),
   /** `line` is what the script said when it was priced. The provider speaks the recipe's prompt. */
-  z.object({ quoteId: z.string(), beatId: z.string(), line: z.string(), speaker: z.optional(z.string()), recipe }),
+  z.object({ quoteId: z.string(), beatId: z.string(), line: z.string(), speaker: z.optional(z.string()), recipe, referenceHashes }),
 ]);
 type Input = z.infer<typeof input>;
 /** What a file was made for. Nothing here is about money. */
@@ -42,23 +44,26 @@ export const generate = defineJob({
   slots: 3,
   input,
   result: z.object({}),
-  endsItself: { failed: (job, error) => tell(job, { type: "unsent", error }) },
+  endsItself: { failed: (job, error, cause) => tell(job, { type: "unsent", error, ...(cause instanceof ReferenceChangedError && { referenceChanged: true }) }) },
   async run(ctx, input) {
     // Another worker already sent this one, so nothing that goes wrong here means it was never sent.
     const isOut = ctx.paid?.state === "submitted";
     if (isOut) ctx.handOver();
     const provider = providerOf(ctx, input.recipe);
-    const id = isOut ? ctx.paid?.providerJobId : await send(ctx, provider, input.recipe);
+    const id = isOut ? ctx.paid?.providerJobId : await send(ctx, provider, input.recipe, input.referenceHashes);
     if (id) await follow(ctx, provider, id, input);
     return {};
   },
 });
 
 /** Returns the provider's id, or nothing when ALM has already heard how it ended. */
-async function send(ctx: JobContext, provider: Provider, wanted: Recipe): Promise<string | undefined> {
+async function send(ctx: JobContext, provider: Provider, wanted: Recipe, frozen: Hashes | undefined): Promise<string | undefined> {
   ctx.progress(undefined, "Getting the pictures ready");
-  const order = await orderOf(ctx, wanted);
   await provider.ready?.(ctx.signal);
+  // After any waiting, so a clip that turned silent meanwhile is noticed. A file that isn't the one it was priced
+  // with ends this here, before anybody is told that it goes out. ALM looks once more when it hears that.
+  // Without a list of files it is from when clips to follow went out as their small copy, and that was the yes.
+  const { order } = await orderWithHashes(ctx, wanted, frozen, frozen !== undefined);
   ctx.signal.throwIfAborted();
   ctx.handOver();
   try {

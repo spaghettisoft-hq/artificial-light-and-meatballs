@@ -9,13 +9,20 @@ import { NotSent } from "./provider.ts";
  */
 export type Keyed = {
   json: (path: string, call?: Call) => Promise<unknown>;
-  /** The same with its status, for when a 200 and a 202 don't mean the same. */
+  /** The same with its status, for when a 200 and a 202 don't mean the same. With `anyStatus`, also what a refusal says. That is a string when it isn't JSON. */
   answer: (path: string, call?: Call) => Promise<{ status: number; said: unknown }>;
   file: (path: string, call?: Call) => Promise<{ bytes: Buffer; mime: string }>;
   /** Somebody else's words, on one line, short enough to show and without the key. */
   clean: (words: string) => string;
 };
-export type Call = { method?: "GET" | "POST" | "PUT"; json?: unknown; signal?: AbortSignal | undefined; timeoutMs?: number };
+export type Call = {
+  method?: "GET" | "POST" | "PUT";
+  json?: unknown;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number;
+  /** Gives back every answer that came whole, whatever its status is, for somebody who has to read a refusal before believing it. */
+  anyStatus?: boolean;
+};
 
 export type Service = {
   label: string;
@@ -59,7 +66,7 @@ export function keyed({ label, baseUrl, secret, sign }: Service): Keyed {
     return text.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, MOST_WORDS).replace(/[\s.]+$/, "");
   };
 
-  async function ask(path: string, { method = "GET", json, signal, timeoutMs = TIMEOUT_MS }: Call = {}): Promise<{ status: number; bytes: Buffer; mime: string }> {
+  async function ask(path: string, { method = "GET", json, signal, timeoutMs = TIMEOUT_MS, anyStatus = false }: Call = {}): Promise<{ status: number; bytes: Buffer; mime: string }> {
     signal?.throwIfAborted();
     if (!secret) throw new Trouble(`${label} has no API key yet.`, { isCertain: true });
     // A header can't hold anything else, and the error for it would have the key in it.
@@ -76,12 +83,12 @@ export function keyed({ label, baseUrl, secret, sign }: Service): Keyed {
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       const bytes = await bytesOf(response);
-      if (response.ok) return { status: response.status, bytes, mime: response.headers.get("content-type")?.split(";")[0]?.trim() ?? "" };
+      if (response.ok || anyStatus) return { status: response.status, bytes, mime: response.headers.get("content-type")?.split(";")[0]?.trim() ?? "" };
       throw refusal(response.status, bytes);
     } catch (error) {
       if (error instanceof Trouble) throw error;
-      // The status alone says no, even when the rest of the answer got lost.
-      if (response && !response.ok) throw refusal(response.status);
+      // The status alone says no, even when the rest of the answer got lost. Not to somebody who wants to read it first.
+      if (response && !response.ok && !anyStatus) throw refusal(response.status);
       signal?.throwIfAborted();
       if (timeout.aborted) throw new Trouble(`${label} took too long to answer.`);
       if (!response && neverLeft(error)) throw new Trouble(`${label} can't be reached.`, { isCertain: true });
@@ -99,9 +106,11 @@ export function keyed({ label, baseUrl, secret, sign }: Service): Keyed {
 
   async function answer(path: string, call?: Call): Promise<{ status: number; said: unknown }> {
     const { status, bytes } = await ask(path, call);
+    const words = bytes.toString("utf8");
     try {
-      return { status, said: JSON.parse(bytes.toString("utf8")) };
+      return { status, said: JSON.parse(words) };
     } catch {
+      if (status >= 300) return { status, said: words };
       throw new Trouble(`${label} answered with something ALM can't read.`);
     }
   }

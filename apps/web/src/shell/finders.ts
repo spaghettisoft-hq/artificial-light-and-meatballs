@@ -81,7 +81,7 @@ export function registerFinders(): () => void {
             title: excerpt(data.body, query),
             detail: titleOf(store, projectId),
             picture: scenePicture(store, data.target.sceneId) ?? "",
-            href: projectHref(projectId ?? "", { note: id, ...(cutId && { cut: cutId }), ...(isOver && { view: "log" }) }, "review"),
+            href: projectHref(projectId ?? "", { note: id, ...(cutId && { cut: cutId }), view: isOver ? "log" : "review" }, "edit"),
             rank: score(query, `${data.body} ${data.reply ?? ""}`) * 0.8,
           };
         });

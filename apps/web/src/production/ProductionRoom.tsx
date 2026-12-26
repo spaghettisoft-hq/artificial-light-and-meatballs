@@ -147,7 +147,7 @@ export default function ProductionRoom({ projectId }: { projectId: string }) {
               </Button>
             </>
           ) : (
-            <RoomLink room="write" look="primary">
+            <RoomLink room="script" look="primary">
               Write the first line
             </RoomLink>
           )

@@ -48,7 +48,7 @@ export class ScriptedCrew {
       const note = now.find((each): each is EntityOf<"note"> => each.id === id && each.kind === "note");
       if (note?.data.state !== "working") continue;
       if (/impossible/i.test(note.data.body)) {
-        await this.change("Couldn't do a note", [patch(note, { state: "failed", reply: "The scene needs a new take for that. Ask for one in Production." })]);
+        await this.change("Couldn't do a note", [patch(note, { state: "failed", reply: "The scene needs a new take for that. Ask for one in Produce." })]);
         continue;
       }
       const { beatId, sceneId } = note.data.target;

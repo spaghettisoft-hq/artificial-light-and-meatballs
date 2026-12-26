@@ -103,7 +103,7 @@ export class Studio {
   }
 
   /** The bare fields of the bench, or the real Write room. */
-  address = (place: "fields" | "script"): string => (place === "script" ? `${base()}/p/${this.project}/write` : `${base()}/e2e/bench.html?project=${this.project}`);
+  address = (place: "fields" | "script"): string => (place === "script" ? `${base()}/p/${this.project}/script` : `${base()}/e2e/bench.html?project=${this.project}`);
 
   async open(context: BrowserContext): Promise<Page> {
     const page = await context.newPage();

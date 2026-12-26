@@ -52,7 +52,7 @@ export class Film {
       sessionStorage.setItem("alm.launched", "1");
       sessionStorage.setItem("alm.open", "1");
     });
-    await page.goto(`${APP}/p/${id}/production`);
+    await page.goto(`${APP}/p/${id}/produce`);
     return new Film(page, id);
   }
 
@@ -63,6 +63,13 @@ export class Film {
     }));
     const found = new Map([...(studio ?? []), ...(mine ?? [])].map((one) => [one.id, one]));
     return [...found.values()].filter((one): one is Entity & EntityOf<K> => one.kind === kind && !one.deleted && one.projectId === this.id);
+  }
+
+  /** What the director does somewhere else. */
+  async patch(id: string, patch: object): Promise<void> {
+    const response = await fetch(`${API}/api/sync?scope=project&project=${this.id}`);
+    const now = parseEntities(syncResponse.parse(await response.json()).entities).find((one) => one.id === id);
+    await post("/api/changes", { id: randomUUID(), label: "Changed", ops: [{ op: "patch", id, baseRev: now?.rev ?? 0, patch }] });
   }
 
   /** Every scene is Ready, as after the last card. */

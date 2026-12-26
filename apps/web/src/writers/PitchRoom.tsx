@@ -4,13 +4,15 @@ import { Doing } from "../crew/Doing";
 import { isGoing, useWork } from "../crew/jobs";
 import { useCommands } from "../shell/commands";
 import { EditableText } from "../shell/EditableText";
-import { go, moveTo, projectHref } from "../shell/router";
+import { moveTo } from "../shell/router";
 import { IdeaChanged } from "../idea/IdeaChanged";
+import { useHold } from "../script/hold/model";
 import { useKeptScroll } from "../shell/scroll";
 import { writersWords } from "../settings/words";
 import { same, useSelect, useStore } from "../store";
 import { scenesOf } from "../story/read";
 import { Button } from "../ui";
+import { useAtWork } from "./at-work";
 import { EarlierRounds } from "./EarlierRounds";
 import { KeptLines } from "./KeptLines";
 import { breakIntoScenes, isScript } from "./own-script";
@@ -44,19 +46,20 @@ export default function PitchRoom({ projectId }: { projectId: string }) {
     writeIt(store, projectId, pitchId);
     moveTo({ view: undefined });
   };
-  /** Everything from here to the drawings, on the wall where it lands. */
+  /** The writers are at one table, and he only looks at their drafts from the side. */
+  const isHeld = useHold(projectId) !== undefined && !hasScript;
+  /** A script is on its way already, and another one would write over it. */
+  const atWork = useAtWork(projectId);
+  const isMaking = atWork !== undefined && atWork.view === undefined;
+  /** Everything from here to the drawings. He reads along where the script will be. */
   const start = () => {
     startRun(store, projectId);
-    go(projectHref(projectId, {}, "board"));
+    moveTo({ view: undefined });
   };
   const takeMine = () => {
-    if (hasScript) {
-      breakIntoScenes(store, projectId, "idea");
-      moveTo({ view: undefined });
-      return;
-    }
-    startFromScript(store, projectId);
-    go(projectHref(projectId, {}, "board"));
+    if (hasScript) breakIntoScenes(store, projectId, "idea");
+    else startFromScript(store, projectId);
+    moveTo({ view: undefined });
   };
   const table = useRef<HTMLElement>(null);
   const pick = () => {
@@ -64,8 +67,8 @@ export default function PitchRoom({ projectId }: { projectId: string }) {
     if (pitch?.data.status === "ready") write(pitch.id);
   };
   useCommands([
-    ...(isWriting ? [] : [{ id: "another-round", title: round > 0 ? "Another round of pitches" : "Start the writers", group: "Writing", keys: "r", words: "writers again more", run: round > 0 ? another : start }]),
-    ...(hasOwnScript ? [{ id: "use-idea", title: "Use the idea as the script", group: "Writing", words: "mine scenes", run: takeMine }] : []),
+    ...(isWriting || (isMaking && round === 0) ? [] : [{ id: "another-round", title: round > 0 ? "Another round of pitches" : "Start the writers", group: "Writing", keys: "r", words: "writers again more", run: round > 0 ? another : start }]),
+    ...(hasOwnScript && !isMaking ? [{ id: "use-idea", title: "Use the idea as the script", group: "Writing", words: "mine scenes", run: takeMine }] : []),
     // Return keeps the line he is on, because it is a button.
     { id: "pitch-lines", title: "Go from line to line", group: "Writing", keys: ["arrowup", "arrowdown", "arrowleft", "arrowright"], keyOnly: true, wins: true, run: (event) => isArrow(event?.key) && walkLines(table.current, event.key) },
     { id: "write-pitch", title: "Write the one you like", group: "Writing", keys: "w", wins: true, run: pick },
@@ -81,6 +84,11 @@ export default function PitchRoom({ projectId }: { projectId: string }) {
           <Button look="quiet" onClick={() => moveTo({ view: "idea" })}>
             The idea as a page
           </Button>
+          {(isHeld || (isMaking && !hasScript)) && (
+            <Button look="quiet" onClick={() => moveTo({ view: undefined })}>
+              Back to the writers
+            </Button>
+          )}
           <Button look="quiet" onClick={() => moveTo({ view: hasScript ? undefined : "blank" })}>
             {hasScript ? "Back to the script" : "Write it myself"}
           </Button>
@@ -89,7 +97,7 @@ export default function PitchRoom({ projectId }: { projectId: string }) {
               Another round
             </Button>
           )}
-          {hasOwnScript && (
+          {hasOwnScript && !isMaking && (
             <Button look="quiet" onClick={takeMine}>
               Use it as the script, without the writers
             </Button>
@@ -98,14 +106,15 @@ export default function PitchRoom({ projectId }: { projectId: string }) {
       </header>
       <IdeaChanged projectId={projectId} />
       <References projectId={projectId} />
-      {round === 0 ? (
+      {round === 0 && !isMaking && (
         <div className="pitches-none">
           <p>{writersWords(writers.length)}, one script and a drawing for every scene. You can walk away.</p>
           <Button look="primary" keys="r" onClick={start}>
             Start the writers
           </Button>
         </div>
-      ) : (
+      )}
+      {round > 0 && (
         <section className="deal" ref={table} key={round} aria-label={`Round ${round}`}>
           {Array.from({ length: Math.max(cards.length, isWriting ? writers.length : 0) }, (_, seat) => {
             const pitch = cards[seat];

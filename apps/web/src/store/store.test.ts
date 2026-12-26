@@ -782,4 +782,57 @@ describe("attachments", () => {
     await store.uploads.add([picture], { projectId: null, silentOnly: false, goal: { to: "entity", kind: "character", id: "gail" } });
     await vi.waitFor(() => expect(store.get("character", "gail")?.data.referenceAssetIds).toHaveLength(1));
   });
+
+  describe("a picture of somebody that counts as a photo", () => {
+    const goal = { to: "entity", kind: "character", id: "gail", markPhoto: true } as const;
+    const add = (store: Store) => store.uploads.add([png("gail.png")], { projectId: null, silentOnly: false, goal });
+    const gail = (store: Store) => store.get("character", "gail")?.data.referenceAssetIds ?? [];
+    beforeEach(async () => {
+      const data = { name: "Gail", description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "fictional" };
+      await studio.write({ label: "Cast", ops: [{ op: "create", kind: "character", id: "gail", projectId: null, data }] });
+    });
+
+    it.each(["before it is sent", "when the studio has it and the answer is lost"])("is marked before she has it, also after a crash %s", async (when) => {
+      let isLost = false;
+      const first = await tab({
+        fetch: async (path, init) => {
+          if (path.startsWith("/api/uploads")) {
+            if (when === "before it is sent") throw new TypeError("offline");
+            const answer = await studio.fetch(path, init);
+            if (init?.method !== "PATCH") return answer;
+            isLost = true;
+            return new Promise(() => undefined);
+          }
+          return studio.fetch(path, init);
+        },
+      });
+      await add(first);
+      if (when !== "before it is sent") await vi.waitFor(() => expect(isLost).toBe(true));
+      expect(gail(first)).toEqual([]);
+      first.close();
+      const second = await tab();
+      await vi.waitFor(() => expect(gail(second)).toHaveLength(1));
+      await vi.waitFor(() => expect([second.waitingCount, second.uploads.incoming().length]).toEqual([0, 0]));
+      const [id] = gail(second);
+      expect(second.list("asset")).toHaveLength(1);
+      expect(studio.entities.get(id ?? "")?.data).toMatchObject({ name: "gail.png", photoOfPerson: true });
+      const at = async (entity: string, label: RegExp) => (await new Api(studio.fetch).history(entity)).find((entry) => label.test(entry.label))?.seq ?? Number.NaN;
+      expect(await at(id ?? "", /to look at/)).toBeLessThan(await at("gail", /^Add a file/));
+    });
+
+    it.each([true, false])("stays a drawing when the studio had it as one, and this device knew: %s", async (isKnownHere) => {
+      const { digest } = await import("../media/digest");
+      const sha256 = await digest(png("gail.png"));
+      const store = await tab();
+      await vi.waitFor(() => expect(store.get("character", "gail")).toBeDefined());
+      studio.isSlow = !isKnownHere;
+      studio.addMedia("Drawing", "image/png", "gail.png", { id: "drawing", sha256, projectId: null });
+      if (isKnownHere) await vi.waitFor(() => expect(store.get("asset", "drawing")).toBeDefined());
+      await add(store);
+      await vi.waitFor(() => expect(store.uploads.incoming()).toHaveLength(0));
+      await vi.waitFor(() => expect(store.waitingCount).toBe(0));
+      expect(gail(store)).toEqual(["drawing"]);
+      expect(studio.entities.get("drawing")?.data).not.toHaveProperty("photoOfPerson");
+    });
+  });
 });

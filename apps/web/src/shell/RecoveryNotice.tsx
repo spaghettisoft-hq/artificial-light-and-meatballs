@@ -25,7 +25,7 @@ export function RecoveryNotice() {
       <p>{`Its database was damaged. The backup is from ${when(backupAt)}. ${later}.`}</p>
       <p>What this device had is on its way back, and ALM asks you about anything it can’t take. If a file is missing, add it again.</p>
       <p>
-        <strong>Spending is stopped.</strong> ALM may not know of everything that was bought since. Look at your provider’s own history, and settle what Production shows as unclear.
+        <strong>Spending is stopped.</strong> ALM may not know of everything that was bought since. Look at your provider’s own history, and settle what Produce shows as unclear.
       </p>
       <p>
         The damaged file is kept in <span className="data">{quarantine}</span>

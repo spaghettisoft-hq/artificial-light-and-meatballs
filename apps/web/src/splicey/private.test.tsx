@@ -63,7 +63,7 @@ it("leaves it out of a page with other things on it", () => {
 });
 
 it("does nothing in such a film and shows nothing of it, and may lead away from there", async () => {
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
   const pressed = vi.fn();
   show(<button type="button" onClick={pressed}>Approve all</button>);
   for (const what of [{ do: "snapshot" }, { do: "press", name: "approve-all" }, { do: "act", ref: "x", action: "press" }, { do: "price", shotIds: [] }] satisfies Ask[]) {

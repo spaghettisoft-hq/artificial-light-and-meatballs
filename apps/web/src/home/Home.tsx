@@ -1,6 +1,6 @@
 import "./home.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fly, useArrange, visualRect } from "../motion";
+import { useEffect, useRef, useState } from "react";
+import { useArrange } from "../motion";
 import { continueSetup } from "../onboarding/setup";
 import { productOf } from "../products/products";
 import { runNews } from "../production/run";
@@ -43,16 +43,13 @@ export default function Home() {
   const grid = useRef<HTMLDivElement>(null);
   useArrange(grid, making.map(({ id }) => id).join());
 
-  const work = useRef<HTMLDivElement>(null);
-  useMakingRoom(work, lit);
-
   return (
     <div className="page home" ref={scroll} data-idea={isPage ? "" : undefined}>
       <Beam lit={lit && !isPage} />
       <h1 className="sr-only">Home</h1>
       {/* On a phone the keyboard would hide half of Home each time he passes through it. */}
       <IdeaBox autoFocus={!isTouch() || !hasMoved()} onActive={setLit} onPage={setPage} />
-      <div className="home-work" hidden={isPage} ref={work} data-needs={needs.length > 0 ? "" : undefined}>
+      <div className="home-work" hidden={isPage} data-needs={needs.length > 0 ? "" : undefined}>
         {needs.length > 0 ? <Needs needs={needs} spent={spent} /> : spent && <Spent words={spent} />}
         {unplugged && <Unplugged />}
         {isSettingUp && (
@@ -149,21 +146,4 @@ function useReadyFirst(): readonly string[] {
     return () => document.removeEventListener("visibilitychange", back);
   }, []);
   return found ?? now;
-}
-
-/** When the choices under the idea come and go, the work below glides instead of jumping. */
-function useMakingRoom(work: React.RefObject<HTMLElement | null>, lit: boolean): void {
-  const was = useRef(lit);
-  const room = useRef(0);
-  useLayoutEffect(() => {
-    const element = work.current;
-    const options = element?.parentElement?.querySelector<HTMLElement>(".idea-options");
-    if (!element || !options) return;
-    // What the choices take is only known while they show.
-    if (lit) room.current = options.offsetHeight + Number.parseFloat(getComputedStyle(options.parentElement ?? options).rowGap || "0");
-    if (was.current === lit) return;
-    was.current = lit;
-    const rect = visualRect(element);
-    fly(element, { ...rect, top: rect.top + (lit ? -room.current : room.current) });
-  }, [work, lit]);
 }

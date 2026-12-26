@@ -98,10 +98,18 @@ export class CutFilm {
       sessionStorage.setItem("alm.launched", "1");
       sessionStorage.setItem("alm.open", "1");
     });
-    await page.goto(`${APP}/p/${this.id}/cut${query}`);
+    await page.goto(`${APP}/p/${this.id}/edit${query}`);
     await expect(page.locator(".cut")).toBeVisible();
     await expect(page.locator(".alm-stage-time")).toContainText(/\/ [1-9]/);
     await expect(page.locator(".alm-strip")).toBeVisible();
+  }
+
+  /** Another room, or another lens of Edit, at the same frame. */
+  async go(page: Page, to: "Edit" | "Publish" | "Picture" | "Sound" | "Captions" | "Review"): Promise<void> {
+    if (to === "Edit" || to === "Publish") {
+      await page.getByRole("navigation", { name: "Rooms" }).getByRole("link", { name: to, exact: true }).click();
+      await expect(page.getByRole("region", { name: to, exact: true }).locator(".cut")).toBeVisible();
+    } else await page.locator(".cut-head .segmented").getByText(to, { exact: true }).click();
   }
 
   /** A fresh cut of the storyboard, so no test depends on another. */

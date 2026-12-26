@@ -21,7 +21,7 @@ async function newWall(): Promise<Studio> {
 }
 async function openWall(page: Page, { project }: Studio): Promise<void> {
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${project}/board`);
+  await page.goto(`${base()}/p/${project}/rough-cut`);
   await expect(page.locator("[data-card]")).toHaveCount(3);
 }
 const card = (page: Page, number: number) => page.locator("[data-card]").nth(number - 1);

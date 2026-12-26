@@ -8,7 +8,7 @@ import { go } from "../../shell/router";
 import { type Store, StoreProvider } from "../../store";
 import { openFilm, PROJECT } from "../../test/film";
 import type { FakeStudio } from "../../test/studio";
-import BoardRoom from "../BoardRoom";
+import WriteRoom from "../WriteRoom";
 import { LANDING } from "./ink";
 import { type Hold, holdIn, timeIn } from "./model";
 import { landedIn } from "./version";
@@ -27,13 +27,13 @@ const patch = (id: string, fields: Record<string, unknown>) => act(async () => v
 const line = (id: string, text: string, speaker = "Nonna") => ({ id, speaker, text, kept: false });
 const pitch = (vendor: string, more: Partial<DataOf<"pitch">> = {}): DataOf<"pitch"> => ({ round: 1, writer: { vendor, model: "m" }, title: "", premise: "", lines: [], why: "", status: "writing", ...more });
 const job = (type: string, input: Record<string, unknown>, more: Partial<DataOf<"job">> = {}): DataOf<"job"> => ({ type, input: { run: "run-1", round: 1, ...input }, status: "running", attempt: 1, ...more });
-const show = () => render(<StoreProvider store={store}><BoardRoom projectId={PROJECT} /></StoreProvider>);
+const show = () => render(<StoreProvider store={store}><WriteRoom projectId={PROJECT} /></StoreProvider>);
 const hold = () => document.querySelector(".hold");
 
 beforeEach(async () => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
   localStorage.clear();
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/script`);
   ({ store, studio } = await openFilm([], { idea: "Soup.\nNonna: Who puts a kettle on for soup?" }));
 });
 afterEach(() => {
@@ -192,7 +192,7 @@ describe("a whole take", () => {
   });
 });
 
-describe("from there to the wall", () => {
+describe("from there to the script", () => {
   const SCENES = [["s1", "The kettle", "Who puts a kettle on for soup?"], ["s2", "Two spoons", "There are two spoons in here."], ["s3", "New", "Nobody wrote this one before."]] as const;
   const land = () => act(async () => {
     await studio.write({ label: "Wrote one script", ops: SCENES.flatMap(([id, title, text], index) => [
@@ -205,7 +205,7 @@ describe("from there to the wall", () => {
     await create("pitch", "take-1", pitch("anthropic", { status: "ready", lines: [line("a", "Who puts a kettle on for soup?"), line("b", "There are two spoons in here.")] }));
     await create("job", "j2", job("write", { from: "drafts" }));
   };
-  const board = () => document.querySelector(".board");
+  const page = () => document.querySelector(".write-page");
 
   it("sends every row to the scene that has it, from where it was written", async () => {
     await write();
@@ -227,17 +227,17 @@ describe("from there to the wall", () => {
     expect(rows.map(({ key, group, from }) => [key, group, typeof from === "object" ? from.seat : from])).toEqual([["p1", 0, undefined], ["l0/0", 0, "idea"], ["s2", 1, undefined], ["l1/0", 1, "take-1"], ["s3", 2, undefined], ["beat-s3/0", 2, undefined]]);
   });
 
-  it("covers the wall while the scenes land, and then there is only the wall", async () => {
+  it("covers the script while the scenes land, and then there is only the script, which he goes on with", async () => {
     await write();
     show();
     await screen.findByText("Making one from all of them");
     await land();
-    await waitFor(() => expect(board()?.getAttribute("data-landing")).toBe("covered"));
-    // The wall is there and at work already.
-    expect(document.querySelectorAll("[data-card]")).toHaveLength(3);
-    await waitFor(() => expect(board()?.getAttribute("data-landing")).toBe("shown"));
+    await waitFor(() => expect(page()?.getAttribute("data-landing")).toBe("covered"));
+    // The page is there and at work already.
+    expect(document.querySelectorAll(".write-page [data-scene]")).toHaveLength(3);
+    await waitFor(() => expect(page()?.getAttribute("data-landing")).toBe("shown"));
     await waitFor(() => expect(hold()).toBeNull());
-    expect(board()?.hasAttribute("data-landing")).toBe(false);
+    expect(page()?.hasAttribute("data-landing")).toBe(false);
   });
 
   it.each([["a key", () => fireEvent.keyDown(window, { key: "ArrowDown" })], ["a press", () => fireEvent.pointerDown(document.body)], ["another size", () => fireEvent(window, new Event("resize"))]])("ends with %s", async (_, act_) => {
@@ -245,30 +245,30 @@ describe("from there to the wall", () => {
     show();
     await screen.findByText("Making one from all of them");
     await land();
-    await waitFor(() => expect(board()?.getAttribute("data-landing")).toBe("covered"));
+    await waitFor(() => expect(page()?.getAttribute("data-landing")).toBe("covered"));
     act_();
     expect(hold()).toBeNull();
-    expect(board()?.hasAttribute("data-landing")).toBe(false);
+    expect(page()?.hasAttribute("data-landing")).toBe(false);
   });
 
-  it("has the wall at once when he comes back after it was done", async () => {
+  it("has the script at once when he comes back after it was done", async () => {
     await write();
     await land();
     show();
-    await waitFor(() => expect(document.querySelectorAll("[data-card]")).toHaveLength(3));
+    await waitFor(() => expect(document.querySelectorAll(".write-page [data-scene]")).toHaveLength(3));
     expect(hold()).toBeNull();
-    expect(board()?.hasAttribute("data-landing")).toBe(false);
+    expect(page()?.hasAttribute("data-landing")).toBe(false);
   });
 
   const going: Hold = { run: "r", state: "going", seats: [] };
-  const landing = (isWall = true) => {
-    const hook = renderHook(({ now, has }: { now: Hold | undefined; has: boolean }) => useHolding(now, has, isWall), { initialProps: { now: going as Hold | undefined, has: false } });
+  const landing = (isHere = true) => {
+    const hook = renderHook(({ now, has }: { now: Hold | undefined; has: boolean }) => useHolding(now, has, isHere), { initialProps: { now: going as Hold | undefined, has: false } });
     expect(hook.result.current).toMatchObject({ hold: going, landing: undefined });
     hook.rerender({ now: undefined, has: true });
     return hook;
   };
 
-  it("is for whoever looks at the wall, and moves only for somebody who likes that", () => {
+  it("is for whoever looks at the page, and moves only for somebody who likes that", () => {
     expect(landing().result.current).toMatchObject({ hold: going, landing: "covered" });
     expect(landing(false).result.current).toMatchObject({ hold: undefined, landing: undefined });
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
@@ -301,5 +301,5 @@ it("keeps the marks of other companies on this screen", () => {
   const root = join(process.cwd(), "..");
   const files = ["web/src", "worker/src"].flatMap((folder) => readdirSync(join(root, folder), { recursive: true, encoding: "utf8" }).map((path) => join(folder, path).replaceAll("\\", "/")));
   const users = files.filter((path) => /\.tsx?$/.test(path) && /hold\/marks|\.\/marks"/.test(readFileSync(join(root, path), "utf8")));
-  expect(users.filter((path) => !path.startsWith("web/src/board/hold/"))).toEqual([]);
+  expect(users.filter((path) => !path.startsWith("web/src/script/hold/"))).toEqual([]);
 });

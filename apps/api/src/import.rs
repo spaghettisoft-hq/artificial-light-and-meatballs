@@ -225,6 +225,7 @@ impl Storyboard {
             parent_id: None,
             version_of: None,
             target_frames: None,
+            clip: None,
             status: CutStatus::Draft,
             sections: Vec::new(),
             mix: Mix {

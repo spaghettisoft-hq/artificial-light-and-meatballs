@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, type ReactNode, useRef, useState } from "react";
 import { peopleOf } from "../film";
 import { useSortable } from "../motion";
 import { peopleIn } from "../production/read";
@@ -17,13 +17,14 @@ import { Plus, X } from "../ui/icons";
 import { is } from "../ui/is";
 
 /** Every shot the film needs, by scene. A shot covers one line or several. */
-export function ShotList({ ids }: { ids: readonly string[] }) {
+export function ShotList({ ids, top }: { ids: readonly string[]; /** Over the first scenes, and it scrolls with them. */ top?: ReactNode }) {
   const { projectId } = useScript();
   const store = useStore();
   const scroll = useKeptScroll(`${projectId}/board/shots`);
   const hasShots = useSelect((each) => each.list("shot", projectId).length > 0);
   return (
     <div className="room-scroll" ref={scroll}>
+      {top}
       <div className="shot-list">
         {!hasShots && (
           <p className="shots-none">

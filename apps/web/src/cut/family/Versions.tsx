@@ -3,7 +3,7 @@ import { Button, IconButton, MenuList } from "../../ui";
 import { BareButton } from "../../ui/Button";
 import { Plus } from "../../ui/icons";
 import { type Cut, lengthOf } from "../edit/shots";
-import { familyOf, isSameKind, labelOf, sourceFor, type Variant } from "./names";
+import { familyOf, isSameKind, isShort, labelOf, PLATFORMS, shapeOf, sourceFor, type Variant } from "./names";
 import { is } from "../../ui/is";
 
 /** The lengths and shapes a commercial goes out in. */
@@ -25,14 +25,15 @@ export const variantsFor = (cut: Cut, cuts: readonly Cut[]): typeof VARIANTS =>
 
 type VersionsProps = { cut: Cut; cuts: readonly Cut[]; onCut: (id: string) => void; onMake: ((variant: Variant) => void) | undefined };
 
-/** The film's other lengths and shapes. There is only a button until he makes one. */
+/** The film's other lengths and shapes, by where they are watched. There is only a button until he makes one. Its Shorts have a list of their own. */
 export function Versions({ cut, cuts, onCut, onMake }: VersionsProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const family = familyOf(cut, cuts);
+  const family = familyOf(cut, cuts).filter((each) => !isShort(each));
   const [film = cut] = family;
   const variants = onMake ? variantsFor(cut, cuts) : [];
-  const isAlone = family.length < 2;
+  // From a Short, this is the way back to the film.
+  const isAlone = family.length < 2 && !isShort(cut);
   const opens = { ref: button, "aria-haspopup": "menu" as const, "aria-expanded": open, onClick: () => setOpen((was) => !was) };
   if (isAlone && variants.length === 0) return null;
   return (
@@ -41,8 +42,8 @@ export function Versions({ cut, cuts, onCut, onMake }: VersionsProps) {
         <ul aria-label="Versions of this film">
           {family.map((each) => (
             <li key={each.id} {...is("cut", each.id)}>
-              <BareButton type="button" aria-pressed={isSameKind(each, cut)} data-tip={each.data.name} onClick={() => onCut(each.id)}>
-                {labelOf(each, film)}
+              <BareButton type="button" aria-pressed={isSameKind(each, cut, cuts)} data-tip={each.data.name} onClick={() => onCut(each.id)}>
+                <Label cut={each} film={film} />
               </BareButton>
             </li>
           ))}
@@ -56,7 +57,14 @@ export function Versions({ cut, cuts, onCut, onMake }: VersionsProps) {
         ) : (
           <IconButton label="Another shape or length" icon={<Plus />} {...opens} />
         ))}
-      <MenuList open={open} onClose={() => setOpen(false)} anchor={button} label="Another shape or length" items={variants.map(({ id, title, variant }) => ({ id, label: title, onSelect: () => onMake?.(variant) }))} />
+      <MenuList open={open} onClose={() => setOpen(false)} anchor={button} label="Another shape or length" items={variants.map(({ id, title, variant }) => ({ id, label: title, ...("shape" in variant && { detail: PLATFORMS[variant.shape] }), onSelect: () => onMake?.(variant) }))} />
     </div>
   );
+}
+
+/** "YouTube 16:9" for a whole film. A shorter one says how long it is instead. */
+function Label({ cut, film }: { cut: Cut; film: Cut }) {
+  const label = labelOf(cut, film);
+  const shape = cut.data.targetFrames === undefined ? shapeOf(cut.data.format) : undefined;
+  return shape ? <><small>{PLATFORMS[shape]}</small> {label}</> : label;
 }

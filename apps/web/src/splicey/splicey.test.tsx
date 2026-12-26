@@ -32,7 +32,7 @@ beforeEach(async () => {
     over = onOver;
     return { stop: () => (hear = undefined) };
   }), () => store.close());
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
 });
 afterEach(() => {
   cleanup();
@@ -92,7 +92,7 @@ it("comes while the key is held, and letting go sends what was said", async () =
   up();
   const job = await asked();
   expect(job.projectId).toBeNull();
-  expect(job.data.input).toMatchObject({ prompt: "Make the pot bigger.", context: { ask: "splicey", step: "say", page: PAGE, map: { projectId: PROJECT, page: `/p/${PROJECT}/board` }, marks: [], pictures: [] } });
+  expect(job.data.input).toMatchObject({ prompt: "Make the pot bigger.", context: { ask: "splicey", step: "say", page: PAGE, map: { projectId: PROJECT, page: `/p/${PROJECT}/rough-cut` }, marks: [], pictures: [] } });
   await finish(job, { reply: "It is bigger.", changeIds: ["c1"], offers: [{ label: "Even bigger" }, { label: "Too big" }], about: [] });
   expect(await screen.findByText("It is bigger.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
@@ -316,7 +316,7 @@ it("leaves out what was drawn on another page", async () => {
   go("/projects");
   caller.call();
   caller.mark(mark);
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
   caller.mark({ ...mark, id: "m2", shape: "arrow" });
   caller.type("This one.");
   caller.send();

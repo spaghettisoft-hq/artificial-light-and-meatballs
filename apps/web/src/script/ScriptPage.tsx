@@ -7,8 +7,8 @@ import { useArrival, useEditHere } from "./hooks";
 import { SceneBlock } from "./SceneBlock";
 import { useScript } from "./ui-state";
 
-/** The whole script on one page. `dialogue` leaves only who says what. */
-export function ScriptPage({ dialogue = false }: { dialogue?: boolean }) {
+/** The whole script on one page. */
+export function ScriptPage() {
   const { projectId } = useScript();
   const ids = useSceneIds(projectId);
   const isHere = useSelect((store) => store.hasProject(projectId));
@@ -17,7 +17,7 @@ export function ScriptPage({ dialogue = false }: { dialogue?: boolean }) {
   useArrival(page);
   useCommands([{ id: "edit-line", title: "Edit this line", group: "Script", keys: "enter", keyOnly: true, run: editHere }]);
   return (
-    <div className="page-of-script" data-script="page" data-dialogue={dialogue ? "" : undefined} ref={page}>
+    <div className="page-of-script" data-script="page" ref={page}>
       {ids.length > 0 ? ids.map((id, index) => <SceneBlock key={id} id={id} number={index + 1} />) : isHere ? <BlankPage /> : <Loading />}
     </div>
   );

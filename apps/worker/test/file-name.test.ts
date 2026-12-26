@@ -9,6 +9,10 @@ it("says what a film is", () => {
   const film = filmFromCut(cut, [cut]);
   const project = (title: string) => entity("project", "p", { type: "commercial", title, stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false });
   assert.equal(fileName({ project: project("The Window: \"why?\""), cut, film }, ["captions"], "mp4", "9x16"), "The Window- -why--, 30 seconds, 9x16, captions.mp4");
+  for (const name of ["Short 2, The kitchen", "Short 2, The kitchen, 1:1"]) {
+    const short = cutOf([], { name, clip: { fromFrame: 48, toFrame: 288 } });
+    assert.equal(fileName({ project: project("The Window"), cut: short, film }, [], "mp4", "1x1"), "The Window, Short 2, The kitchen, 1x1.mp4");
+  }
   assert.equal(fileName({ project: project(" "), cut: undefined, film }, [], "zip"), "Untitled.zip");
   assert.equal(fileName({ project: project("Con"), cut: undefined, film }, [], "mp4"), "_Con.mp4");
   assert.equal(fileName({ project: project("To be continued..."), cut: undefined, film }, [], "mp4"), "To be continued.mp4");

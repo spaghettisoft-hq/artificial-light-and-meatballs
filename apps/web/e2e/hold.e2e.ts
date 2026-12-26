@@ -23,8 +23,8 @@ async function film(page: Page): Promise<string> {
   expect(all.ok).toBe(true);
   await post("/api/changes", { id: randomUUID(), label: "Seed", ops: [{ op: "create", kind: "project", id, projectId: null, data: { type: "commercial", title: "Soup", idea: "Soup.", stage: "idea", workspace: "studio", fps: 24, aspect: "16:9", archived: false } }] });
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${id}/board`);
-  await page.getByRole("button", { name: "Start" }).click();
+  await page.goto(`${base()}/p/${id}/script`);
+  await page.getByRole("button", { name: "Start the writers" }).click();
   return id;
 }
 
@@ -62,7 +62,7 @@ const inked = (page: Page) => page.locator(".hold-ink").evaluate((canvas: HTMLCa
   return (lit / (data.length / 4)) * 1000;
 });
 
-test("he reads along, and what they wrote lands on the wall by itself", async ({ page }) => {
+test("he reads along, and what they wrote lands in the script by itself", async ({ page }) => {
   const project = await film(page);
   const run = await runOf(project);
   await expect(page.locator(".hold-seat")).toHaveCount(3);
@@ -89,29 +89,41 @@ test("he reads along, and what they wrote lands on the wall by itself", async ({
   await expect(page.locator(".hold-version")).toContainText("Cutting scene 2");
   await expect(page.locator(".hold-scene")).toHaveText("1The kettleClose on the lid.");
   await scenes(project, script);
-  await expect(page.locator(".board[data-landing]")).toHaveCount(1);
-  // Nothing waits for it: the wall is there and only covered.
-  await expect(page.locator("[data-card]")).toHaveCount(3);
+  await expect(page.locator(".write-page[data-landing]")).toHaveCount(1);
+  // Nothing waits for it: the page is there and only covered.
+  await expect(page.locator(".write-page [data-scene]")).toHaveCount(3);
   await expect(page.locator(".hold")).toHaveCount(0);
-  await expect(page.locator(".board")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".write-page")).toHaveCSS("opacity", "1");
   await expect(page.locator(".hold-ink")).toHaveCount(0);
+  // Nobody sent him anywhere. The picture and the filmstrip are there now, and he can go on writing.
+  await expect(page).toHaveURL(new RegExp(`/p/${project}/script`));
+  await expect(page.locator(".stage")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".alm-strip")).toBeVisible();
+  const line = page.getByRole("textbox", { name: "Line" }).first();
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Nobody.");
+  await expect(line).toHaveValue("Who puts a kettle on for soup? Nobody.");
 
   await page.reload();
+  await expect(page.locator(".write-page [data-scene]")).toHaveCount(3);
+  await expect(page.locator(".hold")).toHaveCount(0);
+  await page.goto(`${base()}/p/${project}/rough-cut`);
   await expect(page.locator("[data-card]")).toHaveCount(3);
   await expect(page.locator(".hold")).toHaveCount(0);
 });
 
-test("any press ends the way to the wall", async ({ page }) => {
+test("any press ends the way to the page", async ({ page }) => {
   const project = await film(page);
   const run = await runOf(project);
   await write([take(project, "openai", 3, "ready")]);
   await post("/api/jobs", { id: newId(), type: "write", projectId: project, input: { from: "drafts", round: 1, run } });
   await expect(page.locator(".hold-editor")).toBeVisible();
   await scenes(project);
-  await expect(page.locator(".board[data-landing='covered']")).toHaveCount(1);
+  await expect(page.locator(".write-page[data-landing='covered']")).toHaveCount(1);
   await page.keyboard.press("ArrowDown");
   await expect(page.locator(".hold")).toHaveCount(0, { timeout: 500 });
-  await expect(page.locator(".board[data-landing]")).toHaveCount(0);
+  await expect(page.locator(".write-page[data-landing]")).toHaveCount(0);
 });
 
 test("a stopped run keeps what is there, and one press goes on", async ({ page }) => {

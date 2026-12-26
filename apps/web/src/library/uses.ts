@@ -51,6 +51,8 @@ function filesOf({ kind, data }: Entity): (string | undefined)[] {
       return [data.frameAssetId];
     case "beat":
       return [data.frameAssetId, data.voiceAssetId];
+    case "shot":
+      return data.videoReferenceAssetIds ?? [];
     case "take":
       return [data.assetId, ...data.recipe.referenceAssetIds];
     case "cut":
@@ -95,6 +97,8 @@ function describe(store: Store, entity: Entity): Use {
       return inside(entity.data.title, { scene: key });
     case "beat":
       return inside(sceneTitle(entity.data.sceneId), { scene: entity.data.sceneId, beat: key });
+    case "shot":
+      return inside(entity.data.title || "Shot", { scene: entity.data.sceneId, shot: key });
     case "take": {
       const shot = store.get("shot", entity.data.shotId);
       const at = { ...(shot && { scene: shot.data.sceneId, shot: shot.id }) };

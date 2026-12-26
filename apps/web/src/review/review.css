@@ -1,19 +1,16 @@
 @layer rooms {
-  /* Writing and sending stay put. Only the notes between them scroll. */
-  .room:has(> .review) {
-    overflow: hidden;
-  }
-
+  /* It lies in Edit, under the head that all its lenses share. Writing and sending stay put. Only the notes between them scroll. */
   .review {
     display: grid;
+    grid-row: 2 / -1;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    height: 100%;
+    min-height: 0;
   }
 
   .review-head {
     display: grid;
     gap: var(--alm-space-2);
-    padding: var(--alm-space-1) var(--alm-space-4) var(--alm-space-3);
+    padding: 0 var(--alm-space-4) var(--alm-space-3);
   }
 
   .review-body {
@@ -30,7 +27,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-right: calc(-1 * var(--alm-space-2));
+    min-width: 0;
   }
 
   /* Not the list of cuts. Shut, it would lie over its own button and take the press. */
@@ -495,15 +492,6 @@
     min-width: 90px;
   }
 
-  @media (max-width: 1000px) {
-    /* The picture is as wide as the window, and its controls are under it. */
-    .project-body:has(> .room > .review) > .stage {
-      height: calc(100vw * 9 / 16 + var(--alm-control) + 12px);
-      max-height: 56dvh;
-      aspect-ratio: auto;
-    }
-  }
-
   @media (max-width: 640px) {
     /* The list is short here, so everything above it scrolls away with it. */
     .review {
@@ -527,7 +515,7 @@
     }
 
     /* Two cuts bring their own controls, in two rows. The list of what changed is under them. */
-    .project-body:has(> .room > .review) > .stage:has(> .alm-compare) {
+    .project-body:has(> .room > .cut) > .stage:has(> .alm-compare) {
       height: calc(100vw * 9 / 16 + 2 * var(--alm-control) + 28px);
       max-height: none;
     }
@@ -578,7 +566,7 @@
 
     /* The keyboard takes half the screen. The picture and his words need the other half. */
     .project-body:has(.composer[data-open]) > .strip,
-    .review:has(.composer[data-open]) :is(.cutbar, .verdict) {
+    .cut:has(.composer[data-open]) :is(.cut-head, .verdict) {
       display: none;
     }
   }

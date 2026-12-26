@@ -25,6 +25,9 @@ pub struct Cut {
     pub version_of: Option<Uuid>,
     /// How long a shorter version should be.
     pub target_frames: Option<NonZeroU32>,
+    /// Only on a Short: which part of a longer cut it was taken from, in the frames of that cut. Its later
+    /// versions keep it. It only says where it came from. What plays is in `sections`, as in any other cut.
+    pub clip: Option<ClipRange>,
     pub status: CutStatus,
     pub sections: Vec<Section>,
     pub mix: Mix,
@@ -40,6 +43,14 @@ pub struct Cut {
     pub basis: BTreeMap<Uuid, u64>,
     /// The type and the colors its words were given when it was made. Without them they are ALM's own.
     pub look: Option<CutLook>,
+}
+
+/// A stretch of a film, up to the frame before `to_frame`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipRange {
+    pub from_frame: u32,
+    pub to_frame: u32,
 }
 
 /// How a brand sets words: headlines, small print and what one reads.
@@ -76,6 +87,14 @@ impl CutLook {
 impl Cut {
     pub(super) fn check(&self) -> Result<(), Refusal> {
         check_fps(self.format.fps)?;
+        if self
+            .clip
+            .is_some_and(|clip| clip.from_frame >= clip.to_frame)
+        {
+            return Err(Refusal::invalid(
+                "A Short has to end after it starts, so `toFrame` must be larger than `fromFrame`.",
+            ));
+        }
         for section in &self.sections {
             let (pan, focus) = match section {
                 Section::Clip { focus, .. } => (None, *focus),
@@ -113,7 +132,7 @@ impl Cut {
 
     /// A render shows the cut it was made from, and the director heard the sound it had. Both go when what
     /// they were about changes, unless this edit brings a new one. `changes_unseen` says that
-    /// something changed which only a newer release can read.
+    /// something changed which only a newer release can read. Where a Short was taken from is neither seen nor heard.
     pub(crate) fn drop_what_is_old(&mut self, before: &Self, changes_unseen: bool) {
         let sound_changed =
             changes_unseen || self.sections != before.sections || self.mix != before.mix;
@@ -383,4 +402,85 @@ pub struct Score {
     pub name: String,
     pub asset_id: Uuid,
     pub rights: Rights,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn cut(clip: Option<Value>) -> Value {
+        let mut data = json!({
+            "name": "Short 1", "number": 2, "status": "draft", "basis": {},
+            "sections": [{ "type": "card", "id": "a", "frames": 48, "template": "title", "text": {} }],
+            "mix": { "tracks": [], "scores": [], "duckDb": -12.0, "targetLufs": -14.0 },
+            "format": { "width": 1080, "height": 1920, "fps": 24 }
+        });
+        if let Some(clip) = clip {
+            data["clip"] = clip;
+        }
+        data
+    }
+
+    fn read(clip: Option<Value>) -> Cut {
+        serde_json::from_value(cut(clip)).unwrap()
+    }
+
+    #[test]
+    fn a_short_says_which_part_of_the_film_it_is() {
+        for (from, to) in [(0, 1), (240, 288), (u32::MAX - 1, u32::MAX)] {
+            let range = json!({ "fromFrame": from, "toFrame": to });
+            let short = read(Some(range.clone()));
+            short.check().unwrap();
+            assert_eq!(
+                serde_json::to_value(&short).unwrap(),
+                cut(Some(range)),
+                "it comes back as it was sent"
+            );
+        }
+        let whole = read(None);
+        whole.check().unwrap();
+        // A client from before Shorts sees no new field.
+        assert!(serde_json::to_value(&whole).unwrap().get("clip").is_none());
+    }
+
+    #[test]
+    fn a_short_ends_after_it_starts() {
+        for (from, to) in [(0, 0), (48, 48), (48, 47), (u32::MAX, 0)] {
+            let short = read(Some(json!({ "fromFrame": from, "toFrame": to })));
+            let refusal = short.check().unwrap_err();
+            assert_eq!(refusal.code, "invalid_data", "{from} to {to}");
+        }
+        for range in [
+            json!({ "fromFrame": -1, "toFrame": 48 }),
+            json!({ "fromFrame": 0.5, "toFrame": 48 }),
+            json!({ "fromFrame": 0 }),
+        ] {
+            assert!(serde_json::from_value::<Cut>(cut(Some(range))).is_err());
+        }
+    }
+
+    #[test]
+    fn where_a_short_came_from_is_neither_seen_nor_heard() {
+        let mut before = read(Some(json!({ "fromFrame": 0, "toFrame": 48 })));
+        before.render_asset_id = Some(Uuid::nil());
+        let mut after = before.clone();
+        after.clip = Some(ClipRange {
+            from_frame: 12,
+            to_frame: 60,
+        });
+        after.drop_what_is_old(&before, false);
+        assert_eq!(after.render_asset_id, before.render_asset_id);
+        assert!(after.plays_like(&before));
+
+        after.sections.clear();
+        after.drop_what_is_old(&before, false);
+        assert_eq!(after.render_asset_id, None);
+        assert_eq!(
+            after.clip.unwrap().from_frame,
+            12,
+            "an edit keeps the range"
+        );
+    }
 }

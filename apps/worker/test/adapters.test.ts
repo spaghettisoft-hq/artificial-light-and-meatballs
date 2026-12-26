@@ -418,7 +418,7 @@ describe("the adapter of higgsfield", { skip: notOnWindows }, () => {
 
   it("is the only one who can be paid, and runs the program from the settings", async () => {
     const at = (program: string) => connect(readConfig({ ALM_HIGGSFIELD: program }));
-    // The other two work with a key, and connecting asks for none.
+    // The other two work with a key, and connecting asks for none. Kie isn't switched on yet.
     assert.deepEqual([...at(command).keys()], ["higgsfield", "fal", "elevenlabs"]);
     assert.equal(await at(command).get("higgsfield")?.submit(order("good")), "00000000-0000-4000-8000-00000000000a");
     assert(await failure(at(join(folder, "missing")).get("higgsfield")!.submit(order("good"))) instanceof NotSent);
@@ -433,7 +433,7 @@ it("can be bundled, with every adapter in it", async () => {
   const { metafile, warnings } = await build({ entryPoints, bundle: true, platform: "node", format: "esm", outdir: out, outExtension: { ".js": ".mjs" }, metafile: true, logLevel: "silent" });
   assert.deepEqual(warnings, []);
   for (const { inputs } of Object.values(metafile.outputs)) {
-    assert.equal(registry.adapters.length, 9);
+    assert.equal(registry.adapters.length, 10);
     for (const name of registry.adapters) assert(Object.keys(inputs).some((path) => path.endsWith(`providers/adapters/${name}.ts`)), name);
   }
   // Read from the bundle alone, away from the source.

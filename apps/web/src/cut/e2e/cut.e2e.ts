@@ -29,9 +29,10 @@ test("a temp track stops the export, is put right from there, and a new title ch
   await film.open(page);
   const cut = await film.freshCut(page);
   expect(framesOf(cut)).toBeGreaterThanOrEqual(119 * 24);
-  await wantOnlyWeb(page);
-  await page.getByText("Sound", { exact: true }).click();
+  await film.go(page, "Sound");
   await page.getByRole("button", { name: "Rolling boil Temp music" }).click();
+  await film.go(page, "Publish");
+  await wantOnlyWeb(page);
 
   const start = page.getByRole("button", { name: "Export" });
   for (const width of [900, 390, 1200]) {
@@ -54,7 +55,9 @@ test("a temp track stops the export, is put right from there, and a new title ch
   const tray = page.getByRole("list", { name: "Finished files" });
   await expect(tray.getByRole("listitem")).toHaveCount(1, { timeout: 300_000 });
 
-  await page.getByText("Picture", { exact: true }).click();
+  // He was at the sound, and what a room had open for its own does not come back with him.
+  await film.go(page, "Edit");
+  await expect(page.getByRole("radio", { name: "Picture" })).toBeChecked();
   const title = cut.data.sections.findLast((section) => section.type === "card" && section.template === "title");
   if (!title) throw new Error("The demo has no title.");
   const span = spanOf(cut, title.id);
@@ -68,6 +71,7 @@ test("a temp track stops the export, is put right from there, and a new title ch
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await film.latest()).data.sections.find(({ id }) => id === title.id)).toMatchObject({ text: { title: "Say it once" } });
 
+  await film.go(page, "Publish");
   const started = Date.now();
   await page.getByRole("button", { name: "Export" }).click();
   await expect.poll(async () => (await film.exports(cut.id)).filter(({ data }) => data.status === "succeeded").length, { timeout: 300_000 }).toBe(2);

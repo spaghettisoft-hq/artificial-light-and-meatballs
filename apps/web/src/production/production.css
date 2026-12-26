@@ -388,6 +388,10 @@
     padding: 0 var(--alm-space-2) var(--alm-space-2);
   }
 
+  .models-list:first-child {
+    padding-top: var(--alm-space-2);
+  }
+
   .models h3 {
     padding: var(--alm-space-2) var(--alm-space-2) 2px;
     color: var(--alm-text-secondary);

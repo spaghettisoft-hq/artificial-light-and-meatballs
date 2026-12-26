@@ -1,13 +1,14 @@
 import type { ExportProblem } from "../../protocol";
 import { pageHref } from "../../shell/router";
 import type { Store } from "../../store";
+import { saveEdit } from "../actions";
 import type { Desk } from "../desk";
 import { chooseScore } from "../edit/mix";
 import { remove } from "../edit/moves";
-import { type Edit, shotsOf } from "../edit/shots";
+import { type Cut, type Edit, shotsOf } from "../edit/shots";
 
 /** One way out, in one click. */
-type Fix = { label: string } & ({ run: () => void } | { href: string });
+export type Fix = { label: string } & ({ run: () => void } | { href: string });
 
 /** The ways to get one problem out of the way, the best first. That we may use it after all is asked beside them. */
 export function fixesFor(store: Store, desk: Desk, { kind, id }: ExportProblem): Fix[] {
@@ -50,8 +51,20 @@ function play(desk: Desk, scoreId: string | null, label: string): void {
 /** A score can say of itself that it isn't cleared. When its file is, so is the score. */
 export function clearScores(desk: Desk, ids: readonly string[]): void {
   const isClaimed = desk.edit?.mix.scores.some((score) => ids.includes(score.assetId) && score.rights !== "cleared");
-  if (isClaimed) desk.change("Mark the score cleared", (edit) => ({ ...edit, mix: { ...edit.mix, scores: edit.mix.scores.map((score) => (ids.includes(score.assetId) ? { ...score, rights: "cleared" as const } : score)) } }));
+  if (isClaimed) desk.change("Mark the score cleared", (edit) => withCleared(edit, ids));
 }
+
+const withCleared = (edit: Edit, ids: readonly string[]): Edit => ({ ...edit, mix: { ...edit.mix, scores: edit.mix.scores.map((score) => (ids.includes(score.assetId) ? { ...score, rights: "cleared" as const } : score)) } });
+
+/** The same in a cut that isn't on the table. An approved one stays as it is, and he decides about its next version when he opens it. */
+export function clearScoresIn(store: Store, cut: Cut, ids: readonly string[]): void {
+  const isClaimed = cut.data.mix.scores.some((score) => ids.includes(score.assetId) && score.rights !== "cleared");
+  if (isClaimed && cut.data.status !== "approved") saveEdit(store, cut, "Mark the score cleared", withCleared(cut.data, ids));
+}
+
+/** Whether this file waits for a word that only the cut itself can take, because its score says it isn't cleared and it is approved. */
+export const keepsClaim = ({ data: { status, mix } }: Cut, fileId: string | null): boolean =>
+  status === "approved" && mix.scores.some(({ id, assetId, rights }) => id === mix.activeScoreId && assetId === fileId && rights !== "cleared");
 
 /** Everything a cut plays as music. */
 export const musicIn = ({ mix }: Edit): Set<string> => new Set([...mix.scores.map(({ assetId }) => assetId), ...mix.tracks.flatMap(({ role, clips }) => (role === "music" ? clips.map(({ assetId }) => assetId) : []))]);

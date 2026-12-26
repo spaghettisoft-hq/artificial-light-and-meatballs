@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useWork } from "../crew/jobs";
 import { filmFromCut } from "../film";
-import { fullOf } from "../media";
+import { type Drop, fullOf } from "../media";
 import { useShared } from "../motion";
 import { type FilmPlayer, usePlayerKeys } from "../player";
 import { useCommands } from "../shell/commands";
@@ -12,6 +12,7 @@ import { Plus } from "../ui/icons";
 import { type Meme, ratioOf, withHints, wordsOf } from "./meme";
 import { Playing, Still, useMemeFilm } from "./Pictures";
 import { useCarriedCaret } from "./carried-caret";
+import { FromLibrary } from "./FromLibrary";
 import { repeated } from "./repeat";
 import { keepWords, takeWords, useWords } from "./words-draft";
 import { askWriters, type Cut, hasOptions, isRound, memeIn, sourceOf, stillToCome, whyPrivate, whyUnusable } from "./rounds";
@@ -23,10 +24,12 @@ type TableProps = {
   player: FilmPlayer;
   mayAsk: boolean;
   onPick: (cut: Cut) => void;
+  /** Another picture to be funny about, which starts a round of its own. */
+  onAdd: (drop: Drop) => void;
 };
 
 /** Three to choose from, all playing. Ones from before wait underneath. */
-export function Table({ projectId, rounds, player, mayAsk, onPick }: TableProps) {
+export function Table({ projectId, rounds, player, mayAsk, onPick, onAdd }: TableProps) {
   const round = useWork("crew", projectId).findLast(isRound);
   const waiting = useSelect((store) => stillToCome(store, projectId, round));
   // Until the first of the new ones lands, there are three to wait for.
@@ -59,6 +62,9 @@ export function Table({ projectId, rounds, player, mayAsk, onPick }: TableProps)
         </p>
       )}
       <More projectId={projectId} mayAsk={mayAsk && !unusable} why={unusable ? undefined : why} isBusy={ghosts > 0} step={round?.progress?.message} />
+      <FromLibrary projectId={projectId} onAdd={onAdd}>
+        Library or cast
+      </FromLibrary>
       {before.length > 0 && (
         <ul className="meme-before" aria-label="From before">
           {before.flat().map((cut) => (

@@ -16,7 +16,7 @@ type FinishProps = {
   onSoundNote: () => void;
 };
 
-/** Yes to the whole cut. Nobody but the director can hear the mix, so it asks him that first, unless he said so in the cutting room. */
+/** Yes to the whole cut. Nobody but the director can hear the mix, so it asks him that first, unless he said so with the mix. */
 export function Finish({ cut, isNext, onApproved, onSoundNote }: FinishProps) {
   const store = useStore();
   const [asking, setAsking] = useState(false);
@@ -31,10 +31,10 @@ export function Finish({ cut, isNext, onApproved, onSoundNote }: FinishProps) {
         <p>
           <Slate size={44} still /> {name} is approved and locked.
         </p>
-        <RoomLink room="cut" look="primary">
+        <RoomLink room="publish" look="primary">
           Export it
         </RoomLink>
-        <RoomLink room="cut" open={GUEST_PAGE}>
+        <RoomLink room="publish" open={GUEST_PAGE}>
           Make a page for guests
         </RoomLink>
       </div>

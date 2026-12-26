@@ -8,6 +8,7 @@ import { go, hrefTo, useSpot } from "../shell/router";
 import { losesSound, type Store, useEntity, useIncoming, useSelect, useStore } from "../store";
 import { isTyping } from "../ui";
 import { Big } from "./Big";
+import { pictureOfThem } from "./cast-picture";
 import { type Cut, askWriters, firstRoundId, giveIdea, makeStarters, memeIn, pickMeme, roundsOf, sourceOf, wasAsked, whyPrivate } from "./rounds";
 import type { Meme } from "./meme";
 import { Start } from "./Start";
@@ -42,7 +43,7 @@ export default function MemeRoom({ projectId }: { projectId: string }) {
       ) : picked && meme ? (
         <Big key={seat} cut={picked} saved={meme} round={round} onWriting={setWriting} player={film.player} onPick={pick} onVersion={(cutId) => go(hrefTo({ cut: cutId }), { replace: true })} onBack={() => go(hrefTo({ cut: undefined, f: undefined }))} />
       ) : (
-        <Table projectId={projectId} rounds={rounds} player={film.player} mayAsk={mayAsk} onPick={pick} />
+        <Table projectId={projectId} rounds={rounds} player={film.player} mayAsk={mayAsk} onPick={pick} onAdd={add} />
       )}
     </div>
   );
@@ -92,7 +93,11 @@ function useAdd(projectId: string) {
       const project = store.get("project", projectId);
       const media = files.filter(({ type }) => /^(video|image)\//.test(type));
       if (files.length > media.length) store.say("A meme needs a clip or a picture.");
-      const chosen = carried?.kind === "asset" ? carried.ids : [];
+      const people = carried?.kind === "character" ? carried.ids.map((id) => pictureOfThem(store, projectId, id)) : [];
+      const missing = people.find((each) => "why" in each);
+      if (missing) store.say(missing.why);
+      const pictures = carried?.kind === "asset" ? carried.ids.map((id) => ({ id, name: store.get("asset", id)?.data.name ?? "" })) : [];
+      const chosen = [...pictures, ...people.filter((each) => "id" in each)];
       if (media.length + chosen.length === 0) return;
       // Words he typed first go with it, before the page they were typed on gives way.
       const start = () => isBlankProject(store, projectId) && giveIdea(store, projectId);
@@ -101,8 +106,7 @@ function useAdd(projectId: string) {
       if (media.length > 0) start();
       for (const file of media) void store.uploads.attach(projectId, file, losesSound(file, project?.data));
       // One from another project comes here first. Until then his words wait, or the writers would start without it.
-      const bring = async (id: string) => {
-        const title = store.get("asset", id)?.data.name ?? "";
+      const bring = async ({ id, name: title }: { id: string; name: string }) => {
         const own = await bringIn(store, projectId, id);
         if (own && "id" in own) return [{ assetId: own.id, title }];
         if (own) {

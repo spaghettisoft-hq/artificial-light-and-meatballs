@@ -1,5 +1,5 @@
 {
-  "adapters": ["codex-cli", "claude-cli", "agy-cli", "openai-compatible", "anthropic-http", "gemini-http", "higgsfield", "fal", "elevenlabs"],
+  "adapters": ["codex-cli", "claude-cli", "agy-cli", "openai-compatible", "anthropic-http", "gemini-http", "higgsfield", "fal", "kie", "elevenlabs"],
   "providers": [
     {
       "id": "codex",
@@ -256,6 +256,86 @@
       },
       "models": { "draw": "google/nano-banana-3", "video": "kling/v4/image-to-video" },
       "enabledByDefault": true
+    },
+    {
+      "id": "kie",
+      "label": "Kie AI",
+      "category": "media",
+      "adapter": "kie",
+      "auth": { "kind": "apiKey", "slot": "kie", "helpUrl": "https://kie.ai/api-key" },
+      "capabilities": ["draw", "video"],
+      "locality": "outside",
+      "billing": { "kind": "quoted", "unit": "credits" },
+      "limits": { "concurrent": 2 },
+      "http": {
+        "baseUrl": "https://api.kie.ai",
+        "dialect": {
+          "endpoints": {
+            "kie/kling-4.0/keyframe-to-video": {
+              "label": "Kling 4.0",
+              "good": "Keeps framing and motion.",
+              "model": "kling-4.0/keyframe-to-video",
+              "settings": {
+                "duration": { "from": 3, "to": 15, "usual": 5 },
+                "resolution": { "options": ["720p", "1080p"], "usual": "1080p" },
+                "aspect_ratio": { "options": ["16:9", "9:16", "1:1"], "usual": "16:9" }
+              },
+              "files": {
+                "first_frame_url": { "kind": "image", "most": 1 },
+                "last_frame_url": { "kind": "image", "most": 1 }
+              },
+              "price": { "per": "second", "rates": { "720p": 10, "1080p": 17 } }
+            },
+            "kie/kling-4.0/reference-to-video": {
+              "label": "Kling 4.0 Reference",
+              "good": "Multi-reference character and clip conditioning.",
+              "model": "kling-4.0/reference-to-video",
+              "settings": {
+                "duration": { "from": 3, "to": 15, "usual": 5 },
+                "resolution": { "options": ["720p", "1080p"], "usual": "1080p" },
+                "aspect_ratio": { "options": ["16:9", "9:16", "1:1"], "usual": "16:9" }
+              },
+              "files": {
+                "first_frame_url": { "kind": "image", "most": 1 },
+                "input_urls": { "kind": "image", "most": 4, "isList": true },
+                "reference_video_urls": { "kind": "video", "most": 2, "isList": true }
+              },
+              "price": { "per": "second", "rates": { "720p": 12, "1080p": 20 } }
+            },
+            "kie/happywan/video": {
+              "label": "HappyWan",
+              "good": "Expressive motion and video conditioning.",
+              "model": "happywan/video",
+              "settings": {
+                "duration": { "from": 4, "to": 10, "usual": 5 },
+                "resolution": { "options": ["720p", "1080p"], "usual": "720p" },
+                "aspect_ratio": { "options": ["16:9", "9:16", "1:1"], "usual": "16:9" }
+              },
+              "files": {
+                "first_frame_url": { "kind": "image", "most": 1 },
+                "input_urls": { "kind": "image", "most": 3, "isList": true },
+                "reference_video_urls": { "kind": "video", "most": 2, "isList": true }
+              },
+              "price": { "per": "second", "rates": { "720p": 20, "1080p": 25 }, "videoReferenceRate": 20, "maxVideoReferenceSeconds": 15 }
+            },
+            "kie/flux-2/pro": {
+              "label": "Flux 2 Pro",
+              "good": "Fast still frames.",
+              "model": "flux-2/pro-image-to-image",
+              "settings": {
+                "aspect_ratio": { "options": ["16:9", "9:16", "1:1", "4:3", "3:4"], "usual": "16:9" },
+                "resolution": { "options": ["1K", "2K"], "usual": "1K" }
+              },
+              "files": {
+                "input_urls": { "kind": "image", "most": 4, "isList": true }
+              },
+              "price": { "per": "image", "rates": { "1K": 5, "2K": 7 } }
+            }
+          }
+        }
+      },
+      "models": { "draw": "kie/flux-2/pro", "video": "kie/kling-4.0/keyframe-to-video" },
+      "enabledByDefault": false
     },
     {
       "id": "elevenlabs",

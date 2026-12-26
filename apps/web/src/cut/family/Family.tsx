@@ -7,7 +7,7 @@ import type { Cut, Edit } from "../edit/shots";
 import { formatLength } from "../../story/length";
 import { useEdit } from "../use-desk";
 import { type News as Changes, shaped } from "./child";
-import { editionsOf, isReshaped } from "./names";
+import { editionsOf, isReshaped, isShort } from "./names";
 import { blocksOf, bringBack, filling, without } from "./scenes";
 import { settleNews } from "./take-news";
 import { useNews } from "./use-news";
@@ -42,12 +42,12 @@ function Offer({ cut, news, onCut }: { cut: Cut; news: Changes; onCut: (id: stri
   );
 }
 
-/** For a shorter version: every scene of its parent. A press takes one out or brings it back, and the length says how close it is. */
+/** For a shorter version of the whole film, and not for a Short: every scene of its parent. A press takes one out or brings it back, and the length says how close it is. */
 export function Shorter({ desk, cut, cuts }: { desk: Desk; cut: Cut; cuts: readonly Cut[] }) {
   const store = useStore();
   const { targetFrames, format } = cut.data;
   const film = editionsOf(cut, cuts).at(-1);
-  if (!targetFrames || !film) return null;
+  if (!targetFrames || !film || isShort(cut)) return null;
   const parent = isReshaped(cut, film) ? filling({ ...film.data, sections: shaped(store, cut.projectId, film.data.sections, format) }) : film.data;
   return <Scenes desk={desk} parent={parent} frames={targetFrames} />;
 }

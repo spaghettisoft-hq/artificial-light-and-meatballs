@@ -1,44 +1,5 @@
 @layer rooms {
-  /* Where ALM is with this film, and the one way on. */
-  .run-line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--alm-space-1) var(--alm-space-4);
-    align-items: center;
-    min-height: var(--alm-control);
-    color: var(--alm-text-secondary);
-  }
-
-  .run-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--alm-space-4);
-    color: var(--alm-text-muted);
-  }
-
-  .run-steps > li {
-    white-space: nowrap;
-  }
-
-  .run-steps > [data-state="now"] {
-    color: var(--alm-text-primary);
-  }
-
-  .run-steps > [data-state="done"]::before {
-    margin-inline-end: 6px;
-    color: var(--alm-accent-done);
-    content: "✓";
-  }
-
-  .run-line a:not(.button) {
-    color: inherit;
-  }
-
-  .run-line a:not(.button):hover {
-    color: var(--alm-text-primary);
-    text-decoration: underline;
-  }
-
+  /* What ALM does by itself, in the head of the wall. */
   .board-head > .run-line {
     margin-inline-start: auto;
     justify-content: end;
@@ -49,53 +10,9 @@
     display: none;
   }
 
-  /* Before there are scenes */
-
-  /* The button stays where it is while the words beside it change. */
-  .before-scenes > .run-line {
-    justify-content: space-between;
-    margin-top: var(--alm-space-4);
-  }
-
-  .run-idea > div {
-    max-width: 34em;
-    max-height: calc(3 * 1.35em);
-    overflow: hidden;
-    font: 560 var(--alm-text-title) / 1.35 var(--alm-font-display);
-    letter-spacing: -0.016em;
-  }
-
-  /* One letter wide and tall, to measure how large the words are here. */
-  .run-idea > div > i {
-    position: absolute;
-    width: 1em;
-    height: 1em;
-  }
-
-  /* Its last line fades out, so it doesn't look like the end. */
-  .run-idea[data-long] > div {
-    mask:
-      linear-gradient(black 0 0) no-repeat top / 100% calc(100% - 1.35em),
-      linear-gradient(to right, black 55%, transparent) no-repeat bottom / 100% 1.35em;
-  }
-
-  .run-idea:is([data-open], :focus-within) > div {
-    max-height: none;
-    mask: none;
-  }
-
-  .run-idea > .button {
-    margin: var(--alm-space-1) 0 0 calc(-1 * var(--alm-space-3));
-  }
-
   @media (max-width: 640px) {
-    .run-steps > [data-state="next"],
     .board-head .run-steps > [data-state="done"] {
       display: none;
-    }
-
-    .before-scenes > .run-line {
-      flex-wrap: nowrap;
     }
 
     .board-head > .run-line {

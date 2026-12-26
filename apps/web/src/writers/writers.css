@@ -474,6 +474,19 @@
     justify-items: start;
   }
 
+  .writing-failed > span {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+  }
+
+  /* One letter wide and tall, to measure how large the words are here. */
+  .writing-his > i {
+    position: absolute;
+    width: 1em;
+    height: 1em;
+  }
+
   /* A row he can swipe, with the next card peeking in */
   @container pitches (max-width: 960px) {
     .deal {

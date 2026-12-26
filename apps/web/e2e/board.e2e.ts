@@ -18,7 +18,7 @@ test("a card on the wall has its words by the time he can see it, or works in it
   await studio.write("More scenes", ops);
   const page = await context.newPage();
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${studio.project}/board`);
+  await page.goto(`${base()}/p/${studio.project}/rough-cut`);
   const card = (number: number) => page.locator("[data-card]").nth(number - 1);
   await expect(card(2).getByLabel("Line", { exact: true })).toHaveValue("Words of 2.");
   await expect(page.locator("[data-card]")).toHaveCount(60);

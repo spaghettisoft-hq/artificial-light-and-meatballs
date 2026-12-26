@@ -42,18 +42,18 @@ function markWatched(projectId: string, runId: string): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** Opens a storyboard with its picture large, and plays it from the start. Call it from a press, so the browser allows sound. */
+/** Opens the rough cut with its picture large, and plays it from the start. Call it from a press, so the browser allows sound. */
 export function watchBoard(store: Store, projectId: string): void {
   const run = lastRun(store, projectId);
   if (run) markWatched(projectId, run.id);
   const [first] = scenesOf(store, projectId);
-  go(projectHref(projectId, { ...(first && { scene: first.id, f: 0, open: "scene" }) }, "board"), { isHere: true });
+  go(projectHref(projectId, { ...(first && { scene: first.id, f: 0, open: "scene" }) }, "rough-cut"), { isHere: true });
   void import("../player/project/project-film").then(({ playFilm }) => playFilm(store, projectId));
 }
 
-/** Opens a cut in Review and plays it from the start. Call it from a press, too. */
+/** Opens a cut in Edit, to review it, and plays it from the start. Call it from a press, too. */
 export function watchCut(store: Store, projectId: string, cutId: string): void {
-  go(projectHref(projectId, { cut: cutId, f: 0 }, "review"), { isHere: true });
+  go(projectHref(projectId, { view: "review", cut: cutId, f: 0 }, "edit"), { isHere: true });
   void import("../player/project/project-film").then(({ playFilm }) => playFilm(store, projectId, cutId));
 }
 

@@ -1233,6 +1233,7 @@ fn full_cut(file: Uuid) -> Value {
     data["signs"] = json!([{ "id": "s", "at": 0, "frames": 72, "template": "clock",
         "text": { "time": "10:00" } }]);
     data["captions"] = json!([{ "id": "k", "at": 12, "frames": 24, "text": "It’s ten p.m." }]);
+    data["clip"] = json!({ "fromFrame": 24, "toFrame": 96 });
     data
 }
 
@@ -1268,6 +1269,9 @@ async fn a_cut_holds_what_the_cutting_room_makes() {
         refused(&format!("{list}/at"), json!(-1)).await;
         refused(&format!("{list}/frames"), json!(u32::MAX)).await;
     }
+    refused("/clip", json!({ "fromFrame": 24, "toFrame": 24 })).await;
+    refused("/clip", json!({ "fromFrame": 48, "toFrame": 24 })).await;
+    refused("/clip/fromFrame", json!(-1)).await;
     // Making the film shorter has to bring in what would hang over its end.
     let short = json!([data["sections"][0]]);
     let ops = json!([patch(cut, 1, json!({ "sections": short }))]);

@@ -8,11 +8,11 @@ export type Opened = "scene" | "history";
 export function openScene(sceneId: string, what: Opened = "scene"): void {
   const place = here();
   if (place.kind !== "project") return;
-  if (place.at.open) {
-    moveTo({ scene: sceneId, beat: undefined, open: what });
-    return;
-  }
-  if (place.room === "board") {
+  if (place.room === "rough-cut") {
+    if (place.at.open) {
+      moveTo({ scene: sceneId, beat: undefined, open: what });
+      return;
+    }
     moveTo({ scene: sceneId, beat: undefined });
     // The stage turns to this scene while it is still out of sight. Then it grows out of the card.
     requestAnimationFrame(() => {
@@ -21,7 +21,7 @@ export function openScene(sceneId: string, what: Opened = "scene"): void {
     });
     return;
   }
-  go(hrefOf({ ...place, room: "board", at: { ...(place.at.view && { view: place.at.view }), scene: sceneId, open: what } }));
+  go(hrefOf({ ...place, room: "rough-cut", at: { scene: sceneId, open: what } }));
 }
 
 /** The stage shrinks back into the card it came from. */

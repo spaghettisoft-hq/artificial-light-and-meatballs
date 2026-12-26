@@ -25,6 +25,10 @@ pub struct Shot {
     pub params: Fields,
     pub frames: u32,
     pub picked_take_id: Option<Uuid>,
+    /// Clips that show a model what to follow, such as how somebody moves, in their order. Each is a
+    /// file of the project or the studio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub video_reference_asset_ids: Vec<Uuid>,
 }
 
 impl Shot {
@@ -34,6 +38,7 @@ impl Shot {
         refs.add(Kind::Character, self.character_ids.iter().copied());
         refs.add(Kind::Set, self.set_id);
         refs.add(Kind::Take, self.picked_take_id);
+        refs.add(Kind::Asset, self.video_reference_asset_ids.iter().copied());
     }
 }
 

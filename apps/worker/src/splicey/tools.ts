@@ -66,7 +66,7 @@ export const TOOLS = [
   },
   {
     name: "go_to",
-    description: "Opens another page on the director's screen, and tells you what is on it then. Pages: / (home), /cast (everybody), /cast/<person>, /library, /queue, /products/<kit>, and for a film /p/<film>/write, /p/<film>/board (the storyboard, with ?scene=<scene>&open=scene for one), /p/<film>/production, /p/<film>/cut and /p/<film>/review.",
+    description: "Opens another page on the director's screen, and tells you what is on it then. Pages: / (home), /cast (everybody), /cast/<person>, /library, /queue, /products/<kit>, and for a film /p/<film>/script, /p/<film>/rough-cut (every scene as a drawing, with ?scene=<scene>&open=scene for one), /p/<film>/produce, /p/<film>/edit (with ?view=review for the notes and the critics) and /p/<film>/publish. A talk has /rehearse and /export after the rough cut.",
     inputSchema: shape({ page: words("The path.") }, ["page"]),
   },
   {

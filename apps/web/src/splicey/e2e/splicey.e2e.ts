@@ -18,7 +18,7 @@ async function film(page: Page): Promise<string> {
   const response = await fetch(`${base()}/api/changes`, { method: "POST", headers: { "Content-Type": "application/json", "X-ALM": "1" }, body: JSON.stringify({ id: randomUUID(), label: "Seed", ops }) });
   if (!response.ok) throw new Error(await response.text());
   await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
-  await page.goto(`${base()}/p/${id}/board`);
+  await page.goto(`${base()}/p/${id}/rough-cut`);
   await expect(page.getByRole("region", { name: "The whole film" }).locator("canvas").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Call Splicey" })).toBeVisible();
   return id;
@@ -50,7 +50,7 @@ test("he is there with the key, the pointer draws, and what is drawn goes along 
   await expect(him(page).getByText("Looking at the page")).toBeVisible();
   // As he says it, and then all of it.
   await expect(him(page).getByText(/^You said “[^”]+…$/)).toBeVisible();
-  await expect(him(page).getByText(`Swap these.” on /p/${project}/board`)).toBeVisible();
+  await expect(him(page).getByText(`Swap these.” on /p/${project}/rough-cut`)).toBeVisible();
   await expect(him(page).locator("[data-mark]")).toHaveCount(0);
   await page.getByRole("link", { name: "Projects" }).first().click();
   await expect(page).toHaveURL(/\/projects/);
@@ -80,7 +80,7 @@ test("the pen goes over a sheet, and Escape sends him home before it closes the 
 test("the pen goes over a film on the full screen", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Playwright's WebKit has no full screen.");
   const project = await film(page);
-  await page.goto(`${base()}/p/${project}/cut`);
+  await page.goto(`${base()}/p/${project}/edit`);
   await page.getByRole("button", { name: /full screen/i }).first().click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
   // The window loses the keyboard for a moment while it grows, and a key that was down then is let go.
@@ -134,7 +134,7 @@ test("a ring on the timeline says which seconds and which scene it is", async ({
 test("he gets out of the way of what he talks about", async ({ page }) => {
   const project = await film(page);
   const scene = await page.locator(".card [data-frame]").getAttribute("data-frame");
-  await page.goto(`${base()}/p/${project}/board?scene=${scene}&open=scene`);
+  await page.goto(`${base()}/p/${project}/rough-cut?scene=${scene}&open=scene`);
   // The scene is open on the right, where he comes up.
   const panel = page.locator(".scene-panel");
   await panel.waitFor();
@@ -173,7 +173,7 @@ test("Stop ends what he is at, and says so", async ({ page }) => {
 
 test("a picture dropped where nothing wants it goes to him, and to the studio with the words", async ({ page }) => {
   const project = await film(page);
-  await page.goto(`${base()}/p/${project}/write`);
+  await page.goto(`${base()}/p/${project}/script`);
   await expect(page.getByRole("button", { name: "Call Splicey" })).toBeVisible();
   // A picture nobody has, or the studio would know it already.
   const transfer = await page.evaluateHandle(async () => {
@@ -211,9 +211,9 @@ test("he presses a button and goes to a page for the director", async ({ page })
   await expect(him(page).getByText("Done. Pressed “Outline”.")).toBeVisible();
   await expect(page).toHaveURL(/view=outline/);
   await page.keyboard.press("Escape");
-  await tell(page, `Do {"do":"goTo","page":"/p/${project}/cut"}`);
-  await expect(him(page).getByText(`It is on /p/${project}/cut`)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Cut", exact: true })).toHaveAttribute("aria-current", /./);
+  await tell(page, `Do {"do":"goTo","page":"/p/${project}/edit"}`);
+  await expect(him(page).getByText(`It is on /p/${project}/edit`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("aria-current", /./);
 });
 
 test("he finds what is further down in a list, and brings it on the screen", async ({ page }) => {

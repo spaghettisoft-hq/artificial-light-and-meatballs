@@ -41,6 +41,20 @@ export async function openFilm(scenes: readonly SceneSketch[], project: Partial<
   return { store, studio, reload };
 }
 
+/** A device that has never had the film. What is in it stays away until `arrive`, and only live events come meanwhile. */
+export async function openCold(studio: FakeStudio): Promise<{ store: Store; arrive: () => void }> {
+  let arrive = (): void => undefined;
+  const arrival = new Promise<void>((resolve) => (arrive = resolve));
+  const fetch: FakeStudio["fetch"] = async (path, init) => {
+    if (new URL(path, "http://studio.test").searchParams.has("project")) await arrival;
+    return studio.fetch(path, init);
+  };
+  const store = await Store.open({ database: `cold-${newId()}`, api: new Api(fetch), pauseMs: 20 });
+  store.start();
+  await vi.waitFor(() => expect([store.status, store.get("project", PROJECT)?.id, store.hasProject(PROJECT)]).toEqual(["live", PROJECT, false]), { interval: 5 });
+  return { store, arrive };
+}
+
 /** Resolves when every change so far has its answer. */
 export async function settled(store: Store): Promise<void> {
   while (store.waitingCount > 0) await new Promise((resolve) => setTimeout(resolve, 2));

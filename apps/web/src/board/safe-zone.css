@@ -1,0 +1,78 @@
+@layer rooms {
+  /* Over the two frames of a camera move, so they can be put inside of it. */
+  .safe-zone {
+    position: absolute;
+    z-index: 6;
+    inset: 0;
+    color: var(--alm-stage-ink);
+    pointer-events: none;
+  }
+
+  .safe-zone-mask {
+    position: absolute;
+    inset-block: 0;
+    background: color-mix(in srgb, var(--alm-stage) 40%, transparent);
+  }
+
+  /* Dark under light, so it shows on any picture. */
+  .safe-zone-crop {
+    position: absolute;
+    inset-block: 0;
+    container-type: inline-size;
+    outline: 1px solid var(--alm-stage-veil);
+  }
+
+  .safe-zone-crop::after {
+    position: absolute;
+    border: 1px dashed currentcolor;
+    content: "";
+    inset: 0;
+  }
+
+  .safe-zone-crop > span {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--alm-stage) 22%, transparent);
+  }
+
+  .safe-zone-crop > [data-covered="top"] {
+    inset: 0 0 auto;
+    border-bottom: 1px solid var(--alm-stage-line);
+  }
+
+  .safe-zone-crop > [data-covered="right"] {
+    right: 0;
+    border-left: 1px solid var(--alm-stage-line);
+    writing-mode: vertical-rl;
+  }
+
+  .safe-zone-crop > [data-covered="bottom"] {
+    inset: auto 0 0;
+    border-top: 1px solid var(--alm-stage-line);
+  }
+
+  .safe-zone-crop b {
+    padding: 1px 6px;
+    border-radius: var(--alm-radius-xs);
+    background: color-mix(in srgb, var(--alm-stage) 56%, transparent);
+    font-size: var(--alm-text-small);
+    font-weight: 500;
+  }
+
+  /* On a phone there is no room for words in it. The button says what it is. */
+  @container (max-width: 150px) {
+    .safe-zone-crop b {
+      display: none;
+    }
+  }
+
+  .safe-zone-button {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .safe-zone-button[aria-pressed="true"] {
+    background: var(--alm-bg-hover);
+    color: var(--alm-text-primary);
+  }
+}

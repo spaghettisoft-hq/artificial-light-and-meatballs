@@ -13,6 +13,7 @@ import { addScene, moveScene, moveScenes } from "../story/scenes";
 import { BareButton } from "../ui/Button";
 import { Plus } from "../ui/icons";
 import { Card } from "./Card";
+import { directScene } from "./direct";
 import { hasFiles, pictureIn, setFrame } from "./frames";
 import type { Selection } from "./selection";
 
@@ -98,11 +99,16 @@ export function Wall({ ids, density, selection, isShown, top }: WallProps) {
     if (field && density === "wall") placeCaret(field, field.value.length);
     else openScene(id);
   };
+  const direct = (id: string) => {
+    const scene = store.get("scene", id);
+    if (scene) directScene(store, scene);
+  };
   const commands: Command[] = isShown
       ? [
           { id: "tune", title: "Say what should change", group: "Scenes", keys: ["enter", "n"], words: "note crew fix redraw", run: withFocused(tune) },
           { id: "open-scene", title: "Open scene on the stage", group: "Scenes", keys: "shift+enter", run: withFocused((id) => openScene(id)) },
           { id: "edit-scene", title: "Edit the words", group: "Scenes", keys: "e", run: edit },
+          { id: "direct", title: "Direct the camera", group: "Scenes", keys: "d", words: "move framing start end gesture pause", run: withFocused(direct) },
           { id: "choose", title: "Choose scene", group: "Scenes", keys: "x", words: "select", run: withFocused((id) => selection.toggle(id)) },
           { id: "choose-all", title: "Choose every scene", group: "Scenes", keys: "mod+a", whileTyping: false, words: "select all", run: () => selection.set(new Set(ids)) },
           { id: "walk", title: "Walk from card to card", group: "Scenes", keys: ARROWS, keyOnly: true, run: (event) => event && walk(event.key, false) },

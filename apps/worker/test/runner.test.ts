@@ -141,7 +141,8 @@ it("ends a paid job at its own endpoint, and says nothing once money may be spen
       return {};
     }),
     endsItself: {
-      failed: async ({ http, jobId, lease }, error) => {
+      failed: async ({ http, jobId, lease }, error, cause) => {
+        assert(cause instanceof JobError);
         await http.send(`/api/worker/jobs/${jobId}/paid`, { method: "POST", json: { lease, step: "unsent", error } });
       },
     },

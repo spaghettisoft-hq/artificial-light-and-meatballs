@@ -11,7 +11,7 @@ export type Draft = {
   type: DataOf<"project">["type"];
   links: string[];
   files: AttachedFile[];
-  /** It starts at once, and goes on until the storyboard is drawn. */
+  /** It starts at once, and goes on until the rough cut is drawn. */
   hasWriters: boolean;
   /** It is the script already, and goes straight to scenes. */
   isScript?: boolean;
@@ -90,14 +90,14 @@ export function captureIdea(store: Store, { text, type, links, files, hasWriters
   return id;
 }
 
-/** Whether it all lands on a wall he can watch. */
-export const landsOnWall = ({ type, hasWriters, isScript }: Pick<Draft, "type" | "hasWriters" | "isScript">): boolean => (hasWriters || isScript === true) && canPitch(type);
+/** Whether somebody writes at once, and he can watch them in Script. */
+export const isWatched = ({ type, hasWriters, isScript }: Pick<Draft, "type" | "hasWriters" | "isScript">): boolean => (hasWriters || isScript === true) && canPitch(type);
 
-/** Where he goes next: to the wall, or to the top of Home. */
+/** Where he goes next: to Script, where it is written, or to the top of Home. */
 export function followIdea(projectId: string, draft: Draft): void {
   const { type } = draft;
-  if (landsOnWall(draft)) {
-    go(projectHref(projectId, {}, "board"));
+  if (isWatched(draft)) {
+    go(projectHref(projectId, {}, "script"));
     return;
   }
   // A picture is made on one screen in a minute, and three memes are on their way already.

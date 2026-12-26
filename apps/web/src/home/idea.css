@@ -128,16 +128,24 @@
     }
   }
 
-  .idea-options:not([data-shown]) {
-    display: none;
-  }
-
-  .idea-options {
+  .idea-options,
+  .idea-go {
     display: flex;
     flex-wrap: wrap;
     gap: var(--alm-space-2) var(--alm-space-5);
     align-items: center;
+  }
+
+  .idea-options {
     margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  /* There is nothing to send yet. */
+  .idea-go:not([data-shown]) {
+    visibility: hidden;
+  }
+
+  .idea-go[data-shown] {
     animation: choices var(--glide);
   }
 

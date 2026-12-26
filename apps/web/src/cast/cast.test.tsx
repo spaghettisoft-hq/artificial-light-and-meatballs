@@ -101,7 +101,7 @@ it("offers exactly the voices the worker can speak with", () => {
 
 it("casts whoever speaks in a script, ready for a note, and leads back to the film", async () => {
   await studio.write({ label: "Seed", ops: [{ op: "create", kind: "beat", id: "b2", projectId: "lunch", data: { sceneId: "s", order: "a1", speaker: "Gail", line: "Behind.", action: "", advance: { type: "auto" }, gapFrames: 0, alternates: [] } }] });
-  go("/p/lunch/production?f=40");
+  go("/p/lunch/produce?f=40");
   go("/cast");
   show();
   // Marco is in the cast under this name already, whatever the script writes after it.
@@ -116,10 +116,10 @@ it("casts whoever speaks in a script, ready for a note, and leads back to the fi
 });
 
 it("goes back to the frame he came from", async () => {
-  go("/p/lunch/production?f=40");
+  go("/p/lunch/produce?f=40");
   go("/cast/marco");
   show();
-  expect((await screen.findByRole("link", { name: "Lunch" })).getAttribute("href")).toBe("/p/lunch/production?f=40");
+  expect((await screen.findByRole("link", { name: "Lunch" })).getAttribute("href")).toBe("/p/lunch/produce?f=40");
 });
 
 const gail = (over: object) => ({ ...person, name: "Gail", description: "", wardrobe: "", likeness: "fictional", ...over });

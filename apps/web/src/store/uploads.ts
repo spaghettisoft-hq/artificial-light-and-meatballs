@@ -35,7 +35,7 @@ export type Incoming = {
   assetId?: string;
 };
 
-export type NewFile = { projectId: string | null; silentOnly: boolean; goal: UploadGoal; mayAsk?: boolean; /** What is already known about it, such as a frame of a clip that is cleared. */ rights?: DataOf<"asset">["rights"]; madeFrom?: string[]; onStored?: (assetId: string) => void };
+export type NewFile = { projectId: string | null; silentOnly: boolean; goal: UploadGoal; /** Private for what belongs to something private. The studio's when it isn't said. */ workspace?: Upload["workspace"]; mayAsk?: boolean; /** What is already known about it, such as a frame of a clip that is cleared. */ rights?: DataOf<"asset">["rights"]; madeFrom?: string[]; onStored?: (assetId: string) => void };
 
 /**
  * Files the director added. Each is on disk before it is sent, so closing the app mid-upload loses nothing
@@ -91,7 +91,7 @@ export class Uploads {
     return this.add([file], { projectId, silentOnly, goal: { to: "references" } });
   }
 
-  async add(files: readonly File[], { projectId, silentOnly, goal, mayAsk = false, rights, madeFrom, onStored }: NewFile): Promise<void> {
+  async add(files: readonly File[], { projectId, silentOnly, goal, workspace = "studio", mayAsk = false, rights, madeFrom, onStored }: NewFile): Promise<void> {
     // A second picture for one place takes over from the first, however far that one got.
     this.clear(goal);
     const added = files.map(
@@ -103,8 +103,9 @@ export class Uploads {
         mime: file.type || "application/octet-stream",
         blob: file,
         silentOnly,
-        workspace: "studio",
+        workspace,
         goal,
+        ...(goal.to === "entity" && goal.markPhoto && { photoChangeId: newId() }),
         ...(rights && { rights }),
         ...(madeFrom && { madeFrom }),
         ...(mayAsk && silentOnly && { askUntil: Date.now() + SOUND_CHOICE_MS }),
@@ -208,7 +209,14 @@ export class Uploads {
     if (projectId) await settled(this.store, () => !this.store.isUnsent(projectId));
     this.show(upload, { phase: "sending", fraction: 0 });
     const request = { sha256: upload.sha256, name, mime, workspace, silentOnly, ...(projectId && { projectId }), ...(rights && { rights }), ...(madeFrom && { madeFrom }) };
-    return this.store.api.upload(blob, request, { signal, onProgress: (fraction) => this.show(upload, { fraction }) });
+    const onMissing = async () => {
+      upload.isNew = true;
+      await this.remember(upload);
+    };
+    const assetId = await this.store.api.upload(blob, request, { signal, onMissing, onProgress: (fraction) => this.show(upload, { fraction }) });
+    // This device may not have heard of every file when it looked.
+    if (!upload.isNew) upload.isKnown = true;
+    return assetId;
   }
 
   /** The file is in. Puts it where it was headed. */
@@ -235,6 +243,13 @@ export class Uploads {
       // He may have thought better of it since.
       await putPicture(this.store, goal.cutId, assetId, { changeId, isWanted: () => this.queue.includes(upload) });
     } else if (goal.to === "entity") {
+      if (goal.markPhoto && !upload.isKnown) {
+        await this.arrival(assetId);
+        if (!this.queue.includes(upload)) return;
+        // Nobody gets it unmarked. It stays on disk, and the next connection tries again.
+        if (!this.store.get("asset", assetId)) throw new Error("The file isn’t on this device yet.");
+        this.store.markPhoto(assetId, upload.photoChangeId ?? newId());
+      }
       this.addTo(goal, assetId, changeId);
       const onStored = this.stored.get(id);
       if (onStored) await this.arrival(assetId);

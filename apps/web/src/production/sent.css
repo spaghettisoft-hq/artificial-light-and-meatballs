@@ -1,0 +1,63 @@
+@layer rooms {
+  .sent {
+    display: grid;
+    gap: var(--alm-space-2);
+  }
+
+  .sent > :is(h3, p) {
+    color: var(--alm-text-secondary);
+    font: inherit;
+    font-size: var(--alm-text-small);
+    line-height: 1.45;
+  }
+
+  .sent-files {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+    gap: var(--alm-space-2) var(--alm-space-3);
+    font-size: var(--alm-text-small);
+  }
+
+  .sent-files li {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  /* Whole, because what is cut off here still goes out. */
+  .sent-picture {
+    display: grid;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    place-items: center;
+    background: var(--alm-stage);
+    color: var(--alm-stage-dim);
+  }
+
+  .sent-picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .sent-picture .lucide {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sent-words {
+    display: grid;
+    line-height: 1.35;
+  }
+
+  .sent-words b {
+    color: var(--alm-text-primary);
+    font-weight: 560;
+  }
+
+  .sent-words span {
+    color: var(--alm-text-secondary);
+    overflow-wrap: anywhere;
+  }
+}

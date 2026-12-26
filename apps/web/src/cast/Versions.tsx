@@ -40,7 +40,7 @@ export function Versions({ character }: { character: Character }) {
     store.change(`Say yes to ${name || "somebody new"}`, (tx) =>
       tx.patch("character", id, {
         stage: "approved", description: looks || data.description, wardrobe: wardrobe || data.wardrobe,
-        // It leads, so Cast and Production show this face, and not the photo it was drawn from.
+        // It leads, so Cast and Produce show this face, and not the photo it was drawn from.
         referenceAssetIds: [...new Set([assetId, ...data.referenceAssetIds])],
         sheet: [...(data.sheet ?? []).filter(({ place }) => place !== "front"), { id: newId(), place: "front", assetId, candidateIds: [] }],
       }));

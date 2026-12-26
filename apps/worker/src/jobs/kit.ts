@@ -17,15 +17,15 @@ const MINUTES = 5;
 export const kit = defineJob({
   type: "kit",
   slots: LIGHT_SLOTS,
-  input: z.object({ productId: z.string(), campaignId: z.optional(z.string()) }),
+  input: z.object({ productId: z.string(), campaignId: z.optional(z.string()), brief: z.optional(z.string().check(z.trim())) }),
   result: z.object({ draft: z.record(z.string(), z.unknown()) }),
-  async run(ctx, { productId, campaignId }) {
+  async run(ctx, { productId, campaignId, brief }) {
     ctx.progress(undefined, "Reading what you made");
     const material = await materialOf(ctx, productId, campaignId);
     const images = await picturesOf(ctx, material);
     ctx.progress(undefined, "Writing a first draft");
     const made = await askFor(
-      { model: MODELS.book, role: await readRole("book"), prompt: describeMaterial(material), shape: answer, images },
+      { model: MODELS.book, role: await readRole("book"), prompt: describeMaterial(material, brief), shape: answer, images },
       { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES },
     ).catch((error: unknown) => {
       throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;

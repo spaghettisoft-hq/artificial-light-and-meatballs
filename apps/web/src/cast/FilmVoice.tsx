@@ -36,7 +36,7 @@ export function FilmVoice({ character, line }: { character: EntityOf<"character"
           onFinish={(direction) => store.change("Direct the voice", (tx) => tx.patch("character", id, { productionVoice: { ...known, direction } }))}
         />
       )}
-      {known && !sample && <p className="sheet-line">Heard here once a line of theirs is recorded in Production.</p>}
+      {known && !sample && <p className="sheet-line">Heard here once a line of theirs is recorded in Produce.</p>}
     </section>
   );
 }

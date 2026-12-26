@@ -11,7 +11,7 @@ export type UploadGoal =
   /** The picture on a poster or a card, which is a cut. */
   | { to: "picture"; cutId: string }
   /** The look of a character or a set. */
-  | { to: "entity"; kind: "character" | "set"; id: string }
+  | { to: "entity"; kind: "character" | "set"; id: string; /** It counts as a photo of a real person, unless the studio had the file already. */ markPhoto?: true }
   /** What a product is known by. */
   | { to: "icon"; id: string }
   /** With what he says about a scene or somebody new. `id` is the picture's own there. */
@@ -37,6 +37,10 @@ export type Upload = {
   sha256?: string;
   /** The studio had the same file before this one. */
   isKnown?: true;
+  /** The studio said that it had none of it, right before the first bytes went. After a crash that tells its own copy from an older one. */
+  isNew?: true;
+  /** The change that marks it as a photo. Made when the file was added, so that happens once. */
+  photoChangeId?: string;
   /** The director may still keep its sound until this time. */
   askUntil?: number;
 };

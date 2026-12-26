@@ -18,7 +18,7 @@ let store: Store;
 beforeEach(async () => {
   const beats = (scene: string) => [1, 2, 3].map((n) => ({ id: `${scene}-${n}`, speaker: "Gail", line: `Line ${n}.`, advance: { type: "frames" as const, frames: 48 } }));
   ({ store } = await openFilm([{ id: "s1", title: "The couch", action: "Gail waves.", beats: beats("s1") }, { id: "s2", title: "The sun", beats: beats("s2") }]));
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
   vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
   vi.spyOn(window, "innerHeight", "get").mockReturnValue(500);
   // There is no layout here, so each thing says where it is.
@@ -56,7 +56,7 @@ it("has what the page says it is, how it stands and what a press does", () => {
   );
   const { map } = lookAround(store);
   expect(screenMap.parse(map)).toEqual(map);
-  expect(map).toMatchObject({ projectId: PROJECT, size: [1000, 500], title: "Storyboard of the film “The Window”. It has 2 scenes." });
+  expect(map).toMatchObject({ projectId: PROJECT, size: [1000, 500], title: "Rough Cut of the film “The Window”. It has 2 scenes." });
   expect(thing(map, "scene1")).toMatchObject({ is: "scene", id: "s1", label: "1 of 2: The couch", state: "open, chosen", time: { from: 0, to: 6 }, rev: 1 });
   expect(thing(map, "picture1")).toMatchObject({ is: "picture", state: "no picture yet", press: "Opens scene 1 on the stage" });
   expect(thing(map, "line1")).toMatchObject({ label: "Gail: “Line 1.”", time: { from: 0, to: 2 }, box: [0, 200, 400, 50] });

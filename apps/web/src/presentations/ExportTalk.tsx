@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { newId } from "../protocol";
+import { useCommands } from "../shell/commands";
 import { RequestError, type Store, useSelect, useStore } from "../store";
-import { Button, MenuList } from "../ui";
+import { Button } from "../ui";
 import { Download } from "../ui/icons";
 
-const KINDS = { pptx: "PowerPoint", pdf: "PDF" } as const;
-type Kind = keyof typeof KINDS;
+const FILES = [
+  { kind: "pptx", name: "PowerPoint", detail: "Words you can edit, your clips and your notes" },
+  { kind: "pdf", name: "PDF", detail: "One picture for each slide, to send around" },
+] as const;
+type Kind = (typeof FILES)[number]["kind"];
 
 const AWAY = "The studio is out of reach. Try again when it is back.";
 
@@ -23,7 +27,7 @@ export function everythingSent(store: Store, projectId: string): Promise<void> {
       if (unsent === "sending" && store.status !== "offline") return;
       for (const stop of stops) stop();
       if (unsent === "nothing") resolve();
-      else reject(new NotSent(unsent === "held" ? "An edit in this talk waits for your decision. Settle it in Write, then export again." : AWAY));
+      else reject(new NotSent(unsent === "held" ? "An edit in this talk waits for your decision. Settle it in Script, then export again." : AWAY));
     };
     stops.push(store.subscribe(look), store.uploads.subscribe(look));
     look();
@@ -33,8 +37,6 @@ export function everythingSent(store: Store, projectId: string): Promise<void> {
 /** One press, then the file arrives. PowerPoint has words he can edit, the clips and his notes. */
 export function ExportTalk({ projectId }: { projectId: string }) {
   const store = useStore();
-  const button = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState<{ id: string; kind: Kind } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const job = useSelect((each) => each.get("job", asked?.id));
@@ -64,35 +66,30 @@ export function ExportTalk({ projectId }: { projectId: string }) {
 
   const failed = problem ?? (status === "failed" ? job?.data.error : undefined);
   const isBusy = asked !== null && !address && failed === undefined && status !== "cancelled";
+  useCommands(FILES.map(({ kind, name }) => ({ id: `export-${kind}`, title: `Export ${name}`, group: "Export", words: "slides file download send", ...(kind === "pptx" && { keys: "mod+e" }), run: () => !isBusy && make(kind) })));
   return (
-    <>
-      {isBusy && (
-        <span className="talk-export" role="status">
-          {job?.data.progress?.message ?? `Making the ${KINDS[asked.kind]}`}
-        </span>
+    <div className="talk-files">
+      <ul>
+        {FILES.map(({ kind, name, detail }) => (
+          <li key={kind}>
+            <Button look={kind === "pptx" ? "primary" : "plain"} icon={<Download />} disabled={isBusy} {...(kind === "pptx" && { keys: "mod+e" })} onClick={() => make(kind)}>
+              {`Export ${name}`}
+            </Button>
+            <p>{detail}</p>
+          </li>
+        ))}
+      </ul>
+      {isBusy && <p role="status">{job?.data.progress?.message ?? `Making the ${FILES.find(({ kind }) => kind === asked.kind)?.name}`}</p>}
+      {failed && (
+        <p className="talk-failed" role="alert">
+          {failed}
+        </p>
       )}
-      {failed && <span className="talk-export" role="alert">{failed}</span>}
       {address && (
-        <a className="talk-export" href={address} download>
+        <a href={address} download>
           {file.data.name}
         </a>
       )}
-      <Button ref={button} look="quiet" icon={<Download />} aria-haspopup="menu" aria-expanded={open} disabled={isBusy} onClick={() => setOpen((was) => !was)}>
-        Export
-      </Button>
-      <MenuList
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={button}
-        label="Export"
-        align="end"
-        items={(Object.keys(KINDS) as Kind[]).map((kind) => ({
-          id: kind,
-          label: KINDS[kind],
-          detail: kind === "pptx" ? "With your notes" : "To send around",
-          onSelect: () => make(kind),
-        }))}
-      />
-    </>
+    </div>
   );
 }

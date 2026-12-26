@@ -25,7 +25,7 @@ for (const [device, viewport] of Object.entries(DEVICES)) {
 
     test("shuts a menu on the second press of its button", async ({ page }) => {
       const studio = await Studio.create();
-      await page.goto(`${base()}/p/${studio.project}/write`);
+      await page.goto(`${base()}/p/${studio.project}/script`);
       for (const name of ["More for this project", "More for this scene"]) {
         const button = page.getByRole("button", { name });
         await button.tap();

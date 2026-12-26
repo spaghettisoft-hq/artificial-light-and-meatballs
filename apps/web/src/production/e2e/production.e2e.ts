@@ -146,11 +146,42 @@ test("goes from the last Ready to a first cut with one press", async ({ page }) 
   await expect(shot.locator(".take-tile[data-in-film]")).toContainText("2");
 
   await page.getByRole("button", { name: "Watch it" }).click();
-  await expect(page).toHaveURL(/\/review\?/);
+  await expect(page).toHaveURL(/\/edit\?.*view=review/);
   // It plays by itself.
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(page.locator("video").first()).toBeAttached();
   await expect(page).toHaveURL(/[?&]cut=/);
+});
+
+test("has one clip made again from Edit, and an approved cut goes on in a new one", async ({ page }) => {
+  const film = await Film.open(page);
+  await page.getByRole("button", { name: "Shoot all 2 scenes" }).click();
+  await film.approve();
+  await expect.poll(async () => (await film.all("cut")).length, { timeout: 120_000 }).toBe(1);
+  const [first] = await film.all("cut");
+  if (!first) throw new Error("There is no cut.");
+  await film.patch(first.id, { status: "approved" });
+  const approved = (await film.all("cut")).find(({ id }) => id === first.id);
+
+  await page.goto(page.url().replace(/\/produce.*/, `/edit?cut=${first.id}`));
+  await page.getByRole("button", { name: "Regenerate clip" }).click();
+  const dialog = page.getByRole("dialog", { name: "Regenerate clip" });
+  await expect(dialog.getByRole("region", { name: "Exactly what is sent" })).toContainText("Start frame kitchen.png");
+  expect(await film.bought()).toHaveLength(3);
+  await film.approve();
+  await expect(page.locator(".clip-news .gossip")).not.toBeEmpty();
+  await expect(page.getByRole("button", { name: "Regenerate clip" })).toHaveCount(0);
+  // It is here by itself, and changes nothing until he takes it.
+  await page.getByRole("list", { name: "Takes of this shot" }).getByRole("button", { name: "Take 2" }).click();
+  expect(await film.bought()).toEqual(["succeeded", "succeeded", "succeeded", "succeeded"]);
+  await expect.poll(async () => (await film.all("cut")).length).toBe(2);
+  const cuts = await film.all("cut");
+  expect(cuts.find(({ id }) => id === first.id)).toEqual(approved);
+  const next = cuts.find(({ id }) => id !== first.id);
+  const second = (await film.all("take")).find(({ data }) => data.number === 2);
+  expect(next?.data).toMatchObject({ status: "draft", parentId: first.id });
+  expect(next?.data.sections[0]).toMatchObject({ assetId: second?.data.assetId });
+  await expect(page).toHaveURL(new RegExp(`cut=${next?.id}`));
 });
 
 test.describe("on a phone", () => {

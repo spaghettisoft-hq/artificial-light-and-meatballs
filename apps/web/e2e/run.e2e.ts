@@ -75,18 +75,18 @@ test("a film says when it is ready, one press plays it from the start, and then 
   const watch = page.getByRole("button", { name: `Watch ${title}` });
   await expect(watch).toHaveText("Ready to watch");
   await watch.click();
-  await expect(page).toHaveURL(new RegExp(`/p/${id}/board\\?scene=${first}.*open=scene`));
+  await expect(page).toHaveURL(new RegExp(`/p/${id}/rough-cut\\?scene=${first}.*open=scene`));
   await expect(page.getByRole("button", { name: "Pause" }).first()).toBeVisible();
   // It is on its way, and not only marked as playing.
   await expect(page).not.toHaveURL(new RegExp(`scene=${first}`), { timeout: 15_000 });
   await page.goto(shelf);
-  await expect(cover.getByText("Storyboard", { exact: true })).toBeVisible();
+  await expect(cover.getByText("Rough Cut", { exact: true })).toBeVisible();
   await expect(watch).toHaveCount(0);
 });
 
 test("a film he had open when it was done is no news", async ({ page }) => {
   const { id, title, shelf, finish } = await film();
-  await show(page, `${base()}/p/${id}/board`);
+  await show(page, `${base()}/p/${id}/rough-cut`);
   await expect(page.getByText("Scene 2").first()).toBeVisible();
   await finish();
   await expect.poll(async () => {
@@ -94,7 +94,7 @@ test("a film he had open when it was done is no news", async ({ page }) => {
     return parseEntities(((await response.json()) as { entities: Entity[] }).entities).flatMap((one) => (one.kind === "project" ? [one.data.seenAt] : []));
   }).toEqual([expect.any(String)]);
   await page.goto(shelf);
-  await expect(page.locator("article.cover", { hasText: title }).getByText("Storyboard", { exact: true })).toBeVisible();
+  await expect(page.locator("article.cover", { hasText: title }).getByText("Rough Cut", { exact: true })).toBeVisible();
 });
 
 test("what he opens on the Mac is no news on the phone in his hand", async ({ page, browser }) => {
@@ -105,14 +105,14 @@ test("what he opens on the Mac is no news on the phone in his hand", async ({ pa
   await finish();
   const watch = phone.getByRole("button", { name: `Watch ${title}` });
   await expect(watch).toBeVisible();
-  await show(page, `${base()}/p/${id}/board`);
+  await show(page, `${base()}/p/${id}/rough-cut`);
   // It hears about it by itself.
   await expect(watch).toHaveCount(0);
-  await expect(phone.locator("article.cover", { hasText: title }).getByText("Storyboard", { exact: true })).toBeVisible();
+  await expect(phone.locator("article.cover", { hasText: title }).getByText("Rough Cut", { exact: true })).toBeVisible();
   // A new device never had it as news.
   const other = await (await browser.newContext()).newPage();
   await show(other, shelf);
-  await expect(other.locator("article.cover", { hasText: title }).getByText("Storyboard", { exact: true })).toBeVisible();
+  await expect(other.locator("article.cover", { hasText: title }).getByText("Rough Cut", { exact: true })).toBeVisible();
   await other.context().close();
   // Looking isn't work he did, so there is nothing to undo.
   await page.keyboard.press("ControlOrMeta+z");

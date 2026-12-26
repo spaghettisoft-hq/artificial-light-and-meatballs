@@ -64,7 +64,7 @@ const button = (page: Page) => page.locator(".card-tune .talk-button");
 async function openFilm(context: BrowserContext, page: Page, back: number): Promise<void> {
   await pretend(context);
   await inRoom(context, back);
-  await page.goto(`${URL_()}/p/${await newFilm()}/board`);
+  await page.goto(`${URL_()}/p/${await newFilm()}/rough-cut`);
   await expect(page.locator(".alm-strip canvas")).toBeVisible();
   await line(page).click();
   // On to stay, and then the film.

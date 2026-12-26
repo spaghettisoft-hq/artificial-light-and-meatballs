@@ -4,7 +4,7 @@ import { forgetScroll } from "../shell/scroll";
 import { go, here, projectHref } from "../shell/router";
 import type { Step, Store } from "../store";
 import { scenesOf } from "../story/read";
-import { type Draft, isSilent, landsOnWall } from "./capture";
+import { type Draft, isSilent, isWatched } from "./capture";
 import { keepDraft, savedDraft, type SavedDraft } from "./draft";
 
 /*
@@ -118,5 +118,5 @@ export function redoneReturn(store: Store, step: Step): void {
   if ((boxes.length === 0 || theirs.length > 0) && savedDraft().text === what.text) keepDraft({ text: "" });
   for (const box of theirs) box.put(null);
   onItsWay = undefined;
-  if (landsOnWall(what)) go(projectHref(id, {}, "board"));
+  if (isWatched(what)) go(projectHref(id, {}, "script"));
 }

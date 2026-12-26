@@ -4,24 +4,33 @@ import { useSelect, useStore } from "../../store";
 import { IconButton } from "../../ui";
 import { Copy, Download, FileText } from "../../ui/icons";
 
+type Job = EntityOf<"job">;
+const idsOf = ({ data: { result } }: Job): string[] => (Array.isArray(result?.assetIds) ? result.assetIds.filter((id) => typeof id === "string") : []);
+
 /** The finished files. Drag one out, copy it or download it. */
-export function Tray({ job }: { job: EntityOf<"job"> }) {
-  const ids = Array.isArray(job.data.result?.assetIds) ? job.data.result.assetIds.filter((id) => typeof id === "string") : [];
-  const files = useSelect((store) => ids.flatMap((id) => store.get("asset", id) ?? []));
+export function Tray({ job }: { job: Job }) {
+  return <TrayOf made={[{ job }]} />;
+}
+
+/** The finished files of several exports in one list. `name` says which cut each is from. */
+export function TrayOf({ made }: { made: readonly { job: Job; name?: string }[] }) {
+  const files = useSelect((store) => made.flatMap(({ job }) => idsOf(job).flatMap((id) => store.get("asset", id) ?? [])));
+  const nameOf = (id: string) => made.find(({ job }) => idsOf(job).includes(id))?.name;
   return (
     <ul className="tray" aria-label="Finished files">
       {files.map((file) => (
-        <File key={file.id} file={file} />
+        <File key={file.id} file={file} from={nameOf(file.id)} />
       ))}
     </ul>
   );
 }
 
-function File({ file: { id, data } }: { file: EntityOf<"asset"> }) {
+function File({ file: { id, data }, from }: { file: EntityOf<"asset">; from: string | undefined }) {
   const store = useStore();
   const href = downloadUrl(data);
   const poster = posterOf(data);
-  const short = shortName(data.name);
+  const kind = shortName(data.name);
+  const short = from ? `${kind} of ${from}` : kind;
   if (!href) return null;
   const full = new URL(href, location.href).href;
   const copy = async () => {
@@ -47,7 +56,10 @@ function File({ file: { id, data } }: { file: EntityOf<"asset"> }) {
         }}
       >
         <span className="tray-picture">{poster ? <img src={poster} alt="" draggable={false} /> : data.media === "audio" ? <Wave id={id} peaks={data.derived.peaks} /> : <FileText />}</span>
-        <span className="tray-name">{short}</span>
+        <span className="tray-name">
+          {kind}
+          {from && <small>{from}</small>}
+        </span>
         <span className="data">{sizeText(data.bytes)}</span>
       </a>
       <IconButton label={data.media === "image" ? `Copy ${short}` : `Copy a link to ${short}`} icon={<Copy />} onClick={() => void copy()} />

@@ -208,7 +208,7 @@ export function facesIn(store: Reader, shot: Shot): { person: EntityOf<"characte
 /** What to call somebody's picture. */
 export const faceName = ({ data: { name } }: EntityOf<"character">, where?: string): string => (where ? `${name || "somebody"} (only on ${where})` : name || "somebody");
 
-/** The pictures and voice a model can work from. */
+/** The pictures, clips and voice a model can work from. */
 export function materialsOf(store: Reader, shot: Shot): Materials {
   const isUsable = (id: string): boolean => store.get("asset", id)?.data.media === "image";
   const voice = coveredBeats(store, shot).map((beat) => recordingOn(store, beat)).find((asset) => asset !== undefined);
@@ -217,6 +217,7 @@ export function materialsOf(store: Reader, shot: Shot): Materials {
     // One picture for each of them, and never of somebody he blocked.
     people: facesIn(store, shot).filter(({ person }) => person.data.likeness !== "blocked").flatMap(({ person }) => pictureOf(store, person, shot.projectId) ?? []),
     places: placeOf(store, shot)?.data.referenceAssetIds.filter(isUsable) ?? [],
+    videos: shot.data.videoReferenceAssetIds?.filter((id) => store.get("asset", id)?.data.media === "video") ?? [],
     voice: voice?.id,
   };
 }

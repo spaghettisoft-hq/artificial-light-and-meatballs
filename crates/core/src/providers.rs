@@ -198,6 +198,7 @@ mod tests {
                 "lmstudio",
                 "higgsfield",
                 "fal",
+                "kie",
                 "elevenlabs"
             ]
         );
@@ -210,6 +211,7 @@ mod tests {
         let slots: BTreeSet<&str> = api_key_slots().collect();
         assert_eq!(slots.len(), api_key_slots().count(), "one key for each");
         assert!(slots.contains("openai") && !slots.contains("codex"));
+        assert!(slots.contains("kie"));
     }
 
     #[test]
@@ -224,6 +226,7 @@ mod tests {
         }
         assert_eq!(locality_of("ollama"), Locality::Loopback);
         assert_eq!(unit_of("fal"), Unit::Usd);
+        assert_eq!(unit_of("kie"), Unit::Credits);
     }
 
     #[test]

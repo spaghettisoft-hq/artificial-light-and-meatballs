@@ -7,14 +7,16 @@ import { useEntity, useSelect, useStore } from "../../store";
 import { Button, IconButton, KeyHint } from "../../ui";
 import { BareButton } from "../../ui/Button";
 import { Plus, Scissors, Trash2, Type } from "../../ui/icons";
+import { does } from "../../ui/is";
 import type { CardSection } from "../cards/styles";
 import { CardPanel } from "../cards/CardPanel";
 import type { Desk } from "../desk";
 import { shotAt, shotsOf } from "../edit/shots";
-import { useFramed } from "../family/Framing";
-import { framingLesson, stripLesson } from "./first-time";
+import { extraClipActions } from "./clip-actions";
+import { stripLesson } from "./first-time";
+import { RegenerateButton, RegenerateNews, useRegenerate } from "./Regenerate";
 import { addFile, addTitle, cutHere, shotCommands, showTake, takeOut } from "./shot-commands";
-import { takesFor } from "./takes";
+import { shotFor, takesFor } from "./takes";
 
 /** The shot on screen, and what can be done to it. There is no selecting: the playhead is the selection. */
 export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }) {
@@ -25,13 +27,20 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
   const [adding, setAdding] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   const knowsStrip = stripLesson.useKnows();
-  const knowsFraming = framingLesson.useKnows();
-  const canFrame = useFramed(desk) !== null;
-  const shown = section && section.type !== "card" ? section.assetId : undefined;
+  const picture = section && section.type !== "card" ? section : undefined;
+  const shown = picture?.assetId;
+  const shot = useSelect((each) => shotFor(each, projectId, section));
+  const { standing, canAsk, ask } = useRegenerate(projectId, shot);
+  // A card shows none of them, so one alone is nothing to choose from.
+  const hasOthers = picture ? takes.some(({ data }) => data.assetId !== shown) : takes.length > 1;
+  const isBusy = standing.type === "running" || standing.type === "unknown";
+  const clip = picture && { desk, projectId, section: picture, shot };
+  const extras = clip ? extraClipActions.filter(({ isFor }) => isFor?.(clip) ?? true) : [];
 
   useCommands([
     ...shotCommands(desk),
     { id: "cut-add", title: "Add a shot from the library", group: "Cutting", keys: "a", words: "clip insert", run: () => setAdding(true) },
+    ...(canAsk ? [{ id: "cut-regenerate", title: "Regenerate this clip", group: "Cutting", keys: "shift+t", words: "another take again new generate shoot", spends: true, run: ask }] : []),
     ...takes.map((take, index) => ({
       id: `cut-take-${index + 1}`,
       title: `Show take ${take.data.number}`,
@@ -48,7 +57,7 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
         <ShotLength desk={desk} />
       </header>
       {section.type === "card" && <CardPanel desk={desk} projectId={projectId} card={section satisfies CardSection} />}
-      {takes.length > 1 && (
+      {hasOthers && (
         <ul className="shot-takes" aria-label="Takes of this shot">
           {takes.map((take, index) => (
             <li key={take.id}>
@@ -72,8 +81,18 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
         </Button>
         <IconButton label="Take this shot out" keys="backspace" icon={<Trash2 />} onClick={() => takeOut(desk)} />
       </div>
-      {canFrame && !knowsFraming && <p className="shot-hint">Drag the picture to choose what stays in the frame. It can play meanwhile.</p>}
-      {!(canFrame && !knowsFraming) && !knowsStrip && <p className="shot-hint">Drag the end of a shot to trim it. Hold a shot to pick it up and move it.</p>}
+      {clip && ((shot && !isBusy) || extras.length > 0) && (
+        <div className="shot-tools" role="group" aria-label="This clip">
+          {shot && !isBusy && <RegenerateButton ask={ask} isDisabled={!canAsk} />}
+          {extras.map(({ id, label, icon, does: what, run }) => (
+            <Button key={id} look="quiet" icon={icon} onClick={() => run(clip)} {...does(what)}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {shot && <RegenerateNews projectId={projectId} shot={shot} standing={standing} />}
+      {!knowsStrip && <p className="shot-hint">Drag the end of a shot to trim it. Hold a shot to pick it up and move it.</p>}
       <Picker
         anchor={add}
         open={adding}

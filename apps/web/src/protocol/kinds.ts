@@ -6,6 +6,8 @@ const text = z.string();
 const count = z.number().check(z.int());
 const frames = count.check(z.nonnegative());
 const maybe = z.optional;
+/** The studio keeps a frame of a cut in 32 bits, and refuses a larger one. */
+const cutFrame = frames.check(z.lte(0xffff_ffff));
 
 export const box = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
 
@@ -169,6 +171,8 @@ const shot = z.object({
   params,
   frames,
   pickedTakeId: maybe(text),
+  /** Clips that show a model what to follow, in their order. */
+  videoReferenceAssetIds: maybe(z.array(text)),
 });
 
 export const recipe = z.object({
@@ -270,6 +274,8 @@ const cut = z.object({
   versionOf: maybe(text),
   /** How long a shorter version should be. */
   targetFrames: maybe(count),
+  /** Only on a Short: which part of a longer cut it was taken from, in the frames of that cut and up to the one before `toFrame`. Its later versions keep it. */
+  clip: maybe(z.object({ fromFrame: cutFrame, toFrame: cutFrame }).check(z.refine(({ fromFrame, toFrame }) => fromFrame < toFrame))),
   status: z.enum(["draft", "rendering", "ready", "approved"]),
   sections: z.array(section),
   mix,
@@ -500,6 +506,8 @@ const paid = z.object({
   state: z.enum(["quoted", "approved", "reserved", "submitted", "succeeded", "failed", "refunded", "unknown"]),
   /** It cost more than was set aside, and the provider waits until the director lets it go on. */
   stoppedProvider: maybe(z.boolean()),
+  /** It wasn't sent, because a file it uses isn't the one it was priced with any more. Only another yes may try it again. */
+  referenceChanged: maybe(z.boolean()),
 });
 
 const job = z.object({

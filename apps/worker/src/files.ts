@@ -20,7 +20,7 @@ const uploadState = z.object({
 });
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
-  "video/mp4": ".mp4", "video/quicktime": ".mov", "audio/mp4": ".m4a", "audio/wav": ".wav", "audio/mpeg": ".mp3",
+  "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "audio/mp4": ".m4a", "audio/wav": ".wav", "audio/mpeg": ".mp3",
   "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/heic": ".heic",
 };
 

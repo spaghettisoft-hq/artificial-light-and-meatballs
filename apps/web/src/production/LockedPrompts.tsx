@@ -1,6 +1,8 @@
-import { useSelect } from "../store";
+import { same, useSelect } from "../store";
 import type { Locked } from "./locked";
 import { modelNamed } from "./models/models";
+import { outboundOf } from "./recipe";
+import { SentFiles } from "./SentFiles";
 
 /** The prompt, the settings and the pictures of everything that is about to be bought. One is open, and of several each opens by itself. */
 export function LockedPrompts({ locked }: { locked: readonly Locked[] }) {
@@ -20,8 +22,7 @@ export function LockedPrompts({ locked }: { locked: readonly Locked[] }) {
 }
 
 function LockedPrompt({ locked: { name, recipe, times }, isOnly }: { locked: Locked; isOnly: boolean }) {
-  const pictures = useSelect((store) => recipe.referenceAssetIds.map((id) => store.get("asset", id)?.data.name ?? "a file").join(", "));
-  const many = recipe.referenceAssetIds.length;
+  const files = useSelect((store) => outboundOf(store, recipe), same);
   return (
     <details open={isOnly}>
       <summary>
@@ -31,12 +32,12 @@ function LockedPrompt({ locked: { name, recipe, times }, isOnly }: { locked: Loc
       <p className="approve-prompt" translate="no">{recipe.prompt}</p>
       <p>
         <span className="data">{[modelNamed(recipe.model)?.name ?? recipe.model, ...settingsIn(recipe.params)].join(" · ")}</span>
-        {many > 0 && <> {`With ${many} ${many === 1 ? "file" : "files"}: ${pictures}.`}</>}
       </p>
+      <SentFiles files={files} />
     </details>
   );
 }
 
-/** "duration 5". What each picture is for is no setting, and the pictures have their names. */
+/** "duration 5". What each file is for is no setting, and is said beside the file. */
 const settingsIn = (params: Readonly<Record<string, unknown>>): string[] =>
   Object.entries(params).flatMap(([key, value]) => (["string", "number", "boolean"].includes(typeof value) ? [`${key.replaceAll("_", " ")} ${String(value)}`] : []));

@@ -11,12 +11,12 @@ import { moveWords } from "./prompt";
 import { coveredBeats } from "./read";
 import { modelFor } from "./recipe";
 
-type DirectorProps = { film: ProjectFilm; shot: Shot; name: string; beatId: string | undefined; onBeat: (id: string) => void; onDone: () => void };
+type DirectorProps = { film: ProjectFilm; shot: Shot; name: string; beatId: string | undefined; onBeat: (id: string) => void; onDone: () => void; /** Where that leads. */ backLabel?: string };
 
 const LONGEST_PAUSE_SECONDS = 4;
 
 /** Framing, a gesture and a pause for one line. The boxes are on the stage, and all of it plays in the rough cut. */
-export function Director({ film, shot, name, beatId, onBeat, onDone }: DirectorProps) {
+export function Director({ film, shot, name, beatId, onBeat, onDone, backLabel = "Back to the shots" }: DirectorProps) {
   const store = useStore();
   const beats = useSelect((each) => coveredBeats(each, shot));
   const beat = beats.find(({ id }) => id === beatId) ?? beats[0];
@@ -24,7 +24,7 @@ export function Director({ film, shot, name, beatId, onBeat, onDone }: DirectorP
   const fps = useSelect((each) => each.get("project", shot.projectId)?.data.fps ?? 24);
   const { model } = modelFor(store, shot);
   const [pause, setPause] = useState<number>();
-  useCommands([{ id: "direct-done", title: "Back to the shots", group: "Takes", keys: "escape", wins: true, run: onDone }]);
+  useCommands([{ id: "direct-done", title: backLabel, group: "Takes", keys: "escape", wins: true, run: onDone }]);
   if (!beat) return null;
   const { move, gapFrames } = beat.data;
   const seconds = pause ?? gapFrames / fps;
@@ -37,7 +37,7 @@ export function Director({ film, shot, name, beatId, onBeat, onDone }: DirectorP
   return (
     <section className="director" aria-label={`Direct ${name}`}>
       <header>
-        <IconButton label="Back to the shots" keys="escape" icon={<ArrowLeft />} onClick={onDone} />
+        <IconButton label={backLabel} keys="escape" icon={<ArrowLeft />} onClick={onDone} />
         <h2>
           <span className="data">{name}</span> {beat.data.line || beat.data.action || "Direct the camera"}
         </h2>

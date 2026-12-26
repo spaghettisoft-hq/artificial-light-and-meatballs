@@ -39,7 +39,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   ({ store } = await openFilm([{ id: "s1", title: "The couch", action: "Gail waves." }]));
-  go(`/p/${PROJECT}/board`);
+  go(`/p/${PROJECT}/rough-cut`);
   for (const all of [answers, did, points]) all.length = 0;
   vi.spyOn(store.api, "takeAsk").mockResolvedValue();
   // What the server passes on is only what the protocol has.
@@ -141,7 +141,7 @@ it.each([
   show(<Room />);
   const before = scene();
   const answer = await ask({ do: "act", ref: await refOf(label), action, ...(value !== undefined && { value }) });
-  expect(answer).toMatchObject({ isDone: true, map: { page: `/p/${PROJECT}/board` } });
+  expect(answer).toMatchObject({ isDone: true, map: { page: `/p/${PROJECT}/rough-cut` } });
   expect(scene()).toMatchObject(after);
   // The turn has it for its own Undo, and Cmd+Z has it too.
   expect(did.at(-1)).toEqual([store.steps.at(-1)?.changeId]);

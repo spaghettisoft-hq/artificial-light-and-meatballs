@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type { Drop } from "../media";
-import { Picker } from "../library/Picker";
 import { useStore } from "../store";
 import { Button, InlineText } from "../ui";
-import { Library, Upload } from "../ui/icons";
+import { Upload } from "../ui/icons";
 import { useCarriedCaret } from "./carried-caret";
+import { FromLibrary } from "./FromLibrary";
 import { giveIdea } from "./rounds";
 import { keepWords, useWords } from "./words-draft";
 
@@ -12,8 +12,6 @@ import { keepWords, useWords } from "./words-draft";
 export function Start({ projectId, onAdd }: { projectId: string; onAdd: (drop: Drop) => void }) {
   const store = useStore();
   const text = useWords(projectId);
-  const [isChoosing, setChoosing] = useState(false);
-  const choose = useRef<HTMLSpanElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const caret = useCarriedCaret(field);
@@ -32,25 +30,11 @@ export function Start({ projectId, onAdd }: { projectId: string; onAdd: (drop: D
         <Button icon={<Upload />} onClick={() => files.current?.click()}>
           Choose a file
         </Button>
-        <span ref={choose}>
-          <Button look="quiet" icon={<Library />} aria-expanded={isChoosing} onClick={() => setChoosing(true)}>
-            From the library
-          </Button>
-        </span>
+        <FromLibrary projectId={projectId} onAdd={onAdd}>
+          From library or cast
+        </FromLibrary>
         <input ref={files} type="file" accept="video/*,image/*" hidden aria-label="Choose a clip or a picture" onChange={(event) => onAdd({ files: [...(event.target.files ?? [])], carried: null })} />
       </div>
-      <Picker
-        anchor={choose}
-        open={isChoosing}
-        onClose={() => setChoosing(false)}
-        label="Choose a clip or a picture"
-        kinds={["asset"]}
-        projectId={projectId}
-        onPick={(carried) => {
-          setChoosing(false);
-          onAdd({ files: [], carried });
-        }}
-      />
     </div>
   );
 }
