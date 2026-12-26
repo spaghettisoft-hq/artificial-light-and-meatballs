@@ -18,6 +18,7 @@ import { Before } from "./Before";
 import { CameraLine } from "./CameraLine";
 import { redraw } from "./Draw";
 import { Frame, KeepSound } from "./Frame";
+import { PrevisFrame } from "./PrevisFrame";
 import { visualFor } from "./visual-mode";
 import { Tune } from "./Tune";
 import { type Selection, useIsSelected } from "./selection";
@@ -25,8 +26,8 @@ import { useDrift } from "./use-drift";
 import { WaysMark } from "./WaysMark";
 import { does, is } from "../ui/is";
 
-/** What a card shows of its scene. */
-const Visual = visualFor({ keyframe: Frame });
+/** What a card shows of its scene, in each way there is to show it. */
+const VISUALS = { keyframe: Frame, "previs-3d": PrevisFrame };
 
 type CardProps = {
   id: string;
@@ -51,6 +52,7 @@ export const Card = memo(function Card({ id, number, selection, isWhole, onOpen 
   if (!scene) return null;
   const locked = isLocked(scene);
   const name = scene.data.title || `Scene ${number}`;
+  const Visual = visualFor(VISUALS, scene.data.previs?.mode);
   return (
     <article className="card" {...is("scene", id)} aria-label={name} data-current={isCurrent ? "" : undefined} data-selected={isSelected ? "" : undefined} data-locked={locked ? "" : undefined}>
       <BareButton type="button" className="card-frame" {...is("drawing", id)} {...does(`Opens scene ${number} on the stage`)} tabIndex={-1} aria-label={`Open ${name}`} data-drag-handle="" data-frame={id} data-arrange={id} data-picture={16 / 9} onClick={(event) => onOpen(id, event)}>

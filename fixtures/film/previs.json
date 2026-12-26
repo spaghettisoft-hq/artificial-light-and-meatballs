@@ -1,0 +1,1113 @@
+{
+  "description": "A scene that he shows in 3D plays its clip from beginning to end, over the drawings and over takes he hasn't picked. Only footage that he picked goes before it, and after that the clip goes on where it would have been.",
+  "entities": [
+    {
+      "id": "01900000-0000-7000-8000-000100000001",
+      "kind": "project",
+      "projectId": null,
+      "rev": 1,
+      "data": {
+        "type": "commercial",
+        "title": "Fixture",
+        "stage": "board",
+        "workspace": "studio",
+        "fps": 24,
+        "aspect": "16:9",
+        "archived": false
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000001",
+      "kind": "asset",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "name": "1",
+        "mime": "video/mp4",
+        "bytes": 1,
+        "media": "video",
+        "frames": 48,
+        "fps": 24,
+        "rights": "cleared",
+        "origin": "render",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000002",
+      "kind": "asset",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "name": "2",
+        "mime": "video/mp4",
+        "bytes": 1,
+        "media": "video",
+        "frames": 24,
+        "fps": 24,
+        "rights": "cleared",
+        "origin": "render",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000003",
+      "kind": "asset",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+        "name": "3",
+        "mime": "image/png",
+        "bytes": 1,
+        "media": "image",
+        "rights": "cleared",
+        "origin": "render",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000600000004",
+      "kind": "asset",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+        "name": "4",
+        "mime": "video/mp4",
+        "bytes": 1,
+        "media": "video",
+        "frames": 100,
+        "fps": 24,
+        "rights": "cleared",
+        "origin": "render",
+        "silentOnly": false,
+        "workspace": "studio",
+        "tags": [],
+        "derived": {}
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000001",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a1",
+        "title": "One clip for all of its lines, held at its end",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 48,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000001"
+        }
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000001",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a1",
+        "line": "Line 1",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000002",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "order": "a2",
+        "line": "Line 2",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 6,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000002",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a2",
+        "title": "Footage he picked goes first, and then the clip goes on",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 100,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000004"
+        }
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000003",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a3",
+        "line": "Line 3",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000004",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a4",
+        "line": "Line 4",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000001",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "order": "a1",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000003"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000001"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000001",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "number": 2,
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "recipe": {
+          "provider": "codex",
+          "model": "m",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000003",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a3",
+        "title": "A drawing he picked and a take that has just landed wait",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 48,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000001"
+        },
+        "frameAssetId": "01900000-0000-7000-8000-000600000003"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000005",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a5",
+        "line": "Line 5",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000006",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a6",
+        "line": "Line 6",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000002",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a2",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000005"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24,
+        "pickedTakeId": "01900000-0000-7000-8000-000500000002"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000002",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000002",
+        "number": 3,
+        "assetId": "01900000-0000-7000-8000-000600000003",
+        "recipe": {
+          "provider": "codex",
+          "model": "m",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "picked"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000400000003",
+      "kind": "shot",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "order": "a3",
+        "beatIds": [
+          "01900000-0000-7000-8000-000300000006"
+        ],
+        "title": "",
+        "camera": "",
+        "prompt": "",
+        "characterIds": [],
+        "params": {},
+        "frames": 24
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000500000003",
+      "kind": "take",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "shotId": "01900000-0000-7000-8000-000400000003",
+        "number": 4,
+        "assetId": "01900000-0000-7000-8000-000600000002",
+        "recipe": {
+          "provider": "codex",
+          "model": "m",
+          "prompt": "",
+          "params": {},
+          "referenceAssetIds": []
+        },
+        "status": "ready"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000004",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a4",
+        "title": "Shown as stills",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "keyframe",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 48,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000001"
+        },
+        "frameAssetId": "01900000-0000-7000-8000-000600000003"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000007",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "order": "a7",
+        "line": "Line 7",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000005",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a5",
+        "title": "In 3D, and not filmed yet",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 48,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          }
+        },
+        "frameAssetId": "01900000-0000-7000-8000-000600000003"
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000300000008",
+      "kind": "beat",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "order": "a8",
+        "line": "Line 8",
+        "action": "",
+        "advance": {
+          "type": "frames",
+          "frames": 24
+        },
+        "gapFrames": 0,
+        "alternates": []
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000006",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a6",
+        "title": "As long as its clip, without a line",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 100,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000004"
+        }
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    },
+    {
+      "id": "01900000-0000-7000-8000-000200000007",
+      "kind": "scene",
+      "projectId": "01900000-0000-7000-8000-000100000001",
+      "rev": 1,
+      "data": {
+        "order": "a7",
+        "title": "As long as he wants it",
+        "status": "open",
+        "action": "",
+        "sound": "",
+        "previs": {
+          "mode": "previs-3d",
+          "spec": {
+            "version": 1,
+            "shot": {
+              "width": 1280,
+              "height": 720,
+              "fps": 24,
+              "frames": 100,
+              "framing": {
+                "size": "MS"
+              }
+            },
+            "assets": []
+          },
+          "assetId": "01900000-0000-7000-8000-000600000004"
+        },
+        "minFrames": 30
+      },
+      "deleted": false,
+      "updatedAt": "2026-12-26T00:00:00Z",
+      "updatedBy": {
+        "type": "system",
+        "name": "fixture"
+      }
+    }
+  ],
+  "film": {
+    "id": "01900000-0000-7000-8000-000100000001",
+    "fps": 24,
+    "width": 1920,
+    "height": 1080,
+    "frames": 328,
+    "segments": [
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 48,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000001/hold",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 48,
+        "frames": 6,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 47,
+          "fit": "cover",
+          "hold": true
+        }
+      },
+      {
+        "id": "take/01900000-0000-7000-8000-000400000001/01900000-0000-7000-8000-000500000001",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 54,
+        "frames": 24,
+        "shotId": "01900000-0000-7000-8000-000400000001",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000002",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000002",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 78,
+        "frames": 24,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000004",
+          "in": 24,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000003",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 102,
+        "frames": 48,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000001",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "scene/01900000-0000-7000-8000-000200000004",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "at": 150,
+        "frames": 24,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000003",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 24
+          }
+        }
+      },
+      {
+        "id": "scene/01900000-0000-7000-8000-000200000005",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "at": 174,
+        "frames": 24,
+        "picture": {
+          "type": "still",
+          "assetId": "01900000-0000-7000-8000-000600000003",
+          "move": {
+            "from": {
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            },
+            "to": {
+              "x": 0.03,
+              "y": 0.03,
+              "w": 0.94,
+              "h": 0.94
+            },
+            "ease": "linear",
+            "offset": 0,
+            "frames": 24
+          }
+        }
+      },
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000006",
+        "sceneId": "01900000-0000-7000-8000-000200000006",
+        "at": 198,
+        "frames": 100,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000004",
+          "in": 0,
+          "fit": "cover"
+        }
+      },
+      {
+        "id": "previs/01900000-0000-7000-8000-000200000007",
+        "sceneId": "01900000-0000-7000-8000-000200000007",
+        "at": 298,
+        "frames": 30,
+        "picture": {
+          "type": "video",
+          "assetId": "01900000-0000-7000-8000-000600000004",
+          "in": 0,
+          "fit": "cover"
+        }
+      }
+    ],
+    "overlays": [],
+    "sounds": [],
+    "tracks": [],
+    "scores": [],
+    "activeScoreId": null,
+    "duckDb": 0,
+    "ducks": [],
+    "captions": [
+      {
+        "at": 0,
+        "frames": 24,
+        "text": "Line 1"
+      },
+      {
+        "at": 30,
+        "frames": 24,
+        "text": "Line 2"
+      },
+      {
+        "at": 54,
+        "frames": 24,
+        "text": "Line 3"
+      },
+      {
+        "at": 78,
+        "frames": 24,
+        "text": "Line 4"
+      },
+      {
+        "at": 102,
+        "frames": 24,
+        "text": "Line 5"
+      },
+      {
+        "at": 126,
+        "frames": 24,
+        "text": "Line 6"
+      },
+      {
+        "at": 150,
+        "frames": 24,
+        "text": "Line 7"
+      },
+      {
+        "at": 174,
+        "frames": 24,
+        "text": "Line 8"
+      }
+    ],
+    "cues": [],
+    "scenes": [
+      {
+        "id": "01900000-0000-7000-8000-000200000001",
+        "number": 1,
+        "title": "One clip for all of its lines, held at its end",
+        "status": "open",
+        "at": 0,
+        "frames": 54,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000002",
+        "number": 2,
+        "title": "Footage he picked goes first, and then the clip goes on",
+        "status": "open",
+        "at": 54,
+        "frames": 48,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000003",
+        "number": 3,
+        "title": "A drawing he picked and a take that has just landed wait",
+        "status": "open",
+        "at": 102,
+        "frames": 48,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000004",
+        "number": 4,
+        "title": "Shown as stills",
+        "status": "open",
+        "at": 150,
+        "frames": 24,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000005",
+        "number": 5,
+        "title": "In 3D, and not filmed yet",
+        "status": "open",
+        "at": 174,
+        "frames": 24,
+        "tail": 0
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000006",
+        "number": 6,
+        "title": "As long as its clip, without a line",
+        "status": "open",
+        "at": 198,
+        "frames": 100,
+        "tail": 100
+      },
+      {
+        "id": "01900000-0000-7000-8000-000200000007",
+        "number": 7,
+        "title": "As long as he wants it",
+        "status": "open",
+        "at": 298,
+        "frames": 30,
+        "tail": 30
+      }
+    ],
+    "beats": [
+      {
+        "id": "01900000-0000-7000-8000-000300000001",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 0,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 1"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000002",
+        "sceneId": "01900000-0000-7000-8000-000200000001",
+        "at": 30,
+        "frames": 24,
+        "gap": 6,
+        "line": "Line 2"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000003",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 54,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 3"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000004",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "at": 78,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 4"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000005",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 102,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 5"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000006",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "at": 126,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 6"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000007",
+        "sceneId": "01900000-0000-7000-8000-000200000004",
+        "at": 150,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 7"
+      },
+      {
+        "id": "01900000-0000-7000-8000-000300000008",
+        "sceneId": "01900000-0000-7000-8000-000200000005",
+        "at": 174,
+        "frames": 24,
+        "gap": 0,
+        "line": "Line 8"
+      }
+    ],
+    "shots": [
+      {
+        "id": "01900000-0000-7000-8000-000400000001",
+        "sceneId": "01900000-0000-7000-8000-000200000002",
+        "takeId": "01900000-0000-7000-8000-000500000001",
+        "at": 54,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000002",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "takeId": "01900000-0000-7000-8000-000500000002",
+        "at": 102,
+        "frames": 24
+      },
+      {
+        "id": "01900000-0000-7000-8000-000400000003",
+        "sceneId": "01900000-0000-7000-8000-000200000003",
+        "takeId": "01900000-0000-7000-8000-000500000003",
+        "at": 126,
+        "frames": 24
+      }
+    ],
+    "media": {
+      "01900000-0000-7000-8000-000600000001": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 48,
+        "fps": 24
+      },
+      "01900000-0000-7000-8000-000600000004": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 100,
+        "fps": 24
+      },
+      "01900000-0000-7000-8000-000600000002": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "mime": "video/mp4",
+        "media": "video",
+        "frames": 24,
+        "fps": 24
+      },
+      "01900000-0000-7000-8000-000600000003": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+        "mime": "image/png",
+        "media": "image"
+      }
+    }
+  }
+}

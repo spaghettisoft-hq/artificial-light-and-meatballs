@@ -25,7 +25,8 @@
     "e2e:splicey": "playwright test -c src/splicey/e2e/playwright.config.ts",
     "e2e:cards": "playwright test -c src/cards/e2e/playwright.config.ts",
     "e2e:memo": "playwright test -c src/memo/e2e/playwright.config.ts",
-    "e2e:review": "playwright test -c src/review/e2e/playwright.config.ts"
+    "e2e:review": "playwright test -c src/review/e2e/playwright.config.ts",
+    "e2e:previs": "playwright test -c src/board/e2e/playwright.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/hubot-sans": "5.3.1",

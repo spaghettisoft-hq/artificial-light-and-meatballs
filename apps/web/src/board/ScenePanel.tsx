@@ -14,6 +14,8 @@ import { IconButton } from "../ui";
 import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Ellipsis, History as HistoryIcon } from "../ui/icons";
 import { canDirect, directScene } from "./direct";
 import { History } from "./History";
+import { isIn3d } from "./previs";
+import { PrevisPanel } from "./PrevisPanel";
 import { SafeZoneButton } from "./SafeZoneOverlay";
 import { is } from "../ui/is";
 
@@ -76,6 +78,7 @@ export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
           <History key={id} scene={scene} />
         ) : (
           <>
+            {(hasCamera || isIn3d(scene)) && <PrevisPanel key={id} scene={scene} />}
             <Field kind="scene" id={id} field="action" label="Scene action" placeholder="What we see" readOnly={locked} />
             <Field kind="scene" id={id} field="sound" label="Scene sound" placeholder="What we hear" readOnly={locked} />
             {beatIds.map((beatId) => (

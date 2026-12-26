@@ -1,0 +1,115 @@
+@layer rooms {
+  /* A scene in rough 3D, over its words */
+
+  .previs {
+    display: grid;
+    gap: var(--alm-space-3);
+    justify-items: start;
+    margin-bottom: var(--alm-space-5);
+  }
+
+  .previs > .segmented {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .previs h3 {
+    color: var(--alm-text-secondary);
+    font-weight: 400;
+  }
+
+  .previs-news {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2) var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+  }
+
+  .previs-trouble {
+    display: grid;
+    gap: var(--alm-space-1);
+    padding-left: var(--alm-space-3);
+    border-left: 2px solid var(--alm-border-strong);
+    color: var(--alm-text-secondary);
+  }
+
+  .previs-trouble strong {
+    color: var(--alm-text-primary);
+    font-weight: 540;
+  }
+
+  .previs-shot {
+    display: grid;
+    gap: var(--alm-space-1);
+    justify-self: stretch;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .previs-shot:disabled {
+    opacity: 0.55;
+  }
+
+  .previs-row {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr) auto;
+    gap: var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+  }
+
+  /* With its choices on two lines, the name stays next to the first. */
+  .previs-row:has(.previs-choice) {
+    align-items: start;
+  }
+
+  .previs-row:has(.previs-choice) > h3 {
+    line-height: var(--alm-control);
+  }
+
+  /* A quiet button has no edge to see, so its word stands where the others begin. */
+  .previs > .button-quiet,
+  .previs-news > .button-quiet:first-child {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .previs-choice {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2 / -1;
+    gap: 2px;
+    margin-left: calc(-1 * var(--alm-space-2));
+  }
+
+  .previs-choice > button {
+    min-height: var(--alm-control);
+    padding: 0 var(--alm-space-2);
+    border-radius: var(--alm-radius-sm);
+    color: var(--alm-text-secondary);
+    transition: color var(--fade);
+  }
+
+  .previs-choice > button:is(:hover:enabled, [aria-checked="true"]) {
+    color: var(--alm-text-primary);
+  }
+
+  .previs-choice > button[aria-checked="true"] {
+    background: var(--alm-bg-hover);
+    font-weight: 540;
+  }
+
+  .previs-hint {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .previs-shot > .previs-hint {
+    margin: calc(-1 * var(--alm-space-2)) 0 var(--alm-space-1) calc(76px + var(--alm-space-3));
+  }
+
+  /* On the card, where the words of a drawing would be at the bottom. */
+  .frame-3d {
+    inset: 0 0 auto;
+  }
+}

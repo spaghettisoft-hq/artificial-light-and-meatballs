@@ -123,7 +123,7 @@ export function cardWords(store: Reader, scene: Scene): string | undefined {
   if (bookend) return (bookend.type === "card" && bookend.text.title) || scene.data.title;
   const beats = beatsOf(store, scene);
   // A picture of his own makes it one, and so does footage.
-  if (scene.data.source || scene.data.frameAssetId || beats.some(({ data }) => data.frameAssetId)) return undefined;
+  if (scene.data.source || scene.data.frameAssetId || scene.data.previs?.mode === "previs-3d" || beats.some(({ data }) => data.frameAssetId)) return undefined;
   if (!isTitleCard(beats.map(({ data }) => data), shotsOf(store, scene).map(({ data }) => data), scene.data)) return undefined;
   return beats.filter(({ data }) => isOnScreen(data)).map(({ data }) => data.line.trim()).find(Boolean);
 }

@@ -34,6 +34,20 @@ pub(crate) async fn upload(alm: &Alm, request: &Value, bytes: &[u8]) -> Value {
     ok(send(alm, &started, 0, bytes).await).await
 }
 
+/// A file that an agent brings, such as one that a worker made, with nothing in it of anybody's.
+pub(crate) async fn upload_as(alm: &Alm, agent: &str, bytes: &[u8]) -> Uuid {
+    let mut request = file(bytes);
+    request["rights"] = json!("cleared");
+    let started: Value = ok(alm.post_as(agent, "/api/uploads", &request).await).await;
+    let path = format!("/api/uploads/{}", started["uploadId"].as_str().unwrap());
+    let part = alm
+        .request(Method::PATCH, &path)
+        .header("Upload-Offset", 0)
+        .header("X-ALM-Agent", agent);
+    let stored: Value = ok(part.body(bytes.to_vec()).send().await.unwrap()).await;
+    serde_json::from_value(stored["assetId"].clone()).unwrap()
+}
+
 async fn asset(alm: &Alm, id: &Value) -> Value {
     let studio = alm.sync("scope=studio").await;
     let found = studio

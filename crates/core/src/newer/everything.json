@@ -436,6 +436,138 @@
   },
   "scene": {
     "action": "",
+    "previs": {
+      "assetId": "0197a000-0000-7000-8000-000000000001",
+      "clayAssetId": "0197a000-0000-7000-8000-000000000001",
+      "depthAssetId": "0197a000-0000-7000-8000-000000000001",
+      "diagnostics": [
+        {
+          "fix": "",
+          "from": 0,
+          "kind": "outOfFrame",
+          "thing": "a",
+          "to": 1,
+          "what": ""
+        }
+      ],
+      "keyframeAssetIds": [
+        "0197a000-0000-7000-8000-000000000001"
+      ],
+      "keyframeFrames": [
+        0
+      ],
+      "mark": "",
+      "mode": "previs-3d",
+      "spec": {
+        "assets": [
+          {
+            "id": "a",
+            "name": "",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "source": {
+              "color": "",
+              "motion": "idle",
+              "type": "mannequin"
+            }
+          },
+          {
+            "id": "b",
+            "name": "",
+            "place": {
+              "behind": "a",
+              "facing": "a",
+              "gap": 1.0,
+              "leftOf": "a",
+              "on": "a"
+            },
+            "source": {
+              "assetId": "0197a000-0000-7000-8000-000000000001",
+              "type": "picture"
+            }
+          }
+        ],
+        "controls": [
+          {
+            "id": "c",
+            "label": "",
+            "max": 1.0,
+            "min": 0.0,
+            "type": "number",
+            "value": 0.5
+          }
+        ],
+        "module": {
+          "source": "1"
+        },
+        "room": {
+          "ceiling": "",
+          "color": "",
+          "depth": 4.0,
+          "floor": "",
+          "height": 2.5,
+          "openings": [
+            {
+              "at": 0.0,
+              "height": 1.0,
+              "sill": 1.0,
+              "type": "window",
+              "wall": "back",
+              "width": 1.0
+            }
+          ],
+          "wainscot": {
+            "color": "",
+            "height": 1.0
+          },
+          "width": 4.0
+        },
+        "shot": {
+          "camera": [
+            {
+              "at": 0,
+              "fov": 35.0,
+              "position": [
+                0.0,
+                1.0,
+                4.0
+              ],
+              "target": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            }
+          ],
+          "fps": 24.0,
+          "frames": 2,
+          "framing": {
+            "lens": 35.0,
+            "move": "pushIn",
+            "size": "MS",
+            "subject": "a"
+          },
+          "height": 360,
+          "shotId": "0197a000-0000-7000-8000-000000000001",
+          "width": 640
+        },
+        "version": 1
+      },
+      "usedSoftwareGl": true
+    },
     "bookend": {
       "assetId": "0197a000-0000-7000-8000-000000000001"
     },

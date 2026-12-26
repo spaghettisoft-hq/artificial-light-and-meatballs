@@ -176,7 +176,7 @@ export async function withItsFiles<T>(ctx: JobContext, production: Production, w
 }
 
 /** Brings one of its files here. */
-export async function fetchAsset(ctx: JobContext, { assets }: Production, id: string, opens = WEB_IMAGE): Promise<{ path: string; mime: string }> {
+export async function fetchAsset(ctx: JobContext, { assets }: Pick<Production, "assets">, id: string, opens = WEB_IMAGE): Promise<{ path: string; mime: string }> {
   const asset = assets.get(id);
   if (!asset) throw new JobError("A file in this cut isn't in ALM any more.");
   const isImage = asset.media === "image";

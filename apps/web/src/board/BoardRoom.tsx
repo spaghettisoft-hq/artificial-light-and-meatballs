@@ -41,6 +41,7 @@ import { type Density, Wall } from "./Wall";
 // Last, because it builds on the script's own styles.
 import "./board.css";
 import "./direct.css";
+import "./previs.css";
 import "./run.css";
 import "./tune.css";
 import { does } from "../ui/is";

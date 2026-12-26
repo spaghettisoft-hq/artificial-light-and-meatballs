@@ -554,6 +554,10 @@ async fn under_approval(
              where kind = 'cut' and id in (select data ->> '$.source.cutId' from scenes)),
          shown (id) as (
              select data ->> 'frameAssetId' from scenes
+             union select one.atom from scenes join json_tree(data, '$.previs') as one
+                 where one.key in ('assetId', 'clayAssetId', 'depthAssetId')
+             union select one.value
+                 from scenes join json_each(data, '$.previs.keyframeAssetIds') as one
              union select data ->> 'frameAssetId' from beats
              union select data ->> 'voiceAssetId' from beats
              union select data ->> 'assetId' from takes

@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, type BrowserServer, chromium, type Page } from "playwright-core";
 import { type Machine, readEnv } from "./paths.ts";
-import { type Disk, findOnPath, realDisk } from "./process.ts";
+import { type Disk, findOnPath, killTree, passedOn, realDisk, tellWatcher } from "./process.ts";
 
 /** Without these a busy Mac draws the same frame a little differently from one run to the next. */
 const SAME_EVERY_TIME = [
@@ -63,4 +63,180 @@ export async function launchBrowser(machine: Machine = { env: process.env, platf
 
 export async function openBrowser(): Promise<Browser> {
   return (await launchBrowser()).browser;
+}
+
+/** Where a page that draws in 3D lives. Nobody has this address, and it is answered here. It has to be `https`, because only a safe page may encode video. */
+export const PREVIS_ORIGIN = "https://previs.alm";
+/** Nothing listens here. Whatever got past everything else ends at it. */
+const NOBODY = "http://127.0.0.1:9";
+
+/** The graphics card, through the way each system draws, and no way out. */
+const IN_3D = [
+  "--use-gl=angle",
+  "--enable-webgl",
+  "--ignore-gpu-blocklist",
+  "--force-color-profile=srgb",
+  `--proxy-server=${NOBODY}`,
+  "--proxy-bypass-list=<-loopback>",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+const HARDWARE: Partial<Record<NodeJS.Platform, string>> = { darwin: "--use-angle=metal", linux: "--use-angle=vulkan", win32: "--use-angle=d3d11" };
+const SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+/** What a page of ours may do. Code that came along with a shot gets no more than that. */
+const ALONE = "default-src 'none'; script-src 'self'; img-src 'self' blob: data:; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'";
+
+/** How ANGLE and Mesa call it when the processor draws. */
+const IS_SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
+type Served = { body: Buffer | string; type: string };
+type PrevisLimits = {
+  /** After this long everything it started is killed, whatever it is doing. */
+  limitMs: number;
+  signal?: AbortSignal | undefined;
+  /** `software` leaves the graphics card alone. Otherwise it is tried first. */
+  gl?: "software" | undefined;
+  machine?: Machine;
+  disk?: Disk;
+};
+
+/** It ran out of time. `message` is a plain sentence. */
+export class TookTooLong extends Error {
+  override name = "TookTooLong";
+}
+
+/** None that is here has WebGL2. `message` is a plain sentence. */
+export class NoBrowserIn3d extends Error {
+  override name = "NoBrowserIn3d";
+}
+
+/** A browser for one previs, which ends with it. */
+export type PrevisBrowser = AsyncDisposable & {
+  path: string;
+  /** What draws, in the words of its driver. */
+  renderer: string;
+  usedSoftwareGl: boolean;
+  /** A page with nothing of anybody in it: no cookies, no sign-in, no storage and no network. It gets only what `serve` has for a path. */
+  open: (serve: (path: string) => Served | undefined) => Promise<Page>;
+  /** Kills it with everything it started, and resolves once that is gone. Everything that waits for it fails then. */
+  kill: (why?: unknown) => Promise<void>;
+  /** Why it was killed, if it was. */
+  readonly killedFor: unknown;
+};
+
+/**
+ * Chromium for a shot in rough 3D, which may bring code that a model wrote. It always stays in its sandbox, and there
+ * is no way to start it without. The graphics card draws, and where WebGL2 doesn't start on it, such as on a server without
+ * one, the processor does. `usedSoftwareGl` says so. Titles, captions and slides never come here: see `SAME_EVERY_TIME`.
+ */
+export async function launchPrevisBrowser({ limitMs, signal, gl, machine = { env: process.env, platform: process.platform, home: homedir() }, disk }: PrevisLimits): Promise<PrevisBrowser> {
+  signal?.throwIfAborted();
+  const until = performance.now() + limitMs;
+  const hardware = HARDWARE[machine.platform];
+  const ways = [...(gl === "software" ? [] : [[...IN_3D, ...(hardware ? [hardware] : [])]]), [...IN_3D, ...SOFTWARE]];
+  const chosen = readEnv(machine.env, "ALM_BROWSER_PATH", machine.platform);
+  const paths = chosen ? [chosen] : [...installedBrowsers(machine, disk), undefined];
+  let trouble: unknown;
+  // Every browser gets to try the card before any of them does without it.
+  for (const args of ways) {
+    for (const path of paths) {
+      signal?.throwIfAborted();
+      if (performance.now() >= until) throw new TookTooLong("The browser took too long to start.");
+      try {
+        const opened = await startIn3d({ path, args, until, signal });
+        if (opened) return opened;
+      } catch (error) {
+        signal?.throwIfAborted();
+        // There is one limit for all of them together.
+        if (error instanceof TookTooLong) throw error;
+        trouble ??= error;
+      }
+    }
+  }
+  throw new NoBrowserIn3d("No browser on this computer can draw in 3D. Install or update Chrome, and try again.", { cause: trouble });
+}
+
+/** Nothing when it starts and has no WebGL2. */
+async function startIn3d({ path, args, until, signal }: { path: string | undefined; args: string[]; until: number; signal: AbortSignal | undefined }): Promise<PrevisBrowser | undefined> {
+  /** What is left of the one limit, however long each step before took. */
+  const left = (): number => Math.max(1, until - performance.now());
+  const server = await chromium.launchServer({
+    ...(path && { executablePath: path }),
+    args, chromiumSandbox: true, host: "127.0.0.1", env: passedOn(), timeout: Math.min(30_000, left()), handleSIGHUP: false, handleSIGINT: false, handleSIGTERM: false,
+  });
+  const lifeline = holdOn(server, left(), signal);
+  try {
+    const browser = await chromium.connect(server.wsEndpoint(), { timeout: Math.min(30_000, left()) });
+    const made: PrevisBrowser = {
+      path: path ?? PLAYWRIGHTS_OWN, renderer: "", usedSoftwareGl: false,
+      open: (serve) => openAlone(browser, serve),
+      kill: lifeline.kill,
+      get killedFor() {
+        return lifeline.killedFor;
+      },
+      [Symbol.asyncDispose]: async () => {
+        await lifeline.kill();
+        await browser.close().catch(() => undefined);
+      },
+    };
+    const page = await made.open(() => ({ body: "<!doctype html>", type: "text/html" }));
+    const renderer = await page.evaluate(() => {
+      const pen = document.createElement("canvas").getContext("webgl2");
+      const more = pen?.getExtension("WEBGL_debug_renderer_info");
+      return pen && String(pen.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : pen.RENDERER));
+    });
+    await page.context().close();
+    if (renderer) return Object.assign(made, { renderer, usedSoftwareGl: IS_SOFTWARE.test(renderer) });
+  } catch (error) {
+    await lifeline.kill();
+    throw lifeline.killedFor ?? error;
+  }
+  await lifeline.kill();
+  return undefined;
+}
+
+/** Sees to it that a browser is gone at its limit, when somebody calls it off and when its work is done. */
+function holdOn(server: BrowserServer, left: number, signal: AbortSignal | undefined): { kill: (why?: unknown) => Promise<void>; readonly killedFor: unknown } {
+  const child = server.process();
+  tellWatcher(child, true);
+  let killing: Promise<void> | undefined;
+  let killedFor: unknown;
+  const kill = (why?: unknown): Promise<void> => {
+    if (!killing) {
+      killedFor = why;
+      clearTimeout(limit);
+      signal?.removeEventListener("abort", stop);
+      killing = killTree(child, { graceMs: 0 });
+    }
+    return killing;
+  };
+  const stop = (): void => void kill(signal?.reason);
+  const limit = setTimeout(() => void kill(new TookTooLong("It took too long, so ALM stopped it.")), left);
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();
+  return {
+    kill,
+    get killedFor() {
+      return killedFor;
+    },
+  };
+}
+
+async function openAlone(browser: Browser, serve: (path: string) => Served | undefined): Promise<Page> {
+  const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false, permissions: [], deviceScaleFactor: 1, storageState: { cookies: [], origins: [] } });
+  // A browser that is killed while it asks for something has nobody left to answer.
+  const answer = (sent: Promise<void>): Promise<void> => sent.catch(() => undefined);
+  // Another window that the page opened gets nothing at all.
+  await context.route("**/*", (route) => answer(route.abort()));
+  await context.routeWebSocket(/.*/, (socket) => socket.close());
+  await context.addInitScript(() => {
+    for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) Reflect.deleteProperty(window, name);
+  });
+  const page = await context.newPage();
+  await page.route("**/*", async (route) => {
+    const { origin, pathname } = new URL(route.request().url());
+    const file = origin === PREVIS_ORIGIN ? serve(pathname) : undefined;
+    await answer(file ? route.fulfill({ body: file.body, headers: { "content-type": file.type, "content-security-policy": ALONE } }) : route.abort());
+  });
+  await page.goto(`${PREVIS_ORIGIN}/`);
+  return page;
 }

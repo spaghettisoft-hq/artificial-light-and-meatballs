@@ -110,7 +110,7 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 
 ### ALM Engine & Local Audio v2
 
-The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. The engines themselves come after it.
+The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. The rest comes after it.
 
 | Part | What it is | How it fits |
 | :--- | :--- | :--- |

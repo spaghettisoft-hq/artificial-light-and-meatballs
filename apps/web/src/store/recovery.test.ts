@@ -1,6 +1,6 @@
 // The studio comes back from a backup that is older than this device. Nothing he did may go without a word.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type DataOf, type Entity, type Mix, newId, type Section } from "../protocol";
+import { type DataOf, type Entity, type Mix, newId, type ScenePrevis, type Section } from "../protocol";
 import { FakeStudio } from "../test/studio";
 import { Api } from "./api";
 import { Disk } from "./disk";
@@ -270,6 +270,39 @@ describe("what this device had and the backup didn't", () => {
       await settled(store);
       expect(text()).toEqual([choice === "yours" ? "Mine" : "Theirs", "Mine too", "New"]);
       store.close();
+    }
+  });
+
+  it("puts a shot in 3D together and leaves the words to him, when both sides changed a scene", async () => {
+    const shot = (lens: number, more: Partial<ScenePrevis> = {}): ScenePrevis => ({ mode: "previs-3d", spec: { version: 1, shot: { width: 640, height: 360, fps: 24, frames: 48, framing: { lens } }, assets: [] }, ...more });
+    const mine = { title: "My tree", action: "I wrote this.", previs: shot(50) };
+    // The shot: the other device turned it too, or only had it filmed, or never touched it.
+    for (const [theirs, kept] of [[shot(85), { yours: shot(50), theirs: shot(85) }], [shot(24, { assetId: "clip" }), { yours: shot(50, { assetId: "clip" }), theirs: shot(50, { assetId: "clip" }) }], [shot(24), { yours: shot(50), theirs: shot(50) }]] as const) {
+      for (const choice of ["yours", "theirs"] as const) {
+        await studio.write({ label: "In 3D", ops: [{ op: "patch", id: SCENE, baseRev: rev(SCENE), patch: { title: "The tree", action: "", sound: "", previs: shot(24) } }] });
+        backup = studio.seq;
+        const database = `one-${newId()}`;
+        const before = await tab(database);
+        before.change("Mine", (tx) => tx.patch("scene", SCENE, { ...mine, sound: "Wind" }));
+        await settled(before);
+        await leave(before);
+        studio.restore(backup);
+        // His other device only knows the studio as it came back.
+        const other = await tab(`two-${newId()}`);
+        other.change("Theirs", (tx) => tx.patch("scene", SCENE, { title: "Their tree", action: "They wrote this.", previs: theirs }));
+        await settled(other);
+        const store = await tab(database);
+        await vi.waitFor(() => expect(store.lostEdits()).toHaveLength(1));
+        store.resolve(store.lostEdits()[0]?.changeId ?? "", choice);
+        await settled(store);
+        const words = choice === "yours" ? { title: mine.title, action: mine.action } : { title: "Their tree", action: "They wrote this." };
+        // Nobody else touched the sound, so nobody is asked and it is his.
+        const wanted = { ...words, sound: "Wind", previs: kept[choice] };
+        expect(studio.entities.get(SCENE)?.data).toMatchObject(wanted);
+        await vi.waitFor(() => expect(other.get("scene", SCENE)?.data).toMatchObject(wanted));
+        expect([store.lostEdits(), other.lostEdits()]).toEqual([[], []]);
+        for (const one of [store, other]) one.close();
+      }
     }
   });
 

@@ -1,6 +1,7 @@
 // The entity kinds in docs/protocol.md. Change that file in the same commit as this one.
 import * as z from "zod/mini";
 import { wish } from "../cards/note";
+import { scenePrevis } from "./engine";
 
 const text = z.string();
 const count = z.number().check(z.int());
@@ -128,6 +129,8 @@ const scene = z.object({
   way: maybe(z.object({ id: text, by: text, pitchId: text, /** Once it was one of the others. */ what: maybe(text) })),
   /** The brand's own start or end that played here when the director approved it. An approved scene without one keeps the script's. */
   bookend: maybe(endCard),
+  /** The scene in rough 3D, once he has asked for that. One that a newer release wrote counts as none here, and the scene still shows. */
+  previs: z.catch(maybe(scenePrevis), undefined),
 });
 
 const advance = z.discriminatedUnion("type", [

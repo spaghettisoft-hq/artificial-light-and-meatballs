@@ -22,7 +22,7 @@ flowchart LR
 | Worker | `apps/worker` | Node 24. Claims jobs from the API, calls models and providers, renders |
 | Desktop | `apps/desktop` | A Tauri app with the API inside and one window on the web app. macOS only until M2 |
 | Domain | `crates/core`, `crates/protocol` | Types, rules and state machines with no IO, and the wire types |
-| Engines | `engines` | Media, voices and cuts, as plain functions over files |
+| Engines | `engines` | Media, voices, cuts and shots in rough 3D, as plain functions over files |
 | Prompts | `agents` | What the writers, the crew and the panel are told |
 | Website | `apps/site` | One static page for GitHub Pages, and no part of the app. It reads the mascot and the colors from `apps/web`, and the providers and prices from `providers/registry.json` |
 

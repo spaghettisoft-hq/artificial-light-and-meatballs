@@ -44,6 +44,7 @@ const SIMS = {
       ["outbox", "wipe-on-restore", /typed-words-survive|both-see-the-same/],
       ["outbox", "drop-the-journal", "typed-words-survive"],
       ["outbox", "last-cut-wins", /typed-words-survive|cut-merge-keeps-both/],
+      ["outbox", "last-shot-wins", "shot-and-clip-both-stay"],
       ["outbox", "new-id-on-resend", "change-lands-once"],
       ["outbox", "deleted-is-deleted", "typed-words-survive"],
     ],

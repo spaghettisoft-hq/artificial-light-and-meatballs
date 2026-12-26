@@ -4,10 +4,12 @@ import { same } from "../same";
 import { listsIn, mergeCharacter } from "./character";
 import { mergeCut } from "./cut";
 import { isMeme, type Meme, mergeMeme } from "./meme";
+import { mergeScene } from "./scene";
 import { type Fields, type Later, mergeFields, type Tie } from "./three-way";
 import type { Timeline } from "./timeline";
 
 export { mergeCut } from "./cut";
+export { isSameShot } from "./scene";
 export type { Tie } from "./three-way";
 export { pieceOf, type Timeline } from "./timeline";
 
@@ -42,11 +44,16 @@ const MERGES: Partial<Record<Kind, Merge>> = {
   },
   // Every list goes by itself. The words are fields of their own, so two people's only meet in the same one.
   character: { fields: (_, patch) => listsIn(patch), merge: mergeCharacter },
+  // The words of a scene are fields of their own, so two people's only meet in the same one.
+  scene: { fields: () => ["previs"], merge: (was, mine, theirs) => mergeScene(was, mine, theirs) },
   // Two new cuts can be made at once. Both stay, and mine is the one to go on with.
   project: { fields: () => ["mainCutId"], merge: (was, mine, theirs) => ({ merged: mergeFields(was, mine, theirs), ties: [] }) },
 };
 
 export const isMerged = (kind: Kind): boolean => MERGES[kind] !== undefined;
+
+/** The fields of a change that are put together with somebody else's. Two versions of any other field are his to choose from. */
+export const mergedFields = (kind: Kind, ...versions: Fields[]): readonly string[] => MERGES[kind]?.fields(...versions) ?? [];
 
 /** Adds the fields that have to go along with those a change names. */
 export function withCompany(kind: Kind, patch: Fields, data: Fields): Fields {

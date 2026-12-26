@@ -23,6 +23,25 @@ const point = z.tuple([number, number, number]);
 /** H.264 takes only even sides. */
 const side = z.int().check(z.gte(16), z.lte(3840), z.multipleOf(2));
 
+/** From head to feet, from the waist up, from the chest up, or only the face. */
+export const SHOT_SIZES = ["WS", "MS", "MCU", "CU"] as const;
+export const CAMERA_MOVES = ["static", "pushIn", "pullOut", "dollyTrack", "orbit", "pan", "tilt", "crane"] as const;
+/** In millimeters on a full-frame camera. */
+export const LENSES = { min: 24, max: 85 } as const;
+
+/**
+ * The camera as a director says it. Each part that is there changes what comes before it: the `lens` the angle, the
+ * `size` how far away the camera is, and the `move` goes on top of the path that `camera` has.
+ */
+const framing = z.strictObject({
+  /** The id of who or what it is about. Without one, the first person, or else the first thing. */
+  subject: maybe(text),
+  size: maybe(z.enum(SHOT_SIZES)),
+  lens: maybe(number.check(z.gte(LENSES.min), z.lte(LENSES.max))),
+  move: maybe(z.enum(CAMERA_MOVES)),
+});
+export type PrevisFraming = z.infer<typeof framing>;
+
 /** How long and how large a previs is, and what its camera does. */
 export const shotSpec = z
   .strictObject({
@@ -32,16 +51,93 @@ export const shotSpec = z
     height: side,
     fps: number.check(z.positive(), z.lte(120)),
     frames: z.int().check(z.gte(1), z.lte(3600)),
-    /** Where the camera is at some frames, the first of them 0. In between it moves evenly. `fov` is from the bottom of the picture to its top, in degrees. */
-    camera: z.array(z.strictObject({ at: whole, position: point, target: point, fov: number.check(z.gt(0), z.lt(180)) })),
+    /**
+     * Where the camera is at some frames, the first of them 0. In between it moves evenly. `fov` is from the bottom of the picture to its
+     * top, in degrees. Only a shot with a `framing` can do without.
+     */
+    camera: maybe(z.array(z.strictObject({ at: whole, position: point, target: point, fov: number.check(z.gt(0), z.lt(180)) }))),
+    framing: maybe(framing),
   })
   .check(
+    z.refine(({ camera, framing: said }) => camera !== undefined || said !== undefined, "A previs needs a camera, or a framing to find one."),
     z.refine(
-      ({ camera, frames }) => camera[0]?.at === 0 && camera.every(({ at }, index) => at < frames && (index === 0 || at > (camera[index - 1]?.at ?? 0))),
+      ({ camera, frames }) => camera === undefined || camera[0]?.at === 0 && camera.every(({ at }, index) => at < frames && (index === 0 || at > (camera[index - 1]?.at ?? 0))),
       "The camera needs a place at frame 0, and any others after it in order, before the end.",
     ),
   );
 export type ShotSpec = z.infer<typeof shotSpec>;
+
+const meters = number.check(z.gte(1), z.lte(100));
+const isOver = (one: PrevisOpening, other: PrevisOpening): boolean =>
+  one.wall === other.wall && Math.abs(one.at - other.at) < (one.width + other.width) / 2 && (one.sill ?? 0) < (other.sill ?? 0) + other.height && (other.sill ?? 0) < (one.sill ?? 0) + one.height;
+
+const opening = z
+  .strictObject({
+    type: z.enum(["window", "door"]),
+    /** As seen from the front, where the camera usually is. */
+    wall: z.enum(["back", "front", "left", "right"]),
+    /** Its middle: how far to the right on the back and the front wall, and how far towards the front on the others. */
+    at: number,
+    width: number.check(z.positive()),
+    height: number.check(z.positive()),
+    /** How high its bottom is. A door has none. */
+    sill: maybe(number.check(z.nonnegative())),
+  })
+  .check(z.refine(({ type, sill }) => type === "window" || !sill, "A door stands on the floor."));
+export type PrevisOpening = z.infer<typeof opening>;
+
+/** Four walls, a floor and a ceiling around the middle of the floor, with no gap but its openings. In meters. */
+const room = z
+  .strictObject({
+    width: meters,
+    depth: meters,
+    height: meters,
+    /** Of the walls. */
+    color: maybe(text),
+    floor: maybe(text),
+    ceiling: maybe(text),
+    /** Panels along the bottom of the walls. */
+    wainscot: maybe(z.strictObject({ height: number.check(z.positive()), color: maybe(text) })),
+    openings: maybe(z.array(opening).check(z.maxLength(20))),
+  })
+  .check(
+    z.refine(({ wainscot, height }) => wainscot === undefined || wainscot.height < height, "The panels on a wall end below the ceiling."),
+    z.refine(
+      ({ openings = [], width, depth, height }) =>
+        openings.every((one) => Math.abs(one.at) + one.width / 2 <= (one.wall === "back" || one.wall === "front" ? width : depth) / 2 && (one.sill ?? 0) + one.height <= height),
+      "A window or a door is inside its wall.",
+    ),
+    z.refine(({ openings = [] }) => openings.every((one, index) => !openings.slice(0, index).some((other) => isOver(one, other))), "Windows and doors don't lie over each other."),
+  );
+export type PrevisRoom = z.infer<typeof room>;
+
+/** What a thing that faces the camera has in `facing`. */
+const CAMERA = "camera";
+
+/** Where something is, by what is there already: the ids of things before it in the list. Left and right are as seen from the front. */
+const placement = z
+  .strictObject({
+    on: maybe(text),
+    leftOf: maybe(text),
+    rightOf: maybe(text),
+    inFrontOf: maybe(text),
+    behind: maybe(text),
+    /** What it is turned to: any other thing, or `camera`. */
+    facing: maybe(text),
+    /** How far apart they are, in meters. */
+    gap: maybe(number.check(z.gte(0), z.lte(50))),
+  })
+  .check(
+    z.refine((place) => nextTo(place).length > 0 || place.facing !== undefined, "A place names something."),
+    z.refine(({ leftOf, rightOf, inFrontOf, behind }) => !(leftOf !== undefined && rightOf !== undefined) && !(inFrontOf !== undefined && behind !== undefined), "It can't be on both sides at once."),
+  );
+export type PrevisPlacement = z.infer<typeof placement>;
+
+/** The things that a `place` puts something next to. */
+export const nextTo = ({ on, leftOf, rightOf, inFrontOf, behind }: PrevisPlacement): string[] => [on, leftOf, rightOf, inFrontOf, behind].filter((id) => id !== undefined);
+
+export const MOTIONS = ["idle", "walk", "sit", "reach", "wave", "jump"] as const;
+export type PrevisMotion = (typeof MOTIONS)[number];
 
 /** Something in the scene. `rotation` is around each axis, in degrees. */
 export const previsAsset = z.strictObject({
@@ -52,10 +148,16 @@ export const previsAsset = z.strictObject({
     z.strictObject({ type: z.literal("shape"), shape: z.enum(["box", "sphere", "capsule", "plane"]), color: maybe(text) }),
     /** A picture from the library on a flat card. */
     z.strictObject({ type: z.literal("picture"), assetId: uuid }),
+    /** A person with joints, 1.78 meters tall. A `walk` goes on in the direction they face. */
+    z.strictObject({ type: z.literal("mannequin"), motion: maybe(z.enum(MOTIONS)), color: maybe(text) }),
+    /** Soft smoke or light that comes from one place. */
+    z.strictObject({ type: z.literal("particles"), effect: z.enum(["smoke", "exhaust", "fire", "magic"]), color: maybe(text) }),
   ]),
-  position: point,
-  rotation: point,
-  scale: point,
+  /** The middle of a shape or a picture, and where a person stands. With a `place` that says where it goes, it is how far from there, and can be left out. */
+  position: maybe(point),
+  rotation: maybe(point),
+  scale: maybe(point),
+  place: maybe(placement),
 });
 export type PrevisAsset = z.infer<typeof previsAsset>;
 
@@ -69,16 +171,74 @@ export const previsControl = z.discriminatedUnion("type", [
 ]);
 export type PrevisControl = z.infer<typeof previsControl>;
 
+/** Whether each thing has a place, and goes only by things that are there. */
+function arePlaced(assets: readonly PrevisAsset[]): boolean {
+  const all = new Set(assets.map(({ id }) => id));
+  const before = new Set<string>();
+  return assets.every(({ id, position, place }) => {
+    const near = place ? nextTo(place) : [];
+    const { facing } = place ?? {};
+    const isPlaced = (position !== undefined || near.length > 0) && near.every((one) => before.has(one)) && (facing === undefined || facing === CAMERA || (facing !== id && all.has(facing)));
+    before.add(id);
+    return isPlaced;
+  });
+}
+
 /** A shot in rough 3D: what stands where, and how the camera moves. */
 export const previsSpec = z.strictObject({
   version,
   shot: shotSpec,
-  assets: z.array(previsAsset).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS)),
+  /** Without one it plays on an open floor. */
+  room: maybe(room),
+  assets: z.array(previsAsset).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS), z.refine(arePlaced, "Each thing needs a position, or a place that goes by things before it.")),
   /** Code that builds or moves what the list can't say. It runs in a sandbox without a network. */
   module: maybe(z.strictObject({ source: code })),
   controls: maybe(z.array(previsControl).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS))),
-});
+}).check(z.refine(({ shot: { framing: said }, assets }) => said?.subject === undefined || assets.some(({ id }) => id === said.subject), "The camera is on something that is there."));
 export type PrevisSpec = z.infer<typeof previsSpec>;
+
+/** One way to draw the same frames. `clay` is all one neutral gray, and `depth` how far everything is from the camera, white near and black far. */
+export const PASSES = ["color", "clay", "depth"] as const;
+export type PrevisPass = (typeof PASSES)[number];
+
+const areInOrder = (frames: readonly number[]): boolean => frames.every((frame, index) => index === 0 || frame > (frames[index - 1] ?? 0));
+const keyframes = z.array(whole).check(z.maxLength(100), z.refine(areInOrder, "Each frame once, and in order."));
+
+/** Something about a shot that won't look right, and what to do about it. */
+export const previsDiagnostic = z.object({
+  kind: z.enum(["outOfFrame", "cameraInWall", "cameraInThing", "outsideRoom"]),
+  /** The id of the thing in the spec that it is about. */
+  thing: maybe(text),
+  /** The first frame and the last one, which counts too. */
+  from: whole,
+  to: whole,
+  what: text,
+  fix: text,
+});
+export type PrevisDiagnostic = z.infer<typeof previsDiagnostic>;
+
+/** What stands for a scene until it has a take: its drawings and stills, or the shot in 3D. */
+const VISUAL_MODES = ["keyframe", "previs-3d"] as const;
+
+/** What a scene has in `previs`: how Rough Cut shows it, its shot in 3D, and what was last made from that. */
+export const scenePrevis = z
+  .object({
+    mode: z.enum(VISUAL_MODES),
+    spec: previsSpec,
+    assetId: maybe(text),
+    clayAssetId: maybe(text),
+    depthAssetId: maybe(text),
+    /** One for each of `keyframeFrames`. */
+    keyframeAssetIds: maybe(z.array(text)),
+    keyframeFrames: maybe(z.array(whole)),
+    diagnostics: maybe(z.array(previsDiagnostic)),
+    /** It was drawn without the graphics card. */
+    usedSoftwareGl: maybe(z.boolean()),
+    /** Which spec all of that shows. See `previsMark`. */
+    mark: maybe(text),
+  })
+  .check(z.refine(({ keyframeAssetIds = [], keyframeFrames = [] }) => keyframeAssetIds.length === keyframeFrames.length && areInOrder(keyframeFrames), "There is one picture for each frame."));
+export type ScenePrevis = z.infer<typeof scenePrevis>;
 
 const from = { id: text, input: text };
 /** `input` and `over` are the ids of nodes. */
@@ -118,7 +278,19 @@ export type FxStack = z.infer<typeof fxStack>;
 
 /** The input of each job of the ALM Engine. All of it is done on this machine, for nothing. */
 export const engineInputs = {
-  previs: z.strictObject({ spec: previsSpec }),
+  previs: z
+    .strictObject({
+      spec: previsSpec,
+      /** The scene that gets what is made, as long as it still has this very spec. */
+      sceneId: maybe(uuid),
+      /** How the scene was shown when somebody asked. Then it only gets what is made while it still is. */
+      mode: maybe(z.enum(VISUAL_MODES)),
+      /** `color` is always made. */
+      passes: maybe(z.array(z.enum(PASSES)).check(z.refine((all) => new Set(all).size === all.length, "Each pass once."))),
+      /** The frames that are kept as pictures too, in order. */
+      keyframeFrames: maybe(keyframes),
+    })
+    .check(z.refine(({ spec, keyframeFrames = [] }) => (keyframeFrames.at(-1) ?? 0) < spec.shot.frames, "It keeps frames of its own.")),
   postfx: z.strictObject({ stack: fxStack }),
   inspect: z.strictObject({
     assetIds: z.array(uuid).check(z.minLength(1), z.maxLength(8)),

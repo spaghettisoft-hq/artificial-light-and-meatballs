@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
-import type { EngineInputs } from "./engine";
+import type { EngineInputs, PrevisDiagnostic } from "./engine";
 import type { DataOf, Kind } from "./entity";
 import { author, recipe } from "./kinds";
 import type { Settings, Vendor } from "./settings";
@@ -227,8 +227,9 @@ export type JobResults = {
   icon: { assetId: string };
   /** Empty when nobody spoke. */
   transcribe: { text: string };
-  /** The clip, or the picture or clip with its effects. */
-  previs: { assetId: string };
+  /** The clip, its other passes as they were asked for, and a picture for each of `keyframeFrames`. `usedSoftwareGl` says that this machine drew it without its graphics card. */
+  previs: { assetId: string; clayAssetId?: string; depthAssetId?: string; keyframeAssetIds?: string[]; diagnostics: PrevisDiagnostic[]; usedSoftwareGl?: boolean };
+  /** The picture or clip with its effects. */
   postfx: { assetId: string };
   /** In the order of the pictures. Empty when nothing is wrong with any of them. */
   inspect: { findings: { assetId: string; severity: "high" | "medium" | "low"; what: string }[] };

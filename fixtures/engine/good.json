@@ -33,6 +33,202 @@
       }
     },
     {
+      "what": "a previs as a director says it",
+      "type": "previs",
+      "input": {
+        "spec": {
+          "version": 1,
+          "shot": {
+            "width": 1280,
+            "height": 720,
+            "fps": 24,
+            "frames": 96,
+            "framing": {
+              "subject": "hero",
+              "size": "MS",
+              "lens": 35,
+              "move": "pushIn"
+            }
+          },
+          "room": {
+            "width": 6,
+            "depth": 5,
+            "height": 2.7,
+            "color": "#c8bfae",
+            "floor": "#6b4a2f",
+            "ceiling": "#efece4",
+            "wainscot": {
+              "height": 0.9,
+              "color": "#f2efe8"
+            },
+            "openings": [
+              {
+                "type": "window",
+                "wall": "back",
+                "at": -1.2,
+                "width": 1.4,
+                "height": 1.2,
+                "sill": 1
+              },
+              {
+                "type": "door",
+                "wall": "right",
+                "at": 1,
+                "width": 0.9,
+                "height": 2.05
+              }
+            ]
+          },
+          "assets": [
+            {
+              "id": "table",
+              "name": "The kitchen table",
+              "source": {
+                "type": "shape",
+                "shape": "box",
+                "color": "#8a5a33"
+              },
+              "position": [
+                0.4,
+                0.375,
+                -0.6
+              ],
+              "scale": [
+                1.4,
+                0.75,
+                0.8
+              ]
+            },
+            {
+              "id": "hero",
+              "name": "Karen",
+              "source": {
+                "type": "mannequin",
+                "motion": "reach",
+                "color": "#b5523b"
+              },
+              "place": {
+                "leftOf": "table",
+                "facing": "table",
+                "gap": 0.1
+              }
+            },
+            {
+              "id": "friend",
+              "name": "Bruno",
+              "source": {
+                "type": "mannequin",
+                "motion": "sit"
+              },
+              "position": [
+                0,
+                0,
+                0.1
+              ],
+              "rotation": [
+                0,
+                10,
+                0
+              ],
+              "scale": [
+                1.05,
+                1.05,
+                1.05
+              ],
+              "place": {
+                "rightOf": "table",
+                "behind": "hero",
+                "facing": "camera"
+              }
+            },
+            {
+              "id": "mug",
+              "name": "The mug",
+              "source": {
+                "type": "shape",
+                "shape": "capsule"
+              },
+              "scale": [
+                0.1,
+                0.12,
+                0.1
+              ],
+              "place": {
+                "on": "table"
+              }
+            },
+            {
+              "id": "steam",
+              "name": "Steam",
+              "source": {
+                "type": "particles",
+                "effect": "smoke",
+                "color": "#ffffff"
+              },
+              "scale": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "place": {
+                "on": "mug",
+                "inFrontOf": "friend"
+              }
+            }
+          ]
+        },
+        "sceneId": "01a29cb8-190a-7405-b935-652e28049bc0",
+        "passes": [
+          "color",
+          "clay",
+          "depth"
+        ],
+        "keyframeFrames": [
+          0,
+          40,
+          95
+        ],
+        "mode": "previs-3d"
+      }
+    },
+    {
+      "what": "a previs with a camera and a move on top of it",
+      "type": "previs",
+      "input": {
+        "spec": {
+          "version": 1,
+          "shot": {
+            "width": 640,
+            "height": 360,
+            "fps": 24,
+            "frames": 24,
+            "camera": [
+              {
+                "at": 0,
+                "position": [
+                  0,
+                  1.6,
+                  4
+                ],
+                "target": [
+                  0,
+                  1.2,
+                  0
+                ],
+                "fov": 35
+              }
+            ],
+            "framing": {
+              "move": "orbit"
+            }
+          },
+          "assets": []
+        },
+        "passes": [],
+        "keyframeFrames": []
+      }
+    },
+    {
       "what": "a previs with everything",
       "type": "previs",
       "input": {

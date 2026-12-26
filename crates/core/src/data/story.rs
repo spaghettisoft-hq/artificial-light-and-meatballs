@@ -6,10 +6,11 @@ use uuid::Uuid;
 
 use super::library::EndCard;
 use super::{Kind, Move, Refs};
+use crate::engine::ScenePrevis;
 use crate::{Author, Rank, Refusal};
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
     pub order: Rank,
@@ -29,6 +30,8 @@ pub struct Scene {
     /// The brand's own start or end that played here when the director approved it. An approved scene
     /// without one keeps the script's.
     pub bookend: Option<EndCard>,
+    /// The scene in rough 3D, once the director has asked for that.
+    pub previs: Option<ScenePrevis>,
 }
 
 /// One way a scene could go, whole, so it can take the place of the one that is up.
@@ -72,6 +75,7 @@ pub struct WayUp {
 
 impl Scene {
     pub(super) fn check(&self) -> Result<(), Refusal> {
+        self.previs.as_ref().map_or(Ok(()), ScenePrevis::check)?;
         match &self.source {
             Some(source) if source.start >= source.end => Err(Refusal::invalid(
                 "A scene's range has to end after it starts.",
@@ -85,6 +89,7 @@ impl Scene {
         refs.add(Kind::Set, self.set_id);
         refs.add(Kind::Asset, self.bookend.as_ref().and_then(EndCard::file));
         refs.add(Kind::Cut, self.source.as_ref().map(|source| source.cut_id));
+        refs.add(Kind::Asset, self.previs.iter().flat_map(ScenePrevis::files));
         let dressed = self.outfits.iter().flat_map(BTreeMap::keys);
         refs.add(Kind::Character, dressed.copied());
     }

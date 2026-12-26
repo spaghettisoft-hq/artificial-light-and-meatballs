@@ -110,7 +110,7 @@ Monthly caps and metered calls have no `seq`, so ALM counts their changes apart.
 | `project` | `type: commercial\|presentation\|image\|meme`, `title`, `idea?`, `stage: idea\|writing\|board\|production\|cut\|review\|done`, `workspace: studio\|private`, `fps`, `aspect: "16:9"\|"9:16"\|"1:1"\|"4:5"`, `targetFrames?` (how long the film should be, at least 1), `brandId?` (the kit version it is made with), `productId?` (the product it is filed under, when that isn't its kit's), `campaignId?` (in the same workspace), `casting?: [{ role, characterId }]` (whom ALM took from the cast for a role in the idea, such as "the host"), `coverAssetId?`, `mainCutId?`, `look?` (what everything in it looks like, when its kit doesn't say), `voices?: { [who]: { voiceId, speed } }` (how somebody sounds in this film before it is recorded, by their id in the cast, or for somebody who isn't in it by their name in small letters with nothing but letters, digits and single spaces; it goes before `voice` on their sheet), `archived`, `seenAt?` (how far the director has seen it, see "What the director has seen") |
 | `pitch` | `round`, `writer` (vendor and model), `title`, `premise`, `lines: [{ id, speaker?, text, action?, kept, part?, row?, from? }]`, `why`, `status: writing\|ready\|failed\|picked\|passed`, `parts?`, and only on a script `madeFrom?`, `outline?`, `left?` and `scenes?`. See "The script". |
 | `reference` | `url?`, `assetId?`, `title`, `borrow` (what to take from it) |
-| `scene` | `order`, `title`, `status: open\|revise\|approved`, `action`, `sound`, `frameAssetId?`, `setId?`, `source?: { cutId, start, end }` (frames in an imported film), `minFrames?`, `outfits?: { [characterId]: outfitId }` (who wears something else than usual here), `ways?` and `way?` (the other ways it could go, see "The script"), `bookend?: { assetId } \| { text }` (the brand's own start or end that played here when they approved it) |
+| `scene` | `order`, `title`, `status: open\|revise\|approved`, `action`, `sound`, `frameAssetId?`, `setId?`, `source?: { cutId, start, end }` (frames in an imported film), `minFrames?`, `outfits?: { [characterId]: outfitId }` (who wears something else than usual here), `ways?` and `way?` (the other ways it could go, see "The script"), `bookend?: { assetId } \| { text }` (the brand's own start or end that played here when they approved it), `previs?: ScenePrevis` (the scene in rough 3D, see "The ALM Engine") |
 | `beat` | `sceneId`, `order`, `speaker?` (free text), `characterId?`, `line`, `action`, `advance: { type: "frames", frames } \| { type: "auto" } \| { type: "cue", label? }`, `gapFrames` (silence before it), `frameAssetId?`, `move?: { from: Box, to: Box }`, `gesture?`, `alternates: [{ id, text, why?, author }]`, `voiceAssetId?`, `pace?` (how fast this line is said, against how its speaker talks, 0.5 to 2), `from?: { pitchId, lineId }` (the line of a script it was made from, which stays when they change, move or split what is around it) |
 | `shot` | `sceneId`, `order`, `beatIds`, `title`, `camera`, `prompt`, `characterIds`, `leftOutIds?` (people who speak in it and are not in the picture), `setId?`, `model?`, `params`, `frames`, `pickedTakeId?`, `videoReferenceAssetIds?` (clips a model is to follow, such as how somebody moves, in their order. Each is a file of the project or the studio. Only a model that takes `video_references` gets them. They don't come along with the shot, so a take that used one names it in its `recipe`) |
 | `take` | `shotId`, `number`, `assetId?`, `jobId?`, `recipe: { provider, model, prompt, params, referenceAssetIds, costCenticredits?, lines? }`, `status: waiting\|ready\|failed\|picked\|rejected`, `reason?`, `critic?: { why, betterTakeId?, untilMs?, isWrong? }` (what ALM's critic made of it. After `untilMs` nothing happens in it any more. A take with a `betterTakeId` stays out of the film while that one is there, unless the director picks it). Everything but `status`, `reason` and `critic` is fixed after creation, except that an empty `assetId` or `jobId` may be filled in once. |
@@ -287,7 +287,7 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | `export` | `{ cutId, rev?, presets, audience: private\|public }`. `rev` is the version they asked about. | `{ assetIds, warnings? }`, or a refusal with the sentences of `POST /api/exports/check` |
 | `icon` | `{ brandId, url }`, with a whole `http` or `https` address. `projectId` is the kit's own, so null for one in the studio. | `{ assetId }`. Free. Only the director starts it, and an agent gets 422 `owner_decides`. The file gets the address as `sourceUrl`, the kit's `workspace` and `rights: "unknown"`. It becomes `iconAssetId`, unless the director asked for another address since or put a picture there themselves. A kit has the icon of the address they asked for last. |
 | `transcribe` | `{ memoId, from, to }`, a phrase of a memo in samples, up to a minute long and all of it here. `projectId` is null. | `{ text }`, empty when nobody spoke. Free, and made on the worker's own machine. The names of products, of the studio's cast, and Splicey, ALM and Higgsfield are spelled as they are in ALM. Only the director starts one, and an agent gets 422 `owner_decides`. |
-| `previs` | `{ spec }`, a `PrevisSpec`. Free. See "The ALM Engine". | `{ assetId }`, the clip |
+| `previs` | `{ spec, sceneId?, mode?, passes?, keyframeFrames? }`, with a `PrevisSpec`. Free. `mode` is how the scene was shown when somebody asked, as in `ScenePrevis`, and the page always says it. `passes` can have `color`, `clay` and `depth`, each once, and `color` is always made. `keyframeFrames` are up to 100 frames that are kept as pictures too, in order. See "The ALM Engine". | `{ assetId, clayAssetId?, depthAssetId?, keyframeAssetIds?, diagnostics, usedSoftwareGl? }`: the clip, its other passes, a PNG for each of `keyframeFrames`, and what won't look right. With a `sceneId` it is on the scene as well. |
 | `postfx` | `{ stack }`, an `FxStack`. Free. | `{ assetId }`, the picture or clip with its effects |
 | `inspect` | `{ assetIds, question?, provider? }`: 1 to 8 pictures, and what to look for in up to 2,000 characters. `provider` is a model on this machine that [the registry](#providers) says can look at `images`. Without one nobody is asked, and the pictures are only measured. Free. | `{ findings: [{ assetId, severity: "high"\|"medium"\|"low", what }] }`, empty when nothing is wrong |
 
@@ -338,7 +338,7 @@ The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up
 
 ### The ALM Engine
 
-`previs`, `postfx` and `inspect` are done on this machine for nothing, or not at all. The types and the check are there, and no worker takes one yet, so a job that is made now waits.
+`previs`, `postfx` and `inspect` are done on this machine for nothing, or not at all. A worker films a `previs`. The types and the check of the other two are there, and no worker takes one yet, so such a job waits.
 
 - **Nothing outside and nothing paid starts as one of them.** The server looks through the whole input, however deep. A `provider`, `vendor` or `engine` who isn't on this machine, a `recipe` that doesn't say who, `settings` that lead to anybody outside, or a `costCenticredits` that isn't 0 gets 422 `needs_approval`. So does one of those that can't be read, such as a `provider` that is null.
 - **It is checked again when a worker claims the job,** and one that names somebody outside by then fails and isn't given out.
@@ -347,17 +347,39 @@ The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up
 
 ```ts
 type PrevisSpec = { version: 1, shot: ShotSpec,
+  room?: Room,                              // without one it plays on an open floor
   assets: PrevisAsset[],                    // up to 200, each with an id of its own
   module?: { source: string },              // up to 64 KB of code, in a sandbox without a network
   controls?: Control[] }                    // what the director can turn without touching the code
 type ShotSpec = { shotId?: string, width: number, height: number,   // even, 16 to 3840
   fps: number, frames: number,              // up to 120, and 1 to 3600
-  camera: Array<{ at: number, position: Point, target: Point, fov: number }> }   // the first at frame 0, then in order
-type PrevisAsset = { id, name, position: Point, rotation: Point, scale: Point,
-  source: { type: "shape", shape: "box"|"sphere"|"capsule"|"plane", color? } | { type: "picture", assetId } }
+  camera?: Array<{ at: number, position: Point, target: Point, fov: number }>,   // the first at frame 0, then in order
+  framing?: { subject?: string,             // the id of a thing. Without one, the first person, or else the first thing
+    size?: "WS"|"MS"|"MCU"|"CU",            // from head to feet, from the waist, from the chest, or the face
+    lens?: number,                          // 24 to 85, in millimeters on a full-frame camera
+    move?: "static"|"pushIn"|"pullOut"|"dollyTrack"|"orbit"|"pan"|"tilt"|"crane" } }   // a shot has a camera, a framing or both
+type Room = { width, depth, height,         // 1 to 100 meters, around the middle of the floor
+  color?, floor?, ceiling?, wainscot?: { height, color? },
+  openings?: Array<{ type: "window"|"door", wall: "back"|"front"|"left"|"right", at, width, height, sill? }> }   // up to 20
+type PrevisAsset = { id, name, position?: Point, rotation?: Point, scale?: Point, place?: Placement,
+  source: { type: "shape", shape: "box"|"sphere"|"capsule"|"plane", color? } | { type: "picture", assetId } |
+    { type: "mannequin", motion?: "idle"|"walk"|"sit"|"reach"|"wave"|"jump", color? } |
+    { type: "particles", effect: "smoke"|"exhaust"|"fire"|"magic", color? } }
+type Placement = { on?, leftOf?, rightOf?, inFrontOf?, behind?,   // ids of things that come before it in the list
+  facing?: string,                          // the id of any other thing, or `camera`
+  gap?: number }                            // 0 to 50 meters, 0.15 without one
 type Control = { id, label } & ({ type: "number", min, max, value } | { type: "color", value } |
   { type: "toggle", value } | { type: "choice", options, value })
 type Point = [number, number, number]       // right, up and towards the camera, in meters. `rotation` is in degrees
+
+type ScenePrevis = { mode: "keyframe"|"previs-3d",   // what stands for the scene: its stills, or the shot in 3D
+  spec: PrevisSpec,
+  assetId?, clayAssetId?, depthAssetId?, keyframeAssetIds?: string[],   // what was last made
+  keyframeFrames?: number[], diagnostics?: Diagnostic[], usedSoftwareGl?: boolean,
+  mark?: string }                           // which spec all of that shows, by `previsMark()`
+type Diagnostic = { kind: "outOfFrame"|"cameraInWall"|"cameraInThing"|"outsideRoom",
+  thing?: string,                           // the id of the thing in the spec that it is about
+  from: number, to: number, what: string, fix: string }   // both frames count, and `what` and `fix` are sentences
 
 type FxStack = { version: 1,
   ref: { id: string, number: number, previousId?: string },   // which version of which stack, and the one before it
@@ -369,6 +391,25 @@ type FxNode = { id } & ({ type: "source", assetId } |
   { type: "blend", input, over, mode: "normal"|"add"|"multiply"|"screen", amount } |
   { type: "wgsl", input, source, uniforms? })   // one at most, up to 64 KB, in a sandbox
 ```
+
+**Where things are in a previs.**
+
+- `position` is the middle of a shape or a picture, the point on the floor where a person stands, and where particles come from. A shape is 1 meter on each side before its `scale`, and a person 1.78 meters tall. Everybody and everything looks to the front, `[0, 0, 1]`, until it is turned.
+- A `place` puts a thing next to others, as seen from the front, and on the floor unless it says `on`. Then `position` is how far from there, and can be left out. `leftOf` and `rightOf` can't come together, and neither can `inFrontOf` and `behind`. `rotation` goes on top of what `facing` does.
+- Somebody who walks starts at their place and goes where they are turned. Somebody who sits `on` something has their hips on it, and anybody else who sits gets a stool.
+- A `framing` changes the `camera` in this order: `lens` the angle, `size` how far away it is, and `move` goes on top. Without a `camera` it stands in front of the `subject`, 35 mm and `MS`. `pushIn` and `pullOut` begin at the `size`. `dollyTrack`, `orbit` and `pan` go along with a subject who walks.
+- `at` of an opening is its middle: to the right on the back and the front wall, and towards the front on the others. It lies inside its wall and over no other, and a door has no `sill`.
+- The code in `module` has one default export, a function that gets `{ THREE, scene, camera, controls, assets, shot, random }`. `controls` has the values by their ids, and `assets` the things. What it returns, a function or something with an `update`, is called with `(frame, seconds)` before each frame. It runs in the page that draws, in Chromium's sandbox: no network, no cookies, no workers, and it is killed when it doesn't come to an end.
+
+**What comes out.** Every clip is H.264 High, `yuv420p`, with its index at the front, and exactly as long as `frames`. `clay` is all one neutral gray. In `depth` white is near and black is far, by the same distances through the whole shot. Smoke and light are only in `color`. Without a graphics card the processor draws the same, slower, and `usedSoftwareGl` says so. The files have the origin `render`, the pictures in them as `madeFrom`, and no more rights than those have. With a picture of the `private` workspace in it, a file is `private` as well. A picture that is `blocked` is refused.
+
+**`previs` on a scene.** The worker puts what it made there in one step, and `mark` says which spec it was.
+
+- It leaves the scene alone when that is approved by then, when its `spec` is another one, or when the director took it out of 3D meanwhile, also before a worker had the job. The files are in the library all the same.
+- With a `mode` in the job's input, the scene has to have a `previs` of that `mode` still. Without one, it doesn't matter how the scene is shown, and a scene that never had a `previs` gets one with the `mode` `keyframe`, so the film doesn't change until the director says so. One that had a `previs` once and has none now gets none.
+- A job that starts over after it was on the scene films nothing again. Its result is what it put there.
+- An edit to the `spec` leaves the clip where it is. It plays on, and it is an old one while `mark` isn't that of the `spec`. A clip that lands meanwhile and the edit both stay. An undo takes back the edit and leaves the clip, and the undo that takes the scene out of 3D takes the clip along.
+- In a scene with the `mode` `previs-3d` the film plays the clip from the start of the scene to its end, over drawings and over takes that nobody picked. Footage that the director picked goes before it, line by line. Without a clip it plays as with `keyframe`.
 
 A stack that was used is never changed. An edit makes the next `number`, with the one before as its `previousId`.
 

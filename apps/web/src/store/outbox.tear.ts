@@ -8,7 +8,7 @@
  */
 import "fake-indexeddb/auto";
 import { assert, type Choice, choice, host, test, type VirtualHostClock } from "@anomaly/tear/mbt";
-import type { DataOf, Section } from "../protocol";
+import type { DataOf, ScenePrevis, Section } from "../protocol";
 import { FakeStudio } from "../test/studio";
 import { Api } from "./api";
 import { Disk } from "./disk";
@@ -25,6 +25,10 @@ type Act =
   | { op: "pause"; who: Who }
   /** A new title on the card that only this device works on, or on the one that both do. */
   | { op: "cut"; who: Who; card: "own" | "both" }
+  /** Another lens on the scene in 3D, which both can turn. */
+  | { op: "turn"; who: Who }
+  /** The worker has filmed the scene as the studio knows it, and puts the clip on it. */
+  | { op: "film" }
   | { op: "add"; who: Who }
   /** The last line that was added goes, whoever added it. */
   | { op: "drop"; who: Who }
@@ -49,6 +53,7 @@ const BUGS = {
   wipe: "wipe-on-restore",
   journal: "drop-the-journal",
   cut: "last-cut-wins",
+  shot: "last-shot-wins",
   resend: "new-id-on-resend",
   deleted: "deleted-is-deleted",
 } as const;
@@ -62,6 +67,8 @@ const BOTH = "c";
 const A_MOMENT = 50;
 const LONG = 20_000;
 
+const inSpace = (lens: number): ScenePrevis => ({ mode: "previs-3d", spec: { version: 1, shot: { width: 640, height: 360, fps: 24, frames: 48, framing: { lens } }, assets: [] } });
+const lensOf = (scene: DataOf<"scene"> | undefined): number | undefined => scene?.previs?.spec.shot.framing?.lens;
 const card = (id: string): Section => ({ id, type: "card", frames: 48, template: "title", text: { title: "" } });
 const beat = (order: string, line = "") => ({ sceneId: SCENE, order, line, action: "", advance: { type: "auto" as const }, gapFrames: 0, alternates: [] });
 
@@ -185,6 +192,12 @@ class Room {
   /** The last title each device gave its own card, unless it was undone. */
   readonly own: [string | null, string | null] = [null, null];
   private isShared = false;
+  /** The last lens and the last clip of the scene in 3D, and who turned it since everything had arrived. */
+  private lens = 24;
+  private clip: string | undefined;
+  private readonly turners = new Set<Who>();
+  /** An undo or an old backup may have taken any of it back, so until all has arrived nobody can say what it has to be. */
+  private isAnyShot = false;
   /** What this trial got to. */
   readonly reached = new Set<string>();
   private seed = 0;
@@ -217,7 +230,7 @@ class Room {
       label: "Seed",
       ops: [
         make("project", PROJECT, { type: "commercial", title: "The Window", stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false }),
-        make("scene", SCENE, { order: "a0", title: "The tree", status: "open", action: "", sound: "" }),
+        make("scene", SCENE, { order: "a0", title: "The tree", status: "open", action: "", sound: "", previs: inSpace(24) }),
         ...LINES.map((id, index) => make("beat", id, beat(`a${index}`))),
         make("cut", CUT, { name: "Cut 01", number: 1, status: "draft", basis: {}, format: { width: 1920, height: 1080, fps: 24 }, sections: [...OWN, BOTH].map(card), mix: { tracks: [], scores: [], duckDb: -12, targetLufs: -16 } }),
       ],
@@ -235,6 +248,7 @@ class Room {
     this.sent += 1;
     if (this.bug === BUGS.resend && change.ops) change.id = `${change.id}/${this.sent}`;
     if (this.bug === BUGS.cut) for (const op of change.ops ?? []) if (op.op === "patch" && op.id === CUT) op.baseRev = this.studio.entities.get(CUT)?.rev ?? 0;
+    if (this.bug === BUGS.shot) for (const op of change.ops ?? []) if (op.op === "patch" && op.id === SCENE) op.baseRev = this.studio.entities.get(SCENE)?.rev ?? 0;
     return JSON.stringify(change);
   }
 
@@ -253,7 +267,9 @@ class Room {
 
   private async carryOut(action: Act): Promise<string> {
     if (action.op === "settle") return this.settle();
+    if (action.op === "film") return this.film();
     if (action.op === "restore") {
+      this.isAnyShot = true;
       this.studio.restore(Math.max(this.seed, this.studio.seq - action.back));
       return `back at ${this.studio.seq}`;
     }
@@ -270,6 +286,7 @@ class Room {
     }
     if (action.op === "pause") store.endBurst();
     if (action.op === "cut") this.giveTitle(who, action.card);
+    if (action.op === "turn") this.turn(who);
     if (action.op === "add") {
       const word = this.newWord();
       store.change("Add a line", (tx) => tx.create("beat", { id: `n${this.count}`, projectId: PROJECT, data: beat(`b${this.count}`, word) }));
@@ -280,6 +297,7 @@ class Room {
       if (id !== undefined) this.decide(device, () => void store.change("Cut a line", (tx) => tx.delete(id)));
     }
     if (action.op === "undo") {
+      this.isAnyShot = true;
       const asked = device.held;
       const step = this.decide(device, () => store.undo());
       // What this step wrote goes, also when its line isn't here again yet and nothing of it shows.
@@ -332,6 +350,46 @@ class Room {
     }
     const sections = cut.data.sections.map((section): Section => (section.id === id && section.type === "card" ? { ...section, text: { ...section.text, title } } : section));
     store.change("Write a card", (tx) => tx.patch("cut", CUT, { sections }));
+  }
+
+  private turn(who: Who): void {
+    const { store } = this.devices[who];
+    const previs = store.get("scene", SCENE)?.data.previs;
+    if (!previs) return;
+    this.count += 1;
+    // No lens comes twice, so everybody knows whose it is.
+    const value = 24 + this.count / 1000;
+    store.change("Change the lens", (tx) => tx.patch("scene", SCENE, { previs: { ...previs, spec: inSpace(value).spec } }));
+    this.lens = value;
+    this.turners.add(who);
+  }
+
+  private async film(): Promise<string> {
+    const { data, rev } = this.studio.entities.get(SCENE) ?? {};
+    const { previs } = data as DataOf<"scene">;
+    if (!previs) return "no shot";
+    this.count += 1;
+    const clip = `clip${this.count}`;
+    await this.studio.write({ label: "Filmed a scene in 3D", ops: [{ op: "patch", id: SCENE, baseRev: rev ?? 0, patch: { previs: { ...previs, assetId: clip } } }] });
+    this.clip = clip;
+    this.reached.add("filmed");
+    return clip;
+  }
+
+  /** A clip that lands takes nothing back that he turned, and what he turns takes no clip away. Nobody is asked about it either. */
+  private checkShot(): void {
+    const held = this.devices.flatMap(({ store }) => store.lostEdits());
+    assert(this.studio.epoch > 0 || !held.some(({ id }) => id === SCENE), "shot-and-clip-both-stay", "he was asked about a clip");
+    // What he turned waits until he has decided about something else.
+    if (held.length > 0) return;
+    const scene = this.studio.entities.get(SCENE)?.data as DataOf<"scene"> | undefined;
+    const [lens, clip] = [lensOf(scene), scene?.previs?.assetId];
+    // With both at it, the last one to arrive stays.
+    assert(this.isAnyShot || clip === this.clip, "shot-and-clip-both-stay", `the clip is ${clip} and not ${this.clip}`);
+    assert(this.isAnyShot || this.turners.size > 1 || lens === this.lens, "shot-and-clip-both-stay", `the lens is ${lens} and not ${this.lens}`);
+    for (const { store } of this.devices) assert(lensOf(store.get("scene", SCENE)?.data) === lens, "both-see-the-same", `the studio has ${lens}`);
+    [this.lens, this.clip, this.isAnyShot] = [lens ?? this.lens, clip, false];
+    this.turners.clear();
   }
 
   private shareCards(): void {
@@ -389,6 +447,7 @@ class Room {
       const isAsked = this.devices.some(({ store, sight }) => store.lostEdits().length > 0 && title !== null && sight.split(" ").includes(title));
       assert(title === null || isAsked || this.studioCards[OWN[who]] === title, "cut-merge-keeps-both", `only device ${who} wrote on its card, last ${title}, and the cut has ${JSON.stringify(this.studioCards)}`);
     }
+    this.checkShot();
     this.checkOnce();
     this.checkSaid();
     this.checkSame();
@@ -449,7 +508,7 @@ export default test<Act, undefined, { room: typeof room }>({
   bug: BUGS.wipe,
   hosts: { room },
   // How many trials in a hundred have to get to each. One that never does proves nothing about it.
-  cover: { "came-back": 40, "asked-him": 15, crashed: 40, settled: 60 },
+  cover: { "came-back": 40, "asked-him": 15, crashed: 40, settled: 60, filmed: 40 },
   choices({ apps }): Choice<Act>[] {
     const { devices, studio } = apps.room;
     const each = ([0, 1] as const).flatMap((who): Choice<Act>[] => {
@@ -460,6 +519,7 @@ export default test<Act, undefined, { room: typeof room }>({
         choice<Act>({ op: "pause", who }, 4),
         choice<Act>({ op: "cut", who, card: "own" }, 3),
         choice<Act>({ op: "cut", who, card: "both" }),
+        choice<Act>({ op: "turn", who }, 2),
         choice<Act>({ op: "add", who }, 2),
         ...(devices[who].added ? [choice<Act>({ op: "type", who, line: "added" }, 3), choice<Act>({ op: "drop", who }, 1)] : []),
         choice<Act>({ op: "undo", who }, 2),
@@ -470,7 +530,7 @@ export default test<Act, undefined, { room: typeof room }>({
         ...(store.lostEdits().length > 0 ? [choice<Act>({ op: "choose", who, mine: true }, 3), choice<Act>({ op: "choose", who, mine: false }, 2)] : []),
       ];
     });
-    return [...each, ...(studio.seq > 1 ? [1, 3, 100].map((back) => choice<Act>({ op: "restore", back })) : []), choice<Act>({ op: "settle" }, 6)];
+    return [...each, choice<Act>({ op: "film" }, 3), ...(studio.seq > 1 ? [1, 3, 100].map((back) => choice<Act>({ op: "restore", back })) : []), choice<Act>({ op: "settle" }, 6)];
   },
   act: (w, action) => void w.hosts.room.send(action),
   check(w) {
