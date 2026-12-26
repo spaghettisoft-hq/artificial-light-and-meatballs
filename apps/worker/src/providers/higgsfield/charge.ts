@@ -94,5 +94,5 @@ function onlyPair(jobs: readonly AccountJob[], all: readonly Transaction[], fits
   return undefined;
 }
 
-export const isRefused = (status: string): boolean => status === "nsfw" || status === "ip_detected";
+export const isRefused = (status: string): boolean => /^(?:nsfw|ip_detected|content_policy|content_moderation|moderated|safety_filter)$/.test(status);
 export const isFailed = (status: string): boolean => isRefused(status) || /^(failed|cancell?ed|error)$/.test(status);

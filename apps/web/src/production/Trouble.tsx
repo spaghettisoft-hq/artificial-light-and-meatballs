@@ -23,6 +23,23 @@ export function FailedTake({ why, onWords, onAgain }: { why: string; onWords: ()
   return <Trouble words={why} action={isAboutWords ? "Change the prompt" : "Try again"} onAct={isAboutWords ? onWords : onAgain} spends={isAboutWords ? undefined : "Sends the shot to be made again. It costs credits"} />;
 }
 
+type BlockedTakeProps = { provider: string; charged: number | undefined; why: string; /** Who else could make it. */ alternate: string | undefined; onWords: () => void; onAlternate: () => void };
+
+/** A provider's filter said no. The same again would only hear it again, so the ways on are other words, or somebody else at a price of their own. */
+export function BlockedTake({ provider, charged, why, alternate, onWords, onAlternate }: BlockedTakeProps) {
+  return (
+    <div className="trouble" role="status" aria-label="Turned down by a filter">
+      <p data-tip={why}>
+        Blocked by {providerName(provider)} safety filter{charged !== undefined && ` (${priceAt(provider, charged)} charged)`}.
+      </p>
+      <span className="trouble-choices">
+        {alternate && <Button onClick={onAlternate} {...does("Asks for a new price and shows it. Nothing is bought until the director approves that")}>Re-quote on {alternate}</Button>}
+        <Button look="quiet" onClick={onWords}>Change the prompt</Button>
+      </span>
+    </div>
+  );
+}
+
 /** Nobody can say whether this one was charged. The provider's own history can, and only he may say so here. */
 export function UnknownTake({ job }: { job: Job }) {
   const store = useStore();

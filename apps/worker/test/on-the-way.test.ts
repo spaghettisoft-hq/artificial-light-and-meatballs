@@ -38,6 +38,17 @@ it("tries a plain failure once more, and never one whose files changed since the
   assert.deepEqual(await asked({ state: "unknown" }, { clip: "loud" }), []);
 });
 
+it("never sends again by itself what a filter turned down, whatever it is called and whoever asked for a price", async () => {
+  for (const moderation of ["nsfw", "content_policy", "ip_detected", "safety_filter"] as const) {
+    for (const state of ["failed", "refunded"] as const) {
+      // There is room under the cap for five more, and the files are the ones he approved.
+      assert.deepEqual(await asked({ state, moderation, chargedCenticredits: 0 }, { clip: "loud" }), [], `${state} ${moderation}`);
+      assert.deepEqual(await asked({ state, moderation, chargedCenticredits: 0 }, { clip: "loud" }, { hashes: { clip: "loud" } }), []);
+    }
+    assert.deepEqual(await asked({ state: "unknown", moderation }, { clip: "loud" }), []);
+  }
+});
+
 it("buys a second try only for the files he said yes to", async () => {
   const buys = ["/api/approvals/yes/jobs"];
   assert.deepEqual(await asked({ state: "refunded" }, { clip: "loud" }, { hashes: { clip: "loud" } }), buys);

@@ -189,6 +189,8 @@ impl About {
             ],
             Self::Spending => &[
                 ("bought", 50.0),
+                ("turned-down", 5.0),
+                ("kept-what-was-turned-down", 2.0),
                 ("came-back-with-a-job-out", 2.0),
                 ("money-was-frozen", 5.0),
                 ("called", 20.0),
@@ -271,12 +273,16 @@ impl About {
             _ => 1,
         };
         for (shot, price) in [(0, 100), (0, 40), (1, 100), (2, 70)] {
+            let is_wanted = self == Self::Spending && lab.was_turned_down(lab.film.shots[shot]);
+            let more = if is_wanted { more * 4 } else { more };
             add(Act::Price { shot, price }, often(more, 1));
         }
         if !lab.memory.quotes.is_empty() {
             add(Act::AskToPay, often(24, 4));
             if has("approved") {
-                add(Act::AddToApproval, often(8, 1));
+                // Somebody who heard a no tries the same shot again on the yes that is there.
+                let more = 8 + 52 * u32::from(lab.may_try_again());
+                add(Act::AddToApproval, often(more, 1));
             }
         }
         if has("requested") {
@@ -366,6 +372,7 @@ impl About {
             for cost in [Cost::Nothing, Cost::AsQuoted, Cost::More] {
                 add(Act::Bill { who, cost }, 2);
             }
+            add(Act::TurnDown { who }, self.weigh(Self::Spending, 10, 1));
             add(Act::LoseTrack { who }, 2);
         }
     }

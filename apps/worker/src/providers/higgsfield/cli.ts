@@ -1,5 +1,6 @@
 import { CommandTooLong, passedOn } from "../../../../../engines/process.ts";
 import { run } from "../../../../../engines/tool.ts";
+import { moderationIn } from "../moderation.ts";
 import { NotSent } from "../provider.ts";
 
 /** Runs the Higgsfield CLI and returns the JSON it prints. Throws `CliError` when it stops early or prints something else. */
@@ -61,7 +62,7 @@ export function refusal(error: unknown): NotSent | undefined {
   const unstarted = neverStarted(error);
   if (unstarted) return unstarted;
   const said = error instanceof CliError ? saidBy(error) : undefined;
-  return said ? new NotSent(inPlainWords(said)) : undefined;
+  return said ? new NotSent(inPlainWords(said), { moderation: moderationIn(said) }) : undefined;
 }
 
 /**

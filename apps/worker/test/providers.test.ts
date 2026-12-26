@@ -110,7 +110,7 @@ function overNobody(): Subject {
   return {
     provider,
     calls: () => calls,
-    orders: { good: order("good"), refused: order("[refuse]"), lost: order("[lost]"), refunded: order("[refund]") },
+    orders: { good: order("good"), refused: order("[refuse]"), lost: order("[lost]"), refunded: order("[nsfw]") },
     price: 450,
   };
 }
@@ -222,6 +222,24 @@ describe("higgsfield's charges", () => {
     assert.deepEqual([end.state, "chargedCenticredits" in end], ["failed", false]);
   });
 
+  it("says what its filter had against a job, whatever became of the credits", async () => {
+    for (const [status, moderation] of [["nsfw", "nsfw"], ["ip_detected", "ip_detected"], ["content_policy", "content_policy"], ["failed", undefined]] as const) {
+      const ended = { ...job("ours", 0, status), result_url: null };
+      const settle = async (money: Transaction[]) => {
+        let clock = 0;
+        const provider = higgsfield({ now: () => clock, cli: async ([group, action]) => (group === "account" ? { items: money, cursor: null } : action === "get" ? ended : [ended]) });
+        await provider.poll("ours", never);
+        clock += 3_600_000;
+        const end = await provider.poll("ours", never);
+        assert(end.state === "failed" || end.state === "refunded");
+        return [end.state, end.moderation, end.chargedCenticredits];
+      };
+      assert.deepEqual(await settle([refund(60, 18.75), spend(0.05, 18.75)]), ["refunded", moderation, 0], status);
+      assert.deepEqual(await settle([spend(0.05, 18.75)]), ["failed", moderation, 1875], status);
+      assert.deepEqual(await settle([]), ["failed", moderation, undefined], status);
+    }
+  });
+
   it("won't settle on a charge that no job explains", () => {
     assert.equal(spentOn(ours, [ours], [spend(0.05, 18.75), spend(0.9, 18.75)]), undefined);
   });
@@ -310,8 +328,26 @@ describe("what goes to higgsfield", () => {
   });
 
   it("never lets a prompt read a file or turn into a flag", () => {
-    assert.equal(orderArgs(order("@/etc/passwd", { params: {} }), new Map())[2], " @/etc/passwd");
-    assert.equal(orderArgs(order("--wait", { params: {} }), new Map())[2], " --wait");
+    // ALM puts a word in front of such a prompt before it is priced. Nothing is changed here, where nobody would see it.
+    for (const prompt of ["@/etc/passwd", "--wait"]) assert.throws(() => orderArgs(order(prompt, { params: {} }), new Map()), NotSent);
+    for (const prompt of ["Shot: @image1 turns", " A pot \n"]) assert.equal(orderArgs(order(prompt, { params: {} }), new Map())[2], prompt);
+  });
+
+  it("uploads nothing for a Happy Wan that has a clip to follow and a first or a last frame", async () => {
+    const sent: string[][] = [];
+    const provider = higgsfield({ cli: playback(sent) });
+    const walk = { assetId: "b", path: "b.mp4", role: "video_references" };
+    for (const model of ["happy_wan", "happy_wan_prime"]) {
+      for (const role of ["start_image", "end_image"]) {
+        const both = order("good", { model, params: {} }, [{ ...start, role }, walk]);
+        await assert.rejects(provider.quote(both, never), NotSent);
+        await assert.rejects(provider.submit(both), NotSent);
+      }
+      for (const references of [[start], [{ ...start, role: "image_references" }, walk]]) assert.doesNotThrow(() => orderArgs(order("good", { model, params: {} }, references), new Map([["a", "up-a"], ["b", "up-b"]])));
+    }
+    assert.deepEqual(sent, []);
+    // Others take both.
+    assert.doesNotThrow(() => orderArgs(order("good", { model: "seedance_2_5", params: {} }, [start, walk]), new Map([["a", "up-a"], ["b", "up-b"]])));
   });
 
   it("sends a picture once for the quote and the job", async () => {

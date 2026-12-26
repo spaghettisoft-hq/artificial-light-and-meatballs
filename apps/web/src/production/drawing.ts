@@ -13,6 +13,7 @@ import { canBeDrawnEmpty, emptySetWords, lookPictures, placePicture } from "./pl
 import { cameraWords, lookWords, type PromptSource, stillPrompt, whatWeSee } from "./prompt";
 import { aboutPlace, coveredBeats, faceName, isOurCamera, materialsOf, namesHere, namesProduct, peopleIn, placeOf, plainWords, productIn, promptSource, seatListOf, shotsInOrder, type Take, takeInFilm, takesOf, whoIsWhere } from "./read";
 import { approvedViews, pictureToDraw } from "./look-of";
+import { canonicalPrompt } from "./sanitize";
 import { inCamera, onScreensIn } from "./screens";
 
 export { type Engine, isDrawing, isForDrawing, staleStill };
@@ -65,7 +66,7 @@ export function stillRecipe(store: Reader, shot: Shot, engine: Engine = "free", 
     const setId = source.place?.id;
     return { ...FREE, prompt, params: { aspect_ratio, ...(setId && { setId }), ...(onScreen.length > 0 && { onScreen: onScreen.map(({ person }) => person.id) }), ...(photos.length > 0 && { pictures: photos }), ...(room && { place: source.place?.data.name || "the place" }), ...(isShown && { product: name }), ...(closeUps.length > 0 && { look: closeUps.length, ...(isForPlace && { lookFor: "place" }), ...(known && { known: true }) }), ...((roles !== undefined || lock.length + extra.length + closeUps.length > 0) && { roles: { ...(roles as Record<string, string> | undefined), ...Object.fromEntries([...lock, ...referenceAssetIds, ...extra, ...closeUps].map((id) => [id, "image_references"])) } }), ...(after.length > 0 && { after }), ...(chain && { chain }), shows: namesIn(store, shot).map((one): Shown => ({ ...(one.id && { id: one.id }), name: one.name })) }, referenceAssetIds: [...lock, ...referenceAssetIds, ...extra, ...closeUps] };
   }
-  return { provider: PROVIDER, model: model.id, prompt, params: { ...params, ...SETTINGS }, referenceAssetIds };
+  return { provider: PROVIDER, model: model.id, prompt: canonicalPrompt(prompt), params: { ...params, ...SETTINGS }, referenceAssetIds };
 }
 
 /**

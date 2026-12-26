@@ -25,7 +25,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::data::Recipe;
-use crate::data::spending::{Approval, ApprovalStatus, Paid, PaidState};
+use crate::data::spending::{Approval, ApprovalStatus, Moderation, Paid, PaidState};
 use crate::job::{Job, JobStatus, JobType, MAX_ATTEMPTS};
 use crate::providers::{self, Unit};
 use crate::{Fields, Refusal};
@@ -176,16 +176,24 @@ pub struct QuoteResult {
     /// What the director has left at the provider, when it says so.
     pub balance_centicredits: Option<u64>,
     /// The SHA-256 of the very file that goes out for each reference, for each item in the same order.
-    /// A worker from before this was written down leaves it out.
+    /// It may only be left out when no item has a file.
     #[serde(default)]
     pub reference_hashes: Option<Vec<BTreeMap<Uuid, String>>>,
 }
 
 impl QuoteResult {
-    /// Refuses hashes that don't say exactly which file goes out for each reference of each item.
+    /// Refuses hashes that don't say exactly which file goes out for each reference of each item. Without them nobody
+    /// could tell later whether the director's yes was to what goes out.
     pub fn check_references(&self, items: &[QuoteItem]) -> Result<(), Refusal> {
         let Some(all) = &self.reference_hashes else {
-            return Ok(());
+            let has_files = |item: &QuoteItem| !item.recipe.reference_asset_ids.is_empty();
+            return if items.iter().any(has_files) {
+                Err(Refusal::invalid(
+                    "A quote for something with files has to say in `referenceHashes` which ones they are.",
+                ))
+            } else {
+                Ok(())
+            };
         };
         if all.len() != items.len() {
             return Err(Refusal::invalid(
@@ -263,6 +271,13 @@ impl GenerateInput {
         }
     }
 
+    /// The quote that the director saw the price in.
+    pub const fn quote_id(&self) -> Uuid {
+        match self {
+            Self::Take { quote_id, .. } | Self::Voice { quote_id, .. } => *quote_id,
+        }
+    }
+
     pub const fn people(&self) -> &BTreeSet<Uuid> {
         match self {
             Self::Take { people, .. } | Self::Voice { people, .. } => people,
@@ -290,6 +305,7 @@ impl GenerateInput {
 }
 
 /// What a worker says about a paid job it holds.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -312,6 +328,8 @@ pub enum Step {
         /// A file isn't the one it was priced with any more, so nobody may try it again without a new yes.
         #[serde(default, skip_serializing_if = "Not::not")]
         reference_changed: bool,
+        /// Its filter turned it down.
+        moderation: Option<Moderation>,
     },
     /// The provider finished, and its own records say what it charged after any refund.
     Settled {
@@ -319,12 +337,16 @@ pub enum Step {
         charged_centicredits: u64,
         result: Option<Fields>,
         error: Option<String>,
+        /// Its filter turned it down. Not with `succeeded`.
+        moderation: Option<Moderation>,
     },
     /// The call may or may not have reached the provider, or nobody can say what it charged. A file
     /// that arrived anyway counts once the director settles the cost.
     Unclear {
         error: String,
         result: Option<Fields>,
+        /// Its filter turned it down, and only what that cost is in doubt.
+        moderation: Option<Moderation>,
     },
 }
 
@@ -426,6 +448,7 @@ impl Account {
             state,
             stopped_provider: false,
             reference_changed: false,
+            moderation: None,
         });
         self.jobs.insert(id, job);
         Ok(())
@@ -584,51 +607,31 @@ impl Account {
                 "The provider may already have this job, so ALM won't send it again.",
             )),
             (PaidState::Submitted, Step::Accepted { provider_job_id }) => {
-                match &paid.provider_job_id {
-                    _ if provider_job_id.trim().is_empty() => Err(Refusal::invalid(
-                        "That isn't a provider's job id. Report `unclear` if you didn't get one.",
-                    )),
-                    Some(known) if *known != provider_job_id => Err(Refusal::new(
-                        "provider_job",
-                        "This job already has another id at the provider.",
-                    )),
-                    _ => {
-                        paid.provider_job_id = Some(provider_job_id);
-                        Ok(())
-                    }
-                }
+                accept(paid, provider_job_id)
             }
             (
                 PaidState::Reserved | PaidState::Submitted,
                 Step::Unsent {
                     error,
                     reference_changed,
+                    moderation,
                 },
             ) if paid.provider_job_id.is_none() => {
                 paid.reference_changed = reference_changed;
+                paid.moderation = moderation;
                 close(job, &error, JobStatus::Failed);
                 Ok(())
             }
+            (PaidState::Submitted, step @ Step::Settled { .. }) => settle(job, step),
             (
                 PaidState::Submitted,
-                Step::Settled {
-                    outcome,
-                    charged_centicredits,
-                    result,
+                Step::Unclear {
                     error,
+                    result,
+                    moderation,
                 },
-            ) => check_amount(charged_centicredits).map(|()| {
-                paid.stopped_provider = charged_centicredits > paid.reserved_centicredits;
-                paid.reserved_centicredits = 0;
-                paid.charged_centicredits = Some(charged_centicredits);
-                (paid.state, job.status) = outcome.states();
-                job.progress = None;
-                job.result = result;
-                job.error = (outcome != Settlement::Succeeded).then(|| {
-                    error.unwrap_or_else(|| "The provider didn't say what went wrong.".to_owned())
-                });
-            }),
-            (PaidState::Submitted, Step::Unclear { error, result }) => {
+            ) => {
+                paid.moderation = moderation;
                 lose_track(job, &error);
                 job.result = result;
                 Ok(())
@@ -638,8 +641,45 @@ impl Account {
                 "A paid job can't take that step from where it is.",
             )),
         };
+        self.drop_turned_down(id);
         self.add_up();
         done
+    }
+
+    /// Once a filter turned a take down, the others of the same shot or line that haven't gone out don't go either. Each
+    /// would be turned down as well, and the director hasn't said yes to trying that.
+    fn drop_turned_down(&mut self, id: Uuid) {
+        let refused = self.jobs.get(&id).filter(|job| {
+            job.paid
+                .as_ref()
+                .is_some_and(|paid| paid.moderation.is_some())
+        });
+        let Some(refused) = refused.and_then(target) else {
+            return;
+        };
+        for (other, job) in &mut self.jobs {
+            let is_waiting = job
+                .paid
+                .as_ref()
+                .is_some_and(|paid| matches!(paid.state, PaidState::Quoted | PaidState::Approved));
+            if *other != id && is_waiting && target(job) == Some(refused) {
+                close(job, TURNED_DOWN, JobStatus::Cancelled);
+            }
+        }
+    }
+
+    /// Ends a job that its worker was about to send, because a filter turned the same shot or line down since the
+    /// director's yes. It never failed, so nobody has a reason to try it again.
+    pub fn turn_away(&mut self, id: Uuid) {
+        if let Some(job) = self.jobs.get_mut(&id)
+            && job
+                .paid
+                .as_ref()
+                .is_some_and(|paid| paid.state == PaidState::Reserved)
+        {
+            close(job, TURNED_DOWN, JobStatus::Cancelled);
+        }
+        self.add_up();
     }
 
     /// The worker went quiet. Only a job the provider certainly doesn't have may start again, and
@@ -839,6 +879,78 @@ fn moved_on() -> Refusal {
     Refusal::new("job_state", "That job has already moved on.")
 }
 
+/// Why something doesn't go out on a yes from before a filter's no.
+pub const TURNED_DOWN: &str =
+    "The provider's filter turned this one down, so another try needs a new yes from the director.";
+
+/// A prompt as it is priced, shown and sent, letter for letter. No provider's own way of cleaning one up may change
+/// it after the director's yes, so what they would do is done here first: no space around it, and no start that a
+/// command line takes for a file or a flag. What is spoken can't have a word in front of it, so there that start goes.
+///
+/// `canonicalPrompt` in `apps/web/src/production/sanitize.ts` does the same.
+pub fn canonical_prompt(text: &str, is_spoken: bool) -> String {
+    let text = text.trim();
+    let is_odd = |letter: char| matches!(letter, '@' | '-');
+    if is_spoken {
+        let rest = text.trim_start_matches(|letter: char| is_odd(letter) || letter.is_whitespace());
+        return rest.to_owned();
+    }
+    if text.starts_with(is_odd) {
+        format!("Shot: {text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Writes down which job of the provider's this is. It never becomes another one.
+fn accept(paid: &mut Paid, provider_job_id: String) -> Result<(), Refusal> {
+    match &paid.provider_job_id {
+        _ if provider_job_id.trim().is_empty() => Err(Refusal::invalid(
+            "That isn't a provider's job id. Report `unclear` if you didn't get one.",
+        )),
+        Some(known) if *known != provider_job_id => Err(Refusal::new(
+            "provider_job",
+            "This job already has another id at the provider.",
+        )),
+        _ => {
+            paid.provider_job_id = Some(provider_job_id);
+            Ok(())
+        }
+    }
+}
+
+/// Ends a job that the provider finished, at what its own records say. Any other step leaves it as it is.
+fn settle(job: &mut Job, step: Step) -> Result<(), Refusal> {
+    let Step::Settled {
+        outcome,
+        charged_centicredits,
+        result,
+        error,
+        moderation,
+    } = step
+    else {
+        return Ok(());
+    };
+    let has_worked = outcome == Settlement::Succeeded;
+    if has_worked && moderation.is_some() {
+        return Err(Refusal::invalid(
+            "A take that the provider turned down can't have succeeded.",
+        ));
+    }
+    check_amount(charged_centicredits)?;
+    let paid = job.paid.as_mut().ok_or_else(moved_on)?;
+    paid.stopped_provider = charged_centicredits > paid.reserved_centicredits;
+    paid.reserved_centicredits = 0;
+    paid.charged_centicredits = Some(charged_centicredits);
+    paid.moderation = moderation;
+    (paid.state, job.status) = outcome.states();
+    job.progress = None;
+    job.result = result;
+    job.error = (!has_worked)
+        .then(|| error.unwrap_or_else(|| "The provider didn't say what went wrong.".to_owned()));
+    Ok(())
+}
+
 /// Ends a job the provider never took.
 fn close(job: &mut Job, why: &str, status: JobStatus) {
     job.status = status;
@@ -873,7 +985,7 @@ fn has_happened(job: &Job, step: &Step) -> bool {
                 && paid.charged_centicredits == Some(*charged_centicredits)
         }
         Step::Unsent { .. } => {
-            job.status == JobStatus::Failed
+            matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
                 && paid.state == PaidState::Failed
                 && paid.charged_centicredits == Some(0)
         }

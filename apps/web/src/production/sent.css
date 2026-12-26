@@ -60,4 +60,8 @@
     color: var(--alm-text-secondary);
     overflow-wrap: anywhere;
   }
+
+  .sent-hash {
+    font-size: var(--alm-text-xs);
+  }
 }

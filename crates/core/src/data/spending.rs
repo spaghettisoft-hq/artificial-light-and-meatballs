@@ -71,6 +71,21 @@ pub struct Paid {
     /// director may try it again.
     #[serde(default, skip_serializing_if = "Not::not")]
     pub reference_changed: bool,
+    /// The provider's filter turned it down for what is in it. The same thing would be turned down again, so only
+    /// another yes from the director may try that shot or line once more.
+    pub moderation: Option<Moderation>,
+}
+
+/// What a provider's filter had against something, as the providers themselves call it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Moderation {
+    Nsfw,
+    ContentPolicy,
+    /// Somebody else's character, brand or work.
+    IpDetected,
+    /// It was the filter, and the provider doesn't say more.
+    SafetyFilter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

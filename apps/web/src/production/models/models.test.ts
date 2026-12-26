@@ -35,6 +35,58 @@ describe("clips to follow", () => {
   });
 });
 
+/** What each model gets of a shot that was filmed in 3D, by its own rules. Whoever isn't here follows nothing. */
+const STAGED: Materials = { start: "still1", end: "next", stills: ["still2", "still3"], previs: "staging", people: ["face"], places: ["room"], videos: ["walk"] };
+const BY_REFERENCE = { still1: "image_references", still2: "image_references", still3: "image_references", face: "image_references", staging: "video_references", walk: "video_references" };
+describe("a shot in 3D", () => {
+  it.each([
+    ["happy_wan", "generate", BY_REFERENCE],
+    ["happy_wan_prime", "generate", BY_REFERENCE],
+    ["kling4_0", "reference-to-video", BY_REFERENCE],
+    ["kling_4_0_flash", "reference-to-video", BY_REFERENCE],
+    ["muse_video_2_0", "generate", BY_REFERENCE],
+    ["seedance_2_5", "omni_reference", { still1: "start_image", next: "end_image", still2: "image_references", still3: "image_references", face: "image_references", room: "image_references", staging: "video_references", walk: "video_references" }],
+    ["veo3_1", undefined, { still1: "start_image" }],
+    ["veo3_1_lite", undefined, { still1: "start_image", next: "end_image" }],
+    ["kling3_0", undefined, { still1: "start_image", next: "end_image" }],
+    ["kling/v4/image-to-video", undefined, { still1: "start_image_url", next: "end_image_url" }],
+  ])("goes to %s by its own rules", (id, mode, roles) => {
+    const { params, referenceAssetIds } = settingsFor(model(id), 4, "16:9", STAGED);
+    expect([params.mode, params.roles]).toEqual([mode, roles]);
+    expect(referenceAssetIds).toEqual(Object.keys(roles));
+  });
+
+  it("goes to Kie by what its entry lists, and never with a first frame beside a clip for Happy Wan", () => {
+    const [keyframes, references, wan] = clipModelsIn(registry.providers.find(({ id }) => id === "kie")) as [Model, Model, Model];
+    expect(rolesIn(keyframes, STAGED)).toEqual({ still1: "first_frame_url", next: "last_frame_url" });
+    expect(rolesIn(references, STAGED)).toEqual({ still1: "input_urls", still2: "input_urls", still3: "input_urls", face: "input_urls", staging: "reference_video_urls", walk: "reference_video_urls" });
+    expect(rolesIn(wan, STAGED)).toEqual({ still1: "input_urls", still2: "input_urls", still3: "input_urls", staging: "reference_video_urls", walk: "reference_video_urls" });
+    expect(rolesIn(wan, { start: "still1", people: [], places: [], videos: ["walk"] })).toEqual({ still1: "input_urls", walk: "reference_video_urls" });
+  });
+
+  it("never sends a clip where none is taken, nor a frame beside one where only one of them is, for every model there is", () => {
+    for (const one of [...models, ...elsewhere].filter(({ makes }) => makes === "video")) {
+      const uses = Object.values((rolesIn(one, STAGED) ?? {}) as Record<string, string>).map(roleOf);
+      if (!one.accepts.video_references) expect(uses, one.id).not.toContain("video_references");
+      else if (one.id !== "seedance_2_5") expect(uses.filter((use) => use === "start_image" || use === "end_image"), one.id).toEqual([]);
+      if (/happy_?wan/.test(one.id)) expect(rolesIn(one, { ...STAGED, previs: undefined }), one.id).not.toMatchObject({ still1: "start_image" });
+    }
+  });
+
+  it("leaves the sound of a clip and of the take alone", () => {
+    // Kling makes the sound with the picture, and has no switch that somebody could have thrown here.
+    expect(Object.keys(settingsFor(model("kling4_0"), 4, "16:9", STAGED).params).toSorted()).toEqual(["aspect_ratio", "duration", "mode", "resolution", "roles"]);
+    expect(settingsFor(model("happy_wan"), 4, "16:9", STAGED).params.generate_audio).toBe(true);
+    expect(settingsFor(model("happy_wan"), 4, "16:9", { ...STAGED, voice: "said" }).params.generate_audio).toBe(false);
+  });
+
+  it("ends on a later still of its own only where nobody can say when that comes", () => {
+    const own = { ...STAGED, end: "still3" };
+    expect(rolesIn(model("seedance_2_5"), own)).toMatchObject({ still3: "image_references" });
+    expect(rolesIn(model("veo3_1_lite"), own)).toEqual({ still1: "start_image", still3: "end_image" });
+  });
+});
+
 describe("a provider in the registry", () => {
   it("has its clip models found by the length they can have, under their own names", () => {
     const found = clipModelsIn(provider({

@@ -110,7 +110,7 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 
 ### ALM Engine & Local Audio v2
 
-The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. Slice 2 has stills that follow each other from the frames in 3D, and the worker's `inspect` job with the check before the shoot in Rough Cut. The rest comes after it.
+The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. Slice 2 has stills that follow each other from the frames in 3D, and the worker's `inspect` job with the check before the shoot in Rough Cut. Slice 3 sends the shot in 3D and those stills to the model that films it, puts words another way for the filters of providers, never sends again what one turned down, and measures each take before a model looks at it. The rest comes after it: Slice 4 has the drawer that "Fix locally with GPU Post-FX" opens.
 
 | Part | What it is | How it fits |
 | :--- | :--- | :--- |

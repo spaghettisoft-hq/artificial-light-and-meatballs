@@ -8,8 +8,9 @@ import * as z from "zod/mini";
 import catalogue from "../../../../web/src/production/models/catalogue.json" with { type: "json" };
 import { type Made as File, NotSent, type Order, type Provider, type Standing, toCenticredits } from "../provider.ts";
 import { isFailed, isRefused, REFUND_WITHIN_MS, refundOf, SPEND_WITHIN_MS, spentOn, type Transaction, transactions } from "./charge.ts";
+import { moderationOf } from "../moderation.ts";
 import { type Cli, CliError, provenRefusal, refusal } from "./cli.ts";
-import { orderArgs } from "./order.ts";
+import { checkOrder, orderArgs } from "./order.ts";
 
 const job = z.object({
   id: z.string(),
@@ -58,6 +59,7 @@ export function higgsfield({ cli, now = Date.now, wait = waitFor }: Options): Pr
 
   /** Files go first, on their own, so the call that costs money is as short as it can be. */
   async function argsOf(order: Order): Promise<string[]> {
+    checkOrder(order);
     const sent = order.references.map(async ({ assetId, path }) => [assetId, await upload(path)] as const);
     return orderArgs(order, new Map(await Promise.all(sent)));
   }
@@ -109,14 +111,16 @@ export function higgsfield({ cli, now = Date.now, wait = waitFor }: Options): Pr
     const why = isRefused(status)
       ? "Higgsfield's content filter refused this one. Change the prompt or the picture."
       : "Higgsfield couldn't finish this one.";
-    if (spent === undefined) return { state: "failed", why };
+    const moderation = isRefused(status) ? (moderationOf(status) ?? "safety_filter") : undefined;
+    const refused = moderation && { moderation };
+    if (spent === undefined) return { state: "failed", why, ...refused };
     // A refund can be a day late, so any failure of the day before may be the one it is for.
     const day = await recordsFor(found, REFUND_WITHIN_MS, signal);
     const back = refundOf(found, day.jobs, day.money);
-    if (typeof back === "number") return { state: "refunded", why: `${why} It gave the credits back.`, chargedCenticredits: Math.max(0, spent - back) };
+    if (typeof back === "number") return { state: "refunded", why: `${why} It gave the credits back.`, chargedCenticredits: Math.max(0, spent - back), ...refused };
     if (waited < REFUND_PATIENCE_MS) return { state: "running", message: "Waiting for the credits to come back" };
-    if (back === "unclear") return { state: "failed", why };
-    return { state: "failed", why: `${why} It kept the credits.`, chargedCenticredits: spent };
+    if (back === "unclear") return { state: "failed", why, ...refused };
+    return { state: "failed", why: `${why} It kept the credits.`, chargedCenticredits: spent, ...refused };
   }
 
   return {

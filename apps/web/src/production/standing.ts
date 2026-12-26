@@ -1,4 +1,5 @@
 import type { EntityOf } from "../protocol";
+import type { Moderation } from "../protocol/kinds";
 import { priceAt } from "../protocol";
 import { PROVIDERS } from "../protocol/providers";
 import type { Reader } from "../store/reader";
@@ -11,8 +12,8 @@ export type Standing =
   /** The provider may have charged. Only he can say. */
   | { type: "unknown"; take: Take; job: Job }
   | { type: "running"; take: Take; job: Job | undefined; fraction: number | undefined; message: string; isQueued: boolean }
-  /** The last try came to nothing. */
-  | { type: "failed"; take: Take; why: string }
+  /** The last try came to nothing. With `moderation` the provider's filter turned it down, and the same again would be too. */
+  | { type: "failed"; take: Take; why: string; moderation?: Moderation; /** What it cost all the same, when that is known. */ charged?: number }
   | { type: "idle" };
 
 export const standingOf = (store: Reader, shot: Shot): Standing => standingIn(store, takesOf(store, shot));
@@ -40,7 +41,20 @@ function standingIn(store: Reader, takes: readonly Take[]): Standing {
     return { type: "running", ...first, fraction: progress?.fraction, message, isQueued: status !== "running" };
   }
   const last = takes.at(-1);
-  if (last?.data.status === "failed") return { type: "failed", take: last, why: last.data.reason ?? "This one didn't work out." };
+  if (last?.data.status === "failed") {
+    const lastJob = store.get("job", last.data.jobId)?.data;
+    const approvalId = lastJob?.paid?.approvalId;
+    // A sibling take under the same approval that was cancelled after a moderation refusal surfaces the refusal that stopped it.
+    const refused = !lastJob?.paid?.moderation && lastJob?.status === "cancelled" && approvalId
+      ? takes.findLast((take) => {
+          const paid = store.get("job", take.data.jobId)?.data.paid;
+          return take.data.status === "failed" && paid?.approvalId === approvalId && paid.moderation !== undefined;
+        })
+      : undefined;
+    const shown = refused ?? last;
+    const { moderation, chargedCenticredits: charged } = store.get("job", shown.data.jobId)?.data.paid ?? {};
+    return { type: "failed", take: shown, why: shown.data.reason ?? "This one didn't work out.", ...(moderation && { moderation }), ...(charged !== undefined && { charged }) };
+  }
   return { type: "idle" };
 }
 

@@ -1,6 +1,8 @@
+import type { Moderation } from "../../../web/src/protocol/kinds.ts";
 import type { Standing } from "../agents/standing.ts";
 import { JobError } from "../job.ts";
 import { isSafeBaseUrl } from "./address.ts";
+import { moderationFrom } from "./moderation.ts";
 import { NotSent } from "./provider.ts";
 
 /**
@@ -38,15 +40,18 @@ export class Trouble extends JobError {
   readonly status: number | undefined;
   /** The provider said no, or never heard the question. Without this it may have done what it was asked. */
   readonly isCertain: boolean;
-  constructor(message: string, { status, isCertain = false }: { status?: number; isCertain?: boolean } = {}) {
+  /** The provider's filter had something against what was in it. */
+  readonly moderation: Moderation | undefined;
+  constructor(message: string, { status, isCertain = false, moderation }: { status?: number; isCertain?: boolean; moderation?: Moderation | undefined } = {}) {
     super(message);
     this.status = status;
     this.isCertain = isCertain;
+    this.moderation = moderation;
   }
 }
 
 /** What to throw when the one call that costs money fails. */
-export const paidFailure = (error: unknown): unknown => (error instanceof Trouble && error.isCertain ? new NotSent(error.message) : error);
+export const paidFailure = (error: unknown): unknown => (error instanceof Trouble && error.isCertain ? new NotSent(error.message, { moderation: error.moderation }) : error);
 
 /**
  * Answers that turn a request down before any work starts. A 408, a 409 or a 5xx isn't here, because it can
@@ -99,9 +104,12 @@ export function keyed({ label, baseUrl, secret, sign }: Service): Keyed {
   function refusal(status: number, body?: Buffer): Trouble {
     const isCertain = REFUSALS.has(status);
     if (status === 401) return new Trouble(`${label} doesn't accept this API key.`, { status, isCertain });
-    const words = clean(wordsOf(body?.toString("utf8") ?? ""));
+    const answer = body?.toString("utf8") ?? "";
+    const words = clean(wordsOf(answer));
+    // A key that isn't good, too many questions or an account without money is about nothing that was in it.
+    const moderation = [400, 403, 422].includes(status) ? moderationFrom(parsed(answer)) : undefined;
     const said = isCertain ? `${label} refused this` : `${label} had a problem`;
-    return new Trouble(words ? `${said}: ${words}.` : `${said} and answered ${status}.`, { status, isCertain });
+    return new Trouble(words ? `${said}: ${words}.` : `${said} and answered ${status}.`, { status, isCertain, moderation });
   }
 
   async function answer(path: string, call?: Call): Promise<{ status: number; said: unknown }> {
@@ -140,6 +148,14 @@ async function bytesOf(response: Response): Promise<Buffer> {
     parts.push(part);
   }
   return Buffer.concat(parts);
+}
+
+function parsed(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
 }
 
 /** The sentence in an error, wherever a provider puts it. */

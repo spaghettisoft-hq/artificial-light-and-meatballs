@@ -775,3 +775,114 @@ async fn a_blocked_optional_hero_still_is_dropped_without_aborting_the_draw() {
     let kept: Value = ok(alm.post_as("mini", &path, &body).await).await;
     assert_eq!(kept["assetIds"], json!([master_file]));
 }
+
+/// Nobody sees in a render, or in the still of a line, whose photo is behind it. So a paid job looks for them too.
+#[sqlx::test]
+async fn nobodys_photo_gets_to_a_paid_provider_in_a_render_or_a_still() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let photo = picture(&alm, "upload").await;
+    let made = async |origin: &str, from: &[Uuid]| {
+        let name = format!("{}.png", Uuid::now_v7());
+        let facts = json!({ "origin": origin, "mime": "image/png", "rights": "cleared", "madeFrom": from, "projectId": story.project });
+        asset(&alm, &name, facts).await
+    };
+    let plain = made("render", &[]).await;
+    let staged = made("render", &[photo]).await;
+    let further = made("render", &[staged]).await;
+    let crop = made("upload", &[photo]).await;
+    let still = made("generated", &[staged]).await;
+    let front = made("generated", &[photo]).await;
+    let of_front = made("render", &[front]).await;
+    alm.change(json!([
+        patch(photo, 1, json!({ "photoOfPerson": true })),
+        patch(story.beat, 1, json!({ "frameAssetId": still })),
+    ]))
+    .await;
+    let quote = async |file: Uuid| {
+        let recipe = json!({ "provider": "fake", "model": "reel", "prompt": "Turn", "params": {}, "referenceAssetIds": [file] });
+        let id = Uuid::now_v7();
+        let request = json!({ "id": id, "projectId": story.project, "items": [{ "shotId": shot, "recipe": recipe }] });
+        (id, alm.post("/api/quotes", &request).await)
+    };
+    ok::<Value>(quote(plain).await.1).await;
+    for file in [staged, further, crop, still, of_front] {
+        assert_eq!(refusal(quote(file).await.1).await.0, "photo_of_person");
+    }
+
+    // On their page it goes until they have an approved front, and that one goes for good.
+    let person = Uuid::now_v7();
+    let mut percy = character_data("Percy", "consented");
+    percy["referenceAssetIds"] = json!([photo]);
+    alm.change(json!([create(
+        "character",
+        person,
+        Some(story.project),
+        percy
+    )]))
+    .await;
+    // Their picture itself is one that the director put there.
+    for file in [photo, staged, still] {
+        ok::<Value>(quote(file).await.1).await;
+    }
+    // Approved while a take waits, it stops that one right before it is sent.
+    let (id, answer) = quote(staged).await;
+    ok::<Value>(answer).await;
+    loop {
+        let claimed: Value = ok(alm
+            .post(
+                "/api/worker/claim",
+                &json!({ "worker": "mini", "types": ["quote"] }),
+            )
+            .await)
+        .await;
+        let job = claimed["job"]["id"].as_str().unwrap().to_owned();
+        let files = &claimed["job"]["data"]["input"]["items"][0]["recipe"]["referenceAssetIds"];
+        let file = files[0].as_str().unwrap();
+        let own = alm.data(file.parse().unwrap()).await["sha256"].clone();
+        let result = json!({ "centicredits": [40], "referenceHashes": [{ file: own }] });
+        let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
+        ok::<Value>(alm.post(&format!("/api/worker/jobs/{job}"), &done).await).await;
+        if job == id.to_string() {
+            break;
+        }
+    }
+    let approval = crate::spending::ask(&alm, id, 40).await;
+    crate::spending::decide(&alm, approval, 40).await;
+    let claimed = crate::provider::claim(&alm, "mini", &["generate"])
+        .await
+        .unwrap();
+    let sheet = json!([{ "id": "f", "place": "front", "assetId": front, "candidateIds": [] }]);
+    alm.change(json!([patch(person, 1, json!({ "sheet": sheet }))]))
+        .await;
+    let answer = crate::provider::report(&alm, &claimed, json!({ "type": "submitting" })).await;
+    assert_eq!(refusal(answer).await.0, "photo_of_person");
+    let (_, job) = crate::spending::jobs(&alm, approval).await.remove(0);
+    assert_eq!(job["paid"]["chargedCenticredits"], 0);
+    assert_eq!(refusal(quote(still).await.1).await.0, "photo_of_person");
+    ok::<Value>(quote(of_front).await.1).await;
+
+    // An approved front inside an alternate look enforces the exact same rule as the main sheet.
+    let look_photo = picture(&alm, "upload").await;
+    let look_staged = made("render", &[look_photo]).await;
+    let look_front = made("generated", &[look_photo]).await;
+    let of_look_front = made("render", &[look_front]).await;
+    let look_person = Uuid::now_v7();
+    let mut gail = character_data("Gail", "consented");
+    gail["referenceAssetIds"] = json!([look_photo]);
+    alm.change(json!([
+        patch(look_photo, 1, json!({ "photoOfPerson": true })),
+        create("character", look_person, Some(story.project), gail),
+    ]))
+    .await;
+    ok::<Value>(quote(look_staged).await.1).await;
+    let looks = json!([{ "id": "l1", "name": "Evening", "sheet": [{ "id": "lf", "place": "front", "assetId": look_front, "candidateIds": [] }] }]);
+    alm.change(json!([patch(look_person, 1, json!({ "looks": looks }))]))
+        .await;
+    assert_eq!(
+        refusal(quote(look_staged).await.1).await.0,
+        "photo_of_person"
+    );
+    ok::<Value>(quote(of_look_front).await.1).await;
+}

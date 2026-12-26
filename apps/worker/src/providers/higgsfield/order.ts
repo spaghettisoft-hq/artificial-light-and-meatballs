@@ -1,5 +1,5 @@
 import catalogue from "../../../../web/src/production/models/catalogue.json" with { type: "json" };
-import { NotSent, type Order } from "../provider.ts";
+import { checkRoles, NotSent, type Order } from "../provider.ts";
 
 type Setting = { options?: string[]; usual?: string | number | boolean };
 
@@ -15,9 +15,11 @@ const LONGEST_SECONDS = 60;
  * through `references`, and a setting has to be one the catalogue lists for this model, with a value it allows.
  * The catalogue has no setting that makes several things at once.
  */
-export function orderArgs({ recipe, references }: Order, uploads: ReadonlyMap<string, string>): string[] {
+export function orderArgs(order: Order, uploads: ReadonlyMap<string, string>): string[] {
+  const { recipe, references } = order;
+  checkOrder(order);
   const accepts = settingsOf(recipe.model);
-  const args = [recipe.model, "--prompt", literal(recipe.prompt)];
+  const args = [recipe.model, "--prompt", recipe.prompt];
   for (const [name, value] of Object.entries(recipe.params)) {
     if (name === "roles") continue;
     const setting = accepts.get(name);
@@ -46,5 +48,13 @@ function isAllowed(name: string, value: unknown, { options, usual }: Setting): b
   return typeof usual === "boolean" && typeof value === "boolean";
 }
 
-/** The CLI reads a file for a value that starts with @, and another flag for one that starts with a dash. */
-const literal = (value: string): string => (/^[@-]/.test(value) ? ` ${value}` : value);
+/**
+ * What can be said about an order without its files, so that nothing is uploaded for one that can't go.
+ *
+ * The CLI reads a file for a value that starts with @, and another flag for one that starts with a dash. ALM writes every
+ * prompt another way before it is priced, so one that still starts like that was never seen the way it would go out.
+ */
+export function checkOrder(order: Order): void {
+  checkRoles(order);
+  if (/^[@-]/.test(order.recipe.prompt)) throw new NotSent("This prompt starts with a sign that Higgsfield reads as a file or a setting. Ask for a new price.");
+}

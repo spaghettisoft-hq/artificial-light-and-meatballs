@@ -2,6 +2,7 @@ import { open, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import { keyed, paidFailure, standingOf, Trouble } from "../keyed.ts";
+import { moderationFrom } from "../moderation.ts";
 import { type Made, NotSent, type Order, type Standing, toCenticredits } from "../provider.ts";
 import { type Access, type Adapter, LOOPBACK, type ProviderEntry } from "../types.ts";
 
@@ -37,7 +38,7 @@ const dialect = z.strictObject({ platformUrl: z.string(), endpoints: z.record(z.
 
 const requestId = z.string().check(z.regex(/^[\w-]{1,100}$/));
 const submitted = z.object({ request_id: requestId });
-const status = z.object({ status: z.string(), error: z.nullish(z.unknown()) });
+const status = z.object({ status: z.string(), error: z.nullish(z.unknown()), error_type: z.nullish(z.unknown()) });
 const cancelled = z.object({ status: z.string() });
 const output = z.object({ url: z.string(), content_type: z.nullish(z.string()) });
 const result = z.object({ video: z.nullish(output), images: z.nullish(z.array(output)) });
@@ -72,8 +73,9 @@ export default function make({ id, label, billing, http }: ProviderEntry, { secr
   function read({ recipe, references }: Order): { path: string; input: Record<string, unknown>; cents: number } {
     const model = Object.hasOwn(endpoints, recipe.model) ? endpoints[recipe.model] : undefined;
     if (!model) throw new NotSent(`ALM doesn't know the model ${recipe.model} at ${label}. Choose another one.`);
-    const prompt = recipe.prompt.trim();
-    if (!prompt) throw new NotSent("There is no prompt to send.");
+    // Letter for letter as it was priced and approved.
+    const { prompt } = recipe;
+    if (!prompt.trim()) throw new NotSent("There is no prompt to send.");
     const input: Record<string, unknown> = { ...model.fixed, prompt };
     for (const [name, setting] of Object.entries(model.settings)) {
       const value = recipe.params[name] ?? setting.usual;
@@ -130,8 +132,10 @@ export default function make({ id, label, billing, http }: ProviderEntry, { secr
     const bill = await billFor(request, signal);
     if (bill === "none" && now() - (overSince.get(job) ?? 0) < BILL_PATIENCE_MS) return { state: "running", message: "Checking what it cost" };
     const charged = typeof bill === "number" && { chargedCenticredits: bill };
-    if (said.status === "COMPLETED" && !said.error) return { state: "succeeded", ...charged };
+    if (said.status === "COMPLETED" && !said.error && !said.error_type) return { state: "succeeded", ...charged };
     const words = typeof said.error === "string" ? queue.clean(said.error) : "";
+    const moderation = moderationFrom({ error: said.error, error_type: said.error_type });
+    if (moderation) return { state: "failed", moderation, why: `${label}'s safety filter turned this one down${words && `: ${words}`}. Change the prompt or the picture.`, ...charged };
     return { state: "failed", why: `${label} couldn't finish this one${words && `: ${words}`}.`, ...charged };
   }
 

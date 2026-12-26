@@ -69,6 +69,7 @@ pub(crate) async fn start(
     lease: Option<Uuid>,
 ) -> Result<Entities, ApiError> {
     check_free(&request)?;
+    spending::tidy_prompts(request.r#type, &mut request.input);
     let map = take_map(&mut request)?;
     let mut write = Write::begin(app).await?;
     if let Some(entity) = store::load_one(&mut write.tx, request.id).await? {

@@ -176,10 +176,10 @@ impl Data {
             Self::Cut(cut) => cut.check(),
             Self::Note(note) => note.check(),
             Self::Character(character) => character.check(),
+            Self::Take(take) => take.check(),
             Self::Pitch(_)
             | Self::Reference(_)
             | Self::Shot(_)
-            | Self::Take(_)
             | Self::Set(_)
             | Self::Brand(_)
             | Self::Campaign(_)

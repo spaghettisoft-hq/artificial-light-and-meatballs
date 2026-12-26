@@ -114,6 +114,10 @@ pub enum Act {
         who: usize,
         cost: Cost,
     },
+    /// The provider's filter turns down what came of it, and it costs nothing.
+    TurnDown {
+        who: usize,
+    },
     LoseTrack {
         who: usize,
     },
@@ -170,6 +174,7 @@ impl Lab {
             Act::Send { who, hears } => self.send_out(who, hears),
             Act::Name { who } => self.name(who),
             Act::Bill { who, cost } => self.bill(who, cost),
+            Act::TurnDown { who } => self.turn_down(who),
             Act::LoseTrack { who } => {
                 self.last_word(who, &json!({ "type": "unclear", "error": "No answer." }))
             }
@@ -298,7 +303,7 @@ impl Lab {
                 break;
             }
         }
-        self.memory.quotes.push(Quote { id, price });
+        self.memory.quotes.push(Quote { id, shot, price });
         Ok(json!(price))
     }
 
@@ -354,7 +359,9 @@ impl Lab {
         let Some(approval) = approvals.find(|approval| approval.status == "approved") else {
             return Ok(json!("nothing to add to"));
         };
-        let path = format!("/api/approvals/{}/jobs", approval.id);
+        let approval = approval.id;
+        self.forget_refusal(quote.shot, approval)?;
+        let path = format!("/api/approvals/{approval}/jobs");
         let body = json!({ "quoteId": quote.id });
         let reasons = [
             "recovered",
@@ -366,6 +373,15 @@ impl Lab {
         ];
         let added = self.may(Some("scout"), &path, &body, &reasons)?;
         self.hold_frozen(&added)?;
+        let is_too_early = self.memory.turned_down.contains(&(quote.shot, approval));
+        hold(
+            !(added.is_ok() && is_too_early),
+            "turned-down-needs-a-new-yes",
+            || "a shot that a filter turned down goes out again on the yes from before".to_owned(),
+        )?;
+        if is_too_early {
+            self.memory.reached.insert("kept-what-was-turned-down");
+        }
         if added.is_ok() {
             self.memory.quotes.remove(0);
         }
@@ -574,6 +590,10 @@ impl Lab {
     /// The step before the call that costs money. The provider gets the job after every yes.
     fn send_out(&mut self, who: usize, hears: bool) -> Result<Value, Failure> {
         let held = self.held(who)?;
+        let paid = self.look.job(held.job).and_then(|job| job.paid.as_ref());
+        if let Some((shot, approval)) = paid.map(|paid| (paid.shot, paid.approval)) {
+            self.forget_refusal(shot, approval)?;
+        }
         if self.has_bug(bugs::SUBMIT_TWICE) {
             self.meddle(
                 "update entities set data = json_set(data, '$.paid.state', 'reserved')
@@ -595,6 +615,9 @@ impl Lab {
             return Ok(json!("no answer"));
         }
         if !status.is_success() {
+            if answer["error"]["code"] == "turned_down" {
+                self.memory.reached.insert("stopped-sending-turned-down");
+            }
             // It may wait for its turn again, and then anybody may take it.
             let is_out = held.stage != Stage::Ready;
             if !is_out {
@@ -618,6 +641,12 @@ impl Lab {
             !before.has_unknown(paid.shot),
             "no-buy-on-unsettled-target",
             || "a take went out for a shot with an unclear one".to_owned(),
+        )?;
+        let is_too_early = (paid.shot, paid.approval);
+        hold(
+            !self.memory.turned_down.contains(&is_too_early),
+            "turned-down-needs-a-new-yes",
+            || "a take went out on a yes from before a filter turned its shot down".to_owned(),
         )?;
         let bill = self.memory.bills.entry(held.job).or_insert(Bill {
             times: 0,
@@ -666,6 +695,43 @@ impl Lab {
             bill.charged = Some(charge);
         }
         self.last_word(who, &step)
+    }
+
+    /// The planted bug: right before it matters, nobody knows any more that a filter turned this shot down.
+    fn forget_refusal(&self, shot: Uuid, approval: Uuid) -> Result<(), Failure> {
+        let matters = self.memory.turned_down.contains(&(shot, approval));
+        if !matters || !self.has_bug(bugs::FORGET_REFUSAL) {
+            return Ok(());
+        }
+        let sql = "update entities set data = json_remove(data, '$.paid.moderation')
+             where kind = 'job' and data ->> '$.paid.moderation' is not null";
+        self.meddle(sql, &[]).map_err(odd)
+    }
+
+    /// From here on every yes that the director gave before is no yes to that shot any more.
+    fn turn_down(&mut self, who: usize) -> Result<Value, Failure> {
+        let held = self.held(who)?;
+        let step = json!({
+            "type": "settled", "outcome": "refunded", "chargedCenticredits": 0, "error": "Its filter said no.",
+            "moderation": "nsfw"
+        });
+        if let Some(bill) = self.memory.bills.get_mut(&held.job) {
+            bill.charged = Some(0);
+        }
+        let shot = self.look.job(held.job).and_then(|job| job.paid.as_ref());
+        let shot = shot.map_or_default(|paid| paid.shot);
+        let given = self.look.approvals.iter();
+        let given: Vec<Uuid> = given
+            .filter(|one| one.status == "approved")
+            .map(|one| one.id)
+            .collect();
+        let heard = self.last_word(who, &step)?;
+        if heard == json!(200) {
+            let given = given.into_iter().map(|approval| (shot, approval));
+            self.memory.turned_down.extend(given);
+            self.memory.reached.insert("turned-down");
+        }
+        Ok(heard)
     }
 
     fn last_word(&mut self, who: usize, step: &Value) -> Result<Value, Failure> {

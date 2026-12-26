@@ -1,27 +1,32 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { posterOf } from "../media";
 import { EditableText } from "../shell/EditableText";
 import { useSelect, useStore } from "../store";
 import type { Shot } from "../story/read";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import { BareButton } from "../ui/Button";
 import { Check, Undo2 } from "../ui/icons";
-import { composePrompt, withoutRefusals } from "./prompt";
+import { PostFx, type PostFxTarget, stretch } from "./PostFx";
+import { withoutRefusals } from "./prompt";
 import { type Take, takeInFilm, takesOf } from "./read";
-import { clipSource } from "./recipe";
+import { clipWords } from "./recipe";
+import { sanitizePrompt } from "./sanitize";
 import { pickTake, takeBack } from "./shots";
 import { isDrawing, isOldDrawing } from "./drawing";
 import { does, is } from "../ui/is";
 
 /** Every take of a shot so far. The one in the film has a tick, and one he turned down says why. */
-export function TakeRow({ shot, onHold }: { shot: Shot; onHold: (id: string) => void }) {
+/** `onRegenerate` asks for the price of another take, and shows it before anything is bought. */
+export function TakeRow({ shot, onHold, onRegenerate }: { shot: Shot; onHold: (id: string) => void; onRegenerate: () => void }) {
   const takes = useSelect((store) => takesOf(store, shot).filter(({ data }) => data.assetId));
   const inFilm = useSelect((store) => takeInFilm(store, shot));
   const isOlder = useSelect((store) => {
     const take = takeInFilm(store, shot);
     if (take && isDrawing(store, take)) return isOldDrawing(store, shot, take);
-    const made = take?.data.recipe.prompt;
-    return made !== undefined && withoutRefusals(made) !== withoutRefusals(composePrompt(clipSource(store, shot)));
+    if (!take) return false;
+    // One from before ALM put words another way for a filter has them as they were written.
+    const { prompt, provider, lines = [] } = take.data.recipe;
+    return withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt) !== withoutRefusals(clipWords(store, shot).prompt);
   });
   if (takes.length === 0) return null;
   const turnedDown = takes.filter(({ data }) => data.status === "rejected");
@@ -36,13 +41,50 @@ export function TakeRow({ shot, onHold }: { shot: Shot; onHold: (id: string) => 
       </ul>
       {isOlder && <p className="take-older">Take {inFilm?.data.number} was made before you changed this shot.</p>}
       {takes.filter(({ data }) => data.critic?.why && data.status !== "rejected").map(({ id, data }) => (
-        <p key={id} className="take-critic" data-wrong={data.critic?.isWrong ? "" : undefined}>
-          <span className="data">{data.number}</span> {data.critic?.why}
-        </p>
+        <Verdict key={id} take={{ id, data }} onRegenerate={onRegenerate} />
       ))}
       {turnedDown.map((take) => (
         <Refusal key={take.id} take={take} />
       ))}
+    </div>
+  );
+}
+
+/** What the critic made of a take, and what would put it right. Nothing here changes the take. */
+function Verdict({ take: { id, data }, onRegenerate }: { take: Pick<Take, "id" | "data">; onRegenerate: () => void }) {
+  const [target, setTarget] = useState<PostFxTarget>();
+  const fps = useSelect((store) => store.get("asset", data.assetId)?.data.fps ?? 24);
+  // Everybody who makes clips is outside, and a private film stays here.
+  const isPrivate = useSelect((store) => store.get("project", store.get("take", id)?.projectId)?.data.workspace === "private");
+  const { why, isWrong, fix, fixNote, frames } = data.critic ?? {};
+  const { assetId } = data;
+  const note = fixNote && fixNote !== why ? fixNote : undefined;
+  return (
+    <div className="take-critic" data-wrong={isWrong ? "" : undefined}>
+      <p>
+        <span className="data">{data.number}</span> {why}
+        {!note && frames && <> <span className="data">{stretch(frames, fps)}</span></>}
+      </p>
+      {note && (
+        <p>
+          {note} {frames && <span className="data">{stretch(frames, fps)}</span>}
+        </p>
+      )}
+      {fix && (
+        <span className="take-fixes">
+          {fix === "postfx" && assetId && (
+            <Button {...does("Opens the effects that fix this take on this computer, for nothing. The take itself stays as it is")} onClick={() => setTarget({ takeId: id, assetId, note: fixNote ?? why ?? "", frames })}>
+              Fix locally with GPU Post-FX ($0)
+            </Button>
+          )}
+          {!isPrivate && (
+            <Button look={fix === "postfx" ? "quiet" : "plain"} {...does("Asks for the price of another take and shows it. Nothing is bought until the director approves that")} onClick={onRegenerate}>
+              Regenerate take
+            </Button>
+          )}
+        </span>
+      )}
+      {target && <PostFx target={target} onClose={() => setTarget(undefined)} />}
     </div>
   );
 }

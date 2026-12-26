@@ -27,7 +27,8 @@ const again = (jobId: string): string => idFrom(jobId, "again");
 /**
  * What a yes still waits for, as a sentence, or nothing when all of it is over. A take that failed for
  * certain is tried once more on the way, if what he approved has room for it. One whose charge is unclear is
- * never touched, because it may have been paid for, and neither is one whose files aren't the ones he approved.
+ * never touched, because it may have been paid for, and neither is one whose files aren't the ones he approved, or
+ * one that a provider's filter turned down, because the same thing would be turned down again.
  */
 export async function onTheWay(ctx: JobContext, now: Reading, yes: Yes): Promise<string | undefined> {
   const approval = now.get("approval", yes.approvalId);
@@ -70,8 +71,8 @@ async function tryAgain(ctx: JobContext, now: Reading, { id, data }: EntityOf<"a
   return isComing;
 }
 
-/** It failed, what it cost is known, and it was sent or could be. One whose files changed since the yes needs another yes. */
-const didFail = ({ data }: Job): boolean => data.status === "failed" && !data.paid?.referenceChanged && (data.paid?.state === "failed" || data.paid?.state === "refunded");
+/** It failed, what it cost is known, and it was sent or could be. One whose files changed since the yes, or that a filter turned down, needs another yes. */
+const didFail = ({ data }: Job): boolean => data.status === "failed" && !data.paid?.referenceChanged && !data.paid?.moderation && (data.paid?.state === "failed" || data.paid?.state === "refunded");
 
 /** The shot is still in the film, and none of its jobs is unclear. */
 function isStillWanted(now: Reading, { data }: Job, jobs: readonly Job[]): boolean {

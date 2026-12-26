@@ -3,7 +3,8 @@ import { join } from "node:path";
 import * as z from "zod/mini";
 import { probe } from "../../../../../engines/media/probe.ts";
 import { type Call, keyed, paidFailure, standingOf, Trouble } from "../keyed.ts";
-import { type Made, NotSent, type Order, type Standing, toCenticredits } from "../provider.ts";
+import { moderationFrom } from "../moderation.ts";
+import { checkRoles, type Made, NotSent, type Order, type Standing, toCenticredits } from "../provider.ts";
 import { type Access, type Adapter, LOOPBACK, type ProviderEntry } from "../types.ts";
 
 const credits = z.number().check(z.positive());
@@ -54,7 +55,7 @@ const JOB_KEY = /^(task|record)_?ids?$/i;
 /** The same in an answer that isn't JSON, or was cut off, or has more JSON in a string. */
 const JOB_IN_WORDS = /(task|record)_?ids?[\\"']*\s*[:=]\s*[\\"']*(?!null\b)[\w./-]/i;
 const submitted = z.object({ taskId: z.string().check(z.regex(JOB)) });
-const record = z.looseObject({ taskId: z.optional(z.string()), model: z.nullish(z.string()), state: z.string(), resultJson: z.nullish(z.unknown()), failMsg: z.nullish(z.unknown()) });
+const record = z.looseObject({ taskId: z.optional(z.string()), model: z.nullish(z.string()), state: z.string(), resultJson: z.nullish(z.unknown()), failMsg: z.nullish(z.unknown()), failCode: z.nullish(z.unknown()) });
 const result = z.object({ resultUrls: z.array(z.string()).check(z.minLength(1)) });
 /** Where a record says what a job cost. Kie documents the first. The others are there in case a model says it another way. */
 const CHARGES = ["creditsConsumed", "consumeCredits", "costCredits", "creditCost"];
@@ -99,7 +100,8 @@ export default function make(
     if (code === 401) throw new Trouble(`${label} doesn't accept this API key.`, { status: code, isCertain });
     const words = typeof said?.msg === "string" ? kie.clean(said.msg) : "";
     const told = isCertain ? `${label} refused this` : `${label} had a problem`;
-    throw new Trouble(words ? `${told}: ${words}.` : `${told} and answered ${code}.`, { status: code, isCertain });
+    const moderation = [400, 403, 422].includes(code) ? moderationFrom(answer) : undefined;
+    throw new Trouble(words ? `${told}: ${words}.` : `${told} and answered ${code}.`, { status: code, isCertain, moderation });
   }
 
   /** What is left on the account. It costs nothing to ask. */
@@ -113,8 +115,10 @@ export default function make(
     const model = Object.hasOwn(endpoints, recipe.model) ? endpoints[recipe.model] : undefined;
     if (!model) throw new NotSent(`ALM doesn't know the model ${recipe.model} at ${label}. Choose another one.`);
     const name = model.label ?? recipe.model;
-    const prompt = recipe.prompt.trim();
-    if (!prompt) throw new NotSent("There is no prompt to send.");
+    checkRoles({ recipe, references });
+    // Letter for letter as it was priced and approved.
+    const { prompt } = recipe;
+    if (!prompt.trim()) throw new NotSent("There is no prompt to send.");
     const input: Record<string, unknown> = { ...model.fixed, prompt };
     for (const [key, setting] of Object.entries(model.settings)) {
       const value = recipe.params[key] ?? setting.usual;
@@ -201,6 +205,8 @@ export default function make(
       case "fail":
       case "failed": {
         const words = typeof said.failMsg === "string" ? kie.clean(said.failMsg) : "";
+        const moderation = moderationFrom({ failCode: said.failCode, failMsg: said.failMsg });
+        if (moderation) return { state: "failed", moderation, why: `${label}'s safety filter turned this one down${words && `: ${words}`}. Change the prompt or the picture.`, ...charged };
         return { state: "failed", why: `${label} couldn't finish this one${words && `: ${words}`}.`, ...charged };
       }
       default:

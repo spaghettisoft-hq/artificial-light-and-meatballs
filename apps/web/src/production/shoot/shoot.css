@@ -143,8 +143,8 @@
   }
 
   .take-critic {
-    display: flex;
-    gap: var(--alm-space-2);
+    display: grid;
+    gap: var(--alm-space-1);
     color: var(--alm-text-secondary);
     font-size: var(--alm-text-small);
     line-height: 1.45;

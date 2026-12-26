@@ -66,7 +66,24 @@ pub(crate) async fn check(
         references.retain(|picture| !his.contains(picture));
         drawing::check_references(db, project, &references).await?;
     }
+    if matches!(r#type, JobType::Quote | JobType::Generate) && to != Destination::Inside {
+        drawing::check_photos(db, &sent_files(input)).await?;
+    }
     Ok(())
+}
+
+/// The files that a price or a paid job sends along, by its recipes.
+fn sent_files(input: &Fields) -> Vec<Uuid> {
+    let items = input.get("items").and_then(Value::as_array);
+    let recipes = items.into_iter().flatten().map(|item| item.get("recipe"));
+    let recipes = recipes.chain([input.get("recipe")]).flatten();
+    let mut ids = BTreeSet::new();
+    for recipe in recipes {
+        if let Some(files) = recipe.get("referenceAssetIds") {
+            find_ids(files, &mut ids);
+        }
+    }
+    Vec::from_iter(ids)
 }
 
 /// Follows every id in the input to everything behind it. An id from another project is refused,

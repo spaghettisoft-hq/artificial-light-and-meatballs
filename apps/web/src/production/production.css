@@ -246,6 +246,21 @@
     color: var(--alm-text-secondary);
   }
 
+  .take-fixes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-2);
+  }
+
+  .post-fx {
+    display: grid;
+    gap: var(--alm-space-1);
+    justify-items: start;
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+    line-height: 1.45;
+  }
+
   .take-older,
   .voice-news {
     color: var(--alm-text-secondary);
