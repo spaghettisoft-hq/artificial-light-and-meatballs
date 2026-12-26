@@ -1458,6 +1458,20 @@
 
   /* Phones and narrow windows: the parts are a row of tabs, and the filters wait for a wider screen. */
   @media (max-width: 760px) {
+    /* Above the bar at the bottom, and beside Splicey. */
+    .settings-said {
+      right: 76px;
+      bottom: calc(72px + env(safe-area-inset-bottom));
+      left: var(--alm-space-4);
+      justify-content: space-between;
+      max-width: none;
+      transform: translateY(8px);
+    }
+
+    .settings-said[data-shown] {
+      transform: none;
+    }
+
     /* The last lines scroll clear of Splicey, who sits in that corner. */
     .film-picker {
       padding-bottom: 88px;
