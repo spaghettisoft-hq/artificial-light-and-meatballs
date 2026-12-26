@@ -1,98 +1,15 @@
-import { type FormEvent, type ReactNode, useId, useRef } from "react";
+import { type FormEvent, useRef } from "react";
 import { money } from "../protocol/credits";
-import { PROVIDERS, type ProviderInfo, writtenName } from "../protocol/providers";
+import type { ProviderInfo } from "../protocol/providers";
 import type { ModelStanding, ProviderCap } from "../protocol/settings";
-import { useSelect, useStore } from "../store";
+import { useStore } from "../store";
 import { Button } from "../ui/Button";
 import { does } from "../ui/is";
-import { capOf, hasKey, hundredthsIn, isWindows, monthLine } from "./connections";
-import { sentTo } from "./sent";
+import { hundredthsIn, monthLine } from "./connections";
 import { type Standing, standingOf } from "./words";
 
 /** Who gets the director's keys, their films and their money is theirs alone to say, so Splicey presses and types nothing here. */
 export const only = (what: string) => does(what, { isFinal: true });
-
-const GROUPS: readonly { title: string; category: ProviderInfo["category"] }[] = [
-  { title: "Writing", category: "llm" },
-  { title: "Pictures and clips", category: "media" },
-  { title: "Voices", category: "voice" },
-];
-
-const STORED = { keychain: "Stored in your system keychain.", file: "Stored in a file only your account can read." };
-
-/** Everybody in the registry, and what each needs before ALM can work with them. */
-export function Providers({ models }: { models: readonly ModelStanding[] }) {
-  const connections = useSelect((store) => store.providers.now);
-  const id = useId();
-  const { secrets, trouble } = connections;
-  return (
-    <section className="tools providers" aria-labelledby={id}>
-      <h2 id={id}>Providers</h2>
-      <p className="settings-line">Who ALM can work with. A film in your Private workspace only ever goes to a model on this computer.</p>
-      {trouble ? (
-        <p className="tool-problem" role="status">{trouble}</p>
-      ) : (
-        secrets && <p className="settings-line">API keys go in and never come back out. <span>{STORED[secrets.storage]}</span></p>
-      )}
-      <div className="credits">
-        {GROUPS.map(({ title, category }) => (
-          <Group key={category} title={title}>
-            {[...PROVIDERS.values()].filter((info) => info.category === category).map((info) => (
-              <Provider key={info.id} info={info} model={models.find(({ vendor }) => vendor === writtenName(info.id))} />
-            ))}
-          </Group>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="credit" role="group" aria-labelledby={id}>
-      <h4 id={id}>{title}</h4>
-      <ul>{children}</ul>
-    </section>
-  );
-}
-
-function Provider({ info, model }: { info: ProviderInfo; model: ModelStanding | undefined }) {
-  const connections = useSelect((store) => store.providers.now);
-  const id = useId();
-  const isConnected = hasKey(connections, info);
-  const cap = capOf(connections, info.id);
-  return (
-    <li className="tool provider" aria-labelledby={id}>
-      <div className="tool-about">
-        <strong id={id}>{info.label}</strong>
-        <p>{aboutOf(info)}</p>
-        {!info.isLocal && <p>{sentTo(info)}</p>}
-        {info.id === "claude" && isWindows() && (
-          <p>
-            On Windows, Claude Code needs Git Bash. Install <Out href="https://git-scm.com/downloads/win">Git for Windows</Out>, and then start Claude Code once to sign in.
-          </p>
-        )}
-        {info.auth.helpUrl && (
-          <p className="tool-terms">
-            <Out href={info.auth.helpUrl}>{HELP[info.auth.kind]}</Out>
-          </p>
-        )}
-      </div>
-      <div className="tool-now provider-now">
-        {info.auth.kind === "apiKey" ? (
-          <>
-            <p>{isConnected ? "Connected" : "Not connected"}</p>
-            <Key info={info} isConnected={isConnected} />
-            {info.billing === "metered" && cap && <Cap info={info} cap={cap} isConnected={isConnected} />}
-          </>
-        ) : (
-          <Now standing={nowOf(info, model)} />
-        )}
-      </div>
-    </li>
-  );
-}
 
 export const HELP: Record<ProviderInfo["auth"]["kind"], string> = { cli: "How to sign in", apiKey: "Get an API key", inAppLogin: "Open its website", none: "Download it" };
 

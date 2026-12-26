@@ -236,7 +236,7 @@ export const ITEMS: readonly Item[] = [
     section: "app",
     name: "Downloads",
     about: "Models and tools on this computer",
-    words: `downloads download storage disk space install installed local offline model models tool tools license recommended defaults remove size`,
+    words: `downloads download storage disk space install installed local offline model models tool tools license recommended defaults remove size music sound effects sfx foley lipsync lip sync custom-models`,
     more: (now) => namesIn(now),
     trouble: (now) => {
       const missing = now.tools?.entries.filter(({ kind, recommended, installed }) => kind === "tool" && recommended && !installed) ?? [];
