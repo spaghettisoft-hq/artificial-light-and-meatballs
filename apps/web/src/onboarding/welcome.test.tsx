@@ -172,6 +172,8 @@ describe("the first film", () => {
     await press("Use this one");
     await heading("Move in on it.");
     expect(film()).not.toBe(first);
+    // The page shows the film before the studio has it.
+    await settled(store);
     expect(projects().map(({ id }) => id)).toEqual([film()]);
   });
 
