@@ -1,7 +1,11 @@
 //! API keys over HTTP: they go in, and only whether they are there comes out.
 
+use std::time::{Duration, Instant};
+
+use alm_api::clock::Clock;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
 use crate::events::Events;
 use crate::harness::{Alm, config_in, ok};
@@ -110,11 +114,16 @@ async fn an_agent_learns_nothing_about_keys_and_changes_none() {
 /// The keys are beside the database, and a backup or a message about the studio never has them.
 #[sqlx::test]
 async fn a_key_is_in_no_other_file() {
-    let alm = Alm::start().await;
+    // The clock stands still, so the backup the server makes when it starts is the only one.
+    let clock =
+        Clock::by_hand(OffsetDateTime::UNIX_EPOCH.saturating_add(time::Duration::days(20_000)));
+    let alm = Alm::start_at(clock, |_| {}).await;
     ok::<Value>(put(&alm, "fal", &json!({ "value": KEY })).await).await;
     alm.project().await;
     let config = config_in(alm.folder.path());
     assert!(!format!("{config:?} {:?}", alm.server).contains(KEY));
+    // Until it is made, its files come and go while they are read.
+    first_backup_made(&alm).await;
     let mut folders = vec![alm.folder.path().to_owned()];
     let mut with_key = Vec::new();
     while let Some(folder) = folders.pop() {
@@ -132,4 +141,29 @@ async fn a_key_is_in_no_other_file() {
         }
     }
     assert_eq!(with_key, ["secrets.json"]);
+}
+
+/// Waits until the server's first backup has its name, with its manifest beside it. After that nothing in the
+/// folder of backups changes while the clock stands still.
+async fn first_backup_made(alm: &Alm) {
+    let folder = alm.folder.path().join("data/backups");
+    let from = Instant::now();
+    loop {
+        let made = std::fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .any(|entry| {
+                let file = entry.unwrap().path();
+                file.extension().is_some_and(|kind| kind == "json")
+                    && file.with_extension("db").exists()
+            });
+        if made {
+            return;
+        }
+        assert!(
+            from.elapsed() < Duration::from_secs(10),
+            "the server made no backup in 10 seconds"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
