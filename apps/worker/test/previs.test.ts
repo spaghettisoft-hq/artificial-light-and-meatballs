@@ -33,8 +33,8 @@ const resultOf = (job: DataOf<"job">): JobResults["previs"] => {
   assert.equal(job.paid, undefined);
   return job.result as JobResults["previs"];
 };
-/** A long one with nothing in it, so there is time to do something meanwhile. */
-const LONG = 900;
+/** Long enough for concurrent edits while running, short enough for CPU software GL in CI. */
+const LONG = 180;
 
 for (const workspace of ["studio", "private"] as const) {
   it(`films a scene of a ${workspace} film for nothing, and puts everything on it`, async () => {
