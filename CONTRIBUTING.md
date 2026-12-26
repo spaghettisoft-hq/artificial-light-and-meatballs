@@ -51,6 +51,39 @@ The voice tests need the voice models, about 1 GB. `node engines/voice/install.t
 
 On Windows you can work on the core crates and the web app. WSL has the rest of what Linux has.
 
+## While you work
+
+Run the test you are changing until it passes, then the check. A focused run is quick feedback and nothing more: `mise run check-fast` still comes before every commit and `mise run check` before a pull request.
+
+Install the packages first, and again when a lockfile changes: `mise run web-packages` and `mise run worker-packages`, or the `npm ci` line above. Worker tests that render also need FFmpeg on the `PATH`.
+
+```sh
+# The web app: one file, or one test in it by name
+npm --prefix apps/web test -- src/cards/diff.test.ts
+npm --prefix apps/web test -- src/cards/diff.test.ts -t "marks the words"
+
+# The worker: one file, or one test by name
+(cd apps/worker && node --import ./src/resolve.ts --test test/provider-registry.test.ts)
+(cd apps/worker && node --import ./src/resolve.ts --test --test-name-pattern "share an adapter" test/provider-registry.test.ts)
+
+# Rust: one module of the crates' own tests, or of the server's
+cargo test --workspace --lib --locked policy::
+cargo test -p alm-api --locked --test it drawing::
+```
+
+Keep `--workspace` for the crates' own tests. `-p alm-core` builds a copy of its own the first time, apart from the one `check-fast` made.
+
+The full checks take minutes. Run one in the foreground with a timeout longer than that, or hand the same line to a background task that your tool tracks and tells you when it ends, rather than polling it with `sleep`. The log starts fresh each time, and the line ends with the check's own exit code:
+
+```sh
+mkdir -p target
+mise run check > target/check.log 2>&1; code=$?; tail -n 40 target/check.log; (exit $code)
+```
+
+- **Start it once.** A second copy waits on the same build lock, slows both and writes over the same log.
+- **Keep the exit code.** In `mise run check | tail`, the code is the one from `tail`. Use the line above, or `set -o pipefail`.
+- **On a busy machine,** `MISE_JOBS=1 CARGO_BUILD_JOBS=2` keeps a check from crowding everything else, and takes longer.
+
 ## Turn on the push check
 
 ```sh
