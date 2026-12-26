@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFiltered, sanitizePrompt } from "./sanitize";
+import { canonicalPrompt, isFiltered, sanitizePrompt } from "./sanitize";
 
 const sent = (words: string, provider = "higgsfield"): string => sanitizePrompt(words, provider).prompt;
 
@@ -36,6 +36,23 @@ describe("the words that go to a provider with a filter", () => {
     expect(sent(`The pot explodes. ${line} It shatters.`)).toBe(`The pot pops open softly. ${line} It comes gently apart.`);
   });
 
+  it.each([
+    ["marks inside the marks", "Karen says: “He shouted \"stop\" before the pot explodes.”"],
+    ["straight marks around it", "Karen says: \"The pot explodes, 'boom'.\""],
+    ["a line that goes on", "Karen says: “The pot explodes.\nThen it shatters.\n\nPixar!”"],
+    ["straight marks over lines", "Karen says: \"The pot explodes.\nThen it shatters.\""],
+  ])("keep a line whole with %s", (_, line) => {
+    expect(sent(`It explodes. ${line} It shatters.`)).toBe(`It pops open softly. ${line} It comes gently apart.`);
+  });
+
+  it("keep a line that ALM knows whole, whatever marks are in it", () => {
+    const line = "He said “stop”, and then the pot explodes (twice).";
+    const words = `Karen says: “${line}” It explodes.`;
+    expect(sanitizePrompt(words, "fal", ["The pot", line]).prompt).toBe(`Karen says: “${line}” It pops open softly.`);
+    // Without knowing it, the first closing mark is where a line ends.
+    expect(sanitizePrompt(words, "fal").prompt).not.toBe(words);
+  });
+
   it("come out the same each time, and once more changes nothing", () => {
     const words = "Pixar look. An 8-year-old girl. The pot explodes, shatters and blasts off. An explosive explosion.\n\nAvoid this: Disney eyes.";
     const once = sent(words);
@@ -51,5 +68,18 @@ describe("the words that go to a provider with a filter", () => {
 
   it("say what was put another way, once for each", () => {
     expect(sanitizePrompt("Pixar pots. It explodes, and explodes.", "fal").changes).toEqual([{ from: "Pixar", to: "Stylized feature-film 3D animation" }, { from: "explodes", to: "pops open softly" }]);
+  });
+});
+
+describe("a prompt as it is priced", () => {
+  it.each([["  The pot. \n", "The pot."], ["@image1 turns", "Shot: @image1 turns"], ["- slowly", "Shot: - slowly"], ["A pot\n\n  boils", "A pot\n\n  boils"], ["", ""]])("is what goes out, letter for letter: %j", (written, clean) => {
+    expect(canonicalPrompt(written)).toBe(clean);
+    expect(canonicalPrompt(clean)).toBe(clean);
+    expect(sanitizePrompt(written, "higgsfield").prompt).toBe(clean);
+    expect(sanitizePrompt(written, "ollama").prompt).toBe(clean);
+  });
+
+  it("has no word in front of a line that is spoken", () => {
+    expect(["- Well.", " @Karen, hi", "--"].map((line) => canonicalPrompt(line, true))).toEqual(["Well.", "Karen, hi", ""]);
   });
 });

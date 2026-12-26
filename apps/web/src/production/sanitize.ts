@@ -65,8 +65,26 @@ const LOUD: readonly Rule[] = [
 
 const RULES: readonly Rule[] = [...STUDIOS, ...AGES, ...LOUD];
 
-/** What somebody says in the picture. It is said and heard word for word, so nobody puts it another way. */
-const SAID = /\b(?:says|asks|shouts|whispers|sings|yells|answers|replies)\b[^“"\n]{0,40}[“"][^”"\n]*[”"]/giu;
+/**
+ * What somebody says in the picture. It is said and heard word for word, so nobody puts it another way. A line goes on to the
+ * mark that closes the one it began with, over other marks and new lines in it. One that ALM knows is found whole, whatever
+ * marks it has.
+ */
+function saidIn(lines: readonly string[]): RegExp {
+  const known = lines.filter((line) => line.trim()).toSorted((one, other) => other.length - one.length).map((line) => `“${line.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}”`);
+  return new RegExp(`\\b(?:says|asks|shouts|whispers|sings|yells|answers|replies)\\b[^“"\\n]{0,40}(?:${[...known, "“[^”]*”", '"[^"]*"'].join("|")})`, "giu");
+}
+
+/**
+ * A prompt as it is priced, shown and sent, letter for letter: no space around it, and no start that a provider's own program
+ * takes for a file or a flag. What is spoken can't have a word in front of it, so there that start goes. The studio writes every
+ * prompt of a price like this, with `canonical_prompt` in `crates/core/src/spending.rs`, so both have to do the same.
+ */
+export function canonicalPrompt(text: string, isSpoken = false): string {
+  const plain = text.trim();
+  if (isSpoken) return plain.replace(/^[@\-\s]+/, "");
+  return /^[@-]/.test(plain) ? `Shot: ${plain}` : plain;
+}
 
 /** Whether what it is sent goes past a filter. That is so for everybody outside. */
 export const isFiltered = (provider: string): boolean => PROVIDERS.get(provider)?.isLocal !== true;
@@ -74,18 +92,19 @@ export const isFiltered = (provider: string): boolean => PROVIDERS.get(provider)
 /**
  * The words as they go to a provider with a filter: no studio's name, nobody's age when they are a child, and nothing that
  * only sounds like violence. The script and the shot stay as they were written, and the director reads this before
- * they say yes to it. The same words always come out the same, and once more changes nothing.
+ * they say yes to it. The same words always come out the same, and once more changes nothing. `lines` are the ones that
+ * somebody says in it.
  */
-export function sanitizePrompt(text: string, provider: string): Outgoing {
-  if (!isFiltered(provider)) return { prompt: text, changes: [] };
+export function sanitizePrompt(text: string, provider: string, lines: readonly string[] = []): Outgoing {
+  if (!isFiltered(provider)) return { prompt: canonicalPrompt(text), changes: [] };
   const changes = new Map<string, Reworded>();
   let prompt = "";
   let at = 0;
-  for (const said of text.matchAll(SAID)) {
+  for (const said of text.matchAll(saidIn(lines))) {
     prompt += reworded(text.slice(at, said.index), changes) + said[0];
     at = said.index + said[0].length;
   }
-  return { prompt: prompt + reworded(text.slice(at), changes), changes: [...changes.values()] };
+  return { prompt: canonicalPrompt(prompt + reworded(text.slice(at), changes)), changes: [...changes.values()] };
 }
 
 function reworded(text: string, changes: Map<string, Reworded>): string {

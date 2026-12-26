@@ -7,8 +7,8 @@ import type { OnScreen } from "./screens";
 export type Guide = {
   /** The shot in rough 3D. `part` is where this shot is in it, when the clip has more than that. */
   staging?: { tag: string; part?: Stretch | undefined } | undefined;
-  /** When each line is, by its id, and the still that shows it. */
-  beats: ReadonlyMap<string, Stretch & { still?: string | undefined }>;
+  /** The still that shows each line, by its id, and when the line is. Only a clip of this very shot says that something comes at a certain moment. */
+  beats: ReadonlyMap<string, { still?: string | undefined; time?: Stretch | undefined }>;
   /** Whose picture is which. Without it they are told apart by `pictured`. */
   people: readonly { tag: string; name: string }[];
   place?: string | undefined;
@@ -87,24 +87,24 @@ export const wordsFromBoard = (board: Board): string => [opening(board), ...boar
 const timed = ({ from, to }: Stretch): string => `${from.toFixed(1)} to ${to.toFixed(1)} s`;
 
 /** The same with when each line is and which still shows it, for a model that follows a clip. */
-function timedWords(source: PromptSource, { beats: times }: Guide): string {
+function timedWords(source: PromptSource, { beats }: Guide): string {
   const lines = source.beats.map((beat) => {
-    const time = times.get(beat.id);
+    const { still, time } = beats.get(beat.id) ?? {};
     const words = wordsOf(beat, source);
-    if (!time || !(words || time.still)) return words;
-    return `[${timed(time)}${time.still ? `, as in ${time.still}` : ""}]${words && ` ${words}`}`;
+    const about = [time && timed(time), still && `as in ${still}`].filter(Boolean).join(", ");
+    return about && (words || still) ? `[${about}]${words && ` ${words}`}` : words;
   });
   return [opening(source), ...lines].filter(Boolean).join("\n");
 }
 
 /** What each file that goes along is there for. Without it a model takes the plain bodies of the staging for how it should look. */
 function guideWords({ staging, beats, people, place, clips }: Guide, isTimed: boolean): string {
-  const stills = [...beats.values()].flatMap(({ from, still }) => (still ? [{ from, still }] : []));
-  const names = [...new Set(stills.map(({ still }) => still))];
+  const names = [...new Set([...beats.values()].flatMap(({ still }) => still ?? []))];
+  const moments = [...beats.values()].flatMap(({ still, time }) => (still && time ? [`At ${time.from.toFixed(1)} s it looks as in ${still}`] : []));
   return [
     staging && `Follow ${staging.tag} ${staging.part ? `from ${timed(staging.part)}, which is all of this shot` : "from start to end"}: its camera, its timing, and where everybody and everything is. It is a rough 3D model of this very shot, so take nothing else from it: not the plain bodies, the flat colors or the bare surfaces.`,
     // His own words don't say when what is.
-    !isTimed && stills.length > 1 && `${stills.map(({ from, still }) => `At ${from.toFixed(1)} s it looks as in ${still}`).join(". ")}.`,
+    !isTimed && moments.length > 1 && `${moments.join(". ")}.`,
     names.length > 0 && `${listed(names)} ${names.length === 1 ? "is a frame" : "are frames"} of the finished film. The people, their clothes, the place and the light look like that all the way through.`,
     ...people.map(({ tag, name }) => `${tag} is ${name} from the front. Take the face and how it moves from it, and nothing else.`),
     place && `${place} is the place.`,

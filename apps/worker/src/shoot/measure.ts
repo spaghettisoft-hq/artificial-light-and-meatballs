@@ -1,6 +1,7 @@
 import { probe } from "../../../../engines/media/probe.ts";
 import { ffmpeg } from "../../../../engines/tool.ts";
 import type { DataOf, PrevisSpec } from "../../../web/src/protocol/index.ts";
+import { detail, log } from "../log.ts";
 import { readLight, type Seen, type Side, sizeToRead } from "../inspect/pixels.ts";
 
 /**
@@ -23,7 +24,14 @@ export type Subject = {
   /** The shot in 3D that it follows, the part of that which is this shot, and what its camera does. */
   staging?: { video: string; part?: Stretch | undefined; spec: PrevisSpec } | undefined;
   signal: AbortSignal;
+  /** How long each program may take for one thing. */
+  timeoutMs?: number;
 };
+
+/** A program that hangs on an odd file may not hold up the film. */
+const MEASURE_TIMEOUT_MS = 60_000;
+/** The job's own signal, and a limit for one call. */
+const within = ({ signal, timeoutMs = MEASURE_TIMEOUT_MS }: Pick<Subject, "signal" | "timeoutMs">): AbortSignal => AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 
 /** A take may be this much shorter than its shot, in seconds. Models round, and the film holds a last frame that long without anybody seeing it. */
 const SHORT = 0.3;
@@ -33,43 +41,59 @@ const SAMPLES = 8;
 /** In how many of the frames something has to be until it is in all of the take. */
 const MOST_OF = 0.75;
 
+/** It only fails when the job itself is stopped. What can't be measured is no flaw. */
 export async function measureTake(subject: Subject): Promise<Flaw[]> {
-  const { original, signal } = subject;
-  const facts = await soundness(original, signal);
+  const facts = await soundness(subject);
   // Nothing else can be said about a file that doesn't play.
-  if (!facts) return [{ what: "The file is broken, so it doesn't play to its end.", fix: "regenerate" }];
+  if (facts === "broken") return [{ what: "The file is broken, so it doesn't play to its end.", fix: "regenerate" }];
   const flaws: Flaw[] = [];
   const { seconds, filmFps } = subject;
   if (facts.seconds !== undefined && facts.seconds < seconds - SHORT) flaws.push({ what: `It is ${facts.seconds.toFixed(1)} seconds long, and the shot needs ${seconds.toFixed(1)}.`, fix: "regenerate" });
-  if (facts.fps < filmFps * FEW) flaws.push({ what: `It has ${Math.round(facts.fps)} frames a second and the film ${Math.round(filmFps)}, so it stutters.`, fix: "regenerate" });
-  flaws.push(...framesIn(await sample(subject), subject.frames));
-  const still = await standsStill(subject);
+  if (facts.fps !== undefined && facts.fps < filmFps * FEW) flaws.push({ what: `It has ${Math.round(facts.fps)} frames a second and the film ${Math.round(filmFps)}, so it stutters.`, fix: "regenerate" });
+  flaws.push(...framesIn((await orNothing(subject, () => sample(subject))) ?? [], subject.frames));
+  const still = await orNothing(subject, () => standsStill(subject));
   if (still) flaws.push(still);
   return flaws;
 }
 
-/** Plays all of it. Nothing comes back when it can't be played, or has no picture. */
-async function soundness(path: string, signal: AbortSignal): Promise<{ seconds: number | undefined; fps: number } | undefined> {
+async function orNothing<T>({ signal }: Subject, work: () => Promise<T>): Promise<T | undefined> {
   try {
-    const { picture, durationMs } = await probe(path, { signal });
-    if (!picture) return undefined;
-    await ffmpeg(["-xerror", "-i", path, "-map", "0:v:0", "-f", "null", "-"], { signal });
-    return { seconds: durationMs === undefined ? undefined : durationMs / 1000, fps: picture.fps };
-  } catch {
+    return await work();
+  } catch (error) {
     signal.throwIfAborted();
+    log("something about a take can't be measured", { error: detail(error) });
     return undefined;
+  }
+}
+
+/** Plays all of it. It is broken when it can't be played or has no picture. One that only took too long may be fine, so then nobody knows anything. */
+async function soundness(subject: Subject): Promise<{ seconds?: number | undefined; fps?: number } | "broken"> {
+  const { original: path } = subject;
+  let limit = within(subject);
+  try {
+    const { picture, durationMs } = await probe(path, { signal: limit });
+    if (!picture) return "broken";
+    limit = within(subject);
+    await ffmpeg(["-xerror", "-i", path, "-map", "0:v:0", "-f", "null", "-"], { signal: limit });
+    return { seconds: durationMs === undefined ? undefined : durationMs / 1000, fps: picture.fps };
+  } catch (error) {
+    subject.signal.throwIfAborted();
+    if (!limit.aborted) return "broken";
+    log("a take took too long to play", { error: detail(error) });
+    return {};
   }
 }
 
 type Sample = Seen & { frame: number };
 
 /** Some frames of it, from the first to the last. */
-async function sample({ proxy, frames, signal }: Subject): Promise<Sample[]> {
-  const { picture } = await probe(proxy, { signal });
-  if (!picture) return [];
+async function sample(subject: Subject): Promise<Sample[]> {
+  const { proxy, frames } = subject;
+  const { picture } = await probe(proxy, { signal: within(subject) });
+  if (!picture || picture.width < 1 || picture.height < 1) return [];
   const { width, height } = sizeToRead(picture);
   const wanted = evenly(0, Math.max(0, frames - 1), SAMPLES);
-  const light = await grayFrames(proxy, wanted, { width, height }, signal);
+  const light = await grayFrames(proxy, wanted, { width, height }, within(subject));
   return light.map((one, index) => ({ frame: wanted[index] ?? 0, ...readLight(one, width, height) }));
 }
 
@@ -123,23 +147,27 @@ const MOVES = 0.3;
 const STANDS = 0.12;
 
 /** Whether the camera should go somewhere and doesn't. The staging has to show that it does, and not only say so. */
-async function standsStill({ proxy, frames, fps, staging, signal }: Subject): Promise<Flaw | undefined> {
+async function standsStill(subject: Subject): Promise<Flaw | undefined> {
+  const { proxy, frames, fps, staging } = subject;
   if (!staging || !hasCameraMove(staging.spec)) return undefined;
   const { frames: length, fps: rate } = staging.spec.shot;
   const { from, to } = staging.part ?? { from: 0, to: length / rate };
   const [planned, made] = await Promise.all([
-    changing(staging.video, evenly(Math.round(from * rate), Math.max(0, Math.min(length, Math.round(to * rate)) - 1), MOMENTS), signal),
+    changing(staging.video, evenly(Math.round(from * rate), Math.max(0, Math.min(length, Math.round(to * rate)) - 1), MOMENTS), within(subject)),
     // What comes after the shot is over isn't in the film.
-    changing(proxy, evenly(0, Math.max(0, Math.min(frames, Math.round((to - from) * fps)) - 1), MOMENTS), signal),
+    changing(proxy, evenly(0, Math.max(0, Math.min(frames, Math.round((to - from) * fps)) - 1), MOMENTS), within(subject)),
   ]);
+  // With a single frame of either nobody can say what moves.
+  if (planned === undefined || made === undefined) return undefined;
   return planned >= MOVES && made < STANDS ? { what: "The camera moves in the 3D staging, and here it stands still.", fix: "regenerate" } : undefined;
 }
 
 const hasCameraMove = ({ shot: { camera = [], framing } }: PrevisSpec): boolean => (framing?.move !== undefined && framing.move !== "static") || camera.some((key) => JSON.stringify({ ...key, at: 0 }) !== JSON.stringify({ ...camera[0], at: 0 }));
 
-/** How much of the picture is another one at some time than at another, from 0 to 1. */
-async function changing(video: string, wanted: readonly number[], signal: AbortSignal): Promise<number> {
+/** How much of the picture is another one at some time than at another, from 0 to 1. It takes two frames to say so. */
+async function changing(video: string, wanted: readonly number[], signal: AbortSignal): Promise<number | undefined> {
   const all = await grayFrames(video, wanted, SMALL, signal);
+  if (all.length < 2) return undefined;
   const [across, down] = [SMALL.width / BLOCK, SMALL.height / BLOCK];
   let changed = 0;
   for (let block = 0; block < across * down; block++) {
@@ -153,7 +181,11 @@ async function changing(video: string, wanted: readonly number[], signal: AbortS
   return changed / (across * down);
 }
 
-const evenly = (first: number, last: number, count: number): number[] => [...new Set(Array.from({ length: count }, (_, index) => Math.round(first + (index * (last - first)) / Math.max(1, count - 1))))];
+/** So many frames from the first to the last. One that would begin after its end is only its end. */
+function evenly(first: number, last: number, count: number): number[] {
+  const from = Math.max(0, Math.min(first, last));
+  return [...new Set(Array.from({ length: count }, (_, index) => Math.round(from + (index * (last - from)) / Math.max(1, count - 1))))];
+}
 
 /** How light each pixel of these frames is. A clip that is shorter than it says has fewer. */
 async function grayFrames(video: string, frames: readonly number[], { width, height }: { width: number; height: number }, signal: AbortSignal): Promise<Uint8Array[]> {

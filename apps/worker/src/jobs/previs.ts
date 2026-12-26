@@ -12,7 +12,7 @@ const OPENS = /^image\/(png|jpeg|webp)$/;
 const STRICTEST = ["unknown", "temp", "cleared"] as const;
 
 type Result = JobResults["previs"];
-type Facts = Pick<DataOf<"asset">, "workspace" | "rights"> & { title: string; madeFrom: string[] };
+type Facts = Pick<DataOf<"asset">, "workspace" | "rights"> & { title: string; madeFrom: string[]; /** Somebody's photo is in the shot, so it is in every file of it. */ hasPhoto: boolean };
 
 /** Films a shot in rough 3D on this computer, for nothing. With a `sceneId` the scene gets it, as long as it is still that shot. */
 export const previs = defineJob({
@@ -70,13 +70,18 @@ async function gather(ctx: JobContext, { spec, sceneId }: EngineInputs["previs"]
     // It is no freer than what is in it.
     rights: STRICTEST.find((one) => [...assets.values()].some(({ rights }) => rights === one)) ?? "cleared",
     madeFrom: ids,
+    hasPhoto: [...assets.values()].some(({ photoOfPerson }) => photoOfPerson === true),
   };
   return { pictures, facts };
 }
 
-async function store(ctx: JobContext, { clips, keyframes, diagnostics, usedSoftwareGl }: PrevisFiles, { title, madeFrom, ...facts }: Facts): Promise<Result> {
-  const upload = (path: string, name: string, mime: string): Promise<string> =>
-    ctx.files.upload(path, { ...facts, name: `${title}, ${name}`, mime, projectId: ctx.projectId, origin: "render", ...(madeFrom.length > 0 && { madeFrom }) }, ctx);
+async function store(ctx: JobContext, { clips, keyframes, diagnostics, usedSoftwareGl }: PrevisFiles, { title, madeFrom, hasPhoto, ...facts }: Facts): Promise<Result> {
+  const upload = async (path: string, name: string, mime: string): Promise<string> => {
+    const id = await ctx.files.upload(path, { ...facts, name: `${title}, ${name}`, mime, projectId: ctx.projectId, origin: "render", ...(madeFrom.length > 0 && { madeFrom }) }, ctx);
+    // Before anybody hears of the file. It shows somebody's photo, so it goes nowhere that the photo doesn't.
+    if (hasPhoto) await ctx.writes.edit(`photo/${id}`, { kind: "asset", id, projectId: null }, "Marked a picture of somebody", ({ photoOfPerson }) => (photoOfPerson ? undefined : { photoOfPerson: true }));
+    return id;
+  };
   const assetId = await upload(clips.color, "3D.mp4", "video/mp4");
   const clayAssetId = clips.clay && (await upload(clips.clay, "3D in clay.mp4", "video/mp4"));
   const depthAssetId = clips.depth && (await upload(clips.depth, "3D by distance.mp4", "video/mp4"));

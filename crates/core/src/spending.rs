@@ -176,16 +176,24 @@ pub struct QuoteResult {
     /// What the director has left at the provider, when it says so.
     pub balance_centicredits: Option<u64>,
     /// The SHA-256 of the very file that goes out for each reference, for each item in the same order.
-    /// A worker from before this was written down leaves it out.
+    /// It may only be left out when no item has a file.
     #[serde(default)]
     pub reference_hashes: Option<Vec<BTreeMap<Uuid, String>>>,
 }
 
 impl QuoteResult {
-    /// Refuses hashes that don't say exactly which file goes out for each reference of each item.
+    /// Refuses hashes that don't say exactly which file goes out for each reference of each item. Without them nobody
+    /// could tell later whether the director's yes was to what goes out.
     pub fn check_references(&self, items: &[QuoteItem]) -> Result<(), Refusal> {
         let Some(all) = &self.reference_hashes else {
-            return Ok(());
+            let has_files = |item: &QuoteItem| !item.recipe.reference_asset_ids.is_empty();
+            return if items.iter().any(has_files) {
+                Err(Refusal::invalid(
+                    "A quote for something with files has to say in `referenceHashes` which ones they are.",
+                ))
+            } else {
+                Ok(())
+            };
         };
         if all.len() != items.len() {
             return Err(Refusal::invalid(
@@ -633,8 +641,45 @@ impl Account {
                 "A paid job can't take that step from where it is.",
             )),
         };
+        self.drop_turned_down(id);
         self.add_up();
         done
+    }
+
+    /// Once a filter turned a take down, the others of the same shot or line that haven't gone out don't go either. Each
+    /// would be turned down as well, and the director hasn't said yes to trying that.
+    fn drop_turned_down(&mut self, id: Uuid) {
+        let refused = self.jobs.get(&id).filter(|job| {
+            job.paid
+                .as_ref()
+                .is_some_and(|paid| paid.moderation.is_some())
+        });
+        let Some(refused) = refused.and_then(target) else {
+            return;
+        };
+        for (other, job) in &mut self.jobs {
+            let is_waiting = job
+                .paid
+                .as_ref()
+                .is_some_and(|paid| matches!(paid.state, PaidState::Quoted | PaidState::Approved));
+            if *other != id && is_waiting && target(job) == Some(refused) {
+                close(job, TURNED_DOWN, JobStatus::Cancelled);
+            }
+        }
+    }
+
+    /// Ends a job that its worker was about to send, because a filter turned the same shot or line down since the
+    /// director's yes. It never failed, so nobody has a reason to try it again.
+    pub fn turn_away(&mut self, id: Uuid) {
+        if let Some(job) = self.jobs.get_mut(&id)
+            && job
+                .paid
+                .as_ref()
+                .is_some_and(|paid| paid.state == PaidState::Reserved)
+        {
+            close(job, TURNED_DOWN, JobStatus::Cancelled);
+        }
+        self.add_up();
     }
 
     /// The worker went quiet. Only a job the provider certainly doesn't have may start again, and
@@ -834,6 +879,29 @@ fn moved_on() -> Refusal {
     Refusal::new("job_state", "That job has already moved on.")
 }
 
+/// Why something doesn't go out on a yes from before a filter's no.
+pub const TURNED_DOWN: &str =
+    "The provider's filter turned this one down, so another try needs a new yes from the director.";
+
+/// A prompt as it is priced, shown and sent, letter for letter. No provider's own way of cleaning one up may change
+/// it after the director's yes, so what they would do is done here first: no space around it, and no start that a
+/// command line takes for a file or a flag. What is spoken can't have a word in front of it, so there that start goes.
+///
+/// `canonicalPrompt` in `apps/web/src/production/sanitize.ts` does the same.
+pub fn canonical_prompt(text: &str, is_spoken: bool) -> String {
+    let text = text.trim();
+    let is_odd = |letter: char| matches!(letter, '@' | '-');
+    if is_spoken {
+        let rest = text.trim_start_matches(|letter: char| is_odd(letter) || letter.is_whitespace());
+        return rest.to_owned();
+    }
+    if text.starts_with(is_odd) {
+        format!("Shot: {text}")
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Writes down which job of the provider's this is. It never becomes another one.
 fn accept(paid: &mut Paid, provider_job_id: String) -> Result<(), Refusal> {
     match &paid.provider_job_id {
@@ -917,7 +985,7 @@ fn has_happened(job: &Job, step: &Step) -> bool {
                 && paid.charged_centicredits == Some(*charged_centicredits)
         }
         Step::Unsent { .. } => {
-            job.status == JobStatus::Failed
+            matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
                 && paid.state == PaidState::Failed
                 && paid.charged_centicredits == Some(0)
         }

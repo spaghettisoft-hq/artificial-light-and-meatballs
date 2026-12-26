@@ -47,6 +47,11 @@ export class Files {
     return this.cache.get(nameOf(sha256, mime), (path) => this.fetch(sha256, path, {}, signal));
   }
 
+  /** Lets go of a file on this disk that isn't what its name says any more. */
+  forget(sha256: string): Promise<void> {
+    return this.cache.drop(sha256);
+  }
+
   /**
    * A silent-only original. It goes to a folder that is about to be deleted, never to the cache. A copy
    * from before it was silent-only goes now.

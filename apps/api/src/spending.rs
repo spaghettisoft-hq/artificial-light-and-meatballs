@@ -12,7 +12,7 @@ use alm_core::data::{
 use alm_core::job::{Job, JobStatus, JobType};
 use alm_core::spending::{
     Account, Decision, GenerateInput, Money, QuoteInput, QuoteItem, QuoteResult, Settlement, Step,
-    Subject, check_amount, release, target,
+    Subject, TURNED_DOWN, canonical_prompt, check_amount, release, target,
 };
 use alm_core::{Author, Fields, Refusal, newer};
 use alm_protocol::{
@@ -41,6 +41,9 @@ const LASTS: Duration = Duration::days(7);
 
 /// A file isn't the one that the director said yes to. It is for the job's `referenceChanged` too.
 const REFERENCE_CHANGED: &str = "reference_changed";
+
+/// A filter turned the shot or the line down after the yes that would pay for this.
+const NEEDS_NEW_YES: &str = "turned_down";
 
 /// `POST /api/quotes`
 pub(crate) async fn quote(
@@ -170,7 +173,10 @@ pub(crate) async fn add_quote(
         let why = "The director hasn't said yes to that approval yet.";
         return Err(Refusal::new("needs_approval", why).into());
     }
-    check_not_turned_down(&mut write.tx, approval, &quote).await?;
+    let targets: Vec<Uuid> = quote.items.iter().map(|item| item.subject.id()).collect();
+    if is_turned_down(&mut write.tx, approval, &targets).await? {
+        return Err(Refusal::new("needs_approval", TURNED_DOWN).into());
+    }
     open.add(&mut write.tx, &quote).await?;
     open.check_people(&mut write.tx, Some(quote.project))
         .await?;
@@ -190,15 +196,14 @@ pub(crate) async fn add_quote(
     Ok(entities)
 }
 
-/// Refuses a shot or a line that a provider's filter has turned down since the director said yes to this approval.
+/// Whether a provider's filter has turned one of these shots or lines down since the director said yes to this approval.
 /// Sending the same again gets the same answer, and another model or other words are something they haven't seen yet.
-async fn check_not_turned_down(
+async fn is_turned_down(
     db: &mut SqliteConnection,
     approval: Uuid,
-    quote: &Quote,
-) -> Result<(), ApiError> {
-    let targets: Vec<Uuid> = quote.items.iter().map(|item| item.subject.id()).collect();
-    let is_turned_down: bool = sqlx::query_scalar(
+    targets: &[Uuid],
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "select exists (
              select 1 from entities job
              where job.kind = 'job' and job.data ->> '$.paid.moderation' is not null
@@ -212,12 +217,19 @@ async fn check_not_turned_down(
     .bind(Jsonb(targets))
     .bind(Id(approval))
     .fetch_one(db)
-    .await?;
-    if is_turned_down {
-        let why = "The provider's filter turned this one down, so another try needs a new yes from the director.";
-        return Err(Refusal::new("needs_approval", why).into());
+    .await
+}
+
+/// Writes each prompt of a quote the way it is going to be sent, before anybody sees it or puts a price on it.
+pub(crate) fn tidy_prompts(r#type: JobType, input: &mut Fields) {
+    let items = (r#type == JobType::Quote).then_some(input);
+    let items = items.and_then(|input| input.get_mut("items")?.as_array_mut());
+    for item in items.into_iter().flatten() {
+        let is_spoken = item.get("beatId").is_some_and(|beat| !beat.is_null());
+        if let Some(Value::String(prompt)) = item.pointer_mut("/recipe/prompt") {
+            *prompt = canonical_prompt(prompt, is_spoken);
+        }
     }
-    Ok(())
 }
 
 /// Has the worker wait for the takes of a quote, look at them and make the first cut. It starts in
@@ -416,6 +428,9 @@ pub(crate) async fn report(
     let is_voice = input.is_some_and(|input| input.contains_key("beatId"));
     let label = label(&step, if is_voice { "voice" } else { "take" });
     let was_running = open.is_running(id);
+    if refused.as_ref().is_some_and(|no| no.code == NEEDS_NEW_YES) {
+        open.account.turn_away(id);
+    }
     let verdict = open.step(&mut write.tx, &app.clock, id, step).await?;
     let voiced = if was_running {
         open.place_voice(&mut write.tx, id).await?
@@ -480,8 +495,10 @@ async fn check_priced(db: &mut SqliteConnection, input: &GenerateInput) -> Resul
             cost_centicredits: None,
             ..item.recipe.clone()
         } == recipe;
+        // One from before that was written down is for no files that anybody could name.
+        let has_files = !item.recipe.reference_asset_ids.is_empty();
         let is_same_files = hashes.map_or_else(
-            || input.reference_hashes().is_empty(),
+            || !has_files && input.reference_hashes().is_empty(),
             |hashes| hashes == input.reference_hashes(),
         );
         item.subject == input.subject() && is_same_recipe && is_same_files
@@ -510,11 +527,15 @@ async fn check_files(db: &mut SqliteConnection, input: &GenerateInput) -> Result
         let asset: Asset = read(asset.data.clone())?;
         let priced = input.reference_hashes().get(id).map(String::as_str);
         let copy = asset.derived.proxy.as_ref().map(Sha256Hex::as_str);
+        // Nobody could say whether this is what the director said yes to.
+        if priced.is_none() {
+            let why = "Nobody wrote down which file this take was priced with, so nothing was sent. Ask for a new price.";
+            return Err(Refusal::new(REFERENCE_CHANGED, why).into());
+        }
         // Only its copy without sound may go, and only if that is what was priced.
         let is_silenced = asset.silent_only && (copy.is_none() || priced != copy);
         // A copy that was made again since is another file, however alike the two look.
-        let is_another =
-            priced.is_some() && priced != copy && priced != Some(asset.sha256.as_str());
+        let is_another = priced != copy && priced != Some(asset.sha256.as_str());
         if is_silenced || is_another {
             let why = "A file this take uses changed after it was priced, so nothing was sent. Ask for a new price.";
             return Err(Refusal::new(REFERENCE_CHANGED, why).into());
@@ -1288,6 +1309,10 @@ impl Open {
         let Some(job) = self.account.jobs.get(&id).filter(ready) else {
             return Ok(Ok(()));
         };
+        // It may have waited since before the no, under another approval or a standing one.
+        if is_turned_down(db, self.id, target(job).as_slice()).await? {
+            return Ok(Err(Refusal::new(NEEDS_NEW_YES, TURNED_DOWN)));
+        }
         let input: GenerateInput = read(job.input.clone())?;
         let checked = match check_priced(db, &input).await {
             Ok(()) => check_files(db, &input).await,

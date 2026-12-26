@@ -205,7 +205,7 @@ const take = z.object({
       /** What there is to fix, in one short sentence. */
       fixNote: maybe(text),
       /** Where in the take that is: its first frame, and the first one after it. */
-      frames: maybe(z.tuple([frames, frames]).check(z.refine(([from, to]) => from < to))),
+      frames: maybe(z.tuple([cutFrame, cutFrame]).check(z.refine(([from, to]) => from < to))),
     }),
   ),
 });

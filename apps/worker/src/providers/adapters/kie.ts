@@ -4,7 +4,7 @@ import * as z from "zod/mini";
 import { probe } from "../../../../../engines/media/probe.ts";
 import { type Call, keyed, paidFailure, standingOf, Trouble } from "../keyed.ts";
 import { moderationFrom } from "../moderation.ts";
-import { type Made, NotSent, type Order, type Standing, toCenticredits } from "../provider.ts";
+import { checkRoles, type Made, NotSent, type Order, type Standing, toCenticredits } from "../provider.ts";
 import { type Access, type Adapter, LOOPBACK, type ProviderEntry } from "../types.ts";
 
 const credits = z.number().check(z.positive());
@@ -115,8 +115,10 @@ export default function make(
     const model = Object.hasOwn(endpoints, recipe.model) ? endpoints[recipe.model] : undefined;
     if (!model) throw new NotSent(`ALM doesn't know the model ${recipe.model} at ${label}. Choose another one.`);
     const name = model.label ?? recipe.model;
-    const prompt = recipe.prompt.trim();
-    if (!prompt) throw new NotSent("There is no prompt to send.");
+    checkRoles({ recipe, references });
+    // Letter for letter as it was priced and approved.
+    const { prompt } = recipe;
+    if (!prompt.trim()) throw new NotSent("There is no prompt to send.");
     const input: Record<string, unknown> = { ...model.fixed, prompt };
     for (const [key, setting] of Object.entries(model.settings)) {
       const value = recipe.params[key] ?? setting.usual;

@@ -204,6 +204,15 @@ it("films with pictures of the library, is no freer than they are, and says plai
   const ours = await files.upload(at("ours.png"), { name: "ours.png", mime: "image/png", workspace: "private", projectId: null, rights: "cleared" });
   const hidden = resultOf(await run("previs", { spec: shotOf(4, { assets: [{ id: "art", name: "Art", source: { type: "picture", assetId: ours }, position: [0, 1, 0] }] }), keyframeFrames: [1] }));
   for (const id of [hidden.assetId, ...(hidden.keyframeAssetIds ?? [])]) assert.equal((await library.find("asset", id, null))?.data.workspace, "private");
+  // Somebody's photo is in every file that shows it, and nobody would see that in one of plain clay.
+  await ffmpeg(["-f", "lavfi", "-i", "color=blue:s=64x64", "-frames:v", "1", at("photo.png")]);
+  const photo = (await library.find("asset", await upload(at("photo.png"), { mime: "image/png" }), null)) ?? assert.fail();
+  await patch(photo, { photoOfPerson: true });
+  const shown = resultOf(await run("previs", { spec: shotOf(4, { assets: [{ id: "art", name: "Art", source: { type: "picture", assetId: photo.id }, position: [0, 1, 0] }] }), passes: ["clay", "depth"], keyframeFrames: [1] }));
+  const all = [shown.assetId, shown.clayAssetId ?? "", shown.depthAssetId ?? "", ...(shown.keyframeAssetIds ?? [])];
+  assert.equal(all.length, 4);
+  for (const id of all) assert.equal((await library.find("asset", id, null))?.data.photoOfPerson, true, id);
+  assert.equal(made?.photoOfPerson, undefined);
   const asset = (await library.find("asset", picture, null)) ?? assert.fail();
   await patch(asset, { rights: "blocked" });
   assert.match((await run("previs", { spec: withArt })).error ?? "", /^art\.png can't be used/);

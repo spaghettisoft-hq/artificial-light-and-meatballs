@@ -79,6 +79,27 @@ describe("a take that is measured", () => {
     assert.equal((await flawsOf(still, { staging: { video: later, spec: spec("pushIn"), part: { from: 1, to: 2 } } })).length, 1);
   });
 });
+
+describe("a take that can't be measured", () => {
+  it("has no flaw because a program took too long, and the job itself can still be stopped", async () => {
+    const path = await clip(PAN);
+    assert.deepEqual(await flawsOf(path, { timeoutMs: 1, seconds: 9 }), []);
+    const over = new AbortController();
+    over.abort();
+    await assert.rejects(flawsOf(path, { signal: over.signal }), { name: "AbortError" });
+  });
+
+  it("keeps what else is known about it", async () => {
+    const [path, still] = [await clip(PAN), await clip(STILL)];
+    const gone = join(folder, "gone.mp4");
+    assert.deepEqual(await flawsOf(path, { proxy: gone, seconds: 4 }), [{ what: "It is 2.0 seconds long, and the shot needs 4.0.", fix: "regenerate" }]);
+    const staging = { video: gone, spec: spec("orbit") };
+    assert.deepEqual(await flawsOf(still, { staging }), []);
+    // A part that begins after the clip is over, or is a single frame, says nothing about a move.
+    for (const part of [{ from: 10, to: 12 }, { from: 1, to: 1 }, { from: 1.5, to: 1 }]) assert.deepEqual(await flawsOf(still, { staging: { video: path, spec: spec("orbit"), part } }), []);
+  });
+});
+
 /** It stands for a second, and then goes over the picture. */
 const WIDE_MOVE = "crop=640:360:x='max(0,n-24)*20':y=200";
 

@@ -4,7 +4,8 @@ import { type DataOf, type EditableKind, newId, previsMark, type PrevisSpec } fr
 import type { Store } from "../store";
 import { openFilm, PROJECT, settled } from "../test/film";
 import type { FakeStudio } from "../test/studio";
-import { previsFor } from "./follow";
+import { previsFor, stagingOf, stillsByBeat } from "./follow";
+import { mayLeave } from "./lineage";
 import { modelNamed } from "./models/models";
 import { clipsLeftOut, clipWords, isRecipeOfNow, modelFor, outboundOf, recipeFor, recipeNow } from "./recipe";
 
@@ -20,24 +21,24 @@ async function add<K extends EditableKind>(kind: K, id: string, data: DataOf<K>,
 }
 const shot = (id: string) => store.get("shot", id) ?? expect.fail("The shot is gone.");
 const patch = (kind: "shot" | "scene" | "beat" | "asset", id: string, fields: object) => store.change("Work", (tx) => tx.patch(kind, id, fields));
-const still = (id: string, shotId: string): Promise<void> => add("take", `${id}-take`, { shotId, number: 1, assetId: id, status: "ready", recipe: { provider: "codex", model: "m", prompt: "", params: { chain: { still: 1, keyframe: { frame: 0, mark: MARK } } }, referenceAssetIds: [] } });
+const still = (id: string, shotId: string, frame: number): Promise<void> => add("take", `${id}-take`, { shotId, number: 1, assetId: id, status: "ready", recipe: { provider: "codex", model: "m", prompt: "", params: { chain: { still: 1, keyframe: { frame, mark: MARK } } }, referenceAssetIds: [] } });
 
 beforeEach(async () => {
   const beat = (id: string, line: string, action: string) => ({ id, speaker: "Karen", line, action, advance: { type: "frames" as const, frames: 48 } });
   ({ store, studio } = await openFilm([{
-    id: "kitchen", action: "The lid rattles.", previs: { mode: "keyframe", spec: SPEC, assetId: "clip", mark: MARK, keyframeAssetIds: ["k1"], keyframeFrames: [0] },
+    id: "kitchen", action: "The lid rattles.", previs: { mode: "keyframe", spec: SPEC, assetId: "clip", mark: MARK, keyframeAssetIds: ["k1", "k2"], keyframeFrames: [0, 96] },
     beats: [beat("b1", "Is that my pot?", "Karen turns"), { ...beat("b2", "", "The lid shatters"), speaker: "", frameAssetId: "still2" }, beat("b3", "Not any more.", "She sits")],
   }]));
   await add("asset", "clip", file({ name: "The Window, 3D.mp4", origin: "render", media: "video", mime: "video/mp4", frames: 144, fps: 24, derived: {} }), null);
   for (const id of ["still1", "still2", "still3", "face"]) await add("asset", id, file({ name: `${id}.png` }), null);
-  await add("asset", "k1", file({ origin: "render" }), null);
+  for (const id of ["k1", "k2"]) await add("asset", id, file({ origin: "render" }), null);
   await add("asset", "walk", file({ name: "walk.mp4", origin: "upload", media: "video", mime: "video/mp4", frames: 48, fps: 24 }), null);
   await add("character", "karen", { name: "Karen", description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: ["face"], likeness: "fictional" }, null);
   const data = { sceneId: "kitchen", title: "", camera: "Close", prompt: "", characterIds: ["karen"], params: {}, frames: 96 };
   await add("shot", "s1", { ...data, order: "a0", beatIds: ["b1", "b2"] });
   await add("shot", "s2", { ...data, order: "a1", beatIds: ["b3"] });
-  await still("still1", "s1");
-  await still("still3", "s2");
+  await still("still1", "s1", 0);
+  await still("still3", "s2", 96);
 });
 afterEach(async () => {
   await settled(store);
@@ -108,8 +109,7 @@ describe("a shot that was filmed in 3D", () => {
     expect(referenceAssetIds).toEqual(["still1", "still3"]);
     expect(prompt).not.toMatch(/@(image|video)/);
     expect(clipsLeftOut(store, shot("s1"))).toEqual(["The Window, 3D.mp4"]);
-    // The next shot was drawn from other staging, so this one ends on the last still of its own.
-    patch("beat", "b3", { action: "She sits." });
+    // Without a still of the next shot, this one ends on the last one of its own.
     store.change("Turn it down", (tx) => tx.patch("take", "still3-take", { status: "rejected" }));
     expect((await recipeFor(store, shot("s1"))).params.roles).toEqual({ still1: "start_image_url", still2: "end_image_url" });
     // Nothing comes after the last one.
@@ -134,4 +134,83 @@ describe("a shot that was filmed in 3D", () => {
     expect(materials.referenceAssetIds).not.toContain("clip");
     expect(modelNamed(materials.model)?.name).toBe("Kling 4.0");
   });
+});
+
+describe("what ALM never picks by itself for somebody outside", () => {
+  /** Every way that something can be behind a file and has to stay here. */
+  const KEPT = { "a photo of somebody": { photoOfPerson: true }, "something private": { workspace: "private" }, "something blocked": { rights: "blocked" }, "something silent-only": { silentOnly: true } } as const;
+
+  it.each(Object.entries(KEPT))("is the shot in 3D with %s behind it, however far back", async (_, facts) => {
+    await add("asset", "kept", file(facts), null);
+    await add("asset", "between", file({ madeFrom: ["kept"] }), null);
+    await add("asset", "staged", file({ origin: "render", media: "video", mime: "video/mp4", madeFrom: ["still2", "between"] }), null);
+    const { previs } = store.get("scene", "kitchen")!.data;
+    patch("scene", "kitchen", { previs: { ...previs, assetId: "staged" } });
+    expect(previsFor(store, shot("s1"))).toBeUndefined();
+    expect((await recipeFor(store, shot("s1"))).referenceAssetIds).not.toContain("staged");
+    // It is measured on this computer all the same.
+    expect(stagingOf(store, shot("s1"))?.assetId).toBe("staged");
+  });
+
+  it("is a private clip, or one with something in it that nobody has cleared or knows any more", async () => {
+    await add("asset", "unsure", file({ rights: "unknown" }), null);
+    const { previs } = store.get("scene", "kitchen")!.data;
+    const clips = { ours: { workspace: "private" as const }, open: { madeFrom: ["unsure"] }, lost: { madeFrom: ["gone"] } };
+    for (const [id, facts] of Object.entries(clips)) {
+      await add("asset", id, file({ origin: "render", media: "video", mime: "video/mp4", ...facts }), null);
+      patch("scene", "kitchen", { previs: { ...previs, assetId: id } });
+      expect(previsFor(store, shot("s1")), id).toBeUndefined();
+    }
+    expect(stagingOf(store, shot("s1"))?.assetId).toBe("lost");
+  });
+
+  it.each(Object.entries(KEPT))("is a still with %s behind it, for the first line, a later one or the next shot", async (_, facts) => {
+    await add("asset", "kept", file(facts), null);
+    await add("asset", "drawn", file({ madeFrom: ["kept"] }), null);
+    await add("take", "drawn-take", { shotId: "s2", number: 2, assetId: "drawn", status: "ready", recipe: { provider: "codex", model: "m", prompt: "", params: { chain: { still: 1, keyframe: { frame: 96, mark: MARK } } }, referenceAssetIds: [] } });
+    patch("beat", "b2", { frameAssetId: "drawn" });
+    patch("shot", "s1", { model: "seedance_2_5" });
+    expect([...stillsByBeat(store, shot("s1")).values()]).toEqual(["still1"]);
+    expect([...stillsByBeat(store, shot("s2")).values()]).toEqual([]);
+    expect((await recipeFor(store, shot("s1"))).params.roles).toEqual({ still1: "start_image", face: "image_references", clip: "video_references" });
+  });
+
+  it("is a still that was drawn from another shot in 3D, and it is that of its line again once it is drawn after this one", async () => {
+    const other = { ...SPEC, shot: { ...SPEC.shot, framing: { size: "CU" as const } } };
+    const { previs } = store.get("scene", "kitchen")!.data;
+    patch("scene", "kitchen", { previs: { ...previs, spec: other, mark: previsMark(other) } });
+    expect(previsFor(store, shot("s1"))).toBe("clip");
+    // The still of the second line is no drawing of ALM's, so nobody can say what it was drawn from.
+    expect([...stillsByBeat(store, shot("s1")).values()]).toEqual(["still2"]);
+    expect((await recipeFor(store, shot("s1"))).referenceAssetIds).toEqual(["still2", "face", "clip"]);
+    await add("asset", "again", file(), null);
+    await add("take", "again-take", { shotId: "s1", number: 2, assetId: "again", status: "ready", recipe: { provider: "codex", model: "m", prompt: "", params: { chain: { still: 1, keyframe: { frame: 0, mark: previsMark(other) } } }, referenceAssetIds: [] } });
+    expect((await recipeFor(store, shot("s1"))).referenceAssetIds).toEqual(["again", "still2", "face", "clip"]);
+  });
+
+  it("stops looking at a picture that the director approved on somebody's sheet, and never runs in circles", async () => {
+    await add("asset", "photo", file({ photoOfPerson: true }), null);
+    await add("asset", "front", file({ madeFrom: ["photo"] }), null);
+    await add("asset", "scene", file({ madeFrom: ["front", "kitchen", "karen"] }), null);
+    await add("asset", "one", file({ madeFrom: ["two"] }), null);
+    await add("asset", "two", file({ madeFrom: ["one"] }), null);
+    expect([mayLeave(store, "scene", { isCleared: true }), mayLeave(store, "one", { isCleared: true }), mayLeave(store, undefined, { isCleared: false })]).toEqual([false, true, false]);
+    store.change("Yes to her front", (tx) => tx.patch("character", "karen", { sheet: [{ id: "f", place: "front", assetId: "front", candidateIds: [] }] }));
+    expect([mayLeave(store, "scene", { isCleared: true }), mayLeave(store, "photo", { isCleared: false })]).toEqual([true, false]);
+  });
+});
+
+it("names the pictures of a Happy Wan that only follows his own clip, and says no times that nobody knows", async () => {
+  const { previs: _, ...scene } = store.get("scene", "kitchen")!.data;
+  expect(scene.action).toBe("The lid rattles.");
+  store.change("No 3D", (tx) => tx.patch("scene", "kitchen", { previs: null }));
+  patch("shot", "s1", { model: "happy_wan", videoReferenceAssetIds: ["walk"] });
+  const { params, prompt } = await recipeFor(store, shot("s1"));
+  expect(params.roles).toEqual({ still1: "image_references", face: "image_references", walk: "video_references" });
+  expect(prompt).toContain("[as in @image1] Karen turns. Karen says: “Is that my pot?”\nThe lid comes gently apart.");
+  expect(prompt).toContain("@image2 is Karen from the front.");
+  expect(prompt).toContain("@video1 shows how to move.");
+  expect(prompt).not.toMatch(/\d\.\d (?:to|s)/);
+  patch("shot", "s1", { prompt: "A slow look at the pot" });
+  expect((await recipeFor(store, shot("s1"))).prompt).not.toMatch(/\d\.\d (?:to|s)/);
 });

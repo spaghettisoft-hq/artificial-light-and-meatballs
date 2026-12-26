@@ -29,7 +29,7 @@ describe("parseEntity", () => {
     const take = { shotId: "s", number: 1, status: "ready", recipe: { provider: "fal", model: "m", prompt: "", params: {}, referenceAssetIds: [] } };
     const judged = (critic: object) => parseEntity({ ...envelope, kind: "take", data: { ...take, critic: { why: "", ...critic } } });
     expect(judged({ fix: "postfx", fixNote: "The lamp flickers.", frames: [6, 12] })).toMatchObject({ data: { critic: { fix: "postfx", frames: [6, 12] } } });
-    for (const wrong of [{ fix: "somebody else" }, { frames: [12, 12] }, { frames: [12] }, { frames: [-1, 3] }]) expect(judged(wrong), JSON.stringify(wrong)).toBeNull();
+    for (const wrong of [{ fix: "somebody else" }, { frames: [12, 12] }, { frames: [12] }, { frames: [-1, 3] }, { frames: [0, 2 ** 32] }]) expect(judged(wrong), JSON.stringify(wrong)).toBeNull();
     const paid = (moderation: string) => parseEntity({ ...envelope, kind: "job", data: { type: "generate", input: {}, status: "failed", attempt: 1, paid: { provider: "fal", model: "m", quoteCenticredits: 1, reservedCenticredits: 0, state: "failed", moderation } } });
     for (const word of ["nsfw", "content_policy", "ip_detected", "safety_filter"]) expect(paid(word)).toMatchObject({ data: { paid: { moderation: word } } });
     expect(paid("too loud")).toBeNull();

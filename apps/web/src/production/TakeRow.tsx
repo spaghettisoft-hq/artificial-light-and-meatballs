@@ -25,8 +25,8 @@ export function TakeRow({ shot, onHold, onRegenerate }: { shot: Shot; onHold: (i
     if (take && isDrawing(store, take)) return isOldDrawing(store, shot, take);
     if (!take) return false;
     // One from before ALM put words another way for a filter has them as they were written.
-    const { prompt, provider } = take.data.recipe;
-    return withoutRefusals(sanitizePrompt(prompt, provider).prompt) !== withoutRefusals(sanitizePrompt(clipWords(store, shot).prompt, provider).prompt);
+    const { prompt, provider, lines = [] } = take.data.recipe;
+    return withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt) !== withoutRefusals(clipWords(store, shot).prompt);
   });
   if (takes.length === 0) return null;
   const turnedDown = takes.filter(({ data }) => data.status === "rejected");
@@ -63,6 +63,7 @@ function Verdict({ take: { id, data }, onRegenerate }: { take: Pick<Take, "id" |
     <div className="take-critic" data-wrong={isWrong ? "" : undefined}>
       <p>
         <span className="data">{data.number}</span> {why}
+        {!note && frames && <> <span className="data">{stretch(frames, fps)}</span></>}
       </p>
       {note && (
         <p>

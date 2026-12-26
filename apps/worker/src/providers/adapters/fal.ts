@@ -73,8 +73,9 @@ export default function make({ id, label, billing, http }: ProviderEntry, { secr
   function read({ recipe, references }: Order): { path: string; input: Record<string, unknown>; cents: number } {
     const model = Object.hasOwn(endpoints, recipe.model) ? endpoints[recipe.model] : undefined;
     if (!model) throw new NotSent(`ALM doesn't know the model ${recipe.model} at ${label}. Choose another one.`);
-    const prompt = recipe.prompt.trim();
-    if (!prompt) throw new NotSent("There is no prompt to send.");
+    // Letter for letter as it was priced and approved.
+    const { prompt } = recipe;
+    if (!prompt.trim()) throw new NotSent("There is no prompt to send.");
     const input: Record<string, unknown> = { ...model.fixed, prompt };
     for (const [name, setting] of Object.entries(model.settings)) {
       const value = recipe.params[name] ?? setting.usual;

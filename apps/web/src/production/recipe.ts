@@ -63,7 +63,7 @@ function guideFor(store: Store, shot: Shot, { params, referenceAssetIds }: Pick<
   return {
     staging: staging === undefined ? undefined : { tag: staging, part: partOfScene(store, shot) },
     // Without the shot in 3D nothing says that a line comes at a certain moment.
-    beats: isByNumber ? new Map([...beatTimes(store, shot)].map(([id, time]) => [id, { ...time, still: tags.get(stills.get(id) ?? "") }])) : new Map(),
+    beats: isByNumber ? new Map([...beatTimes(store, shot)].map(([id, time]) => [id, { still: tags.get(stills.get(id) ?? ""), ...(staging !== undefined && { time }) }])) : new Map(),
     people: isByNumber ? people : [],
     place: isByNumber ? tagged(clipMaterials(store, shot).places)[0] : undefined,
     clips: tagged(clips.filter((id) => id !== previs)),
@@ -73,8 +73,10 @@ function guideFor(store: Store, shot: Shot, { params, referenceAssetIds }: Pick<
 /** The words of a clip as they would go out now, and what ALM put another way in them for the filter of whoever makes it. */
 export function clipWords(store: Store, shot: Shot): Outgoing {
   const { model } = modelFor(store, shot);
-  return sanitizePrompt(composePrompt(clipSource(store, shot)), model.provider);
+  return wordsFor(clipSource(store, shot), model);
 }
+
+const wordsFor = (source: PromptSource, { provider }: Model): Outgoing => sanitizePrompt(composePrompt(source), provider, linesToSay(source).map(({ text }) => text));
 
 /** Whether a price for this shot cuts the first and the last picture of a camera move out of its drawing. */
 export function hasCutPictures(store: Store, shot: Shot): boolean {
@@ -143,7 +145,7 @@ function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
     provider: model.provider,
     model: model.id,
     // What the script says stays as it is. This is what goes out, and what he reads before he says yes.
-    prompt: sanitizePrompt(composePrompt(source), model.provider).prompt,
+    prompt: wordsFor(source, model).prompt,
     params: { ...params, ...savedFor(model, shot.data.params) },
     referenceAssetIds,
     // Written down now, because the script can change after the take is made. What a prompt of his own asks for, only he knows.

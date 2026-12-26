@@ -57,5 +57,17 @@ export class NotSent extends JobError {
   }
 }
 
+/** Whoever makes Happy Wan takes a clip to follow or a first and a last frame, and turns down a job that has both. */
+const NEVER_BOTH = /happy_?wan/i;
+const isClip = (role: string): boolean => /video/.test(role);
+const isFrame = (role: string): boolean => /^(?:start_image|end_image|first_frame|last_frame)/.test(role);
+
+/** Refuses what a model is known to turn down, before anything is uploaded for it. */
+export function checkRoles({ recipe, references }: Order): void {
+  if (!NEVER_BOTH.test(recipe.model)) return;
+  const roles = references.map(({ role }) => role);
+  if (roles.some(isClip) && roles.some(isFrame)) throw new NotSent("Happy Wan follows a clip or starts and ends on a picture, and can't do both at once. Leave one of them out.");
+}
+
 /** Rounds up, so ALM never sets aside less than the provider said. */
 export const toCenticredits = (credits: number): number => Math.ceil(Number((credits * 100).toFixed(6)));

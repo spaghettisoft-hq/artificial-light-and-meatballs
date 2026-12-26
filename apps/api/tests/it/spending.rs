@@ -281,7 +281,17 @@ async fn an_overcharge_stops_the_provider_everywhere_until_owner_looks() {
 #[sqlx::test]
 async fn refunds_and_refusals_are_normal_endings() {
     let alm = Alm::start().await;
-    let (_, shot, approval) = approved(&alm, 3, 1200).await;
+    let story = alm.story().await;
+    let shots = [
+        alm.shot(story).await,
+        alm.shot(story).await,
+        alm.shot(story).await,
+    ];
+    // Each of a shot of its own, because a filter's no is about all takes of one.
+    let items = shots.map(|shot| item(shot, "Turn"));
+    let quote = quote(&alm, story.project, &items, 400).await;
+    let approval = ask(&alm, quote, 1200).await;
+    decide(&alm, approval, 1200).await;
     let provider = Provider::with(&[Mood::RefuseContent, Mood::Refund, Mood::Charge(350)]);
     for _ in 0..3 {
         assert!(work(&alm, &provider, Dies::Never).await.is_some());
@@ -296,9 +306,91 @@ async fn refunds_and_refusals_are_normal_endings() {
     assert_eq!(money["spentCenticredits"], 350);
     assert_eq!(money["reservedCenticredits"], 0);
     assert_eq!(
-        takes(&alm, shot).await[0]["reason"],
+        takes(&alm, shots[0]).await[0]["reason"],
         "The provider won't make this one."
     );
+}
+
+#[sqlx::test]
+async fn a_filters_no_to_one_take_of_a_shot_ends_the_others_before_they_go() {
+    let alm = Alm::start().await;
+    for mood in [Mood::RefuseContent, Mood::TurnDown] {
+        let (_, shot, approval) = approved(&alm, 3, 1200).await;
+        let provider = Provider::with(&[mood]);
+        work(&alm, &provider, Dies::Never).await.unwrap();
+        let sent = provider.submissions();
+        assert!(work(&alm, &provider, Dies::Never).await.is_none());
+        assert_eq!(provider.submissions(), sent, "nothing more went out");
+        let jobs = jobs(&alm, approval).await;
+        let ends = jobs.iter().map(|(_, job)| job["status"].clone());
+        assert_eq!(
+            ends.collect::<Vec<_>>(),
+            ["failed", "cancelled", "cancelled"]
+        );
+        for (_, job) in &jobs[1..] {
+            assert_eq!(job["paid"]["chargedCenticredits"], 0);
+            assert_eq!(job["paid"].get("moderation"), None);
+        }
+        let takes = takes(&alm, shot).await;
+        assert!(takes.iter().all(|take| take["status"] == "failed"));
+        let why = takes[1]["reason"].as_str().unwrap();
+        assert!(why.contains("needs a new yes"), "{why}");
+        assert_eq!(alm.data(approval).await["reservedCenticredits"], 0);
+    }
+}
+
+#[sqlx::test]
+async fn a_take_that_waited_under_another_yes_never_goes_out_after_a_filters_no() {
+    let alm = Alm::start().await;
+    alm.server.stop().await;
+    let folder = alm.folder;
+    let line = "--credits|20|--provider|fake|--note|By chat|--expires|2999-01-01";
+    let args: Vec<String> = line.split('|').map(str::to_owned).collect();
+    let grant = Grant::from_args(&args).unwrap();
+    grant.run(config_in(folder.path())).await.unwrap();
+    let alm = Alm::start_in(folder, Clock::default(), |_| {}).await;
+    let studio = alm.sync("scope=studio").await;
+    let mut all = studio.entities.iter();
+    let standing = all.find(|one| one.data.get("standing") == Some(&json!(true)));
+    let standing = standing.unwrap().id;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let first = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
+    let approval = ask(&alm, first, 400).await;
+    decide(&alm, approval, 400).await;
+    // It is in line already, behind the first one, on a yes that is older than the no.
+    let second = quote(&alm, story.project, &[item(shot, "Turn")], 400).await;
+    let path = format!("/api/approvals/{standing}/jobs");
+    ok::<Value>(
+        alm.post_as("scout", &path, &json!({ "quoteId": second }))
+            .await,
+    )
+    .await;
+
+    let provider = Provider::with(&[Mood::TurnDown]);
+    work(&alm, &provider, Dies::Never).await.unwrap();
+    assert_eq!(provider.submissions(), 1);
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    let answer = report(&alm, &claimed, json!({ "type": "submitting" })).await;
+    assert_eq!(refusal(answer).await.0, "turned_down");
+    // The worker says that it never sent it, as after any no.
+    let never = json!({ "type": "unsent", "error": "No." });
+    ok::<Value>(report(&alm, &claimed, never).await).await;
+    let (_, waited) = jobs(&alm, standing).await.remove(0);
+    assert_eq!(waited["status"], "cancelled");
+    assert_eq!(waited["paid"]["chargedCenticredits"], 0);
+    let money = alm.data(standing).await;
+    assert_eq!(money["reservedCenticredits"], 0);
+    assert_eq!(money["spentCenticredits"], 0);
+    assert!(work(&alm, &provider, Dies::Never).await.is_none());
+    assert_eq!(provider.submissions(), 1);
+
+    // A yes from after it is for something the director has seen.
+    let third = quote(&alm, story.project, &[item(shot, "Turn back")], 400).await;
+    let approval = ask(&alm, third, 400).await;
+    decide(&alm, approval, 400).await;
+    assert!(work(&alm, &provider, Dies::Never).await.is_some());
+    assert_eq!(provider.submissions(), 2);
 }
 
 #[sqlx::test]
@@ -1879,10 +1971,7 @@ async fn follows(alm: &Alm, clip: Uuid, story: Story, hashes: Value) -> Uuid {
     let request = json!({ "id": id, "projectId": story.project, "items": [with_file] });
     ok::<Value>(alm.post("/api/quotes", &request).await).await;
     let claimed = claim(alm, "mini", &["quote"]).await.unwrap();
-    let mut result = json!({ "centicredits": [400] });
-    if !hashes.is_null() {
-        result["referenceHashes"] = json!([hashes]);
-    }
+    let result = json!({ "centicredits": [400], "referenceHashes": [hashes] });
     let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
     ok::<Value>(alm.post(&format!("/api/worker/jobs/{id}"), &done).await).await;
     let approval = ask(alm, id, 400).await;
@@ -1925,9 +2014,6 @@ async fn a_clip_that_turns_silent_after_the_worker_has_it_never_goes_out() {
     refused(one, of(one, &original), vec![turn.clone()]).await;
     let one = clip().await;
     refused(one, of(one, &original), vec![turn.clone(), copied.clone()]).await;
-    // One from before ALM wrote the files down.
-    let one = clip().await;
-    refused(one, Value::Null, vec![turn.clone(), copied.clone()]).await;
 
     // One that is gone never goes either.
     let one = clip().await;
@@ -1952,9 +2038,71 @@ async fn a_clip_that_turns_silent_after_the_worker_has_it_never_goes_out() {
     let (_, job) = jobs(&alm, approval).await.remove(0);
     assert_eq!(job["paid"].get("referenceChanged"), None);
     let one = clip().await;
-    follows(&alm, one, story, Value::Null).await;
+    let own = alm.data(one).await["sha256"].as_str().unwrap().to_owned();
+    follows(&alm, one, story, of(one, &own)).await;
     let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
     ok::<Value>(report(&alm, &claimed, submitting).await).await;
+}
+
+#[sqlx::test]
+async fn a_take_whose_files_nobody_wrote_down_is_neither_priced_nor_sent() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let clip = asset(&alm, story.project, b"a clip").await;
+    let mut with_file = item(alm.shot(story).await, "Turn");
+    with_file["recipe"]["referenceAssetIds"] = json!([clip]);
+    let id = Uuid::now_v7();
+    let request = json!({ "id": id, "projectId": story.project, "items": [with_file] });
+    ok::<Value>(alm.post("/api/quotes", &request).await).await;
+    let claimed = claim(&alm, "mini", &["quote"]).await.unwrap();
+    let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": { "centicredits": [400] } });
+    let refused = alm.post(&format!("/api/worker/jobs/{id}"), &done).await;
+    assert_eq!(refusal(refused).await.0, "invalid_data");
+
+    // One that was approved before that was a rule: neither its quote nor its job says which file it is.
+    let own = alm.data(clip).await["sha256"].clone();
+    let result = json!({ "centicredits": [400], "referenceHashes": [{ clip.to_string(): own }] });
+    let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
+    ok::<Value>(alm.post(&format!("/api/worker/jobs/{id}"), &done).await).await;
+    let approval = ask(&alm, id, 400).await;
+    decide(&alm, approval, 400).await;
+    let claimed = claim(&alm, "mini", &["generate"]).await.unwrap();
+    for (what, from) in [
+        ("$.input.referenceHashes", jobs(&alm, approval).await[0].0),
+        ("$.result.referenceHashes", id),
+    ] {
+        sqlx::query("update entities set data = json_remove(data, $2) where id = $1")
+            .bind(Id(from))
+            .bind(what)
+            .execute(&alm.db.writer)
+            .await
+            .unwrap();
+    }
+    let answer = report(&alm, &claimed, json!({ "type": "submitting" })).await;
+    assert_eq!(refusal(answer).await.0, "reference_changed");
+    let (_, job) = jobs(&alm, approval).await.remove(0);
+    assert_eq!(job["paid"]["referenceChanged"], true);
+    assert_eq!(job["paid"]["chargedCenticredits"], 0);
+}
+
+#[sqlx::test]
+async fn a_prompt_is_priced_the_way_it_goes_out() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let line = json!({ "beatId": story.beat, "recipe": recipe(" - Hello ") });
+    let id = Uuid::now_v7();
+    let request = json!({ "id": id, "projectId": story.project, "items": [item(shot, "  @image1 turns \n"), line] });
+    // Asking again with the same words is the same question.
+    for _ in 0..2 {
+        ok::<Value>(alm.post("/api/quotes", &request).await).await;
+    }
+    let data = alm.data(id).await;
+    let prompt = |at: usize| data["input"]["items"][at]["recipe"]["prompt"].clone();
+    assert_eq!(
+        [prompt(0), prompt(1)],
+        [json!("Shot: @image1 turns"), json!("Hello")]
+    );
 }
 
 #[sqlx::test]

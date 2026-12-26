@@ -4,6 +4,7 @@ import type { EntityOf, Recipe } from "../protocol";
 import type { Store } from "../store";
 import { PROVIDER } from "./models/models";
 import type { Job } from "./read";
+import { canonicalPrompt } from "./sanitize";
 
 export type PaidVoice = { id: string; name: string };
 export const PAID_VOICES: readonly PaidVoice[] = paidVoices;
@@ -21,7 +22,7 @@ export function voiceRecipe(beat: Beat, voiceId: string): Recipe {
   return {
     provider: PROVIDER,
     model: "text2speech_v2",
-    prompt: spokenIn(beat),
+    prompt: canonicalPrompt(spokenIn(beat), true),
     params: { variant: "elevenlabs", voice_id: voiceId, voice_type: "preset" },
     referenceAssetIds: [],
   };

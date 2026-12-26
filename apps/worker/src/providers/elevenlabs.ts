@@ -40,12 +40,12 @@ export function elevenlabs({ call, mostCharacters, now = Date.now }: Options): P
   function read({ recipe }: Order): { text: string; voice: z.infer<typeof settings> } {
     const voice = settings.safeParse(recipe.params);
     if (!voice.success) throw new NotSent("This line has no ElevenLabs voice.");
-    return { text: recipe.prompt.trim(), voice: voice.data };
+    return { text: recipe.prompt, voice: voice.data };
   }
 
   async function lengthOf(order: Order, signal?: AbortSignal): Promise<number> {
     const { text } = read(order);
-    if (!text) throw new NotSent("There is nothing to say in that line.");
+    if (!text.trim()) throw new NotSent("There is nothing to say in that line.");
     const { character_count: used, character_limit: limit } = await readPlan(signal);
     const left = Math.min(limit, mostCharacters) - used;
     if (text.length > left) {

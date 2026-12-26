@@ -19,7 +19,7 @@ const SILENCE_MS = 600_000;
 
 type Paid = Pick<JobContext, "http" | "jobId" | "lease">;
 
-/** The files it was priced with. A take from before ALM wrote them down has none. */
+/** The files it was priced with. One without files has none, and neither has one from before ALM wrote them down, which isn't sent any more. */
 const referenceHashes = z.optional(z.record(z.string(), z.string()));
 const input = z.union([
   z.object({ quoteId: z.string(), shotId: z.string(), takeId: z.string(), recipe, referenceHashes }),
@@ -64,8 +64,9 @@ async function send(ctx: JobContext, provider: Provider, wanted: Recipe, frozen:
   await provider.ready?.(ctx.signal);
   // After any waiting, so a clip that turned silent meanwhile is noticed. A file that isn't the one it was priced
   // with ends this here, before anybody is told that it goes out. ALM looks once more when it hears that.
-  // Without a list of files it is from when clips to follow went out as their small copy, and that was the yes.
-  const { order } = await orderWithHashes(ctx, wanted, frozen, frozen !== undefined);
+  // Without a list of files nobody can say which ones the yes was to.
+  if (!frozen && wanted.referenceAssetIds.length > 0) throw new ReferenceChangedError("Nobody wrote down which files this take was priced with, so nothing was sent. Ask for a new price.");
+  const { order } = await orderWithHashes(ctx, wanted, frozen);
   ctx.signal.throwIfAborted();
   ctx.handOver();
   try {

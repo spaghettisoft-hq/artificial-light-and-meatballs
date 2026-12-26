@@ -275,6 +275,16 @@ describe("what Kie says about a job", () => {
     assert.deepEqual(await poll({ taskId: TASK, state: "fail", failMsg: null }), { state: "failed", why: "Kie AI couldn't finish this one." });
   });
 
+  it("gets no Happy Wan with a clip to follow and a first frame, and gets every prompt letter for letter", async () => {
+    const { media, heard } = await start({ [CREATE]: (_heard, response) => json(response, 200, { code: 200, data: { taskId: TASK } }) });
+    const both = order(HAPPYWAN, {}, [as("first_frame_url"), as("reference_video_urls", clip)]);
+    await assert.rejects(media.quote(both, never), (error) => error instanceof NotSent && /can't do both/.test(error.message));
+    await assert.rejects(media.submit(both), NotSent);
+    assert.equal(heard.length, 0);
+    await media.submit(order(KLING, {}, [], " The pot.\n"));
+    assert.equal((JSON.parse(heard[0]?.body ?? "") as { input: { prompt: string } }).input.prompt, " The pot.\n");
+  });
+
   it("says when it was the safety filter, by its code or its words, and what that cost", async () => {
     const ends: [object, string][] = [
       [{ failCode: "content_policy", failMsg: "Rejected." }, "content_policy"],

@@ -190,6 +190,7 @@ impl About {
             Self::Spending => &[
                 ("bought", 50.0),
                 ("turned-down", 5.0),
+                ("kept-what-was-turned-down", 2.0),
                 ("came-back-with-a-job-out", 2.0),
                 ("money-was-frozen", 5.0),
                 ("called", 20.0),

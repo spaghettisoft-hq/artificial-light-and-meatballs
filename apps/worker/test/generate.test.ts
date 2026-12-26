@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -65,7 +65,12 @@ const approve = async (one: Recipe, shotId?: string): Promise<string> => approve
 
 /** Quotes, asks and approves, the way the page does. */
 async function approveItems(items: QuoteRequest["items"]): Promise<string> {
-  const [quoteId, id] = [newId(), newId()];
+  const { quoteId, cap } = await priced(items);
+  return decided(quoteId, cap);
+}
+
+async function priced(items: QuoteRequest["items"]): Promise<{ quoteId: string; cap: number }> {
+  const quoteId = newId();
   await ask("/api/quotes", { id: quoteId, projectId, items });
   const prices = await until(async () => {
     const { entities } = await http.json(syncResponse, "/api/sync?scope=studio&since=1");
@@ -74,7 +79,11 @@ async function approveItems(items: QuoteRequest["items"]): Promise<string> {
     assert.notEqual(job.data.status, "failed", job.data.error);
     return job.data.status === "succeeded" && (job.data.result?.centicredits as number[]);
   }, "a price", 200_000);
-  const cap = prices.reduce((sum, price) => sum + price, 0);
+  return { quoteId, cap: prices.reduce((sum, price) => sum + price, 0) };
+}
+
+async function decided(quoteId: string, cap: number): Promise<string> {
+  const id = newId();
   await ask("/api/approvals", { id, quoteId, capCenticredits: cap, reason: "A test" });
   await ask(`/api/approvals/${id}/decide`, { decision: "approved" });
   return id;
@@ -200,6 +209,21 @@ describe("a clip to follow", () => {
     assert.deepEqual(heard.submit.get("Walk like this"), wanted);
     // What was priced is written on the job, and is what went out.
     assert.deepEqual(job.input.referenceHashes, { [silent.id]: silent.data.derived.proxy, [loud.id]: loud.data.sha256 });
+  });
+
+  it("isn't sent when the file on this disk was changed between the price and the yes", async () => {
+    const loud = await clip("spoiled.mp4");
+    const one = follow("Spoiled on the way", [loud.id]);
+    const { quoteId } = await priced([{ shotId: (await newShot()).id, recipe: one }]);
+    assert.deepEqual(heard.quote.get("Spoiled on the way"), [loud.data.sha256]);
+    const names = (await readdir(at("work"), { recursive: true })).filter((name) => name.includes(loud.data.sha256) && !name.endsWith(".part"));
+    assert(names.length > 0, "the worker has it");
+    for (const name of names) await appendFile(join(at("work"), name), "somebody else's bytes");
+    const [job] = await settled(await decided(quoteId, 150));
+    assert.deepEqual([job?.status, job?.paid?.state, job?.paid?.chargedCenticredits, job?.paid?.referenceChanged], ["failed", "failed", 0, true]);
+    assert.match(job?.error ?? "", /isn't on this disk the way it was stored, so nothing was sent/);
+    assert.equal(heard.submit.has("Spoiled on the way"), false, "the provider was never called");
+    assert.equal(await submissions(records, "Spoiled on the way"), 0);
   });
 
   it("isn't sent, and costs nothing, when it turned silent after the yes", async () => {

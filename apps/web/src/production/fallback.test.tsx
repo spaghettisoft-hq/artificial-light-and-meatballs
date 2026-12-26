@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataOf, EditableKind, QuoteRequest } from "../protocol";
 import { go, projectHref } from "../shell/router";
-import { type Store, StoreProvider } from "../store";
+import { RequestError, type Store, StoreProvider } from "../store";
 import { openFilm, PROJECT } from "../test/film";
 import type { FakeStudio } from "../test/studio";
 import { bookingFor } from "./booking";
@@ -106,6 +106,32 @@ describe("a take that a filter turned down", () => {
     expect(booking.approvals(["lid"]).map(({ id }) => id)).toEqual(["z"]);
   });
 
+  it("shows the price when the studio knows of a no that this page doesn't", async () => {
+    await add("approval", "a", { provider: "higgsfield", shotIds: ["lid"], capCenticredits: 9000, basis: "", status: "approved", expiresAt: "2099-01-01T00:00:00Z", reservedCenticredits: 0, spentCenticredits: 0, reason: "" });
+    const { more, asked } = prices();
+    const booking = bookingFor(store, PROJECT);
+    more.mockRejectedValueOnce(new RequestError(422, "It needs a new yes.", "needs_approval"));
+    await act(() => booking.shoot(["lid"]));
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(booking.get()).toMatchObject({ asking: "price", busy: false, quote: { id: asked[0]?.id } });
+    expect(booking.get().trouble).toBeUndefined();
+    // Any other no is still said.
+    act(() => booking.close());
+    more.mockRejectedValueOnce(new RequestError(422, "That approval is over.", "approval_over"));
+    await act(() => booking.shoot(["lid"]));
+    expect(booking.get()).toMatchObject({ asking: undefined, trouble: "That approval is over." });
+  });
+
+  it("holds for a line that a filter turned down as well", async () => {
+    const approval = (beatIds: string[]): DataOf<"approval"> => ({ provider: "higgsfield", shotIds: [], beatIds, capCenticredits: 9000, basis: "", status: "approved", expiresAt: "2099-01-01T00:00:00Z", reservedCenticredits: 0, spentCenticredits: 0, reason: "" });
+    await add("approval", "v", approval(["b1"]));
+    const booking = bookingFor(store, PROJECT);
+    const lines = new Map([["b1", "voice"]]);
+    expect(booking.approvals([], lines).map(({ id }) => id)).toEqual(["v"]);
+    await add("job", "said", { type: "generate", input: { quoteId: "q", beatId: "b1", line: "Is that my pot?", recipe: recipe() }, status: "failed", attempt: 1, error: "No.", paid: { provider: "higgsfield", model: "m", approvalId: "v", quoteCenticredits: 15, reservedCenticredits: 0, chargedCenticredits: 0, state: "failed", moderation: "content_policy" } });
+    expect(booking.approvals([], lines)).toEqual([]);
+  });
+
   it("says what it cost all the same when the provider kept it", async () => {
     await turnDown("j1", { charged: 1875 });
     show();
@@ -159,6 +185,14 @@ describe("what the critic found", () => {
     await screen.findByRole("button", { name: "Approve 18.75 credits" });
     expect([more.mock.calls, decide.mock.calls, asked.length]).toEqual([[], [], 1]);
     expect(JSON.stringify(store.get("take", "t1")?.data)).toBe(before);
+  });
+
+  it("says where it is, also when nobody looked and there is only what was measured", async () => {
+    await judged({ why: "There is a black bar at the top.", fix: "postfx", fixNote: "There is a black bar at the top.", frames: [12, 24] });
+    show();
+    const row = await waitFor(() => document.querySelector<HTMLElement>(".take-critic") ?? expect.fail("Nothing was said."));
+    expect(row.querySelector("p")?.textContent).toBe("1 There is a black bar at the top. 0.5 to 1.0 s");
+    expect(row.querySelectorAll("p")).toHaveLength(1);
   });
 
   it("only takes another take when it is all of it", async () => {

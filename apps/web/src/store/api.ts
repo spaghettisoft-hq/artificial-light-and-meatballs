@@ -393,7 +393,10 @@ export class Api {
 
   private async json(path: string, body?: unknown, signal?: AbortSignal, method = "POST"): Promise<unknown> {
     const response = await this.fetch(path, { ...(body === undefined ? { cache: "no-store" } : { ...post(body, this.from()), method }), ...(signal && { signal }) });
-    if (!response.ok) throw new RequestError(response.status, await readMessage(response));
+    if (!response.ok) {
+      const { code, message } = await readError(response);
+      throw new RequestError(response.status, message, code);
+    }
     return response.status === 204 ? null : response.json();
   }
 }
@@ -403,6 +406,8 @@ export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The studio's own word for what is wrong, for somebody who can do something about it. */
+    readonly code?: string,
   ) {
     super(message);
   }

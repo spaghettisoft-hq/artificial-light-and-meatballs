@@ -360,11 +360,7 @@ impl Lab {
             return Ok(json!("nothing to add to"));
         };
         let approval = approval.id;
-        if self.has_bug(bugs::FORGET_REFUSAL) {
-            let sql = "update entities set data = json_remove(data, '$.paid.moderation')
-                 where kind = 'job' and id <> $1";
-            self.meddle(sql, &[approval.to_string()]).map_err(odd)?;
-        }
+        self.forget_refusal(quote.shot, approval)?;
         let path = format!("/api/approvals/{approval}/jobs");
         let body = json!({ "quoteId": quote.id });
         let reasons = [
@@ -594,6 +590,10 @@ impl Lab {
     /// The step before the call that costs money. The provider gets the job after every yes.
     fn send_out(&mut self, who: usize, hears: bool) -> Result<Value, Failure> {
         let held = self.held(who)?;
+        let paid = self.look.job(held.job).and_then(|job| job.paid.as_ref());
+        if let Some((shot, approval)) = paid.map(|paid| (paid.shot, paid.approval)) {
+            self.forget_refusal(shot, approval)?;
+        }
         if self.has_bug(bugs::SUBMIT_TWICE) {
             self.meddle(
                 "update entities set data = json_set(data, '$.paid.state', 'reserved')
@@ -615,6 +615,9 @@ impl Lab {
             return Ok(json!("no answer"));
         }
         if !status.is_success() {
+            if answer["error"]["code"] == "turned_down" {
+                self.memory.reached.insert("kept-what-was-turned-down");
+            }
             // It may wait for its turn again, and then anybody may take it.
             let is_out = held.stage != Stage::Ready;
             if !is_out {
@@ -638,6 +641,12 @@ impl Lab {
             !before.has_unknown(paid.shot),
             "no-buy-on-unsettled-target",
             || "a take went out for a shot with an unclear one".to_owned(),
+        )?;
+        let is_too_early = (paid.shot, paid.approval);
+        hold(
+            !self.memory.turned_down.contains(&is_too_early),
+            "turned-down-needs-a-new-yes",
+            || "a take went out on a yes from before a filter turned its shot down".to_owned(),
         )?;
         let bill = self.memory.bills.entry(held.job).or_insert(Bill {
             times: 0,
@@ -686,6 +695,17 @@ impl Lab {
             bill.charged = Some(charge);
         }
         self.last_word(who, &step)
+    }
+
+    /// The planted bug: right before it matters, nobody knows any more that a filter turned this shot down.
+    fn forget_refusal(&self, shot: Uuid, approval: Uuid) -> Result<(), Failure> {
+        let matters = self.memory.turned_down.contains(&(shot, approval));
+        if !matters || !self.has_bug(bugs::FORGET_REFUSAL) {
+            return Ok(());
+        }
+        let sql = "update entities set data = json_remove(data, '$.paid.moderation')
+             where kind = 'job' and data ->> '$.paid.moderation' is not null";
+        self.meddle(sql, &[]).map_err(odd)
     }
 
     /// From here on every yes that the director gave before is no yes to that shot any more.

@@ -10,7 +10,7 @@ import { type Made as File, NotSent, type Order, type Provider, type Standing, t
 import { isFailed, isRefused, REFUND_WITHIN_MS, refundOf, SPEND_WITHIN_MS, spentOn, type Transaction, transactions } from "./charge.ts";
 import { moderationOf } from "../moderation.ts";
 import { type Cli, CliError, provenRefusal, refusal } from "./cli.ts";
-import { orderArgs } from "./order.ts";
+import { checkOrder, orderArgs } from "./order.ts";
 
 const job = z.object({
   id: z.string(),
@@ -59,6 +59,7 @@ export function higgsfield({ cli, now = Date.now, wait = waitFor }: Options): Pr
 
   /** Files go first, on their own, so the call that costs money is as short as it can be. */
   async function argsOf(order: Order): Promise<string[]> {
+    checkOrder(order);
     const sent = order.references.map(async ({ assetId, path }) => [assetId, await upload(path)] as const);
     return orderArgs(order, new Map(await Promise.all(sent)));
   }
