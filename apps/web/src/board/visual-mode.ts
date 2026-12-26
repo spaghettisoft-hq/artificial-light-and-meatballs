@@ -1,8 +1,10 @@
+import type { ScenePrevis } from "../protocol";
+
 /**
  * How a scene or a shot shows what it will look like. A keyframe is a drawing or a still. A previs is the same
  * moment with its people and its camera in space, and the ALM Previs Engine brings it.
  */
-export type VisualMode = "keyframe" | "previs-3d";
+export type VisualMode = ScenePrevis["mode"];
 
 /** What draws each mode. Every place that shows a scene has the keyframe, and any other mode is one more entry. */
 export type Visuals<T> = Readonly<{ keyframe: T } & Partial<Record<VisualMode, T>>>;

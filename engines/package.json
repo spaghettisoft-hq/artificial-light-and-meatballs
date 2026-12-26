@@ -10,6 +10,7 @@
     "esbuild": "0.28.2",
     "onnxruntime-node": "1.21.0",
     "playwright-core": "1.66.1",
+    "three": "0.187.0",
     "zod": "4.6.7"
   },
   "overrides": {
@@ -17,5 +18,8 @@
   },
   "allowScripts": {
     "esbuild": true
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0"
   }
 }

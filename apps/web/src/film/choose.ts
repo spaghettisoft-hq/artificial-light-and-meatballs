@@ -9,6 +9,7 @@ import type { EntityOf, Move } from "./types";
 /** The best picture for a beat. Neighbours with the same `key` are one continuous picture. */
 export type Choice = { key: string } & (
   | { type: "take"; shot: EntityOf<"shot">; takeId: string; assetId: string }
+  | { type: "previs"; assetId: string }
   | { type: "still"; assetId: string; move?: Move }
   | { type: "source"; film: Film; start: number; end: number }
   | { type: "card"; template: string; text: Record<string, string> }
@@ -16,8 +17,14 @@ export type Choice = { key: string } & (
 
 export type SourceChoice = Extract<Choice, { type: "source" }>;
 
+/** The clip of a scene that he shows in 3D, once there is one. */
+export function previsIn({ scene, table }: Pick<SceneInput, "scene" | "table">): string | undefined {
+  const { previs } = scene.data;
+  return previs?.mode === "previs-3d" ? table.use(previs.assetId, "video") : undefined;
+}
+
 /**
- * The first that exists: the best take of a shot that covers the beat, the
+ * The first that exists: the best take of a shot that covers the beat, the scene in 3D when he shows it that way, the
  * beat's frame, the scene's imported footage, the scene's frame, a still made for another shot of
  * the scene, then its words. The still
  * of an imported scene is for its card on the board. The film itself plays the footage.
@@ -28,6 +35,7 @@ export function choosePicture(input: SceneInput, beat: EntityOf<"beat"> | undefi
   if (input.isCard) return words(input, beat);
   return (
     takeFor(input, beat) ??
+    previs(input) ??
     (beat && beatStill(input, beat)) ??
     source(input) ??
     sceneStill(table.use(scene.data.frameAssetId, "image"), scene.id, beat) ??
@@ -36,12 +44,23 @@ export function choosePicture(input: SceneInput, beat: EntityOf<"beat"> | undefi
   );
 }
 
-/** The best take that covers a beat, if its file can be shown. A scene with no beats is covered by any shot. */
+/** One clip for the whole scene, so all of its lines are one picture. */
+function previs(input: SceneInput): Choice | undefined {
+  const assetId = previsIn(input);
+  return assetId === undefined ? undefined : { key: `previs/${input.scene.id}`, type: "previs", assetId };
+}
+
+/**
+ * The best take that covers a beat, if its file can be shown. A scene with no beats is covered by any shot. While he shows
+ * the scene in 3D, only footage that he picked goes before that. A drawing, or a take that has just landed, waits.
+ */
 export function takeFor(input: SceneInput, beat: EntityOf<"beat"> | undefined): Choice | undefined {
+  const isIn3d = previsIn(input) !== undefined;
   for (const shot of shotsInTurn(input)) {
+    if (isIn3d && !isChosen(input, shot)) continue;
     if (beat ? !shot.data.beatIds.includes(beat.id) : input.beats.length > 0) continue;
-    const take = takeOf(input, shot);
-    const assetId = input.table.use(take?.data.assetId, "video", "image");
+    const take = isIn3d ? input.index.get("take", input.takes[shot.id] ?? shot.data.pickedTakeId) : takeOf(input, shot);
+    const assetId = input.table.use(take?.data.assetId, "video", ...(isIn3d ? [] : (["image"] as const)));
     if (!take || !assetId) continue;
     const key = `take/${shot.id}/${take.id}`;
     if (input.index.asset(assetId)?.media === "video") return { key, type: "take", shot, takeId: take.id, assetId };
@@ -76,12 +95,15 @@ function otherStill(input: SceneInput, beat: EntityOf<"beat"> | undefined): Choi
  * The shots in the order they get to cover a line: those with a picked take, or one asked for, and
  * then the rest. So a shot added later never takes a line from a take the director chose.
  */
-function shotsInTurn({ index, shots, takes }: SceneInput): readonly EntityOf<"shot">[] {
-  const isChosen = (shot: EntityOf<"shot">): boolean => {
-    const asked = takes[shot.id];
-    return asked !== null && index.get("take", asked ?? shot.data.pickedTakeId) !== undefined;
-  };
-  return [...shots.filter(isChosen), ...shots.filter((shot) => !isChosen(shot))];
+function shotsInTurn(input: SceneInput): readonly EntityOf<"shot">[] {
+  const { shots } = input;
+  return [...shots.filter((shot) => isChosen(input, shot)), ...shots.filter((shot) => !isChosen(input, shot))];
+}
+
+/** Whether he picked a take of it, or asked to see one. */
+function isChosen({ index, takes }: SceneInput, { id, data }: EntityOf<"shot">): boolean {
+  const asked = takes[id];
+  return asked !== null && index.get("take", asked ?? data.pickedTakeId) !== undefined;
 }
 
 /** The take asked for, the one the director picked, or the newest one. So a take is in the film as it lands. */

@@ -20,5 +20,5 @@
     "types": ["node"]
   },
   "include": ["src", "test", "../../engines", "../../scripts/*.ts"],
-  "exclude": ["../../engines/node_modules", "../../engines/cut/page/stage.ts"]
+  "exclude": ["../../engines/node_modules", "../../engines/cut/page/stage.ts", "../../engines/previs/page/previs.ts"]
 }

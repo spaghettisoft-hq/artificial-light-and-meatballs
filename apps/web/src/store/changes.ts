@@ -7,8 +7,9 @@ import {
   newId,
   type Op,
   type PatchOf,
+  type ScenePrevis,
 } from "../protocol";
-import { type Tie, withCompany } from "./merge";
+import { isSameShot, type Tie, withCompany } from "./merge";
 import { same } from "./same";
 
 type Fields = Record<string, unknown>;
@@ -169,15 +170,19 @@ export function invert(ops: readonly LocalOp[]): LocalOp[] {
  * What the worker keeps up behind the work: a finished render on its cut, a name for the drawing that was
  * showing all along, so there is something to go back to, or the drawing of a place from new words. It lands
  * whenever it is ready, and Cmd+Z goes past it to what he did or saw happen. Another drawing from the same
- * words is one he asked for.
+ * words is one he asked for. So does the clip of a scene in 3D: his step is what he turned, and not that it was filmed.
  */
 export function isUpkeep(op: LocalOp): boolean {
   if (op.op !== "patch") return false;
   const fields = Object.keys(op.patch);
   const isRender = fields.includes("renderAssetId") && fields.every((field) => field === "renderAssetId" || field === "status");
   const isPlace = fields.includes("emptyFrom") && fields.every((field) => field === "emptyFrom" || field === "emptyAssetId");
-  return isRender || isPlace || (fields.join() === "pickedTakeId" && op.before.pickedTakeId === undefined);
+  const isFilmed = fields.join() === "previs" && isOnlyFilmed(op.before.previs as ScenePrevis | undefined, op.patch.previs as ScenePrevis | null);
+  return isRender || isPlace || isFilmed || (fields.join() === "pickedTakeId" && op.before.pickedTakeId === undefined);
 }
+
+/** A clip that lies ready on a scene that was never in 3D changes nothing that he sees either. */
+const isOnlyFilmed = (before: ScenePrevis | undefined, after: ScenePrevis | null): boolean => after !== null && (before ? isSameShot(before, after) : after.mode === "keyframe");
 
 /** ALM puts the first cut together by itself, minutes after his yes. Cmd+Z in that moment is about his own last edit. */
 export const isFirstCut = (ops: readonly LocalOp[]): boolean =>

@@ -22,10 +22,11 @@ There is no build while you work on it. Node 24 runs the TypeScript, and `src/re
 | `ALM_CONFIRMED_PROVIDERS` | Providers whose terms the director said allow a commercial, with commas. None by default. `codex` stands for the free drawings. A paid clip that starts from one is no freer than the drawing. |
 | `ALM_DRAW_UNTIL` | How many percent of the ChatGPT subscription may be used, by anybody, before free drawings wait. 80 by default. |
 | `ALM_FFMPEG_DIR` | The folder with `ffmpeg` and `ffprobe`. By default the build that ALM installed in `ALM_TOOLS_DIR`, and then the `PATH`. |
-| `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions and slides. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
+| `ALM_BROWSER_PATH` | The Chrome, Edge or other Chromium that draws titles, captions, slides and shots in rough 3D. Without it: Edge and then Chrome on Windows, Chrome and then Edge on a Mac, Chrome, Chromium, Brave and then Edge on Linux, and Playwright's own where none of them starts. `engines/browser.ts` has the list. |
 | `ALM_TOOLS_DIR` | The programs and voice models ALM downloads, and which of them were chosen. `tools` in ALM's folder by default. The worker installs there what the director asks for in Settings, and the server has to have the same one. |
 | `ALM_AGENTS_DIR` | The folder with the agents' prompts. `agents` in the repository or in the bundle by default. |
 | `ALM_STAGE_DIR` | The page that draws cards and stills, already built. By default the one in the bundle, and from source it is built at the start. |
+| `ALM_PREVIS_DIR` | The same for the page that draws in rough 3D. |
 | `ALM_SUPERVISED` | `1` does the same as `--supervised`: the worker belongs to the app that started it. See below. |
 | `ALM_MODEL_DIR` | The older name of `ALM_TOOLS_DIR`. It counts when that one isn't set. |
 
@@ -41,6 +42,8 @@ The voice models are a gigabyte. Neither starting the worker nor a job downloads
 | --- | --- |
 | `main.js`, `tts-child.js`, `stt-child.js`, `phonemes-child.js` | The worker and the processes it starts. They share the `chunk-*.js` files, so all of them have to stay in one folder. |
 | `stage/` | The page that draws cards and stills, already built. |
+| `previs/` | The page that draws in rough 3D, already built, with three.js in it. |
+| `licenses/` | The license of three.js, which is inside `previs/`. |
 | `fonts/`, `tools/catalog.json`, `agents/` | Copies from the source. |
 | `.alm-worker-bundle` | Says that `scripts/bundle.mjs` made this folder. The script only empties a folder that has it. |
 | `package.json` | Its `dependencies` are the packages that have to be installed next to it, with their exact versions: `playwright-core`, `onnxruntime-node` and `@fugood/whisper.node`. |
@@ -111,6 +114,16 @@ iPhone photos (HEIC) and Apple sounds (CAF) are opened by macOS on a Mac, and by
 `engines/slides` makes a PowerPoint file or a PDF of a talk. `plan.ts` cuts the film at its clicks. `draw.ts` draws each slide with the same page as a render, once without its words, and measures where the words were. `pptx.ts` puts them back as text. `test/slides.test.ts` draws each slide again from nothing but the file and compares it with the frame.
 
 `export` makes several files from one version of a cut. A `picture` preset skips FFmpeg: `engines/cut/still.ts` draws the first section in Chromium and takes a PNG, a JPG or a PDF of it. An SVG logo goes in as the large copy that `derive` made of it. `production.ts` holds what both share, and lets only one of them draw at a time. A render that finishes after the cut changed is made again, because the API attaches it only to the version it shows.
+
+## How a previs works
+
+`engines/previs` films a shot in rough 3D. `solver.ts` works out where everything stands, where the camera is on every frame and what won't look right, and asks nobody for anything. `page/` draws that with three.js, and `runner.ts` has a browser of its own do it. The figures, their motions, the rooms and the smoke are all made in code.
+
+**The code in a previs may be from a model, so it gets nothing.** `launchPrevisBrowser()` in `engines/browser.ts` always keeps Chromium's sandbox, and there is no way to start it without. The page has no cookies, no storage of anybody's, no workers and no network, and the browser with everything it started is killed at a limit, when nothing happens for a minute, and when the job is cancelled. That limit holds for everything from the start of the browser to the last look at a clip. **What the page hands over is checked like anything from outside:** the code runs in that same page, so `runner.ts` takes only the frames it asked for, by names of its own. On Linux the sandbox needs a browser that the system lets have one, such as Chrome from its own package. Titles, captions and slides never come through here: they keep `SAME_EVERY_TIME`, without the graphics card.
+
+The page writes H.264 with WebCodecs, and FFmpeg only puts it into an MP4. A browser without that encoder hands over every picture, and FFmpeg encodes them. Each clip is looked at with ffprobe before it counts.
+
+## How sound works
 
 Sound is mixed here in plain arithmetic with the player's gain and duck functions, then brought to the target loudness.
 

@@ -318,3 +318,48 @@ fn an_undo_never_rewrites_what_is_made_where_this_release_cannot_see() {
         }
     }
 }
+
+/// The clip lands between his step and his undo, and it must be neither in the way nor half of what is left.
+#[test]
+fn an_undo_takes_back_his_shot_in_3d_whatever_was_rendered_since() {
+    let spec = |lens: f64| {
+        let shot = json!({ "width": 640, "height": 360, "fps": 24.0, "frames": 24, "framing": { "lens": lens } });
+        json!({ "version": 1, "shot": shot, "assets": [] })
+    };
+    let clip = Uuid::from_u128(9);
+    let scene = |previs: Option<Value>| {
+        let mut data =
+            json!({ "order": "a0", "title": "", "status": "open", "action": "", "sound": "" });
+        if let Some(previs) = previs {
+            data["previs"] = previs;
+        }
+        data
+    };
+    let at = |rev: i64, previs: Option<Value>| Snapshot {
+        rev,
+        ..snapshot(SCENE, Kind::Scene, Some(PROJECT), scene(previs))
+    };
+    let undo = |before: &Snapshot, after: &Snapshot, now: &Snapshot| {
+        let current = BTreeMap::from([(SCENE, now.clone())]);
+        let mut plan = Plan::new(current, HashMap::new());
+        plan.undo(Some(before), after).unwrap();
+        plan.settle(Mode::Undo).unwrap()
+    };
+    let left = |settled: Settled| settled.edits[0].snapshot.data.get("previs").cloned();
+    let wide = json!({ "mode": "previs-3d", "spec": spec(24.0) });
+    let long = json!({ "mode": "previs-3d", "spec": spec(85.0) });
+    let mut rendered = long.clone();
+    rendered["assetId"] = json!(clip);
+
+    let settled = undo(
+        &at(1, Some(wide.clone())),
+        &at(2, Some(long.clone())),
+        &at(3, Some(rendered.clone())),
+    );
+    let mut kept = wide;
+    kept["assetId"] = json!(clip);
+    assert_eq!(left(settled), Some(kept));
+
+    let settled = undo(&at(1, None), &at(2, Some(long)), &at(3, Some(rendered)));
+    assert_eq!(left(settled), None);
+}

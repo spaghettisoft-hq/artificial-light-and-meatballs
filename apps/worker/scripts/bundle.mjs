@@ -10,6 +10,7 @@ import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildStage } from "../../../engines/cut/build-stage.ts";
+import { buildPrevis } from "../../../engines/previs/build-previs.ts";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const engines = join(repo, "engines");
@@ -33,13 +34,14 @@ const forTheBundle = {
     onLoad({ filter: /[\\/]apps[\\/]worker[\\/]src[\\/]resolve\.ts$/ }, () => ({ contents: "" }));
     // The page is already built, and esbuild isn't here.
     onLoad({ filter: /[\\/]engines[\\/]cut[\\/]build-stage\.ts$/ }, () => ({ contents: 'export const buildStage = () => { throw new Error("The page that draws is missing from the bundle."); };' }));
+    onLoad({ filter: /[\\/]engines[\\/]previs[\\/]build-previs\.ts$/ }, () => ({ contents: 'export const buildPrevis = () => { throw new Error("The page that draws in 3D is missing from the bundle."); };' }));
     // It stays a file, so what the app ships can be read and checked.
     onResolve({ filter: /^\.\/catalog\.json$/ }, ({ importer }) => (relative(engines, importer) === join("tools", "catalog.ts") ? { path: "./tools/catalog.json", external: true } : undefined));
   },
 };
 
 await clear(out);
-await mkdir(join(out, "stage"), { recursive: true });
+for (const page of ["stage", "previs"]) await mkdir(join(out, page), { recursive: true });
 // Before the rest, so a build that breaks off can be done again.
 await writeFile(join(out, MARKER), "Made by apps/worker/scripts/bundle.mjs, which deletes this whole folder when it builds again.\n");
 const { metafile } = await build({
@@ -64,6 +66,9 @@ const { metafile } = await build({
   logLevel: "warning",
 });
 for (const [name, contents] of await buildStage()) await writeFile(join(out, "stage", name), contents);
+for (const [name, contents] of await buildPrevis()) await writeFile(join(out, "previs", name), contents);
+// three.js is inside the page, and its license goes where it goes.
+await cp(join(engines, "node_modules/three/LICENSE"), join(out, "licenses/three.txt"));
 await cp(join(engines, "fonts"), join(out, "fonts"), { recursive: true });
 await mkdir(join(out, "tools"));
 await cp(join(engines, "tools/catalog.json"), join(out, "tools/catalog.json"));

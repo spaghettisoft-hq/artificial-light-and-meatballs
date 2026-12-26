@@ -54,12 +54,13 @@ const isAlive = (pid: number): boolean => {
 describe("the worker's bundle", () => {
   it("has everything it needs and none of its source", async () => {
     const files = (await readdir(bundle, { recursive: true, withFileTypes: true })).filter((one) => one.isFile() && !one.parentPath.includes("node_modules")).map((one) => join(one.parentPath, one.name));
-    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "stage/index.html", "stage/stage.js", "stage/stage.css", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
+    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
       assert(files.includes(join(bundle, name)), name);
     }
     assert.deepEqual(files.filter((file) => /\.(ts|tsx|map)$/.test(file)), []);
     const scripts = files.filter((file) => file.endsWith(".js"));
     for (const file of scripts) assert.doesNotMatch(await readFile(file, "utf8"), /registerHooks|(?:from|import|import\()\s*"esbuild"/, file);
+    assert.deepEqual(await readFile(join(bundle, "licenses/three.txt")), await readFile(join(REPO, "engines/node_modules/three/LICENSE")));
     const prompts = async (folder: string) => (await readdir(folder, { recursive: true })).filter((name) => name.endsWith(".md")).sort();
     assert.deepEqual(await prompts(join(bundle, "agents")), await prompts(join(REPO, "agents")));
     const { type, dependencies } = JSON.parse(await readFile(join(bundle, "package.json"), "utf8"));
@@ -105,6 +106,8 @@ describe("the worker's bundle", () => {
     // They got as far as reading the model, with the packages next to the bundle.
     assert.match(found.voice, /model\.onnx.*protobuf/is);
     assert.match(found.ear, /whisper context/);
+    // The page in 3D is there too, with three.js in it.
+    assert.deepEqual(await readdir(join(folder, "previs")), ["color.mp4"]);
 
     // The same browser draws the same picture from the source, and knows it for the same page.
     const drawn = await readFile(join(folder, "card.png"));
@@ -128,6 +131,12 @@ describe("the worker's bundle", () => {
     const { role, page: version } = await ask(other, { ALM_AGENTS_DIR: prompts, ALM_STAGE_DIR: page });
     assert.deepEqual({ role, version }, { role: "Mine.", version: found.page });
     await assert.rejects(ask(other), /ENOENT.*stage/s);
+    const inSpace = join(root, "in-space");
+    await cp(join(other, "previs"), inSpace, { recursive: true });
+    await rm(join(other, "previs"), { recursive: true });
+    const elsewhere = { ALM_STAGE_DIR: page, ALM_AGENTS_DIR: prompts };
+    await assert.rejects(ask(other, elsewhere), /ENOENT.*previs/s);
+    await ask(other, { ...elsewhere, ALM_PREVIS_DIR: inSpace });
   });
 });
 

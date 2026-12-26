@@ -176,6 +176,7 @@ impl Storyboard {
                 ways: None,
                 way: None,
                 bookend: None,
+                previs: None,
             };
             ops.push(create(*id, Some(ids.project), data)?);
             order = next(&order)?;

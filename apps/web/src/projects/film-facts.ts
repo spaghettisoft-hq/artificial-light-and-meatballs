@@ -19,9 +19,14 @@ export function scenePicture(store: Store, sceneId: string | undefined): string 
   if (!scene) return null;
   const bookend = bookendOf(store, scene);
   if (bookend) return bookend.type === "card" ? null : pictureOf(store, bookend.assetId);
+  const { previs } = scene.data;
+  const opensOn = timesOf(store, scene.projectId ?? "").opensOn.get(scene.id);
+  // Footage that he picked goes before it, as it does in the film.
+  const in3d = previs?.mode === "previs-3d" && !opensOn ? pictureOf(store, previs.assetId) : null;
+  if (in3d) return in3d;
   const onLine = beatsOf(store, scene).find(({ data }) => data.frameAssetId)?.data.frameAssetId;
   // A take that landed a moment ago has no picture of its own yet.
-  const take = store.get("take", timesOf(store, scene.projectId ?? "").opensOn.get(scene.id));
+  const take = store.get("take", opensOn);
   return pictureOf(store, take?.data.assetId) ?? pictureOf(store, scene.data.frameAssetId) ?? pictureOf(store, onLine);
 }
 

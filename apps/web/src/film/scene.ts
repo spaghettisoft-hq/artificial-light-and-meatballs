@@ -1,5 +1,5 @@
 import { captionsFor } from "./captions";
-import { choosePicture, type Choice, type SourceChoice, takeFor, takeOf } from "./choose";
+import { choosePicture, type Choice, previsIn, type SourceChoice, takeFor, takeOf } from "./choose";
 import { type BeatSpan, type Caption, type Cue, type Film, OUTRO, type Overlay, type SceneSpan, type Segment, type ShotSpan, type SoundClip } from "./film";
 import type { Kit } from "../kit/kit-of";
 import type { EntityIndex, MediaTable } from "./index-entities";
@@ -110,17 +110,21 @@ export function isCardScene(scene: EntityOf<"scene">, beats: readonly EntityOf<"
   return (
     !scene.data.source &&
     !scene.data.frameAssetId &&
+    !isShownIn3d(scene) &&
     beats.some(({ data }) => isOnScreen(data) && data.line.trim() !== "") &&
     beats.every(({ data }) => !data.frameAssetId && (isOnScreen(data) || data.line.trim() === "" || isHeard)) &&
     !shots.some(({ data }) => data.camera.trim() !== "" || data.pickedTakeId !== undefined)
   );
 }
 
+/** He shows it in 3D, and there is something to show. */
+const isShownIn3d = ({ data: { previs } }: EntityOf<"scene">): boolean => previs?.mode === "previs-3d" && previs.assetId !== undefined;
+
 /** Whether his script has an ending of its own: words on a card, also with a picture he put there, or footage that came in finished. */
 export function endsItself(scene: EntityOf<"scene">, beats: readonly EntityOf<"beat">[], shots: readonly EntityOf<"shot">[]): boolean {
   if (scene.data.source) return true;
   const bare = <T extends { data: object }>(one: T, field: string): T => ({ ...one, data: { ...one.data, [field]: undefined } });
-  return isCardScene(bare(scene, "frameAssetId"), beats.map((beat) => bare(beat, "frameAssetId")), shots.map((shot) => bare(shot, "pickedTakeId")));
+  return isCardScene(bare(bare(scene, "frameAssetId"), "previs"), beats.map((beat) => bare(beat, "frameAssetId")), shots.map((shot) => bare(shot, "pickedTakeId")));
 }
 
 /** Long enough to take in a mark. */
@@ -308,14 +312,16 @@ function share(frames: number, free: readonly number[], lengths: number[]): void
 
 /**
  * `minFrames`, or else the length of the imported footage, or else a short hold. A scene with no
- * lines lasts as long as its take, and never less.
+ * lines lasts as long as its take, and never less. Without a take it lasts as long as its clip in 3D.
  */
 function minimumFrames(input: SceneInput, hasBeats: boolean): number {
-  const { scene, fps } = input;
+  const { scene, fps, index } = input;
   const { minFrames, source } = scene.data;
   const cover = hasBeats ? undefined : takeFor(input, undefined);
-  const take = cover?.type === "take" ? takeFrames(input, cover) : 0;
-  if (minFrames !== undefined) return Math.max(hasBeats ? 0 : 1, take, Math.round(minFrames));
+  const inSpace = hasBeats || cover ? undefined : index.asset(previsIn(input));
+  const take = cover?.type === "take" ? takeFrames(input, cover) : ((inSpace && clipFrames(inSpace, fps)) ?? 0);
+  // A clip in 3D is as long as the scene was when it was made, so it never keeps one from getting shorter.
+  if (minFrames !== undefined) return Math.max(hasBeats ? 0 : 1, inSpace ? 0 : take, Math.round(minFrames));
   if (take > 0) return take;
   if (source) return Math.max(1, source.end - source.start);
   return hasBeats ? 0 : Math.round(EMPTY_SCENE_SECONDS * fps);
@@ -372,6 +378,11 @@ function runSegments(input: SceneInput, runs: readonly Run[]): Segment[] {
         ...(wait > 0 ? [held] : []),
         ...(frames > wait ? holdPastEnd(playing, index.asset(choice.assetId), fps) : []),
       ];
+    }
+    if (choice.type === "previs") {
+      // It runs along with the whole scene, so after a cutaway it is where it would have been.
+      const picture = { type: "video", assetId: choice.assetId, in: at - input.at, fit: "cover" } as const;
+      return holdPastEnd({ ...base, picture }, index.asset(choice.assetId), fps);
     }
     // People read a slide. All of it shows, and it stays where it is, unless he moves it.
     if (choice.type === "still" && input.isTalk && !choice.move) {

@@ -27,11 +27,95 @@ const MOST_CODE: usize = 64 * 1024;
 const MOST_THINGS: usize = 200;
 const MOST_LOOKED_AT: usize = 8;
 const LONGEST_QUESTION: usize = 2000;
+/// The lenses of a previs, in millimeters on a full-frame camera.
+const LENSES: std::ops::RangeInclusive<f64> = 24.0..=85.0;
+/// Each side of a room, in meters.
+const ROOM_SIDES: std::ops::RangeInclusive<f64> = 1.0..=100.0;
+const MOST_OPENINGS: usize = 20;
+/// The farthest two things that stand next to each other are apart, in meters.
+const WIDEST_GAP: f64 = 50.0;
+const MOST_KEYFRAMES: usize = 100;
+/// What a thing that faces the camera has in `facing`.
+const CAMERA: &str = "camera";
 
 /// The input of a `previs` job.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrevisInput {
     pub spec: PrevisSpec,
+    /// The scene that gets what is made, as long as it still has this very spec.
+    pub scene_id: Option<Uuid>,
+    /// How the scene was shown when somebody asked. Then it only gets what is made while it still is.
+    pub mode: Option<VisualMode>,
+    /// `color` is always made.
+    pub passes: Option<Vec<Pass>>,
+    /// The frames that are kept as pictures too, in order.
+    pub keyframe_frames: Option<Vec<u32>>,
+}
+
+/// One way to draw the same frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pass {
+    Color,
+    /// Everything in one neutral gray, so only the shapes and the light show.
+    Clay,
+    /// How far everything is from the camera, white near and black far.
+    Depth,
+}
+
+/// What a scene has in `previs`: how Rough Cut shows it, its shot in 3D, and what was last made from that.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenePrevis {
+    pub mode: VisualMode,
+    pub spec: PrevisSpec,
+    pub asset_id: Option<Uuid>,
+    pub clay_asset_id: Option<Uuid>,
+    pub depth_asset_id: Option<Uuid>,
+    /// One for each of `keyframe_frames`.
+    pub keyframe_asset_ids: Option<Vec<Uuid>>,
+    pub keyframe_frames: Option<Vec<u32>>,
+    pub diagnostics: Option<Vec<PrevisDiagnostic>>,
+    /// It was drawn without the graphics card.
+    pub used_software_gl: Option<bool>,
+    /// Which spec all of that shows, by `previsMark()` in `apps/web/src/protocol/previs-mark.ts`.
+    pub mark: Option<String>,
+}
+
+/// What stands for a scene until it has a take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VisualMode {
+    /// Its drawings and stills.
+    #[serde(rename = "keyframe")]
+    Keyframe,
+    #[serde(rename = "previs-3d")]
+    Previs3d,
+}
+
+/// Something about a shot that won't look right, and what to do about it.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrevisDiagnostic {
+    pub kind: PrevisTrouble,
+    /// The id of the thing in the spec that it is about.
+    pub thing: Option<String>,
+    /// The first frame and the last one, which counts too.
+    pub from: u32,
+    pub to: u32,
+    pub what: String,
+    pub fix: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrevisTrouble {
+    OutOfFrame,
+    CameraInWall,
+    CameraInThing,
+    OutsideRoom,
 }
 
 /// A shot in rough 3D: what stands where, and how the camera moves.
@@ -40,6 +124,8 @@ pub struct PrevisInput {
 pub struct PrevisSpec {
     pub version: u32,
     pub shot: ShotSpec,
+    /// Without one it plays on an open floor.
+    pub room: Option<Room>,
     pub assets: Vec<PrevisAsset>,
     /// Code that builds or moves what the list above can't say. It runs in a sandbox without a network.
     pub module: Option<SceneModule>,
@@ -58,8 +144,99 @@ pub struct ShotSpec {
     pub height: u32,
     pub fps: f64,
     pub frames: u32,
-    /// Where the camera is at some frames, the first of them 0. In between it moves evenly.
-    pub camera: Vec<CameraKey>,
+    /// Where the camera is at some frames, the first of them 0. In between it moves evenly. Only a shot with a
+    /// `framing` can do without.
+    pub camera: Option<Vec<CameraKey>>,
+    pub framing: Option<Framing>,
+}
+
+/// The camera as a director says it. Each part that is there changes what comes before it: the `lens` the angle, the
+/// `size` how far away the camera is, and the `move` goes on top of the path that `camera` has.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Framing {
+    /// The id of who or what it is about. Without one, the first person, or else the first thing.
+    pub subject: Option<String>,
+    pub size: Option<ShotSize>,
+    /// In millimeters on a full-frame camera.
+    pub lens: Option<f64>,
+    pub r#move: Option<CameraMove>,
+}
+
+/// From head to feet, from the waist up, from the chest up, or only the face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ShotSize {
+    Ws,
+    Ms,
+    Mcu,
+    Cu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraMove {
+    Static,
+    PushIn,
+    PullOut,
+    DollyTrack,
+    Orbit,
+    Pan,
+    Tilt,
+    Crane,
+}
+
+/// Four walls, a floor and a ceiling around the middle of the floor, with no gap but its openings. In meters.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Room {
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    /// Of the walls.
+    pub color: Option<String>,
+    pub floor: Option<String>,
+    pub ceiling: Option<String>,
+    /// Panels along the bottom of the walls.
+    pub wainscot: Option<Wainscot>,
+    pub openings: Option<Vec<Opening>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wainscot {
+    pub height: f64,
+    pub color: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Opening {
+    pub r#type: OpeningType,
+    pub wall: Wall,
+    /// Its middle: how far to the right on the back and the front wall, and how far towards the front on the others.
+    pub at: f64,
+    pub width: f64,
+    pub height: f64,
+    /// How high its bottom is. A door has none.
+    pub sill: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpeningType {
+    Window,
+    Door,
+}
+
+/// As seen from the front, where the camera usually is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Wall {
+    Back,
+    Front,
+    Left,
+    Right,
 }
 
 /// To the right, up and towards the camera, in meters.
@@ -76,15 +253,36 @@ pub struct CameraKey {
 }
 
 /// Something in the scene.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrevisAsset {
     pub id: String,
     pub name: String,
     pub source: PrevisSource,
-    pub position: Point,
+    /// The middle of a shape or a picture, and where a person stands. With a `place` that says where it goes, it is how
+    /// far from there, and can be left out.
+    pub position: Option<Point>,
     /// Around each axis, in degrees.
-    pub rotation: Point,
-    pub scale: Point,
+    pub rotation: Option<Point>,
+    pub scale: Option<Point>,
+    pub place: Option<Placement>,
+}
+
+/// Where something is, by what is there already: the ids of things before it in the list, so nothing goes in a circle.
+/// Left and right are as seen from the front.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    pub on: Option<String>,
+    pub left_of: Option<String>,
+    pub right_of: Option<String>,
+    pub in_front_of: Option<String>,
+    pub behind: Option<String>,
+    /// What it is turned to: any other thing, or `camera`.
+    pub facing: Option<String>,
+    /// How far apart they are, in meters.
+    pub gap: Option<f64>,
 }
 
 #[skip_serializing_none]
@@ -99,6 +297,36 @@ pub enum PrevisSource {
     Shape { shape: Shape, color: Option<String> },
     /// A picture from the library on a flat card.
     Picture { asset_id: Uuid },
+    /// A person with joints, 1.78 meters tall. A `walk` goes on in the direction they face.
+    Mannequin {
+        motion: Option<Motion>,
+        color: Option<String>,
+    },
+    /// Soft smoke or light that comes from one place.
+    Particles {
+        effect: ParticleEffect,
+        color: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Motion {
+    Idle,
+    Walk,
+    Sit,
+    Reach,
+    Wave,
+    Jump,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParticleEffect {
+    Smoke,
+    Exhaust,
+    Fire,
+    Magic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,7 +515,7 @@ const CLEAN: [&str; 2] = ["Apache-2.0", "MIT"];
 /// Refuses a job of the ALM Engine that asks for something it can't be. Any other job passes.
 pub fn check(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
     if r#type == JobType::Previs {
-        read::<PrevisInput>("previs", input)?.spec.check()?;
+        read::<PrevisInput>("previs", input)?.check()?;
     } else if r#type == JobType::PostFx {
         read::<PostFxInput>("postfx", input)?.stack.check()?;
     } else if r#type == JobType::Inspect {
@@ -338,6 +566,55 @@ fn is_code(source: &str) -> bool {
     !source.trim().is_empty() && source.len() <= MOST_CODE
 }
 
+/// Whether they are some of the shot's frames, each once and in order.
+fn are_frames(frames: &[u32], shot: &ShotSpec) -> bool {
+    frames.len() <= MOST_KEYFRAMES
+        && frames.is_sorted_by(|one, next| one < next)
+        && frames.last().is_none_or(|last| *last < shot.frames)
+}
+
+impl PrevisInput {
+    fn check(&self) -> Result<(), Refusal> {
+        self.spec.check()?;
+        let passes = self.passes.as_deref().unwrap_or_default();
+        let is_new = |(at, pass): (usize, &Pass)| !passes.iter().take(at).any(|one| one == pass);
+        hold(
+            passes.iter().enumerate().all(is_new),
+            "Each pass of a previs is asked for once.",
+        )?;
+        let frames = self.keyframe_frames.as_deref().unwrap_or_default();
+        hold(
+            are_frames(frames, &self.spec.shot),
+            "A previs keeps up to 100 of its own frames as pictures, each once and in order.",
+        )
+    }
+}
+
+impl ScenePrevis {
+    pub(crate) fn check(&self) -> Result<(), Refusal> {
+        self.spec.check()?;
+        let frames = self.keyframe_frames.as_deref().unwrap_or_default();
+        let pictures = self.keyframe_asset_ids.as_deref().unwrap_or_default();
+        hold(
+            frames.len() == pictures.len() && frames.is_sorted_by(|one, next| one < next),
+            "A previs has one picture for each frame it kept.",
+        )
+    }
+
+    /// Every file that it shows or is made with.
+    pub(crate) fn files(&self) -> impl Iterator<Item = Uuid> {
+        let made = [self.asset_id, self.clay_asset_id, self.depth_asset_id];
+        let pictures = self.spec.assets.iter().filter_map(|one| match one.source {
+            PrevisSource::Picture { asset_id } => Some(asset_id),
+            PrevisSource::Shape { .. }
+            | PrevisSource::Mannequin { .. }
+            | PrevisSource::Particles { .. } => None,
+        });
+        let kept = self.keyframe_asset_ids.iter().flatten().copied();
+        made.into_iter().flatten().chain(kept).chain(pictures)
+    }
+}
+
 impl PrevisSpec {
     pub fn check(&self) -> Result<(), Refusal> {
         hold(
@@ -350,6 +627,14 @@ impl PrevisSpec {
             self.assets.len() <= MOST_THINGS && are_ids(ids),
             "A previs has up to 200 things, each with an `id` of its own.",
         )?;
+        self.check_places()?;
+        let subject = self.shot.framing.as_ref();
+        let subject = subject.and_then(|framing| framing.subject.as_ref());
+        hold(
+            subject.is_none_or(|id| self.assets.iter().any(|asset| asset.id == *id)),
+            "The camera is on something that is in the previs.",
+        )?;
+        self.room.as_ref().map_or(Ok(()), Room::check)?;
         let module = self.module.as_ref();
         hold(
             module.is_none_or(|module| is_code(&module.source)),
@@ -365,6 +650,121 @@ impl PrevisSpec {
             "A control stands at something that it can be set to.",
         )
     }
+
+    fn check_places(&self) -> Result<(), Refusal> {
+        let mut before = BTreeSet::new();
+        for asset in &self.assets {
+            let is_other = |id: &String| {
+                *id == CAMERA || *id != asset.id && self.assets.iter().any(|one| one.id == *id)
+            };
+            let place = asset.place.as_ref();
+            hold(
+                asset.position.is_some() || place.is_some_and(Placement::says_where),
+                "Each thing in a previs needs a `position`, or a `place` that says where it goes.",
+            )?;
+            if let Some(place) = place {
+                place.check()?;
+                hold(
+                    place.next_to().all(|id| before.contains(id)),
+                    "A `place` goes by things that come before it in the list.",
+                )?;
+                hold(
+                    place.facing.as_ref().is_none_or(is_other),
+                    "A thing faces another one, or the `camera`.",
+                )?;
+            }
+            before.insert(&asset.id);
+        }
+        Ok(())
+    }
+}
+
+impl Placement {
+    /// The things that it is next to.
+    fn next_to(&self) -> impl Iterator<Item = &String> {
+        let all = [
+            &self.on,
+            &self.left_of,
+            &self.right_of,
+            &self.in_front_of,
+            &self.behind,
+        ];
+        all.into_iter().flatten()
+    }
+
+    fn says_where(&self) -> bool {
+        self.next_to().next().is_some()
+    }
+
+    fn check(&self) -> Result<(), Refusal> {
+        let has_both = self.left_of.is_some() && self.right_of.is_some()
+            || self.in_front_of.is_some() && self.behind.is_some();
+        hold(
+            !has_both && (self.says_where() || self.facing.is_some()),
+            "A `place` names something, and never both sides at once.",
+        )?;
+        let gap = self.gap.unwrap_or_default();
+        hold(
+            (0.0..=WIDEST_GAP).contains(&gap),
+            "Two things in a previs are 0 to 50 meters apart.",
+        )
+    }
+}
+
+impl Room {
+    fn check(&self) -> Result<(), Refusal> {
+        let sides = [self.width, self.depth, self.height];
+        hold(
+            sides.iter().all(|side| ROOM_SIDES.contains(side)),
+            "A room is 1 to 100 meters wide, deep and high.",
+        )?;
+        let panels = self.wainscot.as_ref().map(|panels| panels.height);
+        hold(
+            panels.is_none_or(|height| height > 0.0 && height < self.height),
+            "The panels on a wall end below the ceiling.",
+        )?;
+        let openings = self.openings.as_deref().unwrap_or_default();
+        hold(
+            openings.len() <= MOST_OPENINGS && openings.iter().all(|one| self.has_room_for(one)),
+            "A room has up to 20 windows and doors, each inside its wall, and a door stands on the floor.",
+        )?;
+        let is_alone = |(at, one): (usize, &Opening)| {
+            let mut before = openings.iter().take(at);
+            !before.any(|other| one.is_over(other))
+        };
+        hold(
+            openings.iter().enumerate().all(is_alone),
+            "The windows and doors of a room don't lie over each other.",
+        )
+    }
+
+    fn has_room_for(&self, opening: &Opening) -> bool {
+        let wall = match opening.wall {
+            Wall::Back | Wall::Front => self.width,
+            Wall::Left | Wall::Right => self.depth,
+        };
+        let sill = opening.sill();
+        let is_on_floor = opening.r#type == OpeningType::Window || sill == 0.0;
+        opening.width > 0.0
+            && opening.height > 0.0
+            && sill >= 0.0
+            && is_on_floor
+            && opening.at.abs() + opening.width / 2.0 <= wall / 2.0
+            && sill + opening.height <= self.height
+    }
+}
+
+impl Opening {
+    fn sill(&self) -> f64 {
+        self.sill.unwrap_or_default()
+    }
+
+    fn is_over(&self, other: &Self) -> bool {
+        self.wall == other.wall
+            && (self.at - other.at).abs() < f64::midpoint(self.width, other.width)
+            && self.sill() < other.sill() + other.height
+            && other.sill() < self.sill() + self.height
+    }
 }
 
 impl ShotSpec {
@@ -378,16 +778,27 @@ impl ShotSpec {
             self.fps > 0.0 && self.fps <= MOST_FPS && (1..=MOST_FRAMES).contains(&self.frames),
             "A previs has 1 to 3600 frames, at up to 120 a second.",
         )?;
-        let is_first = self.camera.first().is_some_and(|key| key.at == 0);
-        let are_in_order = self.camera.is_sorted_by(|one, next| one.at < next.at);
-        let is_inside = self.camera.last().is_some_and(|key| key.at < self.frames);
+        let lens = self.framing.as_ref().and_then(|framing| framing.lens);
+        hold(
+            lens.is_none_or(|lens| LENSES.contains(&lens)),
+            "The lens of a previs is 24 to 85 mm.",
+        )?;
+        let Some(camera) = &self.camera else {
+            return hold(
+                self.framing.is_some(),
+                "A previs needs a `camera`, or a `framing` to find one.",
+            );
+        };
+        let is_first = camera.first().is_some_and(|key| key.at == 0);
+        let are_in_order = camera.is_sorted_by(|one, next| one.at < next.at);
+        let is_inside = camera.last().is_some_and(|key| key.at < self.frames);
         hold(
             is_first && are_in_order && is_inside,
             "The camera needs a place at frame 0, and any others after it in order, before the end.",
         )?;
         let is_angle = |key: &CameraKey| key.fov > 0.0 && key.fov < 180.0;
         hold(
-            self.camera.iter().all(is_angle),
+            camera.iter().all(is_angle),
             "The camera sees more than 0 and less than 180 degrees.",
         )
     }

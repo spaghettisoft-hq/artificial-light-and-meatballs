@@ -325,6 +325,7 @@ impl Board {
             ways: None,
             way: None,
             bookend: None,
+            previs: None,
         };
         self.ops
             .push(create(id, self.project, &scene.clone().into())?);

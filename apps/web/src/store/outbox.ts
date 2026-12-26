@@ -14,7 +14,7 @@ import {
   whenGone,
   writeJournal,
 } from "./journal";
-import { canTakeBack, isMerged, isTakenBack, mergeOnto, type Tie, tieLine } from "./merge";
+import { canTakeBack, isMerged, isTakenBack, mergedFields, mergeOnto, type Tie, tieLine } from "./merge";
 import { same } from "./same";
 import { clash, type Draft } from "./recovery";
 import type { Replica } from "./replica";
@@ -310,7 +310,10 @@ export class Outbox {
     // One patch can lose a field and keep the rest. Anything larger only makes sense whole.
     const partly = heldReason(held.held) === "changed" && held.ops.length === 1;
     const about = this.host.replica.serverCopy(held.ops[0]?.id ?? "");
-    const isMergedBack = held.comesBack === "copy" && partly && about !== undefined && !about.deleted && isMerged(about.kind);
+    const aboutData: Record<string, unknown> = about?.data ?? {};
+    // Only for what is put together, and only when it has a base of its own before theirs. Two versions of a title, or a clash with no common base, are one or the other.
+    const mergedBack = new Set(held.comesBack === "copy" && partly && about && !about.deleted ? held.ops.flatMap((op) => (op.op === "patch" ? mergedFields(about.kind, op.before, op.patch, aboutData).filter((field) => field in op.patch && !(op.baseRev === about.rev && same(op.before[field], aboutData[field]))) : [])) : []);
+    const isMergedBack = mergedBack.size > 0;
     const gone = fields.some(isDeletion);
     const isChoice = heldReason(held.held) === "changed";
     // A line he wrote in after he cut it from this one is not part of what he is asked about.
@@ -320,14 +323,13 @@ export class Outbox {
       const server = this.host.replica.serverCopy(op.id);
       const data: Record<string, unknown> = server?.data ?? {};
       if (op.op === "delete") return choice === "yours" ? [{ ...op, seen: data, baseRev: server?.rev ?? op.baseRev }] : [];
-      const keep = Object.keys(op.patch).filter((field) => choice === "yours" || isMergedBack || (partly && !collided(op.id, field)));
+      const keep = Object.keys(op.patch).filter((field) => choice === "yours" || mergedBack.has(field) || (partly && !collided(op.id, field)));
       if (keep.length === 0) return [];
-      const pick = (from: Record<string, unknown>) => Object.fromEntries(keep.map((field) => [field, from[field]]));
       // Choosing his words over theirs means over what is there now. Bringing something back does not:
       // it may hold other words by then, and he has not seen those. Trying again what was refused doesn't either, because
       // he was only told why. Two versions of a cut are put together either way.
-      const seen = server && isChoice && !isMergedBack ? data : op.before;
-      return [{ ...op, patch: pick(op.patch), before: pick(seen) }];
+      const seen = (field: string): unknown => (server && isChoice && !mergedBack.has(field) ? data : op.before)[field];
+      return [{ ...op, patch: Object.fromEntries(keep.map((field) => [field, op.patch[field]])), before: Object.fromEntries(keep.map((field) => [field, seen(field)])) }];
     });
     if (kept.length === 0) {
       this.host.history.detach(held.id);

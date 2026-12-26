@@ -1,10 +1,12 @@
 // Looks at the worker's bundle from the inside. `bundle.test.ts` builds it into one, next to the worker's own scripts.
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { filmFromCut } from "../../web/src/film/index.ts";
 import type { EntityOf } from "../../web/src/protocol/index.ts";
 import { drawStill } from "../../../engines/cut/still.ts";
 import { Stage } from "../../../engines/cut/stage.ts";
 import { bringLabelFont } from "../../../engines/media/label.ts";
+import { renderPrevis } from "../../../engines/previs/runner.ts";
 import { ownCatalog } from "../../../engines/tools/catalog.ts";
 import { Listener } from "../../../engines/voice/listener.ts";
 import { Phonemizer } from "../../../engines/voice/phonemes.ts";
@@ -25,6 +27,9 @@ await using stage = new Stage();
 await drawStill(filmFromCut(cut, [cut]), { width: 640, height: 360, file: "png" }, join(folder, "card.png"), {
   stage, signal: new AbortController().signal, fetch: () => Promise.reject(new Error("A card needs no file.")),
 });
+const filmed = join(folder, "previs");
+await mkdir(filmed, { recursive: true });
+await renderPrevis({ spec: { version: 1, shot: { width: 320, height: 180, fps: 24, frames: 2, framing: { size: "MS" } }, assets: [{ id: "a", name: "A", source: { type: "mannequin" }, position: [0, 0, 0] }] } }, { folder: filmed });
 const found: Found = {
   catalog: ownCatalog().map(({ id }) => id),
   font: await bringLabelFont(folder),

@@ -297,12 +297,21 @@ fn goes_together(kind: Kind, conflict: &FieldConflict, patch: &mut Fields) -> bo
     if !is_mergeable(kind, field) {
         return false;
     }
-    let both = merge::both(base, yours, theirs);
+    let both = if field == PREVIS && yours.is_null() {
+        // The clip that came since is of the very thing that goes, so it goes along.
+        let is_same = |part: &str| base.get(part) == theirs.get(part);
+        (is_same("spec") && is_same("mode")).then_some(Value::Null)
+    } else {
+        merge::both(base, yours, theirs)
+    };
     both.is_some_and(|both| {
         patch.insert(field.clone(), both);
         true
     })
 }
+
+/// The director's shot in 3D, and in the same field the clip that the worker made of it.
+const PREVIS: &str = "previs";
 
 /// Lists and maps of things that stand by themselves. Taking back one of them leaves alone what
 /// came to the others since, such as an agent's next suggestion.
@@ -321,7 +330,8 @@ fn is_mergeable(kind: Kind, field: &str) -> bool {
         "mockups",
         "looks",
     ];
-    kind == Kind::Character && SHEET.contains(&field) || kind == Kind::Scene && field == "outfits"
+    kind == Kind::Character && SHEET.contains(&field)
+        || kind == Kind::Scene && ["outfits", PREVIS].contains(&field)
 }
 
 /// The fields that what is in this field was made from. Field names here belong to one kind each.

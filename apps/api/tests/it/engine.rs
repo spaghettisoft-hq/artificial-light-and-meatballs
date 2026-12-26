@@ -5,8 +5,9 @@ use alm_protocol::Entities;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::harness::{Alm, ok, refusal};
+use crate::harness::{Alm, create, delete, ok, patch, refusal, scene_data};
 use crate::jobs::wait_for;
+use crate::media::upload_as;
 use crate::provider::claim;
 
 const GOOD: &str = include_str!("../../../../fixtures/engine/good.json");
@@ -175,4 +176,131 @@ async fn a_waiting_engine_job_with_payment_state_is_never_claimed() {
         assert_eq!(stored["status"], json!("queued"), "{state}");
         assert_eq!(stored["paid"]["state"], json!(state), "{state}");
     }
+}
+
+/// He turns his shot, the worker puts a clip on it, and once he has approved the scene nobody changes any of it.
+#[sqlx::test]
+async fn a_scene_in_3d_keeps_what_he_turned_and_stays_as_he_approved_it() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let spec = whole("previs")["spec"].clone();
+    let mut previs = json!({ "mode": "previs-3d", "spec": spec, "diagnostics": [] });
+    // Its picture isn't in ALM.
+    let (code, _) = alm
+        .refused(json!([patch(story.scene, 1, json!({ "previs": previs }))]))
+        .await;
+    assert_eq!(code, "bad_reference");
+    let mut wide = json!({ "version": 1, "assets": [], "shot": { "width": 640, "height": 360, "fps": 24.0,
+        "frames": 24, "framing": { "size": "WS", "lens": 24.0, "move": "orbit" } } });
+    previs["spec"] = wide.clone();
+    alm.change(json!([patch(story.scene, 1, json!({ "previs": previs }))]))
+        .await;
+    assert_eq!(alm.data(story.scene).await["previs"], previs);
+
+    let mut broken = previs.clone();
+    broken["spec"]["shot"]["framing"]["lens"] = json!(12);
+    let ops = json!([patch(story.scene, 2, json!({ "previs": broken }))]);
+    assert_eq!(alm.refused(ops).await.0, "invalid_data");
+
+    // The worker's word about it lands on top of his next step, and undoing that step leaves it there.
+    wide["shot"]["framing"]["lens"] = json!(85.0);
+    let turned = Uuid::now_v7();
+    let mut long = previs.clone();
+    long["spec"] = wide;
+    let body = json!({ "id": turned, "label": "Turn", "ops": [patch(story.scene, 2, json!({ "previs": long }))] });
+    ok::<Entities>(alm.post("/api/changes", &body).await).await;
+    long["mark"] = json!("a-mark");
+    let body = json!({ "id": Uuid::now_v7(), "label": "Film", "ops": [patch(story.scene, 3, json!({ "previs": long }))] });
+    ok::<Entities>(alm.post_as("mini", "/api/changes", &body).await).await;
+    ok::<Entities>(alm.revert(turned).await).await;
+    previs["mark"] = json!("a-mark");
+    assert_eq!(alm.data(story.scene).await["previs"], previs);
+
+    alm.change(json!([patch(
+        story.scene,
+        5,
+        json!({ "status": "approved" })
+    )]))
+    .await;
+    let approved = alm.data(story.scene).await;
+    let body = json!({ "id": Uuid::now_v7(), "label": "Film", "ops": [patch(story.scene, 6, json!({ "previs": long }))] });
+    let by_worker = refusal(alm.post_as("mini", "/api/changes", &body).await).await;
+    let by_him = refusal(alm.post("/api/changes", &body).await).await;
+    assert_eq!(
+        (by_worker.0, by_him.0),
+        ("locked".to_owned(), "locked".to_owned())
+    );
+    assert_eq!(alm.data(story.scene).await, approved);
+}
+
+/// What he approved plays and is made from these files, so they stay as long as the approval does.
+#[sqlx::test]
+async fn an_agent_never_takes_a_file_out_of_an_approved_scene_in_3d() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let mut files = Vec::new();
+    for name in ["color", "clay", "depth", "first", "second", "picture"] {
+        files.push(upload_as(&alm, "scout", name.as_bytes()).await);
+    }
+    let spec = json!({ "version": 1, "shot": { "width": 640, "height": 360, "fps": 24.0, "frames": 24, "framing": {} },
+        "assets": [{ "id": "art", "name": "Art", "source": { "type": "picture", "assetId": files[5] }, "position": [0.0, 1.0, 0.0] }] });
+    let previs = json!({ "mode": "previs-3d", "spec": spec, "assetId": files[0], "clayAssetId": files[1],
+        "depthAssetId": files[2], "keyframeAssetIds": [files[3], files[4]], "keyframeFrames": [0, 12] });
+    let mut data = scene_data();
+    data["previs"] = previs;
+    data["order"] = json!("a5");
+    let scene = Uuid::now_v7();
+    alm.change(json!([create("scene", scene, Some(story.project), data)]))
+        .await;
+    let revision = async |id: Uuid| {
+        let sql = "select rev from entities where id = $1";
+        let rev: i64 = sqlx::query_scalar(sql)
+            .bind(Id(id))
+            .fetch_one(&alm.db.reader)
+            .await
+            .unwrap();
+        rev
+    };
+    let takes_out = async |id: Uuid| {
+        let ops = json!([delete(id, revision(id).await)]);
+        let body = json!({ "id": Uuid::now_v7(), "label": "Tidy", "ops": ops });
+        alm.post_as("scout", "/api/changes", &body).await
+    };
+    // The undo of a step that made a file is one more way to delete it.
+    let made: String = sqlx::query_scalar(
+        "select changes.id from changes join revisions on revisions.seq = changes.seq
+         where entity_id = $1 order by rev limit 1",
+    )
+    .bind(Id(files[0]))
+    .fetch_one(&alm.db.reader)
+    .await
+    .unwrap();
+    alm.change(json!([patch(scene, 1, json!({ "status": "approved" }))]))
+        .await;
+    for file in &files {
+        assert_eq!(refusal(takes_out(*file).await).await.0, "owner_decides");
+    }
+    let undo = json!({ "id": Uuid::now_v7() });
+    let path = format!("/api/changes/{made}/revert");
+    let (code, why) = refusal(alm.post_as("scout", &path, &undo).await).await;
+    assert_eq!(code, "owner_decides", "{why}");
+    // Once it is open again they are files like any other.
+    alm.change(json!([patch(scene, 2, json!({ "status": "revise" }))]))
+        .await;
+    ok::<Entities>(takes_out(files[0]).await).await;
+}
+
+/// A scene is filmed for its own film.
+#[sqlx::test]
+async fn a_scene_of_another_film_is_not_filmed() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let other = alm.project().await;
+    let mut input = whole("previs");
+    input["sceneId"] = json!(story.scene);
+    let asked = job("previs", other, &input);
+    let (code, _) = refusal(alm.post("/api/jobs", &asked).await).await;
+    assert_eq!(code, "bad_reference");
+    let asked = job("previs", story.project, &input);
+    ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
 }

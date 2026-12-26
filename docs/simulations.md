@@ -13,7 +13,7 @@ Each runs with one seed that never changes and one that is new every time, and p
 | Simulation | What is real | What happens |
 | --- | --- | --- |
 | `recovery`, `spending`, `leases` in `apps/api/sim` | The whole server without a socket, SQLite, the files and the two secrets of each start | Typing, buying, calls to a provider with a monthly cap, free work of the ALM Engine that tries to get out to a paid one, two workers and an agent. The server is killed, also halfway through a backup or a recovery, and its file is cut short, written over, gone or put back from before |
-| `outbox` in `apps/web/src/store/outbox.tear.ts` | The store, its outbox and merges, IndexedDB and the journal, on two devices | Typing, cutting, undoing and deleting lines that somebody else writes in. Lines go dead, answers get lost, the disk stalls, pages die and the studio comes back from an old backup |
+| `outbox` in `apps/web/src/store/outbox.tear.ts` | The store, its outbox and merges, IndexedDB and the journal, on two devices | Typing, cutting, turning a scene in 3D while its clip is on the way, undoing and deleting lines that somebody else writes in. Lines go dead, answers get lost, the disk stalls, pages die and the studio comes back from an old backup |
 
 Only the paid providers and, for the web app, the studio are stand-ins. Both remember what they were told, so the code is held against that.
 
