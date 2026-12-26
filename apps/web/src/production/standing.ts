@@ -42,8 +42,18 @@ function standingIn(store: Reader, takes: readonly Take[]): Standing {
   }
   const last = takes.at(-1);
   if (last?.data.status === "failed") {
-    const { moderation, chargedCenticredits: charged } = store.get("job", last.data.jobId)?.data.paid ?? {};
-    return { type: "failed", take: last, why: last.data.reason ?? "This one didn't work out.", ...(moderation && { moderation }), ...(charged !== undefined && { charged }) };
+    const lastJob = store.get("job", last.data.jobId)?.data;
+    const approvalId = lastJob?.paid?.approvalId;
+    // A sibling take under the same approval that was cancelled after a moderation refusal surfaces the refusal that stopped it.
+    const refused = !lastJob?.paid?.moderation && lastJob?.status === "cancelled" && approvalId
+      ? takes.findLast((take) => {
+          const paid = store.get("job", take.data.jobId)?.data.paid;
+          return take.data.status === "failed" && paid?.approvalId === approvalId && paid.moderation !== undefined;
+        })
+      : undefined;
+    const shown = refused ?? last;
+    const { moderation, chargedCenticredits: charged } = store.get("job", shown.data.jobId)?.data.paid ?? {};
+    return { type: "failed", take: shown, why: shown.data.reason ?? "This one didn't work out.", ...(moderation && { moderation }), ...(charged !== undefined && { charged }) };
   }
   return { type: "idle" };
 }

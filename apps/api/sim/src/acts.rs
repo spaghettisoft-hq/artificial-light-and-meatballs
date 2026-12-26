@@ -616,7 +616,7 @@ impl Lab {
         }
         if !status.is_success() {
             if answer["error"]["code"] == "turned_down" {
-                self.memory.reached.insert("kept-what-was-turned-down");
+                self.memory.reached.insert("stopped-sending-turned-down");
             }
             // It may wait for its turn again, and then anybody may take it.
             let is_out = held.stage != Stage::Ready;

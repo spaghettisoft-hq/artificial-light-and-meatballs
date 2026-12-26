@@ -4,6 +4,7 @@ import { SHAPES } from "../film";
 import type { Box, DataOf, EntityOf } from "../protocol";
 import type { Store } from "../store";
 import type { Shot } from "../story/read";
+import { goodStill } from "./follow";
 import type { Materials } from "./models/models";
 import { coveredBeats, frameOf } from "./read";
 
@@ -15,7 +16,7 @@ export async function framingsOf(store: Store, shot: Shot): Promise<Pick<Materia
   const still = frameOf(store, shot);
   const moves = coveredBeats(store, shot).flatMap(({ data }) => data.move ?? []);
   const [first, last] = [moves[0], moves.at(-1)];
-  if (!still || !first || !last) return undefined;
+  if (!still || !goodStill(store, still.id) || !first || !last) return undefined;
   const source = { projectId: shot.projectId, still, aspect: store.get("project", shot.projectId)?.data.aspect ?? "16:9" };
   const [start, end] = await Promise.all([framing(store, source, first.from, "first"), framing(store, source, last.to, "last")]);
   return { start, end };
@@ -41,7 +42,7 @@ async function keepFraming(store: Store, { projectId, still, aspect }: Source, b
   const { width, height } = SHAPES[aspect];
   const file = await cropped(still, box, width / height);
   const { name, rights, workspace } = still.data;
-  const facts = { sha256: await digest(file), name: `${name.replace(/\.\w+$/, "")}, ${which} framing.png`, mime: file.type, rights, workspace };
+  const facts = { sha256: await digest(file), name: `${name.replace(/\.\w+$/, "")}, ${which} framing.png`, mime: file.type, rights, workspace, origin: "render" as const, madeFrom: [still.id] };
   return store.api.upload(file, { ...facts, ...(projectId && { projectId }) });
 }
 

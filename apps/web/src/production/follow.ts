@@ -57,7 +57,7 @@ export function partOfScene(store: Reader, shot: Shot): Stretch | undefined {
  * A picture that shows how a shot looks, when it may go out. A frame in 3D doesn't, because it says nothing about how anything
  * looks, and neither does a still that was drawn from another shot in 3D than the scene has now.
  */
-function goodStill(store: Reader, id: string | undefined): string | undefined {
+export function goodStill(store: Reader, id: string | undefined): string | undefined {
   const asset = store.get("asset", id)?.data;
   if (asset?.media !== "image" || asset.origin === "render" || !mayLeave(store, id, { isCleared: false })) return undefined;
   const isOld = store.list("take").some((take) => {
@@ -97,9 +97,9 @@ function nextStill(store: Reader, shot: Shot): string | undefined {
  */
 export function clipMaterials(store: Reader, shot: Shot): Materials {
   const materials = materialsOf(store, shot);
-  const previs = previsFor(store, shot);
-  if (!previs) return materials;
   const start = goodStill(store, materials.start);
+  const previs = previsFor(store, shot);
+  if (!previs) return { ...materials, start };
   const stills = [...stillsByBeat(store, shot).values()].filter((id) => id !== start);
   const end = nextStill(store, shot) ?? stills.at(-1);
   return { ...materials, start, previs, ...(stills.length > 0 && { stills }), ...(start && end && end !== start && { end }) };

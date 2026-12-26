@@ -182,6 +182,10 @@ function measuredOnly(looks: readonly Look[]): [Take, Critic][] {
   });
 }
 
+/** A single critic media step may not hang forever and hold up the cut. */
+const CRITIC_TIMEOUT_MS = 60_000;
+const within = (signal: AbortSignal, timeoutMs = CRITIC_TIMEOUT_MS): AbortSignal => AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+
 /**
  * Twelve frames of a take, what is said in it, and all that can be measured. A take that can't be opened is one nobody can say
  * anything about, and never holds up the others or the cut. Only a studio that is gone does, or a job that was stopped.
@@ -193,7 +197,7 @@ async function develop(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
   const { frames = 1, fps = 24 } = asset ?? {};
   // Before anything else is under way, because it may have to be fetched first.
   const staging = await orNothing(ctx, id, () => stagingFor(ctx, film, now, shot, take));
-  const got = await orNothing(ctx, id, () => Promise.all([files.download(asset?.derived.proxy ?? "", "video/mp4", signal), files.download(asset?.sha256 ?? "", asset?.mime ?? "", signal)]));
+  const got = await orNothing(ctx, id, () => Promise.all([files.download(asset?.derived.proxy ?? "", "video/mp4", within(signal)), files.download(asset?.sha256 ?? "", asset?.mime ?? "", within(signal))]));
   if (!got) return { take, sheet: undefined, heard: undefined, flaws: [] };
   const [video, original] = got;
   const own = join(folder, id);
@@ -201,7 +205,7 @@ async function develop(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
   const count = Math.min(FRAMES, frames);
   const wanted = Array.from({ length: count }, (_, index) => Math.round((index * (frames - 1)) / Math.max(1, count - 1)));
   const [sheets, words, measured] = await Promise.all([
-    orNothing(ctx, id, () => makeSheets({ video, frames: wanted, fps, folder: own, signal })),
+    orNothing(ctx, id, () => makeSheets({ video, frames: wanted, fps, folder: own, signal: within(signal) })),
     asset?.derived.sound ? hearTake({ listener, signal }, id, video) : undefined,
     orNothing(ctx, id, () => measureTake({ original, proxy: video, frames, fps, seconds: secondsAsked(film, shot, take), filmFps: film.project.data.fps, staging, signal })),
   ]);
@@ -236,7 +240,7 @@ async function stagingFor({ files, signal }: JobContext, film: Snapshot, now: Re
   const { assetId, spec } = stagingOf(now, shot) ?? {};
   const clip = film.get("asset", assetId)?.data;
   if (!spec || !clip || assetId === undefined || !recipe.referenceAssetIds.includes(assetId)) return undefined;
-  return { video: await files.download(clip.sha256, clip.mime, signal), part: partOfScene(now, shot), spec };
+  return { video: await files.download(clip.sha256, clip.mime, within(signal)), part: partOfScene(now, shot), spec };
 }
 
 /** What is said in a clip. Nothing is known when this computer can't listen, because dictation is turned off or not installed. */
@@ -244,8 +248,8 @@ export async function hearTake({ listener, signal }: Pick<JobContext, "listener"
   try {
     // First of all, so that nobody takes the sound out of a clip for nothing.
     if ((await listener.status()).state !== "ready") return undefined;
-    const sound = await ffmpeg(["-i", video, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], { signal });
-    return (await listener.hear(sound, signal)).trim();
+    const sound = await ffmpeg(["-i", video, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], { signal: within(signal) });
+    return (await listener.hear(sound, within(signal))).trim();
   } catch (error) {
     signal.throwIfAborted();
     log("this computer could not listen to a take", { take, error: detail(error) });
@@ -277,7 +281,7 @@ async function picturesFor(ctx: JobContext, film: Snapshot, now: Reading, shot: 
     const path = join(folder, `picture-${index}.jpg`);
     // One that can't be opened isn't shown, and the takes are looked at all the same.
     const isMade = await orNothing(ctx, shot.id, async () => {
-      await ffmpeg(["-i", await files.download(proxy, "image/webp", signal), "-vf", "scale='min(1024,iw)':-2", "-frames:v", "1", "-q:v", "4", path], { signal });
+      await ffmpeg(["-i", await files.download(proxy, "image/webp", within(signal)), "-vf", "scale='min(1024,iw)':-2", "-frames:v", "1", "-q:v", "4", path], { signal: within(signal) });
       return true;
     });
     return isMade ? [{ is, path }] : [];

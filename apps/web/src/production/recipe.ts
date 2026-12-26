@@ -81,7 +81,7 @@ const wordsFor = (source: PromptSource, { provider }: Model): Outgoing => saniti
 /** Whether a price for this shot cuts the first and the last picture of a camera move out of its drawing. */
 export function hasCutPictures(store: Store, shot: Shot): boolean {
   const { model } = modelFor(store, shot);
-  return model.makes === "video" && model.accepts.start_image !== undefined && previsFor(store, shot) === undefined && coveredBeats(store, shot).some(({ data }) => data.move);
+  return model.makes === "video" && model.accepts.start_image !== undefined && previsFor(store, shot) === undefined && clipMaterials(store, shot).start !== undefined && coveredBeats(store, shot).some(({ data }) => data.move);
 }
 
 /** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */

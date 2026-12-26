@@ -138,6 +138,24 @@ describe("a take that a filter turned down", () => {
     expect(await screen.findByText("Blocked by Higgsfield safety filter (18.75 credits charged).")).toBeTruthy();
   });
 
+  it("still shows the moderation fallback when sibling takes under the same approval were cancelled after it", async () => {
+    await turnDown("j1", { charged: 1875 });
+    const siblingJob = {
+      type: "generate" as const,
+      input: { quoteId: "q", shotId: "lid", recipe: recipe() },
+      status: "cancelled" as const,
+      attempt: 1,
+      error: "Stopped because a filter turned down this shot.",
+      paid: { provider: "higgsfield", model: "kling_4_0_flash", approvalId: "a-j1", quoteCenticredits: 1875, reservedCenticredits: 0, chargedCenticredits: 0, state: "failed" as const },
+    };
+    await add("job", "j2", siblingJob);
+    await add("take", "t-j2", { shotId: "lid", number: 2, jobId: "j2", recipe: recipe(), status: "failed", reason: "Stopped because a filter turned down this shot." });
+    show();
+    const card = within(await screen.findByRole("status", { name: "Turned down by a filter" }));
+    expect(card.getByText("Blocked by Higgsfield safety filter (18.75 credits charged).")).toBeTruthy();
+    expect(card.getByRole("button", { name: /Re-quote/ })).toBeTruthy();
+  });
+
   it("goes to somebody with another filter each time, and to another provider only when that one is connected", async () => {
     await turnDown();
     expect(alternateFor(store, shot())?.id).toBe("seedance_2_5");

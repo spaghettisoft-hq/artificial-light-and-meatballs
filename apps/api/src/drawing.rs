@@ -95,9 +95,10 @@ pub(crate) async fn check_references(
                  where person.kind = 'character' and not person.deleted
                      and asset.id in (select value from json_each(person.data, '$.referenceAssetIds'))
                      and not exists (
-                         select 1 from json_each(person.data, '$.sheet') as place
-                         where person.data ->> (place.fullkey || '.place') = 'front'
-                             and person.data -> (place.fullkey || '.assetId') is not null))
+                         select 1 from json_tree(person.data) as place
+                         where place.key = 'place' and place.value = 'front'
+                             and place.path glob '*.sheet[[]*'
+                             and person.data ->> (place.path || '.assetId') is not null))
              and (coalesce(asset.data -> 'photoOfPerson' = 'true', false)
                  or not (asset.data ->> 'origin' = 'generated'
                          and asset.project_id is not distinct from $2
@@ -190,9 +191,10 @@ pub(crate) async fn check_photos(db: &mut SqliteConnection, ids: &[Uuid]) -> Res
                  where person.kind = 'character' and not person.deleted
                      and asset.id in (select value from json_each(person.data, '$.referenceAssetIds'))
                      and not exists (
-                         select 1 from json_each(person.data, '$.sheet') as place
-                         where person.data ->> (place.fullkey || '.place') = 'front'
-                             and person.data -> (place.fullkey || '.assetId') is not null))
+                         select 1 from json_tree(person.data) as place
+                         where place.key = 'place' and place.value = 'front'
+                             and place.path glob '*.sheet[[]*'
+                             and person.data ->> (place.path || '.assetId') is not null))
          limit 1",
     )
     .bind(Json(all))

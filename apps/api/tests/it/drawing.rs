@@ -861,4 +861,27 @@ async fn nobodys_photo_gets_to_a_paid_provider_in_a_render_or_a_still() {
     assert_eq!(job["paid"]["chargedCenticredits"], 0);
     assert_eq!(refusal(quote(still).await.1).await.0, "photo_of_person");
     ok::<Value>(quote(of_front).await.1).await;
+
+    // An approved front inside an alternate look enforces the exact same rule as the main sheet.
+    let look_photo = picture(&alm, "upload").await;
+    let look_staged = made("render", &[look_photo]).await;
+    let look_front = made("generated", &[look_photo]).await;
+    let of_look_front = made("render", &[look_front]).await;
+    let look_person = Uuid::now_v7();
+    let mut gail = character_data("Gail", "consented");
+    gail["referenceAssetIds"] = json!([look_photo]);
+    alm.change(json!([
+        patch(look_photo, 1, json!({ "photoOfPerson": true })),
+        create("character", look_person, Some(story.project), gail),
+    ]))
+    .await;
+    ok::<Value>(quote(look_staged).await.1).await;
+    let looks = json!([{ "id": "l1", "name": "Evening", "sheet": [{ "id": "lf", "place": "front", "assetId": look_front, "candidateIds": [] }] }]);
+    alm.change(json!([patch(look_person, 1, json!({ "looks": looks }))]))
+        .await;
+    assert_eq!(
+        refusal(quote(look_staged).await.1).await.0,
+        "photo_of_person"
+    );
+    ok::<Value>(quote(of_look_front).await.1).await;
 }

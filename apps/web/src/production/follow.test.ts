@@ -4,10 +4,11 @@ import { type DataOf, type EditableKind, newId, previsMark, type PrevisSpec } fr
 import type { Store } from "../store";
 import { openFilm, PROJECT, settled } from "../test/film";
 import type { FakeStudio } from "../test/studio";
-import { previsFor, stagingOf, stillsByBeat } from "./follow";
+import { clipMaterials, previsFor, stagingOf, stillsByBeat } from "./follow";
+import { framingsOf } from "./guide";
 import { mayLeave } from "./lineage";
 import { modelNamed } from "./models/models";
-import { clipsLeftOut, clipWords, isRecipeOfNow, modelFor, outboundOf, recipeFor, recipeNow } from "./recipe";
+import { clipsLeftOut, clipWords, hasCutPictures, isRecipeOfNow, modelFor, outboundOf, recipeFor, recipeNow } from "./recipe";
 
 const SPEC: PrevisSpec = { version: 1, shot: { width: 1280, height: 720, fps: 24, frames: 120, framing: { size: "WS", move: "pushIn" } }, assets: [] };
 const MARK = previsMark(SPEC);
@@ -213,4 +214,31 @@ it("names the pictures of a Happy Wan that only follows his own clip, and says n
   expect(prompt).not.toMatch(/\d\.\d (?:to|s)/);
   patch("shot", "s1", { prompt: "A slow look at the pot" });
   expect((await recipeFor(store, shot("s1"))).prompt).not.toMatch(/\d\.\d (?:to|s)/);
+});
+
+it("refuses photo-derived stills on the fallback camera-move path and preserves crop lineage", async () => {
+  store.change("No 3D", (tx) => tx.patch("scene", "kitchen", { previs: null }));
+  await add("asset", "photo", file({ photoOfPerson: true }), null);
+  await add("asset", "derived", file({ madeFrom: ["photo"] }), null);
+  patch("beat", "b1", { frameAssetId: "derived", move: MOVE });
+  store.change("Drop take", (tx) => tx.patch("take", "still1-take", { status: "rejected" }));
+  expect(clipMaterials(store, shot("s1")).start).toBeUndefined();
+  expect(hasCutPictures(store, shot("s1"))).toBe(false);
+  expect(await framingsOf(store, shot("s1"))).toBeUndefined();
+  expect((await recipeFor(store, shot("s1"))).referenceAssetIds).not.toContain("derived");
+
+  // An eligible still is cropped with render origin and madeFrom provenance intact.
+  await add("asset", "clean", file({ name: "clean.png" }), null);
+  patch("beat", "b1", { frameAssetId: "clean", move: MOVE });
+  expect(hasCutPictures(store, shot("s1"))).toBe(true);
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1920);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(1080);
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => undefined } as unknown as null);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob(["png"], { type: "image/png" })));
+  const upload = vi.spyOn(store.api, "upload").mockResolvedValue("crop-id");
+  await framingsOf(store, shot("s1"));
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(upload.mock.calls[0]?.[1]).toMatchObject({ origin: "render", madeFrom: ["clean"] });
+  vi.restoreAllMocks();
 });
