@@ -13,8 +13,10 @@ it("shows the clips that media.json pins, all of them and no other", () => {
 });
 
 it("finds a clip however it is written, and refuses one that nobody would fetch", () => {
-  assert.deepEqual(clipsOn(`<video id="a" src="./media/b.mp4"></video><video src='media/a.mp4'><source type="video/mp4" src=media/c.mp4></video><video\n  muted\n  src="media/a.mp4"></video>`), ["a.mp4", "b.mp4", "c.mp4"]);
-  for (const odd of ['src="clips/a.mp4"', 'src="/media/a.mp4"', 'src="media/a.webm"', 'src="https://example.com/media/a.mp4"', "muted", 'data-src="media/a.mp4"']) assert.throws(() => clipsOn(`<video ${odd}></video>`), /A clip has to be/, odd);
+  const ways = ['<video src="media/a.mp4"></video>', "<video\n src='./media/a.mp4'></video>", "<video src=media/a.mp4 muted></video>", '<video muted><source type="video/mp4" src="media/a.mp4"></video>', '<link rel="preload" as="video" href="media/a.mp4">', "<div style=\"background: url(media/a.mp4)\">"];
+  for (const way of ways) assert.deepEqual(clipsOn(way), ["a.mp4"], way);
+  assert.deepEqual(clipsOn('<video src="media/b.mp4"></video><video src="media/a.mp4"></video><video src="./media/b.mp4"></video>'), ["a.mp4", "b.mp4"]);
+  for (const odd of ["clips/a.mp4", "/media/a.mp4", "media/a.webm", "https://example.com/media/a.mp4", "media/a.mp4?new", "media/../a.mp4", "media/A.MP4"]) assert.throws(() => clipsOn(`<video><source src="${odd}"></video>`), /A clip has to be/, odd);
 });
 
 it("shows an entry for a provider with all that an entry needs", () => {

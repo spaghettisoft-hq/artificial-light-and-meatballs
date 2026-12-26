@@ -9,7 +9,7 @@
 
 <p align="center"><img src="brand/readme/storyboard.webp" alt="The storyboard of a film in ALM, with a picture, a line and a camera for each scene, and the whole film under it" width="100%"></p>
 
-<p align="center"><sub>One sentence, three writers, one editor, seven scenes. This is the app, with the demo film "Are You Eating?" in it.</sub></p>
+<p align="center"><sub>One sentence, three writers, one editor, seven scenes. This is the app, with the demo film "Are You Eating?" in it, which we prepared beforehand.</sub></p>
 
 ## Watch it before you pay for it
 
@@ -30,7 +30,7 @@ With most AI video you write a prompt, pull the lever and pay for whatever comes
 | **2. Three writers, no peeking** | Up to three writers from different AI companies write it without seeing each other's work. An editor makes one script of the best parts. A line you keep stays word for word. | Your AI plan |
 | **3. See the storyboard** | Every scene gets a picture, with the same faces and places throughout. Draw on one and say what should change. | Your ChatGPT plan |
 | **4. Watch the rough cut** | Local voices read the lines, and it plays from the first line you write. Nothing has to be rendered. | Free |
-| **5. Then decide** | You see the exact prompts, a quote and the most it can cost. Agents can ask for money, and only you can say yes. | A quote first |
+| **5. Then decide** | You see the exact prompts and a quote, and your yes covers that and nothing more. Agents can ask for money, and only you can say yes. | A quote first |
 | **6. Cut, review and export** | Takes land where their drawings were. Six critics watch the cut. Export video, slides, posters or captions. | The critics use your AI plan. Exporting is free |
 
 Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is marked, and one key takes it back.
@@ -42,7 +42,7 @@ Your projects and media stay on your computer, and only what you ask a provider 
 | **Your plans** | Writing, notes and fixes. ChatGPT draws, too | Claude, ChatGPT and Gemini, through the official apps you're signed in to |
 | **Your computer** | Rough cuts, voices, dictation and export | ALM's own tools |
 | | Writing | Ollama and LM Studio |
-| **Your API keys** | Writing, billed by use, up to a monthly cap you set for each key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
+| **Your API keys** | Writing, billed by use. ALM checks the estimate of every call against the monthly cap you set for that key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
 | **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
 | | Finished voices, after a quote | Higgsfield and ElevenLabs |
 
