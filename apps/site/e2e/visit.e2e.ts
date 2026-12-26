@@ -98,18 +98,33 @@ const playing = (page: Page): Promise<string[]> =>
   page.locator("video").evaluateAll((clips) => clips.flatMap((clip) => (clip instanceof HTMLVideoElement && !clip.paused ? [clip.currentSrc.split("/").at(-1) ?? ""] : [])));
 
 test("one button stops every clip, and so does asking for less motion while the page is open", async ({ page }) => {
+  test.skip(!hasClips, "The clips aren't here.");
   await visit(page);
   await page.locator("#table-window").scrollIntoViewIfNeeded();
   const button = page.locator("#table-window + .pause");
-  if (hasClips) await expect.poll(() => playing(page)).toEqual(["table.mp4"]);
+  await expect.poll(() => playing(page)).toEqual(["table.mp4"]);
   await button.click();
   await expect(button).toHaveText("Play");
   expect(await playing(page)).toEqual([]);
   await button.click();
-  if (hasClips) await expect.poll(() => playing(page)).toEqual(["table.mp4"]);
+  await expect.poll(() => playing(page)).toEqual(["table.mp4"]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(button).toHaveText("Play");
   expect(await playing(page)).toEqual([]);
+});
+
+test("a clip that doesn't come leaves its still, and nothing to press", async ({ page }) => {
+  await page.route("**/*.mp4", (route) => route.abort());
+  for (const width of [390, 1200]) {
+    await page.setViewportSize({ width, height: 900 });
+    await visit(page);
+    for (const selector of ["#table-window", ".step:nth-child(1)"]) {
+      await page.locator(selector).evaluate((element) => scrollTo({ top: scrollY + element.getBoundingClientRect().top, behavior: "instant" }));
+      await expect(page.locator(".pause:visible"), `${selector} at ${width}`).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: /^One editor decides/ }).click();
+    await expect(page.locator("#chapters [aria-current]")).toHaveCount(0);
+  }
 });
 
 /** How far two boxes lie on each other, in both directions. */
@@ -129,8 +144,10 @@ test("no words lie on others, also with text at twice its size", async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), at).toBeLessThanOrEqual(0);
       for (const [one, other] of [["h1", ".head .acts"], ["h1", ".say"], ["header .name", "header nav"], ["header", "h1"], ["#copy", "#command"], [".bill:not(.rough)", ".bill.rough"], [".bill:not(.rough)", "#plates"], [".bill.rough", "#plates"]] as const)
         expect(await overlap(page, one, other), `${one} and ${other}, ${at}`).toBe(false);
-      // Nothing is wider than what it stands in.
-      expect(await page.locator("h1, h2, h3, .lead, .bill b, .button").evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 0).map((one) => one.textContent)), at).toEqual([]);
+      // The keys stay inside the page's edge, and nothing is wider than what it stands in.
+      const edge = (await page.locator(".keys ul").boundingBox())?.x ?? 0;
+      expect(await page.locator("kbd").evaluateAll((keys) => Math.min(...keys.map((key) => key.getBoundingClientRect().left))), at).toBeGreaterThanOrEqual(edge - 1);
+      expect(await page.locator("h1, h2, h3, .lead, .bill b, .button, .keys b").evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 0).map((one) => one.textContent)), at).toEqual([]);
     }
   }
 });

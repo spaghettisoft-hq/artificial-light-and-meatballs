@@ -20,6 +20,13 @@ function move(isOn: boolean): void {
   for (const clip of wanted) want(clip, true);
 }
 
+/** Its still stays then, and the style sheet takes the button away. */
+function noteMissing(clip: HTMLVideoElement): void {
+  const note = (): void => void clip.setAttribute("data-missing", "");
+  if (clip.error) note();
+  else clip.addEventListener("error", note);
+}
+
 function label(button: HTMLButtonElement): void {
   button.textContent = isMoving ? "Pause" : "Play";
   button.toggleAttribute("data-still", !isMoving);
@@ -41,6 +48,7 @@ export function startTable(): void {
   const clip = find<HTMLVideoElement>("#table");
   const captions = findAll<HTMLButtonElement>("#chapters button");
   const starts = captions.map(({ dataset }) => Number(dataset.at));
+  noteMissing(clip);
   addButton(find("#table-window"));
   whenSeen(clip, (isSeen) => want(clip, isSeen));
   for (const [index, caption] of captions.entries()) {
@@ -113,6 +121,7 @@ export function startSteps(): void {
   place();
   narrow.addEventListener("change", place);
   for (const clip of clips) {
+    if (clip instanceof HTMLVideoElement) noteMissing(clip);
     whenSeen(clip, (isSeen) => {
       if (isSeen) seen.add(clip);
       else seen.delete(clip);
