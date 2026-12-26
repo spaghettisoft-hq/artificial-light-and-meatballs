@@ -287,6 +287,9 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | `export` | `{ cutId, rev?, presets, audience: private\|public }`. `rev` is the version they asked about. | `{ assetIds, warnings? }`, or a refusal with the sentences of `POST /api/exports/check` |
 | `icon` | `{ brandId, url }`, with a whole `http` or `https` address. `projectId` is the kit's own, so null for one in the studio. | `{ assetId }`. Free. Only the director starts it, and an agent gets 422 `owner_decides`. The file gets the address as `sourceUrl`, the kit's `workspace` and `rights: "unknown"`. It becomes `iconAssetId`, unless the director asked for another address since or put a picture there themselves. A kit has the icon of the address they asked for last. |
 | `transcribe` | `{ memoId, from, to }`, a phrase of a memo in samples, up to a minute long and all of it here. `projectId` is null. | `{ text }`, empty when nobody spoke. Free, and made on the worker's own machine. The names of products, of the studio's cast, and Splicey, ALM and Higgsfield are spelled as they are in ALM. Only the director starts one, and an agent gets 422 `owner_decides`. |
+| `previs` | `{ spec }`, a `PrevisSpec`. Free. See "The ALM Engine". | `{ assetId }`, the clip |
+| `postfx` | `{ stack }`, an `FxStack`. Free. | `{ assetId }`, the picture or clip with its effects |
+| `inspect` | `{ assetIds, question?, provider? }`: 1 to 8 pictures, and what to look for in up to 2,000 characters. `provider` is a model on this machine that [the registry](#providers) says can look at `images`. Without one nobody is asked, and the pictures are only measured. Free. | `{ findings: [{ assetId, severity: "high"\|"medium"\|"low", what }] }`, empty when nothing is wrong |
 
 **Jobs keep the settings they started with.** A new `pitch`, `write`, `draw`, `mockup` or `develop` gets `input.settings` from ALM: `{ writers, editor, drawingsAtOnce, roughVoices, goAllTheWay }`, as they are at that moment. A step of a run hands them to the next one, so a running film goes on as it began. `settings` that no other of these in the same `run` has are refused, and so are any on a job of another type. A job that is sent again without them is still the same job. For a `private` film they name only the models on this machine that the director chose, if there are any.
 
@@ -331,7 +334,56 @@ Two more presets make slides from the live film, with one slide for each click, 
 
 An export takes those presets and five more. `captions` gives an SRT and a VTT. `stems` gives dialogue, effects and music as 24-bit FLAC, each as long as the film. They add up to the mix before its final limiter, all turned up or down by the same amount. `poster` is a JPEG of the first frame that isn't black, and `poster@480` is one of frame 480. `page` packs an approved cut into a ZIP: one web page that plays it, with its poster and captions. `page@480` picks the poster. The page loads nothing from anywhere else, it needs the audience `public`, and ALM never publishes it. `picture` is the first section of the cut as a PNG, once everything on it has come in. `picture-1080x1350` draws it at another size, and `-jpg` or `-pdf` at the end makes another kind of file. A PDF keeps letters as letters. When words on it can't be read where they lie, the file is made and `warnings` says so in a sentence, such as "picture: The headline can’t be read on what is behind it." Pass that on. An `export` may carry the cut's `rev`. Then it makes files of that version only, and fails if the cut has changed since. A client can also find the files again by it. Everything in one export shows the same version of the cut, and `assetIds` follow the order of `presets`. Captions are left out when nobody speaks.
 
-The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up to 25 seconds and returns `{ lease, job: Entity, local? }` with a 60 second lease, or 204. With `local: { provider? }` nothing in the job may leave this machine: the worker asks no model and no provider outside, and `provider`, an id in the registry, does everything that a model is needed for. Without a `provider` nobody may be asked. `POST /api/worker/jobs/{id}` `{ lease, status, progress?, result?, error? }` renews (`running`), finishes (`succeeded`) or fails (`failed`) it, and returns the job. With `later`, an `until` and an `error` that says why, it goes back in line until then and keeps all its attempts. A lost lease gets 409, and the worker stops. Sending the last report again is harmless. The worker writes what a job makes through `/api/uploads` and `/api/changes`, then reports. An unpaid job whose lease runs out is queued again, three times at most.
+The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up to 25 seconds and returns `{ lease, job: Entity, local? }` with a 60 second lease, or 204. With `local: { provider? }` nothing in the job may leave this machine: the worker asks no model and no provider outside, and `provider`, an id in the registry, does everything that a model is needed for. Without a `provider` nobody may be asked. A job of [the ALM Engine](#the-alm-engine) always has a `local`. `POST /api/worker/jobs/{id}` `{ lease, status, progress?, result?, error? }` renews (`running`), finishes (`succeeded`) or fails (`failed`) it, and returns the job. With `later`, an `until` and an `error` that says why, it goes back in line until then and keeps all its attempts. A lost lease gets 409, and the worker stops. Sending the last report again is harmless. The worker writes what a job makes through `/api/uploads` and `/api/changes`, then reports. An unpaid job whose lease runs out is queued again, three times at most.
+
+### The ALM Engine
+
+`previs`, `postfx` and `inspect` are done on this machine for nothing, or not at all. The types and the check are there, and no worker takes one yet, so a job that is made now waits.
+
+- **Nothing outside and nothing paid starts as one of them.** The server looks through the whole input, however deep. A `provider`, `vendor` or `engine` who isn't on this machine, a `recipe` that doesn't say who, `settings` that lead to anybody outside, or a `costCenticredits` that isn't 0 gets 422 `needs_approval`. So does one of those that can't be read, such as a `provider` that is null.
+- **It is checked again when a worker claims the job,** and one that names somebody outside by then fails and isn't given out.
+- The claim always has a `local`, whatever film it is for. Only `inspect` can have a `provider` in it, the one that it names.
+- Anything else that isn't in the shapes below gets 422 `invalid_data`, also `settings` that stay here. `crates/core/src/engine.rs` and `apps/web/src/protocol/engine.ts` have the same shapes, and the files in `fixtures/engine` hold both to them.
+
+```ts
+type PrevisSpec = { version: 1, shot: ShotSpec,
+  assets: PrevisAsset[],                    // up to 200, each with an id of its own
+  module?: { source: string },              // up to 64 KB of code, in a sandbox without a network
+  controls?: Control[] }                    // what the director can turn without touching the code
+type ShotSpec = { shotId?: string, width: number, height: number,   // even, 16 to 3840
+  fps: number, frames: number,              // up to 120, and 1 to 3600
+  camera: Array<{ at: number, position: Point, target: Point, fov: number }> }   // the first at frame 0, then in order
+type PrevisAsset = { id, name, position: Point, rotation: Point, scale: Point,
+  source: { type: "shape", shape: "box"|"sphere"|"capsule"|"plane", color? } | { type: "picture", assetId } }
+type Control = { id, label } & ({ type: "number", min, max, value } | { type: "color", value } |
+  { type: "toggle", value } | { type: "choice", options, value })
+type Point = [number, number, number]       // right, up and towards the camera, in meters. `rotation` is in degrees
+
+type FxStack = { version: 1,
+  ref: { id: string, number: number, previousId?: string },   // which version of which stack, and the one before it
+  nodes: FxNode[],                          // each takes only what comes before it
+  output: string }                          // the id of a node
+type FxNode = { id } & ({ type: "source", assetId } |
+  { type: "grade", input, exposure, contrast, saturation } | { type: "bloom", input, threshold, amount } |
+  { type: "grain", input, amount, seed } | { type: "vignette", input, amount } |
+  { type: "blend", input, over, mode: "normal"|"add"|"multiply"|"screen", amount } |
+  { type: "wgsl", input, source, uniforms? })   // one at most, up to 64 KB, in a sandbox
+```
+
+A stack that was used is never changed. An edit makes the next `number`, with the one before as its `previousId`.
+
+**`AudioModelManifest`** is how the next catalog of local audio models lists one. Nothing sends it over HTTP yet, and [the tools](#tools-on-this-computer) go by today's catalog until then.
+
+```ts
+type AudioModelManifest = { version: 1, id, name, does: "tts"|"stt"|"music"|"effects", adapter: string,
+  recommended: boolean,
+  codeLicense: { spdx, url },               // of the program that runs it
+  weightLicense: { spdx, url },             // of the model itself, which is often another one
+  outputRights: "cleared"|"temp"|"unknown"|"blocked",   // what its sounds may be used for
+  files: Array<{ path, url, bytes, sha256 }> }
+```
+
+One is `recommended` only when both licenses are `Apache-2.0` or `MIT` and `outputRights` is `cleared`.
 
 ## Splicey
 
@@ -726,6 +778,7 @@ Where a job goes depends on who does the work, and that is read from the registr
 | Job | Who does it |
 | --- | --- |
 | `derive`, `render`, `icon`, `transcribe`, an `export` for `private`, a scratch `voice` | This machine |
+| `previs`, `postfx`, `inspect` | This machine. One that names anybody outside is refused, for any film |
 | `voice`, `draw`, `generate`, `quote` | The provider in the voice, the recipe or the items |
 | `pitch` | The `writers` it names, or else `settings.writers` |
 | `write` | Everybody in `settings.writers`, and `settings.editor` |
@@ -734,7 +787,7 @@ Where a job goes depends on who does the work, and that is read from the registr
 
 For something private, ALM goes by the settings with everybody outside left out: of `writers: ["anthropic", "ollama"]` only `ollama` stays, and does what the editor would have done too. When nobody is left, the job is refused with "This film is in your Private workspace, so it can only use a local model on this computer." A writer outside that the job names itself is refused the same way.
 
-The claim says so in `local`, and the worker holds itself to that at the one place where each question goes out. A job of any other film gets a `local` too when everybody it may ask is on this machine. A model here that can't do something, such as use ALM's tools or look at pictures, says so, and nobody outside stands in.
+The claim says so in `local`, and the worker holds itself to that at the one place where each question goes out. A job of any other film gets a `local` too when everybody it may ask is on this machine. A model here that can't do something, such as use ALM's tools, says so, and nobody outside stands in. Whether one can look at pictures is only known once it is shown some. One that can't fails the job with what to do about it, and a writer goes on without the pictures.
 
 Nobody knows where an MCP client runs, so for `/mcp` there is nothing private: its lists and `find` leave it out, and reading it gives the same sentence. The worker's REST calls can read it, because a local model needs it. In a job for something else the worker passes over private films and files.
 

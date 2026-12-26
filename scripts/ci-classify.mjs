@@ -50,6 +50,7 @@ const RULES = [
   [/^apps\/site\//, ["site"]],
   [/^apps\/desktop\//, ["desktop"]],
   [/^packaging\//, ["desktop"]],
+  [/^fixtures\/engine\//, ["core", "server", "web"]],
   [/^(?:fixtures|seed)\//, ["server", "web"]],
   [/^(?:(?:Cargo|clippy|rustfmt|deny|rust-toolchain)\.toml|Cargo\.lock|\.cargo\/.*)$/, ["core", "server", "desktop", "worker"]],
   // The checks themselves. Listed only so that they don't count as unknown.

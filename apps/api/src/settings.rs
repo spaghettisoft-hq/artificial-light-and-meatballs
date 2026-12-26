@@ -191,14 +191,15 @@ impl Row {
 }
 
 /// The input of a job that may not leave this machine, with whoever does the work for it here. A job that follows the
-/// settings says that itself, and goes by what it began with. For any other it is the director's choice of today.
+/// settings says that itself, and goes by what it began with. The ALM Engine asks nobody whom the director chose, so
+/// nothing in its input is put right here. For any other it is the director's choice of today.
 pub(crate) async fn kept_here(
     db: &mut SqliteConnection,
     r#type: JobType,
     input: &Fields,
 ) -> Result<Fields, ApiError> {
     let mut input = input.clone();
-    if FOLLOW.contains(&r#type) {
+    if FOLLOW.contains(&r#type) || r#type.is_engine() {
         return Ok(input);
     }
     input.remove(SETTINGS);

@@ -13,6 +13,7 @@ impl Lab {
         self.check_accounts()?;
         self.check_provider()?;
         self.check_meter()?;
+        self.check_engine()?;
         self.check_unknown()?;
         self.check_freeze()?;
         self.check_jobs()

@@ -18,6 +18,12 @@ describe("the names in the settings", () => {
     for (const api of ["anthropic-api", "openai-api"]) expect(PROVIDERS.has(api)).toBe(false);
   });
 
+  it("shows pictures of a private film to a model on this computer", () => {
+    const local = [...PROVIDERS.values()].filter(({ isLocal }) => isLocal);
+    expect(local.map(({ id }) => id)).toEqual(["ollama", "lmstudio"]);
+    for (const { capabilities } of local) expect(capabilities).toContain("images");
+  });
+
   it("may be somebody that only a newer release has", () => {
     const usage = { windows: [], drawUntil: 80 };
     const read = settingsResponse.parse({ settings: { writers: ["from-tomorrow"], editor: "xai" }, models: [{ vendor: "from-tomorrow", model: "m", state: "ready" }], chatgpt: null, allowances: { claude: usage } });

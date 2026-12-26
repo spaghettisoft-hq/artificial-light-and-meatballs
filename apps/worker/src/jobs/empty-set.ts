@@ -1,8 +1,9 @@
 import { hasCloseUps } from "../../../web/src/production/place-picture.ts";
-import { DRAWN, drawFrame } from "../agents/draw.ts";
+import type { Recipe } from "../../../web/src/protocol/index.ts";
 import type { JobContext } from "../job.ts";
 import { JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
+import { drawWith } from "../providers/drawing.ts";
 import { WRITERS } from "../writers/cast.ts";
 import { store } from "./generate.ts";
 
@@ -13,7 +14,7 @@ export const MINUTES = 5;
 
 /** A picture of the look, on this Mac. */
 export type CloseUp = { assetId: string; path: string };
-type Wanted = { setId: string; words: string; aspect: string; /** The picture he wants another one for. */ over?: string | undefined; /** The close-ups of the look, which its words speak of. */ closeUps: readonly CloseUp[] };
+type Wanted = { setId: string; words: string; aspect: string; /** Who draws it: whoever draws the scene in it. */ by: Pick<Recipe, "provider" | "model">; /** The picture he wants another one for. */ over?: string | undefined; /** The close-ups of the look, which its words speak of. */ closeUps: readonly CloseUp[] };
 
 /**
  * What the set has for these words and close-ups: a picture, `null` when drawing it failed, or nothing when nobody has
@@ -35,7 +36,7 @@ const underWay = new Map<string, Promise<unknown>>();
  * that runs again, or waits an hour for room, finds it. When two draw the same place, the first one saved
  * counts for both. It answers `null` when that didn't work, and the set says so, so that nobody tries again.
  */
-export async function drawEmptySet(ctx: JobContext, { setId, words, aspect, over, closeUps }: Wanted): Promise<string | null> {
+export async function drawEmptySet(ctx: JobContext, { setId, words, aspect, by, over, closeUps }: Wanted): Promise<string | null> {
   const isDone = (now: string | null | undefined): now is string | null => now !== undefined && (over === undefined || (now !== null && now !== over));
   const key = JSON.stringify([setId, words, closeUps.map(({ assetId }) => assetId)]);
   for (;;) {
@@ -47,7 +48,7 @@ export async function drawEmptySet(ctx: JobContext, { setId, words, aspect, over
     await Promise.race([other.catch(() => undefined), stopped(ctx.signal)]);
     ctx.signal.throwIfAborted();
   }
-  const mine = drawAnew(ctx, { setId, words, aspect, over, closeUps }, isDone);
+  const mine = drawAnew(ctx, { setId, words, aspect, by, over, closeUps }, isDone);
   if (over) return mine;
   underWay.set(key, mine);
   return mine.finally(() => underWay.delete(key));
@@ -55,12 +56,14 @@ export async function drawEmptySet(ctx: JobContext, { setId, words, aspect, over
 
 const stopped = (signal: AbortSignal): Promise<void> => new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
 
-async function drawAnew(ctx: JobContext, { setId, words, aspect, over, closeUps }: Wanted, isDone: (now: string | null | undefined) => now is string | null): Promise<string | null> {
+async function drawAnew(ctx: JobContext, { setId, words, aspect, by, over, closeUps }: Wanted, isDone: (now: string | null | undefined) => now is string | null): Promise<string | null> {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(MINUTES * 60_000)]);
   let made: string | null = null;
   try {
-    const path = await drawFrame({ prompt: `${words}\n\nThe picture is ${aspect}.`, images: closeUps.map((one) => one.path), until: ctx.drawUntil }, { folder: ctx.folder, signal });
-    made = await store(ctx, { name: "codex" }, { path, ...DRAWN }, { setId, recipe: { provider: "codex", model: "image_generation", prompt: words, params: {}, referenceAssetIds: [] } }, closeUps.map(({ assetId }) => assetId));
+    const recipe: Recipe = { ...by, prompt: words, params: {}, referenceAssetIds: [] };
+    const order = { recipe: { ...recipe, prompt: `${words}\n\nThe picture is ${aspect}.`, params: { aspect_ratio: aspect } }, references: closeUps.map((one) => ({ ...one, role: "reference" })) };
+    const drawn = await drawWith(by.provider, order, { folder: ctx.folder, signal, until: ctx.drawUntil });
+    made = await store(ctx, { name: by.provider }, drawn, { setId, recipe }, closeUps.map(({ assetId }) => assetId));
   } catch (error) {
     ctx.signal.throwIfAborted();
     if (error instanceof Later) throw error;

@@ -7,7 +7,7 @@ import { whoAnswers } from "./models.ts";
 import { page, part } from "./prompts.ts";
 import { note } from "./standing.ts";
 import { asAgentError } from "./trouble.ts";
-import { AgentError, type Asking, type Model, Overtaken } from "./types.ts";
+import { AgentError, type Asking, CantSee, type Model, Overtaken } from "./types.ts";
 
 /**
  * Somebody who is asked again and again and remembers what was said. Where the provider can't stay open, each
@@ -118,7 +118,7 @@ export class TurnByTurn implements Session {
     } catch (error) {
       stopped.throwIfAborted();
       const failure = tooLong.aborted ? new AgentError("slow", `${toolName(this.provider)} took too long to answer.`, { cause: error }) : asAgentError(error, this.provider);
-      note(this.provider, failure);
+      if (!(failure instanceof CantSee)) note(this.provider, failure);
       throw failure;
     } finally {
       await rm(folder, { recursive: true, force: true, maxRetries: 3 });

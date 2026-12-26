@@ -41,8 +41,7 @@ pub struct Job {
 macro_rules! job_types {
     ($($(#[$about:meta])* $type:ident = $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        pub enum JobType { $($(#[$about])* $type),* }
+        pub enum JobType { $($(#[$about])* #[serde(rename = $name)] $type),* }
 
         impl JobType {
             pub const ALL: &'static [Self] = &[$(Self::$type),*];
@@ -83,12 +82,23 @@ job_types! {
     Icon = "icon",
     /// Writes down one phrase of what the director is saying.
     Transcribe = "transcribe",
+    /// Plays a shot in rough 3D, before anybody pays for it.
+    Previs = "previs",
+    /// Puts effects over a picture or a clip.
+    PostFx = "postfx",
+    /// Looks at pictures, and says what is wrong with them.
+    Inspect = "inspect",
 }
 
 impl JobType {
     /// The types this release knows. After a rollback the database may hold others.
     pub fn names() -> Vec<&'static str> {
         Self::ALL.iter().map(|known| known.name()).collect()
+    }
+
+    /// The work of the ALM Engine. It is done on this machine for nothing, or not at all.
+    pub const fn is_engine(self) -> bool {
+        matches!(self, Self::Previs | Self::PostFx | Self::Inspect)
     }
 }
 
@@ -573,6 +583,18 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_is_stored_by_the_name_it_is_looked_for() {
+        for r#type in JobType::ALL {
+            let stored = serde_json::to_value(r#type).unwrap();
+            assert_eq!(stored, r#type.name());
+            assert_eq!(serde_json::from_value::<JobType>(stored).unwrap(), *r#type);
+        }
+        let engine = JobType::ALL.iter().filter(|one| one.is_engine());
+        let names: Vec<&str> = engine.map(|one| one.name()).collect();
+        assert_eq!(names, ["previs", "postfx", "inspect"]);
+    }
 
     #[test]
     fn a_job_gets_three_chances() {

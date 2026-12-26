@@ -1,7 +1,7 @@
 // The worker's own last word on what may leave: a job that stays here reaches nobody outside, whoever it wants to ask. And
 // how an adapter gets its key, right before each call.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
@@ -10,7 +10,8 @@ import { askWords } from "../src/agents/ask.ts";
 import { drawFrame } from "../src/agents/draw.ts";
 import { MODELS, withStandIns, writerAt } from "../src/agents/models.ts";
 import { openSession } from "../src/agents/session.ts";
-import { AgentError, type Model } from "../src/agents/types.ts";
+import { known } from "../src/agents/standing.ts";
+import { AgentError, CantSee, type Model } from "../src/agents/types.ts";
 import { readConfig } from "../src/config.ts";
 import { Stacks } from "../src/crew/stacks.ts";
 import { Refused } from "../src/http.ts";
@@ -35,14 +36,17 @@ const here = { provider: "ollama" };
 const notOnWindows = process.platform === "win32" && "Windows can't run the scripts that stand in for the tools.";
 
 let models = ["nomic-embed-text", "llama5:8b"];
-const { url, heard } = await fakeService(({ method, path }, response) => {
+let isBlind = false;
+const { url, heard } = await fakeService(({ method, path, body }, response) => {
   if (method === "GET") return json(response, 200, { data: models.map((id) => ({ id })) });
   if (path.startsWith("/fal")) return json(response, 200, { request_id: "r-1" });
+  if (isBlind && body.includes("data:image/")) return json(response, 400, { error: "Model does not support images. Please use a model that does." });
   json(response, 200, { choices: [{ message: { content: "From here." }, finish_reason: "stop" }] });
 });
 const real = globalThis.fetch;
 beforeEach(async () => {
   models = ["nomic-embed-text", "llama5:8b"];
+  isBlind = false;
   heard.length = 0;
   await agents.play([{ say: "From outside." }]);
   mock.method(globalThis, "fetch", (input: string, init?: RequestInit) => {
@@ -65,6 +69,19 @@ describe("a job that stays here", { skip: notOnWindows }, () => {
     await session.close();
     assert.deepEqual(questions().map(({ body }) => JSON.parse(body).model), ["llama5:8b", "llama5:8b"], "and never the one that can't write");
     assert.equal(await outside(), before);
+  });
+
+  it("looks at pictures with the model here, and says when that one can't", async () => {
+    const picture = join(folder, "dot.png");
+    await writeFile(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    const look = () => stayingHere(here, () => askWords({ model: MODELS.critic, role: "", prompt: "What is wrong with it?", images: [picture] }, limits));
+    assert.equal(await look(), "From here.");
+    assert.match(questions()[0]?.body ?? "", /data:image\/png/);
+    isBlind = true;
+    await assert.rejects(look(), (error) => error instanceof CantSee && /^llama5:8b, the local model in Ollama, can't look at pictures\. Pick one there that can/.test(error.message));
+    assert.equal(questions().length, 2, "It would only say the same again.");
+    assert.equal(known().standings.get("ollama")?.state, "ready", "It still writes.");
+    assert.equal(await outside(), 0);
   });
 
   it("has no stand-in", async () => {

@@ -62,6 +62,10 @@ pub mod bugs {
     pub const FORGET_WHO_CALLED: &str = "forget-who-called";
     /// Backups don't say how far the metered calls are.
     pub const FORGET_METERED: &str = "forget-metered";
+    /// Work of the ALM Engine that names a provider outside is taken for work that stays here.
+    pub const LET_OUTSIDE_IN: &str = "let-outside-in";
+    /// Work of the ALM Engine has money set aside for it.
+    pub const BILL_LOCAL_WORK: &str = "bill-local-work";
 }
 
 #[derive(Debug, Clone, Default)]

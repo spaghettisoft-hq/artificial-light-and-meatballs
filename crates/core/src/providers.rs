@@ -225,6 +225,10 @@ mod tests {
             assert_eq!(label_of(id), id);
         }
         assert_eq!(locality_of("ollama"), Locality::Loopback);
+        // So a picture of a private film can be looked at, too.
+        for id in ["ollama", "lmstudio"] {
+            assert!(has_capability(id, Capability::Images), "{id}");
+        }
         assert_eq!(unit_of("fal"), Unit::Usd);
         assert_eq!(unit_of("kie"), Unit::Credits);
     }

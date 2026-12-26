@@ -188,7 +188,8 @@ pub(crate) async fn is_private(
     Ok(private.is_some())
 }
 
-/// What the worker is held to in this job. Nothing when it may ask whoever the studio usually asks.
+/// What the worker is held to in this job. Nothing when it may ask whoever the studio usually asks. The ALM Engine never
+/// may, whatever film it works on.
 pub(crate) async fn local(
     db: &mut SqliteConnection,
     project: Option<Uuid>,
@@ -203,7 +204,8 @@ pub(crate) async fn local(
     } else {
         policy::local_model(r#type, input)
     };
-    Ok((is_private || provider.is_some()).then_some(Local { provider }))
+    let stays = is_private || r#type.is_engine() || provider.is_some();
+    Ok(stays.then_some(Local { provider }))
 }
 
 /// Refuses a screen that shows something of a `private` workspace. Splicey is an outside model, and gets to read it.

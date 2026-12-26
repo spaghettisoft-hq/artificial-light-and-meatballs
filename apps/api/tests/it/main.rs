@@ -15,6 +15,7 @@ mod changes;
 mod crash;
 mod diagnostics;
 mod drawing;
+mod engine;
 mod events;
 mod harness;
 #[cfg(feature = "import")]

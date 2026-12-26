@@ -8,6 +8,7 @@ use alm_core::change::Snapshot;
 use alm_core::data::project::PitchStatus;
 use alm_core::data::spending::PaidState;
 use alm_core::data::{Data, Kind};
+use alm_core::engine;
 use alm_core::job::{
     IconInput, Job, JobStatus, JobType, MoreScenesInput, Outcome, SpliceyInput, TranscribeInput,
     check_voice,
@@ -158,7 +159,8 @@ fn check_same(author: &Author, entity: &Entity, request: &JobRequest) -> Result<
     .into())
 }
 
-/// Refuses what costs money, a voice with nothing to say, and more scenes that name no writer or any other number.
+/// Refuses what costs money, a voice with nothing to say, work of the ALM Engine that nobody can read, and more scenes
+/// that name no writer or any other number.
 fn check_free(request: &JobRequest) -> Result<(), Refusal> {
     if request.r#type == JobType::Generate {
         let why = "A paid take starts from an approval.";
@@ -167,6 +169,8 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
     if request.r#type == JobType::Draw {
         return drawing::read_new(&request.input)?.check_free();
     }
+    check_engine(request.r#type, &request.input)?;
+    engine::check(request.r#type, &request.input)?;
     if MoreScenesInput::is_for(request.r#type, &request.input) {
         MoreScenesInput::read(&request.input)?;
     }
@@ -179,6 +183,31 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
             return Err(Refusal::new("needs_approval", why));
         }
         check_voice(&request.input, request.project_id.is_some())?;
+    }
+    Ok(())
+}
+
+/// The ALM Engine works on this machine for nothing, so whatever names somebody outside or a price is no job for it.
+/// It is asked when a job is made and again when a worker takes it.
+fn check_engine(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
+    if !r#type.is_engine() {
+        return Ok(());
+    }
+    let name = r#type.name();
+    let to = alm_core::policy::destination(r#type, input);
+    if to != Destination::Inside {
+        let who = match to {
+            Destination::Outside(who) => who,
+            Destination::Inside | Destination::Public => "everybody".to_owned(),
+        };
+        let why = format!(
+            "A {name} job is done on this computer, and this one names {who}. Quote a take instead, and the director decides."
+        );
+        return Err(Refusal::new("needs_approval", why));
+    }
+    if engine::says_it_costs(input) {
+        let why = format!("A {name} job costs nothing, and this one names a price.");
+        return Err(Refusal::new("needs_approval", why));
     }
     Ok(())
 }
@@ -524,6 +553,12 @@ async fn may_go(
     project: Option<Uuid>,
     job: &Job,
 ) -> Result<(), ApiError> {
+    check_engine(job.r#type, &job.input)?;
+    if job.r#type.is_engine() && job.paid.is_some() {
+        let name = job.r#type.name();
+        let why = format!("A {name} job costs nothing, so it never goes out as a paid job.");
+        return Err(Refusal::new("needs_approval", why).into());
+    }
     let paid = job.paid.as_ref();
     if paid.is_some_and(|paid| paid.state == PaidState::Submitted) {
         return Ok(());
@@ -552,12 +587,13 @@ async fn next_job(
              and data ->> 'type' in (select value from json_each($1))
              and coalesce(unixepoch(data ->> 'notBefore', 'subsec') * 1e6 <= $2, true)
              and (data -> 'paid' is null
-                 or data ->> '$.paid.state' = 'submitted'
-                 or data ->> '$.paid.state' = 'reserved' and not exists (
-                     select 1 from entities as other
-                     where other.kind = 'job' and other.data -> 'paid' is not null
-                         and other.data -> '$.paid.stoppedProvider' = 'true'
-                         and other.data ->> '$.paid.provider' = job.data ->> '$.paid.provider'))
+                 or data ->> 'type' not in ('previs', 'postfx', 'inspect')
+                     and (data ->> '$.paid.state' = 'submitted'
+                         or data ->> '$.paid.state' = 'reserved' and not exists (
+                             select 1 from entities as other
+                             where other.kind = 'job' and other.data -> 'paid' is not null
+                                 and other.data -> '$.paid.stoppedProvider' = 'true'
+                                 and other.data ->> '$.paid.provider' = job.data ->> '$.paid.provider')))
          order by id limit 1",
     )
     .bind(Jsonb(types))

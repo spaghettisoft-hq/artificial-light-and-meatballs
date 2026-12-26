@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
 import { findJson } from "../../agents/partial.ts";
 import type { Standing } from "../../agents/standing.ts";
-import { AgentError, type Trouble } from "../../agents/types.ts";
+import { AgentError, CantSee, type Trouble } from "../../agents/types.ts";
 import { isSafeBaseUrl } from "../address.ts";
 import { neverLeft, REFUSALS } from "../keyed.ts";
 import type { Bill } from "../meter.ts";
@@ -42,6 +42,13 @@ const PROBE_MS = 15_000;
 const MOST_BYTES = 50_000_000;
 const MOST_ERROR_BYTES = 64_000;
 const MOST_WORDS = 600;
+/**
+ * How the programs on this machine say that a model has no eyes. Each has words of its own, and some send them with a 400
+ * and some with a 500. A picture of a kind they don't take is something else.
+ */
+const NO_EYES = /(?:not|n['’]t) support (?:images?|vision|multimodal)(?: inputs?)?(?![\w/]| formats?| types?)|(?:images?|vision|multimodal)(?: inputs?)? (?:is|are) not supported|missing data required for image input|not a (?:vision|multimodal) model/i;
+/** A specific image format/MIME refusal is not a text-only model. */
+const IMAGE_FORMAT = /(?:images?|vision|multimodal)(?: inputs?)? (?:formats?|types?)|image\//i;
 /** Some say what an answer used only after its end. This is how long that is worth waiting for. */
 const USAGE_MS = 5_000;
 
@@ -106,6 +113,13 @@ export function httpLlm({ id, label, auth, billing, capabilities, locality, http
     return trouble("broken", `${label} can't be reached, or broke off.`, describe(error));
   }
 
+  /** Only the director knows what they installed, so a model here that can't look at pictures is found out by asking it. */
+  function withoutEyes(error: unknown, model: string): unknown {
+    const cause = error instanceof AgentError ? String(error.cause) : "";
+    if (locality !== "loopback" || !(error instanceof AgentError) || IMAGE_FORMAT.test(cause) || !NO_EYES.test(cause)) return error;
+    return new CantSee("broken", `${model}, the local model in ${label}, can't look at pictures. Pick one there that can, such as a vision model, and try again.`, { cause: error.cause });
+  }
+
   async function run(ask: ModelAsk, { signal, call: paid }: Pick<Limits, "signal" | "call">): Promise<string> {
     signal.throwIfAborted();
     // What it can't do is said before anything is paid for.
@@ -156,7 +170,8 @@ export function httpLlm({ id, label, auth, billing, capabilities, locality, http
       // The provider said no before it began, or never heard the question.
       const isCertain = (error instanceof Turned && REFUSALS.has(error.status)) || (error instanceof TypeError && neverLeft(error));
       if (isCertain) bill = { outcome: "notSent" };
-      throw failure(error, signal);
+      const found = failure(error, signal);
+      throw pictures.length > 0 ? withoutEyes(found, ask.model.model) : found;
     } finally {
       over.abort();
       // An answer that ended is paid for, whether ALM can use it or not. Without a count it costs what was set aside.

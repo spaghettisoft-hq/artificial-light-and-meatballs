@@ -3,7 +3,7 @@ import type { DataOf } from "../../../web/src/protocol/index.ts";
 import { settingsIn } from "../../../web/src/protocol/settings.ts";
 import { askFor } from "../agents/ask.ts";
 import { page, part, readRole } from "../agents/prompts.ts";
-import { AgentError } from "../agents/types.ts";
+import { AgentError, CantSee } from "../agents/types.ts";
 import { follow, settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError } from "../job.ts";
 import { providerIn, signed } from "../providers/legacy.ts";
@@ -124,11 +124,15 @@ async function write(ctx: JobContext, { id, model, lens, step }: Writer & { id: 
   });
   try {
     const role = page(await readRole("writer"), await readRole("kit"), lens ? await readRole(`lenses/${lens}`) : "");
-    const pictures = hasCapability(providerIn(model), "images") ? { images } : {};
-    const written = await askFor(
+    const ask = (pictures: { images?: readonly string[] }) => askFor(
       { model, role, prompt: brief, shape: answer, check: (written) => checkSwearing(kit, written.parts.flatMap(({ lines }) => lines)), ...pictures, onPart: (written) => card.show(written) },
       { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES, call: { jobId: ctx.jobId, attempt: ctx.attempt, step } },
     );
+    const written = await ask(hasCapability(providerIn(model), "images") ? { images } : {}).catch((error: unknown) => {
+      // The pictures only help. A model on this machine that can't see them writes from the words, for nothing.
+      if (error instanceof CantSee) return ask({});
+      throw error;
+    });
     await card.finish({ ...toPitch(ctx, id, written), status: "ready" });
     return undefined;
   } catch (error) {

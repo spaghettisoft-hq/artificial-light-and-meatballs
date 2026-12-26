@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,8 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type DataOf, newId, parseEntities, syncResponse } from "../../web/src/protocol/index.ts";
 import type { ProviderCap } from "../../web/src/protocol/settings.ts";
+import { FileCache } from "../../../engines/cache.ts";
+import { Files } from "../src/files.ts";
 import { Http } from "../src/http.ts";
 import { fakeAgents } from "./fake-agents.ts";
 import { signedFor, until } from "./fake-api.ts";
@@ -28,7 +30,7 @@ await agents.play([{ left: { ordinaryUsageAllowed: true, rateLimits: { primary: 
 type Heard = { who: string; method: string; path: string; key: string | undefined; body: { model?: string; messages?: { content: unknown }[]; response_format?: unknown } };
 const heard: Heard[] = [];
 const questionsTo = (who: string): Heard[] => heard.filter((one) => one.who === who && one.method === "POST");
-type Play = (response: ServerResponse) => void;
+type Play = (response: ServerResponse, asked: string) => void;
 let play: Play = () => assert.fail("Nobody said what to answer.");
 
 /** Everybody outside, each under a path of their own, and Ollama. */
@@ -38,7 +40,7 @@ const outside = createServer(async (request, response) => {
   const [, who = "", ...rest] = (request.url ?? "").split("/");
   heard.push({ who, method: request.method ?? "", path: `/${rest.join("/")}`, key: request.headers.authorization, body: body ? JSON.parse(body) : {} });
   if (request.method === "GET") return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "nomic-embed-text" }, { id: "llama5:8b" }] }));
-  play(response);
+  play(response, body);
 });
 await new Promise<void>((done) => outside.listen(0, "127.0.0.1", done));
 const fakes = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`;
@@ -408,12 +410,28 @@ describe("a film in the private workspace", { skip: process.platform === "win32"
     play = say(JSON.stringify(PITCH));
     const { status, error } = await pitch(hidden);
     assert.equal(status, "succeeded", error);
-    const mine = questionsTo("ollama");
+    let mine = questionsTo("ollama");
     assert.deepEqual(mine.map(({ path, key, body }) => [path, key, body.model]), [["/chat/completions", undefined, "llama5:8b"]]);
     assert.match(JSON.stringify(mine[0]?.body.messages), /Karen waits for a pot to boil/);
     assert.deepEqual((await pitches(hidden)).map(({ writer, status }) => [writer.vendor, writer.model, status]), [["ollama", "llama5:8b", "ready"]]);
 
+    // With a picture, too. This model can only read, which nobody knows until it is asked, so it writes from the words.
+    const http = new Http(signedFor(stack.api), "tester");
+    const dot = join(folder, "dot.png");
+    await writeFile(dot, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    const assetId = await new Files(http, new FileCache(join(folder, "mine"))).upload(dot, { name: "dot.png", mime: "image/png", workspace: "private", projectId: hidden, rights: "cleared" });
+    const reference = { title: "A pot", borrow: "The light", assetId };
+    await ok("POST", "/api/changes", { id: newId(), label: "Reference", ops: [{ op: "create", kind: "reference", id: newId(), projectId: hidden, data: reference }] });
+    play = (response, asked) => {
+      if (asked.includes("data:image/")) response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "this model is missing data required for image input" } }));
+      else say(JSON.stringify(PITCH))(response, asked);
+    };
+    const seen = await pitch(hidden);
+    assert.equal(seen.status, "succeeded", seen.error);
+    assert.deepEqual(questionsTo("ollama").slice(mine.length).map(({ body }) => JSON.stringify(body).includes("data:image/")), [true, false], "once with it, and once without");
+
     // Cutting it into scenes is usually Claude's part, with two others to stand in. Here it is Ollama's, or nobody's.
+    mine = questionsTo("ollama");
     play = say("{}");
     const job = { id: newId(), type: "write", projectId: hidden, input: { from: "idea" } };
     await ok("POST", "/api/jobs", job);

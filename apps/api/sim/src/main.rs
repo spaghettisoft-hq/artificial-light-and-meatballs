@@ -3,6 +3,7 @@
 
 mod acts;
 mod disk;
+mod engine;
 mod lab;
 mod look;
 mod meters;
@@ -16,6 +17,7 @@ use tear_host::{
 
 use acts::{Act, Cost, WAITS};
 use disk::Harm;
+use engine::Work;
 use lab::{Lab, Stage, bugs, odd};
 use look::Job;
 use meters::{CAPS, End, MOSTS};
@@ -150,6 +152,7 @@ impl Test for About {
         self.add_money(lab, &mut add);
         self.add_calls(lab, &mut add);
         self.add_work(lab, &mut add);
+        self.add_engine(lab, &mut add);
         choices
     }
 
@@ -193,6 +196,8 @@ impl About {
                 ("a-cap-was-reached", 5.0),
                 ("an-older-file", 5.0),
                 ("came-back-with-a-call-out", 2.0),
+                ("made-here", 10.0),
+                ("kept-from-getting-out", 10.0),
             ],
             Self::Leases => &[("came-back", 20.0), ("a-worker-was-too-late", 30.0)],
         };
@@ -307,6 +312,16 @@ impl About {
             }
             add(Act::CallAgain, 4);
         }
+    }
+
+    /// Like the calls, only where it is about money, and seldom, because it takes the place of something else.
+    fn add_engine(self, lab: &Lab, add: &mut impl FnMut(Act, u32)) {
+        if self != Self::Spending {
+            return;
+        }
+        let work = Work::ALL[lab.look.jobs.len() % Work::ALL.len()];
+        add(Act::MakeHere { work }, 1);
+        add(Act::SneakOut { work }, 1);
     }
 
     fn add_work(self, lab: &Lab, add: &mut impl FnMut(Act, u32)) {

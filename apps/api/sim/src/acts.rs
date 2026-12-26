@@ -7,6 +7,7 @@ use tear_host::Failure;
 use uuid::Uuid;
 
 use crate::disk::Harm;
+use crate::engine::Work;
 use crate::lab::{Bill, Broken, Held, LEASE, Lab, Quote, Stage, Typed, broken, bugs, hold, odd};
 use crate::look::uuid;
 use crate::meters::End;
@@ -77,6 +78,15 @@ pub enum Act {
     },
     /// Its worker went away while a call was out, and the next one asks for the same call.
     CallAgain,
+
+    /// Somebody has the ALM Engine do something, and a worker does it for nothing.
+    MakeHere {
+        work: Work,
+    },
+    /// Somebody has such work name a provider that costs money, in every way there is.
+    SneakOut {
+        work: Work,
+    },
 
     /// Free work.
     Queue,
@@ -150,6 +160,8 @@ impl Lab {
             Act::Call { most } => self.call(most),
             Act::EndCall { end } => self.end_call(end),
             Act::CallAgain => self.call_again(),
+            Act::MakeHere { work } => self.make_here(work),
+            Act::SneakOut { work } => self.sneak_out(work),
             Act::Queue => self.queue(),
             Act::Stop => self.stop_job(),
             Act::Claim { who } => self.claim(who),
@@ -185,7 +197,7 @@ impl Lab {
     }
 
     /// The same from an agent or a worker.
-    fn must_as(&self, agent: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+    pub fn must_as(&self, agent: &str, path: &str, body: &Value) -> Result<Value, Failure> {
         Self::done(path, self.post_as(agent, path, body))
     }
 

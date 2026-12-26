@@ -18,7 +18,7 @@ import { withKey } from "./with-key.ts";
  * `anthropic` is the API, which costs money with every use. Only `legacy.ts` goes from one to the other.
  */
 const { providers } = RegistrySchema.parse(registry);
-const byId: ReadonlyMap<string, ProviderEntry> = new Map(providers.map((entry) => [entry.id, entry]));
+const byId = new Map<string, ProviderEntry>(providers.map((entry) => [entry.id, entry]));
 
 export const listProviders = (): readonly ProviderEntry[] => providers;
 export const getProvider = (id: string): ProviderEntry | undefined => byId.get(id);
@@ -98,6 +98,23 @@ export async function adapterFor(id: string): Promise<Adapter> {
   loaded.set(id, adapter);
   adapter.catch(() => loaded.delete(id));
   return adapter;
+}
+
+/**
+ * Puts somebody in the registry who isn't in its file, until what it returns is called. It is for tests, which show with
+ * it that one more provider needs nothing but an entry and an adapter. The entry has to follow the rules of the file. The
+ * server goes by its own copy, so nobody gets a job this way that it didn't allow.
+ */
+export function lendProvider(entry: ProviderEntry, make: MakeAdapter): () => void {
+  if (byId.has(entry.id)) throw new Error(`There is a ${entry.id} in the registry already.`);
+  const [read] = RegistrySchema.parse({ adapters: [entry.adapter], providers: [entry] }).providers;
+  if (!read) throw new Error("An entry got lost.");
+  byId.set(read.id, read);
+  loaded.set(read.id, Promise.resolve(withKey(read, make)));
+  return () => {
+    byId.delete(read.id);
+    loaded.delete(read.id);
+  };
 }
 
 /** A fake of the provider behind the adapter, and what makes it misbehave. */
