@@ -18,7 +18,8 @@ describe("a changed path", () => {
   const cases = [
     [[], "docs/protocol.md", "CONTRIBUTING.md", "LICENSE", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md", ".github/CODEOWNERS", "brand/mark/c/icon.svg", "brand/mark/README.md", ".gitignore"],
     [["core", "server", "worker", "desktop"], "crates/core/src/lib.rs", "crates/protocol/src/lib.rs"],
-    [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql"],
+    [["server", "worker", "desktop"], "apps/api/src/server.rs", "apps/api/migrations/0001_foundation.sql", "apps/api/Cargo.toml", "apps/api/tests/main.rs", "apps/api/tests/itx/a.rs", "apps/api/sim/src/lab.rs"],
+    [["server"], "apps/api/tests/it/secrets.rs", "apps/api/tests/it/harness.rs", "apps/api/tests/it/main.rs"],
     [["web", "worker"], "apps/web/src/main.tsx", "apps/web/src/film/index.ts"],
     [["web", "worker", "site"], "apps/web/src/art/projectionist-rig.ts", "apps/web/src/theme/tokens.css", "apps/worker/src/shoot/plan.ts"],
     [["web", "worker", "desktop"], "apps/web/index.html", "apps/web/package-lock.json"],
@@ -53,6 +54,10 @@ describe("a changed path", () => {
   it("adds up with others", () => {
     assert.deepEqual(scopesOf("docs/a.md", "agents/a.md", "apps/desktop/package.json"), ["worker", "desktop"]);
     assert.equal(classifyPaths(["crates/core/src/lib.rs", "apps/web/src/main.tsx", "apps/site/index.html"]).full, true);
+    // A test that moves into or out of the server's source counts both of its paths, so the source still checks everything.
+    assert.deepEqual(scopesOf("apps/api/tests/it/a.rs", "apps/api/src/a.rs"), ["server", "worker", "desktop"]);
+    assert.deepEqual(scopesOf("apps/api/tests/it/a.rs", "crates/core/src/lib.rs"), ["core", "server", "worker", "desktop"]);
+    assert.deepEqual(scopesOf("apps/api/tests/it/a.rs", "new-folder/a.txt"), ALL);
   });
 
   it("is what narrows it, so no paths run everything", () => assert.deepEqual(scopesOf(), ALL));
