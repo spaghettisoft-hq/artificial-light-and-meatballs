@@ -17,7 +17,7 @@ import { voice } from "../src/jobs/voice.ts";
 import { rotate } from "../src/log.ts";
 import { sessionIn } from "../src/session.ts";
 import { startWorker, type Worker } from "../src/start.ts";
-import { fakeApi, until } from "./fake-api.ts";
+import { fakeApi, hurryTheClock, realSleep, until } from "./fake-api.ts";
 import "./quiet.ts";
 
 const workDir = await mkdtemp(join(tmpdir(), "alm-worker-"));
@@ -163,7 +163,8 @@ it("ends a paid job at its own endpoint, and says nothing once money may be spen
   assert.deepEqual(await steps({ n: 2 }), []);
 });
 
-it("waits for the API and reports once it is back", async () => {
+it("waits for the API and reports once it is back", async (t) => {
+  hurryTheClock(t);
   await start([jobType("patient", 1, async () => {
     api.state.failNext = 3;
     return { ok: true };
@@ -174,43 +175,50 @@ it("waits for the API and reports once it is back", async () => {
   assert(backoff(0, 1) === 250 && backoff(3, 1) === 2000 && backoff(50, 1) === 15_000);
 });
 
-it("keeps the lease while its last report can't get through", async () => {
+it("keeps the lease while its last report can't get through", async (t) => {
+  hurryTheClock(t);
   await start([jobType("stuck", 1, async () => ({ done: true }))]);
   api.state.refuseEndings = true;
   const id = api.add("stuck");
   try {
+    const { reports } = await until(() => api.refused.find((one) => one.id === id), "an end that can't get through");
     // A lease is renewed every five seconds, so this is long enough to see one.
-    await until(() => reportsOf(id).some(({ status }) => status === "running"), "a renewal");
+    await until(() => api.reports.slice(reports).some((report) => report.id === id && report.status === "running"), "a renewal after it");
   } finally {
     api.state.refuseEndings = false;
   }
+  const claims = api.claims.length;
   assert.equal((await ended(id)).status, "succeeded");
-  // One renewal may have been on its way when the end got through.
-  await sleep(1_000);
+  // A slot looks for its next job only once its renewals are over.
+  await until(() => api.claims.length > claims, "the next claim");
   const settled = reportsOf(id).length;
-  await sleep(6_000);
+  // Longer than a renewal and the look before it.
+  await sleep(7_000);
   assert.equal(reportsOf(id).length, settled, "It stops once the end is known.");
 });
 
-it("sends progress, and stops a job that was cancelled", async () => {
+it("sends progress, and stops a job that was cancelled", async (t) => {
+  hurryTheClock(t);
   let why: unknown;
   let folder = "";
   await start([jobType("long", 1, async (ctx) => {
     folder = ctx.folder;
     ctx.progress(0.5, "Halfway");
-    await sleep(20_000, undefined, { signal: ctx.signal }).catch(() => undefined);
+    // It only ends when it is stopped, which may have happened already.
+    await new Promise((resolve) => (ctx.signal.aborted ? resolve(undefined) : ctx.signal.addEventListener("abort", resolve, { once: true })));
     why = ctx.signal.reason;
     ctx.signal.throwIfAborted();
     return {};
   })]);
   const id = api.add("long");
-  const news = await until(() => reportsOf(id)[0], "progress");
+  const news = await until(() => reportsOf(id).find(({ progress }) => progress), "progress");
   assert.deepEqual(news.progress, { fraction: 0.5, message: "Halfway" });
   api.cancelled.add(id);
+  const sent = reportsOf(id).length;
   // The next renewal is up to five seconds away.
   await until(() => why, "the job to stop");
   await until(() => !existsSync(folder), "its folder to go");
-  assert.equal(reportsOf(id).length, 1);
+  assert.equal(reportsOf(id).length, sent, "Nothing gets through once it is cancelled.");
 });
 
 it("lets jobs finish when it stops, and drops those that take too long", async () => {
@@ -242,7 +250,8 @@ it("lets jobs finish when it stops, and drops those that take too long", async (
   assert.equal(reportsOf(endless).filter(({ status }) => status !== "running").length, 0);
 });
 
-it("goes on with its work when the server starts again with another secret", async () => {
+it("goes on with its work when the server starts again with another secret", async (t) => {
+  hurryTheClock(t);
   let runs = 0;
   let wasStopped = false;
   let begun = false;
@@ -250,14 +259,21 @@ it("goes on with its work when the server starts again with another secret", asy
     runs++;
     signal.addEventListener("abort", () => (wasStopped = true));
     begun = true;
-    // More news than the worker may send, so it keeps asking.
-    const news = setInterval(() => progress(undefined, String(performance.now())), 100);
+    // More news than the worker may send, so it keeps asking. Its clock is the worker's, however fast that runs.
+    let isWaiting = true;
+    const news = (async () => {
+      for (let count = 0; isWaiting; count++) {
+        progress(undefined, String(count));
+        await sleep(100);
+      }
+    })();
     try {
       await until(() => api.turnedAway() > 1, "the server to turn the worker away");
       // This is what a job does before each write. It waits, and doesn't give up.
       await confirm();
     } finally {
-      clearInterval(news);
+      isWaiting = false;
+      await news;
     }
     return { runs };
   })]);
@@ -267,7 +283,7 @@ it("goes on with its work when the server starts again with another secret", asy
   // The old file is still there for a moment, and then half of a new one.
   await until(() => api.turnedAway() > 3, "a few tries with the old secret");
   await writeFile(api.sessionFile, "{");
-  await sleep(300);
+  await realSleep(300);
   assert.equal(reportsOf(id).filter(({ status }) => status !== "running").length, 0);
   api.tellSession();
   assert.equal((await ended(id)).status, "succeeded");

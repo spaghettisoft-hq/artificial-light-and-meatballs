@@ -2,12 +2,20 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import timersPromises from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { newId } from "../../web/src/protocol/index.ts";
 import type { FindSession } from "../src/session.ts";
+
+/** The real clock, which a test that hurries the worker's clock still keeps to. */
+const realTimeout = globalThis.setTimeout;
+const realNow = performance.now.bind(performance);
+/** Waits in real time, however fast the worker's clock runs. */
+export const realSleep = (ms: number): Promise<void> => new Promise((resolve) => realTimeout(resolve, ms));
 
 type Report = { id: string; status: string; step?: string; result?: unknown; error?: string; progress?: { fraction: number } };
 
@@ -23,6 +31,8 @@ export async function fakeApi() {
   const changes: { id: string; label: string }[] = [];
   /** `cutNext` answers that many changes with headers and half a body. `reuse` says their ids are taken. */
   const uploads: object[] = [];
+  /** Each end that `refuseEndings` turned away, with how many reports had arrived by then. */
+  const refused: { id: string; reports: number }[] = [];
   const state: { onChange?: () => void; refuseEndings?: boolean; failNext: number; cutNext: number; reuse: boolean; entities: object[] } = { failNext: 0, cutNext: 0, reuse: false, entities: [] };
   const folder = mkdtempSync(join(tmpdir(), "alm-fake-api-"));
   const sessionFile = join(folder, "session.json");
@@ -50,7 +60,7 @@ export async function fakeApi() {
         const at = queue.findIndex(({ type }) => body.types.includes(type));
         const [job] = at >= 0 && !response.destroyed ? queue.splice(at, 1) : [];
         if (job) return send(200, { lease: newId(), job: jobEntity(job) });
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await realSleep(10);
       }
       return send(204);
     }
@@ -67,13 +77,16 @@ export async function fakeApi() {
         state.cutNext--;
         response.writeHead(200, { "content-type": "application/json", "content-length": "100" });
         response.write('{ "seq": 2,');
-        setTimeout(() => response.destroy(), 20);
+        realTimeout(() => response.destroy(), 20);
         return;
       }
       return send(200, { seq: 2, entities: [] });
     }
     const id = request.url?.split("/").at(-1) ?? "";
-    if (state.refuseEndings && body.status && body.status !== "running") return send(503, {});
+    if (state.refuseEndings && body.status && body.status !== "running") {
+      refused.push({ id, reports: reports.length });
+      return send(503, {});
+    }
     if (cancelled.has(id)) return send(409, { error: { code: "lease_lost", message: "This job has moved on." } });
     reports.push({ id, ...body });
     send(200, {});
@@ -88,7 +101,7 @@ export async function fakeApi() {
     changeSecret: () => void (secret = randomUUID()),
     tellSession,
     turnedAway: () => turnedAway,
-    reports, claims, cancelled, changes, uploads, state,
+    reports, claims, cancelled, changes, uploads, refused, state,
     add(type: string, input: object = {}, id = newId()): string {
       queue.push({ id, type, input });
       return id;
@@ -108,10 +121,10 @@ function jobEntity({ id, type, input }: { id: string; type: string; input: objec
 
 /** Waits until something is true. */
 export async function until<T>(check: () => T | undefined | false | Promise<T | undefined | false>, what: string, ms = 90_000): Promise<T> {
-  for (const end = performance.now() + ms; performance.now() < end; ) {
+  for (const end = realNow() + ms; realNow() < end; ) {
     const found = await check();
     if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await realSleep(20);
   }
   throw new Error(`Waited too long for ${what}.`);
 }
@@ -130,4 +143,27 @@ export function holdTheClock({ mock }: TestContext): { timeIsUp: () => void } {
       for (const limit of limits.splice(0)) limit.abort(new DOMException("Time is up.", "TimeoutError"));
     },
   };
+}
+
+/** How many times faster than real time a hurried clock runs. */
+const SPEED = 20;
+const realSleepFor = timersPromises.setTimeout;
+
+/**
+ * For the rest of the test the worker's clock runs `SPEED` times faster than the real one: every sleep from
+ * `node:timers/promises` and `performance.now`. So its leases, looks and backoffs keep their real lengths, and are
+ * over sooner. `setTimeout` itself stays real, because `fetch` keeps a timer of its own for the whole process. So do
+ * the limit on a request, `until` and the fake API, so a slow machine makes the worker late, never early.
+ */
+export function hurryTheClock(test: TestContext): void {
+  const start = realNow();
+  const sleeping = test.mock.method(timersPromises, "setTimeout", <T>(ms?: number, value?: T, options?: Parameters<typeof realSleepFor>[2]) =>
+    realSleepFor(Math.ceil((Number(ms) || 0) / SPEED), value, options));
+  // Modules that imported a sleep by name see this one only after this, and the real one again after the restore.
+  syncBuiltinESMExports();
+  test.mock.method(performance, "now", () => start + (realNow() - start) * SPEED);
+  test.after(() => {
+    sleeping.mock.restore();
+    syncBuiltinESMExports();
+  });
 }
