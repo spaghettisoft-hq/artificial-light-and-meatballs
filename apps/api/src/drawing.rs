@@ -163,10 +163,12 @@ pub(crate) async fn check_photos(db: &mut SqliteConnection, ids: &[Uuid]) -> Res
     let shown: Vec<Id> = sqlx::query_scalar(
         "select asset.id from entities as asset
          where asset.kind = 'asset' and asset.id in (select value from json_each($1))
-             and (asset.data ->> 'origin' = 'render' or exists (
-                 select 1 from entities as home
-                 where home.kind in ('scene', 'beat') and not home.deleted
-                     and home.data ->> 'frameAssetId' = asset.id))
+             and (asset.data ->> 'origin' = 'render'
+                 or coalesce(json_array_length(asset.data, '$.madeFrom'), 0) > 0
+                 or exists (
+                     select 1 from entities as home
+                     where home.kind in ('scene', 'beat') and not home.deleted
+                         and home.data ->> 'frameAssetId' = asset.id))
              and not exists (
                  select 1 from entities as person join json_tree(person.data) as place
                  where person.kind = 'character' and not person.deleted

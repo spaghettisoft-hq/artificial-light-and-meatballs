@@ -791,6 +791,7 @@ async fn nobodys_photo_gets_to_a_paid_provider_in_a_render_or_a_still() {
     let plain = made("render", &[]).await;
     let staged = made("render", &[photo]).await;
     let further = made("render", &[staged]).await;
+    let crop = made("upload", &[photo]).await;
     let still = made("generated", &[staged]).await;
     let front = made("generated", &[photo]).await;
     let of_front = made("render", &[front]).await;
@@ -806,7 +807,7 @@ async fn nobodys_photo_gets_to_a_paid_provider_in_a_render_or_a_still() {
         (id, alm.post("/api/quotes", &request).await)
     };
     ok::<Value>(quote(plain).await.1).await;
-    for file in [staged, further, still, of_front] {
+    for file in [staged, further, crop, still, of_front] {
         assert_eq!(refusal(quote(file).await.1).await.0, "photo_of_person");
     }
 
