@@ -28,25 +28,25 @@ With most AI video you write a prompt, pull the lever and pay for whatever comes
 | --- | --- | --- |
 | **1. Say the idea** | Type it, or hold ⌥ and talk. Speech becomes text on your machine. | Free |
 | **2. Three writers, no peeking** | Up to three writers from different AI companies write it without seeing each other's work. An editor makes one script of the best parts. A line you keep stays word for word. | Your AI plan |
-| **3. See the storyboard** | Every scene gets a picture, with the same faces and places throughout. Draw on one and say what should change. | Your ChatGPT plan |
+| **3. See the storyboard** | Every scene gets a picture, drawn from the same cast and places throughout. Draw on one and say what should change. | Your ChatGPT plan |
 | **4. Watch the rough cut** | Local voices read the lines, and it plays from the first line you write. Nothing has to be rendered. | Free |
-| **5. Then decide** | You see the exact prompts and a quote, and your yes covers that and nothing more. Agents can ask for money, and only you can say yes. | A quote first |
-| **6. Cut, review and export** | Takes land where their drawings were. Six critics watch the cut. Export video, slides, posters or captions. | The critics use your AI plan. Exporting is free |
+| **5. Then decide** | You see the exact prompts and a quote. If a provider ever charges more than that, ALM sends it nothing else until you've looked. Agents can ask for money, and only you can say yes. | A quote first |
+| **6. Cut, review and export** | Takes land where their drawings were. Six critics look at the cut. Export video, slides, posters or captions. | The critics use your Claude and ChatGPT plans. Exporting is free |
 
-Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is marked, and one key takes it back.
+Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is signed, and undo takes back their edits.
 
 ## What it works with
 
 | You pay with | For | Works with |
 | --- | --- | --- |
-| **Your plans** | Writing, notes and fixes. ChatGPT draws, too | Claude, ChatGPT and Gemini, through the official apps you're signed in to |
+| **Your plans** | Writing, notes and fixes. ChatGPT draws, too | Claude, ChatGPT and Gemini, through the official tools you're signed in to: Claude Code, Codex and Antigravity |
 | **Your computer** | Rough cuts, voices, dictation and export | ALM's own tools |
 | | Writing | Ollama and LM Studio |
 | **Your API keys** | Writing, billed by use. ALM checks the estimate of every call against the monthly cap you set for that key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
-| **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
+| **Your credits** | Takes and pictures, after a quote. For now, Production picks from Higgsfield | Higgsfield and fal.ai |
 | | Finished voices, after a quote | Higgsfield and ElevenLabs |
 
-**Bring your own engine.** A provider of video, pictures or voices is an entry in [`providers/registry.json`](providers/registry.json), an adapter, and the line in [`registry.ts`](apps/worker/src/providers/registry.ts) that loads it. The adapter has a `probe`, which says for nothing whether it is ready, and five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The approvals, the caps and the settings read the same list. Production still picks its models from Higgsfield, so for now another engine needs [its models there](apps/web/src/production/models/models.ts), too. [The worker's README](apps/worker/README.md#providers) has the rest.
+**Bring your own engine.** A provider of video, pictures or voices is an entry in [`providers/registry.json`](providers/registry.json), with its adapter's name in the list at the top, an adapter, and the line in [`registry.ts`](apps/worker/src/providers/registry.ts) that loads it. The adapter has a `probe`, which says for nothing whether it is ready, and five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The approvals and the settings read the same list. Production still picks its models from Higgsfield, so for now another engine needs [its models there](apps/web/src/production/models/models.ts), too. [The worker's README](apps/worker/README.md#providers) has the rest.
 
 ## Where it is today
 
@@ -56,11 +56,11 @@ Your projects and media stay on your computer, and only what you ask a provider 
 | --- | --- | --- | --- |
 | **Core and web app** | Built and tested | Built and tested | Built and tested |
 | **Server** (with its own SQLite database) | Works, and is part of the desktop app | Built and tested | M2 |
-| **Worker** (voices, drawings, renders) | Built and tested | Partly works, M2 finishes it | M2 |
+| **Worker** (voices, drawings, renders) | Works, and is part of the desktop app | Built and tested | M2 finishes it |
 | **Desktop app** | Apple silicon, from source | M2 | M2 |
 | **One app with nothing else to install** | M1 to M2 | M1 to M2 | M1 to M2 |
 
-"Built and tested" means that CI does it for every change that touches it. Until M2, CI runs the worker only on macOS. On Linux, iPhone photos (HEIC), Apple sounds (CAF) and some pictures don't work yet. The desktop app has the server in it, and the server makes its own SQLite file, so there is neither a server nor a database to install. M2 brings the desktop app to Windows and Linux.
+"Built and tested" means that CI does it for every change that touches it: on Linux and Windows before it is merged, and on a Mac once it is on `main`. The worker's own tests run on Linux, and CI tries the packaged one on all three. Outside macOS, iPhone photos (HEIC) need FFmpeg 8. The desktop app has the server in it, and the server makes its own SQLite file, so there is neither a server nor a database to install. M2 brings the desktop app to Windows and Linux.
 
 ## Try it
 

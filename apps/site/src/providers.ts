@@ -8,7 +8,7 @@ const ROWS: readonly { billing: Billing; title: string; about: string; first?: s
   { billing: "subscription", title: "Your plans", about: "Writing, notes and fixes. ChatGPT draws, too. Nothing extra to pay." },
   { billing: "free", title: "Your computer", about: "ALM’s own tools do rough cuts, voices, dictation and export. Ollama and LM Studio write. Always free.", first: '<li><img src="../web/public/icons/icon-128.png" alt="" width="40" height="40" /><span>ALM’s own tools</span></li>' },
   { billing: "metered", title: "Your API keys", about: "For the writing, if you’d rather. You pay by use, and ALM checks every estimate against your monthly cap." },
-  { billing: "quoted", title: "Your credits", about: "Takes, pictures and finished voices. You see the price first." },
+  { billing: "quoted", title: "Your credits", about: "Takes, pictures and finished voices. You see the price first. For now, Production picks from Higgsfield." },
 ];
 
 /** What people call it, where the registry has the name of a program or says "API" beside one that is a plan. */

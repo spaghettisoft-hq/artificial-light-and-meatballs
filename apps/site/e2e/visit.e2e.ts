@@ -11,7 +11,7 @@ async function visit(page: Page): Promise<string[]> {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("response", (response) => {
-    if (!response.ok() && response.status() !== 304 && !response.url().endsWith(".mp4")) problems.push(`${response.status()} ${response.url()}`);
+    if (!response.ok() && response.status() !== 304 && (hasClips || !response.url().endsWith(".mp4"))) problems.push(`${response.status()} ${response.url()}`);
   });
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-ready", "");
