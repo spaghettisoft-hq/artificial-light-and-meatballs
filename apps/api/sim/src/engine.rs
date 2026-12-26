@@ -43,7 +43,9 @@ impl Work {
                 "version": 1, "ref": { "id": id, "number": 1 }, "output": "take",
                 "nodes": [{ "id": "take", "type": "source", "assetId": id }]
             } }),
-            Self::Inspect => json!({ "assetIds": [id], "provider": "ollama" }),
+            Self::Inspect => {
+                json!({ "assetIds": [id], "sceneIds": [id], "provider": "ollama" })
+            }
         }
     }
 }

@@ -6,7 +6,7 @@ import { bookingFor, useBooking } from "../production/booking";
 import { drawRest } from "../production/draw-rest";
 import { castShots, suggestShots } from "../production/shots";
 import { drawnFrom, type Engine, ownDrawingOf } from "../production/drawing";
-import { canRedraw, drawingNews, drawingsFor, undrawn } from "../production/stills";
+import { canRedraw, drawable, drawingNews, drawingsFor, undrawn } from "../production/stills";
 import { newId } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { type Store, useSelect, useStore } from "../store";
@@ -24,18 +24,26 @@ function draw(store: Store, projectId: string, asked: readonly Scene[], engine: 
   const bare = scenes.filter((scene) => shotsOf(store, scene).length === 0);
   if (bare.length > 0) suggestShots(store, bare);
   const first = () => scenes.flatMap((scene) => shotsOf(store, scene)[0] ?? []);
+  const askedShots = first();
+  const askedIds = new Set(askedShots.map(({ id }) => id));
   if (engine === "paid") {
-    void bookingFor(store, projectId).showPrice(first().map(({ id }) => id), { stills: true });
+    void bookingFor(store, projectId).showPrice(askedShots.map(({ id }) => id), { stills: true });
     return true;
   }
+  // What a still has to follow comes first, and one that can't be drawn yet says why.
+  const { shots: ready, why } = drawable(store, projectId, askedShots);
+  if (why) store.say(why);
+  if (ready.length === 0) return false;
+  const shots = () => ready.flatMap(({ id }) => store.get("shot", id) ?? []);
   // The studio checks everybody who is in the shot, so they have to be in it.
-  castShots(store, first());
-  const drawings = drawingsFor(store, projectId, first(), first().map(() => newId()), note).map((drawing) => {
+  castShots(store, shots());
+  const noteFor = note && ((shot: { id: string }) => (askedIds.has(shot.id) ? note : undefined));
+  const drawings = drawingsFor(store, projectId, shots(), shots().map(() => newId()), noteFor).map((drawing) => {
     const shown = change && scenes.map((scene) => ownDrawingOf(store, scene)).find((each) => each?.shot.id === drawing.shotId);
     return shown ? drawnFrom(store, shown.shot, shown.take, change, drawing) : drawing;
   });
   // One he went back to stands in the way of the new one.
-  const held = first().filter(({ data }) => data.pickedTakeId);
+  const held = shots().filter(({ data }) => data.pickedTakeId);
   if (held.length > 0) store.change("Draw it again", (tx) => held.forEach(({ id }) => tx.patch("shot", id, { pickedTakeId: null })));
   for (const drawing of drawings) startWork(store, "draw", projectId, drawing);
   return true;

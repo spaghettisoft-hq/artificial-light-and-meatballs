@@ -83,3 +83,28 @@ test("he sees a scene in 3D, turns the camera, films it again and keeps its fram
   // Nobody was asked for money.
   expect((await read()).filter((entity) => entity.kind === "approval" || (entity.kind === "job" && entity.data.paid))).toEqual([]);
 });
+
+test("he checks a scene before the shoot, and it says what is missing and where to press", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("alm.launched", "1"));
+  await page.goto(`${base()}/p/${project}/rough-cut?scene=${scene}&open=scene`);
+  await page.getByRole("region", { name: "How the scene looks" }).getByText("3D Previs").click();
+  await expect.poll(async () => (await sceneNow()).data.previs?.keyframeAssetIds?.length).toBe(2);
+  const qa = page.getByRole("region", { name: "Before the shoot" });
+  await qa.getByRole("button", { name: "Check it before the shoot" }).click();
+  await expect(qa.getByRole("listitem").filter({ hasText: "“The kitchen” has frames in 3D and no still yet." })).toBeVisible();
+  await expect(qa.getByRole("button", { name: "Draw its stills" })).toBeEnabled();
+  const before = JSON.stringify((await sceneNow()).data);
+  // From the wall it is one button for all of it, which leads back here.
+  await page.goto(`${base()}/p/${project}/rough-cut`);
+  await page.getByRole("button", { name: "1 to see to" }).click();
+  await expect(qa).toBeVisible();
+  // An approved scene is only looked at.
+  const { rev } = await sceneNow();
+  await write([{ op: "patch", id: scene, baseRev: rev, patch: { status: "approved" } }]);
+  await expect(qa.getByRole("button", { name: "Draw its stills" })).toBeDisabled();
+  await expect(qa).toContainText("This scene is approved, so nothing in it changes.");
+  expect(JSON.stringify({ ...(await sceneNow()).data, status: "open" })).toBe(before);
+  const jobs = (await read()).flatMap((entity) => (entity.kind === "job" ? [entity.data] : []));
+  expect(jobs.filter(({ type }) => type === "inspect")).toHaveLength(1);
+  expect(jobs.filter(({ paid }) => paid)).toEqual([]);
+});

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod/mini";
-import { drawingOf, drawnFrom, freeDrawings, hasPictureInIt, isDrawable, isForDrawing, peopleShown, stillRecipe } from "../../../web/src/production/drawing.ts";
+import { drawingOf, drawnFrom, freeDrawings, hasPictureInIt, isDrawable, isForDrawing, peopleShown, stillRecipe, whyHeld } from "../../../web/src/production/drawing.ts";
 import { castIn as speakersIn } from "../../../web/src/cast/parts.ts";
 import { isOnScreen, plainName } from "../../../web/src/film/index.ts";
 import { peopleIn, takesOf } from "../../../web/src/production/read.ts";
@@ -303,7 +303,7 @@ async function drawAgain(ctx: JobContext, sceneId: string, note: string, { store
   const scene = store.get("scene", sceneId);
   const shot = scene && shotsOf(store, scene)[0];
   const [drawing] = shot && scene?.projectId ? freeDrawings(store, scene.projectId, [shot], [ctx.writes.idFor("take")]) : [];
-  if (!drawing) return undefined;
+  if (!drawing) return store && shot && whyHeld(store, shot);
   const input = shown ? drawnFrom(was, shown.shot, shown.take, note.trim(), drawing) : drawing;
   try {
     await ctx.http.signedBy(CREW).send("/api/jobs", { method: "POST", json: { id: ctx.writes.idFor("draw"), type: "draw", projectId: scene?.projectId, input }, signal: ctx.signal, confirm: ctx.confirm });

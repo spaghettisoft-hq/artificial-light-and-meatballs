@@ -8,6 +8,8 @@ const uuid = z.guid();
 const number = z.number();
 const whole = z.int().check(z.nonnegative());
 const maybe = z.optional;
+/** Words for the director. */
+const sentence = text.check(z.refine((words) => words.trim() !== "", "It says nothing."));
 
 /** The version of these shapes that this release makes. */
 const version = z.literal(1);
@@ -276,6 +278,11 @@ export const fxStack = z
   );
 export type FxStack = z.infer<typeof fxStack>;
 
+/** The most scenes that one `inspect` job checks. */
+export const MOST_CHECKED = 500;
+/** The most that one answers with. */
+export const MOST_FINDINGS = 2000;
+
 /** The input of each job of the ALM Engine. All of it is done on this machine, for nothing. */
 export const engineInputs = {
   previs: z
@@ -293,15 +300,71 @@ export const engineInputs = {
     .check(z.refine(({ spec, keyframeFrames = [] }) => (keyframeFrames.at(-1) ?? 0) < spec.shot.frames, "It keeps frames of its own.")),
   postfx: z.strictObject({ stack: fxStack }),
   inspect: z.strictObject({
-    assetIds: z.array(uuid).check(z.minLength(1), z.maxLength(8)),
+    assetIds: maybe(z.array(uuid).check(z.minLength(1), z.maxLength(8), z.refine((all) => new Set(all).size === all.length, "Each picture once."))),
+    /** The scenes that are checked before anybody shoots them: their stills, and whether those still go together. */
+    sceneIds: maybe(z.array(uuid).check(z.minLength(1), z.maxLength(MOST_CHECKED), z.refine((all) => new Set(all).size === all.length, "Each scene once."))),
     /** What to look for. Without it, whatever is plainly wrong. */
     question: maybe(text.check(z.refine((asked) => asked.trim() !== "" && [...asked].length <= 2000, "A question has 1 to 2000 characters."))),
     /** A model on this machine that looks at them. Without one they are only measured. */
     provider: maybe(text.check(z.refine((id) => PROVIDERS.get(id)?.isLocal === true && PROVIDERS.get(id)?.capabilities.includes("images") === true, "Pick a local model that can look at pictures."))),
-  }),
+  }).check(z.refine(({ assetIds, sceneIds }) => assetIds !== undefined || sceneIds !== undefined, "Say which pictures or scenes.")),
 } as const;
 export type EngineJob = keyof typeof engineInputs;
 export type EngineInputs = { [T in EngineJob]: z.infer<(typeof engineInputs)[T]> };
+
+const INSPECT_CODES = [
+  /** What is measured in a picture. */
+  "blackBorders", "blackPicture", "wrongShape", "tooSmall", "unreadable",
+  /** What the solver said about the shot in 3D, as in `PrevisDiagnostic`. */
+  "outOfFrame", "cameraInWall", "cameraInThing", "outsideRoom",
+  /** The shot in 3D isn't the one that was filmed, or a line has no frame in it. */
+  "oldPrevis", "missingKeyframe",
+  /** A still was drawn before something that it follows changed, or without it. */
+  "staleStill", "looseStill", "missingStill",
+  /** A line has only a rough frame of the 3D clip. */
+  "unstyledBeat",
+  /** What a model on this machine saw. */
+  "placeDrift", "castDrift", "otherFlaw",
+  /** Nobody could look at the stills. They were measured all the same. */
+  "notLookedAt",
+] as const;
+export type InspectCode = (typeof INSPECT_CODES)[number];
+
+/** What one press does about a finding. The page does it, and only when the director presses. */
+const inspectFix = z.strictObject({
+  /** `rechain` draws a still again after the first one of its set, and `redraw` one that follows nothing. Both make a new take. */
+  kind: z.enum(["rechain", "addKeyframe", "rerenderPrevis", "redraw"]),
+  label: sentence,
+  sceneId: maybe(uuid),
+  beatId: maybe(uuid),
+  shotId: maybe(uuid),
+});
+export type InspectFix = z.infer<typeof inspectFix>;
+
+/** Something to see to before the shoot. */
+const inspectFinding = z.strictObject({
+  /** The same finding about the same thing has the same one each time. */
+  id: text,
+  code: z.enum(INSPECT_CODES),
+  severity: z.enum(["error", "warn", "info"]),
+  message: sentence,
+  sceneId: maybe(uuid),
+  beatId: maybe(uuid),
+  assetId: maybe(uuid),
+  fix: maybe(inspectFix),
+});
+export type InspectFinding = z.infer<typeof inspectFinding>;
+
+/** What an `inspect` job answers with. Nothing in it changes a scene, a still or a take. */
+export const inspectResult = z.strictObject({
+  /** In the order of the film. Empty when nothing is wrong. */
+  findings: z.array(inspectFinding).check(z.maxLength(MOST_FINDINGS), z.refine(areIds, OWN_IDS)),
+  /** What each scene looked like when it was checked. See `sceneMark`. */
+  marks: maybe(z.record(uuid, text)),
+  /** The model on this machine that looked at the stills, if one did. */
+  lookedBy: maybe(text),
+});
+export type InspectResult = z.infer<typeof inspectResult>;
 
 const license = z.strictObject({ /** By its SPDX name, such as `Apache-2.0`. */ spdx: text, url: text });
 /** What ALM recommends by itself has to be free to use in a commercial, code and model alike. */

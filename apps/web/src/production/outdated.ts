@@ -21,7 +21,7 @@ export function isOutdated(store: Store, approval: Approval): boolean {
     if (shot) {
       const isStill = isForDrawing(work);
       // A drawing is made from the people in it, and a clip from the drawing. A new one of those touches nothing in the shot.
-      const sources = () => (isStill ? peopleShown(store, shot) : [store.get("asset", materialsOf(store, shot).start), ...takesOf(store, shot).filter(({ data }) => data.assetId && isForDrawing(data))]);
+      const sources = () => (isStill ? peopleShown(store, shot, "paid") : [store.get("asset", materialsOf(store, shot).start), ...takesOf(store, shot).filter(({ data }) => data.assetId && isForDrawing(data))]);
       const isChanged = () => isTouched(shot, store.get("scene", shot.data.sceneId), ...coveredBeats(store, shot), ...sources());
       // The recipe names the pictures that were cut for a camera move, and not where they were cut.
       return isStillAsked(store, shot, work) ? !isStill && hasCutPictures(store, shot) && isChanged() : isFromHere || isChanged();

@@ -28,7 +28,7 @@ export type Scene = {
   /** Only the first request gets this one. */
   once?: boolean;
 };
-export type Request = { tool: ToolName; args: string[]; prompt: string; role: string; keys: string[]; pictures: number; heard: string[]; pid: number };
+export type Request = { tool: ToolName; args: string[]; prompt: string; role: string; keys: string[]; pictures: number; heard: string[]; pid: number; /** The files that Codex was shown, in their order. */ images?: string[] };
 
 let isPretending = false;
 

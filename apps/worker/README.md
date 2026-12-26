@@ -123,6 +123,10 @@ iPhone photos (HEIC) and Apple sounds (CAF) are opened by macOS on a Mac, and by
 
 The page writes H.264 with WebCodecs, and FFmpeg only puts it into an MP4. A browser without that encoder hands over every picture, and FFmpeg encodes them. Each clip is looked at with ffprobe before it counts.
 
+## How the check before the shoot works
+
+`src/jobs/inspect.ts` looks through the stills of a film and changes nothing. `src/inspect/film.ts` says what is missing or behind, from what the library knows and by the page's own rules in `apps/web/src/production/chain.ts`. `pixels.ts` has FFmpeg make a gray copy of each still and looks for bars along its edges. A bar is dark along the whole edge and ends all at once, so a night scene has none. `vision.ts` asks a model on this machine, and only when the job names one. It has a `checkStays` of its own, takes the first installed model that can see, and turns whatever goes wrong there into one finding, so that nothing measured is lost.
+
 ## How sound works
 
 Sound is mixed here in plain arithmetic with the player's gain and duck functions, then brought to the target loudness.

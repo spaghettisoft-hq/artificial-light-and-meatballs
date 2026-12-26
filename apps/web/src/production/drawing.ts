@@ -6,6 +6,8 @@ import { knownIn } from "../kit/known";
 import type { EntityOf, Recipe } from "../protocol";
 import type { Reader } from "../store/reader";
 import { beatsOf, cardWords, isLocked, type Scene, scenesOf, type Shot, shotsOf, timesOf } from "../story/read";
+import { type Chain, chainIn, chainOf, type Link, lockIn, type Place, placeIn as placeInSet, stagedFrame, staleStill, stillComing, stillOf } from "./chain";
+import { type Engine, engineOf, FREE, isDrawing, isForDrawing, MODEL, SETTINGS } from "./drawn-by";
 import { modelNamed, PROVIDER, settingsFor } from "./models/models";
 import { canBeDrawnEmpty, emptySetWords, lookPictures, placePicture } from "./place-picture";
 import { cameraWords, lookWords, type PromptSource, stillPrompt, whatWeSee } from "./prompt";
@@ -13,24 +15,25 @@ import { aboutPlace, coveredBeats, faceName, isOurCamera, materialsOf, namesHere
 import { approvedViews, pictureToDraw } from "./look-of";
 import { inCamera, onScreensIn } from "./screens";
 
-/** Who draws: ChatGPT's own tool on the director's subscription, or a model that charges for each. For judging a storyboard, not for the film. */
-export type Engine = "free" | "paid";
-const FREE = { provider: "codex", model: "image_generation" };
-/** The paid one follows directions, takes photos of the cast, and costs 0.75 credits with or without them. */
-const MODEL = "gpt_image_2_6";
-const SETTINGS = { quality: "low", resolution: "1k" };
+export { type Engine, isDrawing, isForDrawing, staleStill };
 
 /** A drawing of the same film that goes along, so the people in it stay who they are and the place stays that place. The worker waits until it is there. */
 export type Earlier = { takeId: string; shows: string[]; place?: string };
 /** Somebody in a drawing. The id holds when they get another name. */
 type Shown = { id?: string; name: string };
 
-/** Exactly what is priced and sent for a drawing of a shot. Its own last drawing never goes along, or a mistake would come back. */
-export function stillRecipe(store: Reader, shot: Shot, engine: Engine = "free", after: readonly Earlier[] = [], said = ""): Recipe {
+/** What a still of a set follows, with the frame of its clip in 3D. */
+type Follows = { chain: Chain; keyframeId: string | undefined };
+
+/**
+ * Exactly what is priced and sent for a drawing of a shot. Its own last drawing never goes along, or a mistake would come
+ * back. With a frame in 3D that one comes before every other picture, because it says where everything is.
+ */
+export function stillRecipe(store: Reader, shot: Shot, engine: Engine = "free", after: readonly Earlier[] = [], said = "", follows?: Follows): Recipe {
   const model = modelNamed(MODEL);
   if (!model) throw new Error(`The catalogue has no ${MODEL}. Run scripts/higgsfield-models.mjs.`);
   const aspect = store.get("project", shot.projectId)?.data.aspect ?? "16:9";
-  const source = sceneSource(store, shot, said);
+  const source = sceneSource(store, shot, said, engine);
   const photosOf = ({ data }: EntityOf<"character">) => data.referenceAssetIds.filter((id) => store.get("asset", id)?.data.media === "image").slice(0, 1);
   const { onScreen = [] } = source;
   const people = [...source.people, ...onScreen.map(({ person }) => person)].flatMap((one) => (engine === "paid" ? photosOf(one) : (pictureToDraw(store, one, shot.projectId) ?? [])));
@@ -42,21 +45,25 @@ export function stillRecipe(store: Reader, shot: Shot, engine: Engine = "free", 
   const subjects = [...source.people, ...(source.place ? [source.place] : [])];
   const onIt = (id: string) => onScreen.find(({ person }) => person.data.referenceAssetIds.includes(id) || pictureToDraw(store, person, shot.projectId) === id);
   const photos = referenceAssetIds.map((id) => (onIt(id) ? faceName(onIt(id)!.person, onIt(id)!.where) : subjects.find((one) => one.data.referenceAssetIds.includes(id) || (one.kind === "character" && pictureToDraw(store, one, shot.projectId) === id))?.data.name) || "someone");
-  const prompt = stillPrompt(source, photos);
+  const prompt = stillPrompt(source, photos, follows !== undefined);
   if (engine === "free") {
+    const { chain, keyframeId } = follows ?? {};
+    const lock = keyframeId === undefined ? [] : [keyframeId];
     // It comes after the people, and says for itself what it is there for.
     const { name, pictureId } = source.product ?? {};
     const isShown = pictureId !== undefined && !referenceAssetIds.includes(pictureId);
-    const room = source.place && placePicture(store, source.place);
+    // The first still of the set shows the place already, as everybody saw it there.
+    const room = source.place && !chain?.master ? placePicture(store, source.place) : undefined;
     const extra = [...(room ? [room] : []), ...(isShown ? [pictureId] : [])].filter((id) => !referenceAssetIds.includes(id));
     // It has no settings of its own. The shape goes into its words, and so does whose picture each one is.
     const { aspect_ratio, roles } = params;
     // They come last, and `look` says how many they are. One of them may be somebody's own picture as well.
     const { closeUps: own, isForPlace } = lookFor(store, shot);
-    const known = own.length > 0 || lookPictures(store, shot.projectId).length > 0 ? undefined : knownFor(store, shot, source, new Set(after.flatMap(({ shows }) => shows)));
+    // How everybody is made shows on the first still of the set as well.
+    const known = chain?.master || own.length > 0 || lookPictures(store, shot.projectId).length > 0 ? undefined : knownFor(store, shot, source, new Set(after.flatMap(({ shows }) => shows)));
     const closeUps = known ? [known] : own;
     const setId = source.place?.id;
-    return { ...FREE, prompt, params: { aspect_ratio, ...(setId && { setId }), ...(onScreen.length > 0 && { onScreen: onScreen.map(({ person }) => person.id) }), ...(photos.length > 0 && { pictures: photos }), ...(room && { place: source.place?.data.name || "the place" }), ...(isShown && { product: name }), ...(closeUps.length > 0 && { look: closeUps.length, ...(isForPlace && { lookFor: "place" }), ...(known && { known: true }) }), ...((roles !== undefined || extra.length + closeUps.length > 0) && { roles: { ...(roles as Record<string, string> | undefined), ...Object.fromEntries([...referenceAssetIds, ...extra, ...closeUps].map((id) => [id, "image_references"])) } }), ...(after.length > 0 && { after }), shows: namesIn(store, shot).map((one): Shown => ({ ...(one.id && { id: one.id }), name: one.name })) }, referenceAssetIds: [...referenceAssetIds, ...extra, ...closeUps] };
+    return { ...FREE, prompt, params: { aspect_ratio, ...(setId && { setId }), ...(onScreen.length > 0 && { onScreen: onScreen.map(({ person }) => person.id) }), ...(photos.length > 0 && { pictures: photos }), ...(room && { place: source.place?.data.name || "the place" }), ...(isShown && { product: name }), ...(closeUps.length > 0 && { look: closeUps.length, ...(isForPlace && { lookFor: "place" }), ...(known && { known: true }) }), ...((roles !== undefined || lock.length + extra.length + closeUps.length > 0) && { roles: { ...(roles as Record<string, string> | undefined), ...Object.fromEntries([...lock, ...referenceAssetIds, ...extra, ...closeUps].map((id) => [id, "image_references"])) } }), ...(after.length > 0 && { after }), ...(chain && { chain }), shows: namesIn(store, shot).map((one): Shown => ({ ...(one.id && { id: one.id }), name: one.name })) }, referenceAssetIds: [...lock, ...referenceAssetIds, ...extra, ...closeUps] };
   }
   return { provider: PROVIDER, model: model.id, prompt, params: { ...params, ...SETTINGS }, referenceAssetIds };
 }
@@ -71,15 +78,6 @@ function knownFor(store: Reader, shot: Shot, { people, beats, onScreen = [] }: P
   return known && ![...people, ...onScreen.map(({ person }) => person)].some(({ id }) => id === known.person.id) ? known.assetId : undefined;
 }
 
-const engineOf = ({ provider }: Recipe): Engine => (provider === FREE.provider ? "free" : "paid");
-
-/** Whether this was asked for as a drawing for the storyboard. It is no take to choose from, however many there are. */
-export const isForDrawing = ({ recipe }: Pick<Take["data"], "recipe">): boolean =>
-  engineOf(recipe) === "free" || (recipe.model === MODEL && recipe.params.quality === SETTINGS.quality);
-
-/** Whether a take is a drawing for the storyboard. */
-export const isDrawing = (store: Reader, take: Take): boolean => isForDrawing(take.data) && store.get("asset", take.data.assetId)?.data.media === "image";
-
 /** Whether these words put somebody in the picture. "Gail's chair" is there without Gail. */
 const isNamed = (words: string, name: string): boolean => {
   const plain = plainWords(name);
@@ -87,8 +85,8 @@ const isNamed = (words: string, name: string): boolean => {
 };
 
 /** Everybody in the cast whom the drawing of this shot shows, also as a face on a screen. */
-export const peopleShown = (store: Reader, shot: Shot): readonly EntityOf<"character">[] => {
-  const { people, onScreen = [] } = sceneSource(store, shot);
+export const peopleShown = (store: Reader, shot: Shot, engine?: Engine): readonly EntityOf<"character">[] => {
+  const { people, onScreen = [] } = sceneSource(store, shot, "", engine);
   return [...people, ...onScreen.map(({ person }) => person)];
 };
 
@@ -101,12 +99,16 @@ export function peopleNamed(store: Reader, projectId: string | null, text: strin
   return peopleHere(store, projectId).filter(({ data }) => isNamed(words, data.name));
 }
 
-/** Everybody a scene shows: who speaks in it, who was put in one of its shots, and who its own words name. */
-function sceneSource(store: Reader, shot: Shot, said = ""): PromptSource {
+/**
+ * Everybody a scene shows: who speaks in it, who was put in one of its shots, and who its own words name. That is what its
+ * first shot stands for. A further one that is drawn for nothing is only of its own lines, and of whoever is in it.
+ */
+function sceneSource(store: Reader, shot: Shot, said = "", engine: Engine = "free"): PromptSource {
   const source = promptSource(store, shot);
   const { scene } = source;
   if (!scene) return source;
   const shots = shotsOf(store, scene);
+  if (engine === "free" && shots.findIndex(({ id }) => id === shot.id) > 0 && source.beats.length > 0) return { ...source, product: productIn(store, shot, source.beats, said) };
   const beats = beatsOf(store, scene);
   // Not its title, which only says what it is about: in "Lou records Teddy" nobody but Lou is there.
   const named = peopleNamed(store, shot.projectId, scene.data.action);
@@ -119,7 +121,7 @@ function sceneSource(store: Reader, shot: Shot, said = ""): PromptSource {
   const heardOnly = new Set(beats.filter((beat) => castIn(store, [beat]).some(({ id }) => out.has(id))).map(({ id }) => id));
   // ALM's own words put the camera on one speaker. That is right for a clip of them, and not for all of these.
   const isOurs = people.length + uncastIn(store, beats).length > 1 && isOurCamera(store, shot);
-  return { ...source, onScreen, ...whoIsWhere(store, shot.projectId, source.place, namesHere(store, people, beats)), shot: isOurs ? { ...shot, data: { ...shot.data, camera: "" } } : shot, beats, people, heardOnly, product: productIn(store, shot, beats, said) };
+  return { ...source, isWholeScene: true, onScreen, ...whoIsWhere(store, shot.projectId, source.place, namesHere(store, people, beats)), shot: isOurs ? { ...shot, data: { ...shot.data, camera: "" } } : shot, beats, people, heardOnly, product: productIn(store, shot, beats, said) };
 }
 
 /** Whoever is in a drawing, by the name the script calls them, and the picture that says what they look like. */
@@ -261,17 +263,25 @@ const MOST_EARLIER = 2;
  * one they are in, unless their sheet shows what they look like. The picture of a place goes along to every
  * drawing there. Without one its first drawing does, and before there is any, the worker draws the place empty.
  * A drawing that stays here is passed over for the next best, and `leftOut` says which one that was. `note` is
- * what he said and drew about the picture before. It stays with the one that comes of it.
+ * what he said and drew about the picture before. It stays with the one that comes of it. A still of a set in 3D, or a
+ * further one of its scene, follows the first of them instead, one after the other. See `chain.ts`. One that can't be drawn
+ * yet is left out, and `whyHeld` says why.
  */
-export function freeDrawings(store: Reader, projectId: string, shots: readonly Shot[], takeIds: readonly string[], asked: Asked = () => undefined, note?: Wish): Drawing[] {
+export function freeDrawings(store: Reader, projectId: string, shots: readonly Shot[], takeIds: readonly string[], asked: Asked = () => undefined, note?: Wish | ((shot: Shot) => Wish | undefined)): Drawing[] {
   const first = new Map<string, string>();
   const firstThere = new Map<string, string>();
+  const order = new Map(shotsInOrder(store, projectId).map(({ id }, index) => [id, index]));
+  /** Where in the film each of these takes is. */
+  const placeOfTake = new Map<string, number>();
   const remember = (shot: Shot, takeId: string, setId: string | undefined, shows: readonly Shown[] = namesIn(store, shot)) => {
+    placeOfTake.set(takeId, order.get(shot.id) ?? 0);
     if (setId && !firstThere.has(setId)) firstThere.set(setId, takeId);
     for (const one of shows) if (!first.has(keyOf(one))) first.set(keyOf(one), takeId);
   };
   const kept = new Map<string, string>();
   const again = new Set(shots.map(({ id }) => id));
+  // Whoever has nothing to follow isn't drawn, and nobody follows them. In the order of the film, so the first one is known first.
+  for (const shot of shotsInOrder(store, projectId)) if (again.has(shot.id) && whyHeld(store, shot, asked, again) !== undefined) again.delete(shot.id);
   for (const shot of shotsInOrder(store, projectId)) {
     const drawing = again.has(shot.id) ? undefined : drawingNow(store, shot, asked);
     if (!drawing?.staysHere) {
@@ -282,10 +292,37 @@ export function freeDrawings(store: Reader, projectId: string, shots: readonly S
     const keys = [...(drawing.setId && !firstThere.has(drawing.setId) ? [drawing.setId] : []), ...(drawing.shows ?? []).map(keyOf).filter((key) => !first.has(key))];
     for (const key of keys) if (!kept.has(key)) kept.set(key, pictureName(store, shot));
   }
-  const said = note && listOf(note);
+  const wanted = new Map(shots.flatMap(({ id }, index) => (again.has(id) ? [[id, takeIds[index]] as const] : [])));
+  const coming = comingIn(store, asked, ({ id }) => wanted.get(id));
+  /**
+   * Whom and what a still takes from the first one of its set, and from one more for whoever isn't in that one. Somebody
+   * with a picture of their own is known from that. More than these two would drown out the words.
+   */
+  const linksOf = (shot: Shot, { master, before }: Place): Pick<Chain, "master" | "hero"> => {
+    if (!master) return {};
+    const isComing = coming(master.shot) === master.takeId;
+    const there = new Set((isComing ? namesIn(store, master.shot) : (drawingNow(store, master.shot, asked)?.shows ?? [])).map(keyOf));
+    const faceless = namesIn(store, shot).filter(({ look }) => !look);
+    const others = new Map<string, Shown[]>();
+    for (const one of faceless) {
+      const takeId = there.has(keyOf(one)) ? undefined : first.get(keyOf(one));
+      // One that comes later in the film follows this one, so this one can't follow it.
+      if (takeId !== undefined && (placeOfTake.get(takeId) ?? Infinity) < (order.get(shot.id) ?? 0)) others.set(takeId, [...(others.get(takeId) ?? []), one]);
+    }
+    const [hero] = [...others].sort(([, one], [, other]) => other.length - one.length);
+    // With a picture of its own on the kit, nobody has to look for the product on an earlier still.
+    const { product } = sceneSource(store, shot);
+    const productOn = product && !product.pictureId ? before.find((one) => sceneSource(store, one.shot).product?.name === product.name)?.takeId : undefined;
+    const linkTo = (id: string, names: readonly Shown[]): Link => ({ takeId: id, shows: names.map(({ name }) => name), ...(product && productOn === id && { product: product.name }) });
+    const heroId = hero?.[0] ?? (productOn === master.takeId ? undefined : productOn);
+    return { master: linkTo(master.takeId, faceless.filter((one) => there.has(keyOf(one)))), ...(heroId !== undefined && { hero: linkTo(heroId, hero?.[1] ?? []) }) };
+  };
   return shots.flatMap((shot, index) => {
     const takeId = takeIds[index];
-    if (!takeId) return [];
+    if (!takeId || !again.has(shot.id)) return [];
+    const shotNote = typeof note === "function" ? note(shot) : note;
+    const said = shotNote && listOf(shotNote);
+    const inSet = placeInSet(store, shot, coming, (one, take) => !staysHere(store, one, take), again);
     const place = placeOf(store, shot);
     const hasPicture = place !== undefined && placePicture(store, place) !== undefined;
     const there = place && !hasPicture ? firstThere.get(place.id) : undefined;
@@ -301,15 +338,53 @@ export function freeDrawings(store: Reader, projectId: string, shots: readonly S
       if (seen) shows.set(seen, [...(shows.get(seen) ?? []), one.name]);
     }
     remember(shot, takeId, place?.id);
-    const after = [...shows].slice(0, MOST_EARLIER).map(([id, names]): Earlier => ({ takeId: id, shows: names, ...(id === there && { place: place?.data.name || "the place" }) }));
-    const plain = stillRecipe(store, shot, "free", after, said);
-    const missing = [...leftOut].filter((name) => name !== undefined);
-    const recipe = { ...plain, params: { ...plain.params, ...(empty && { empty }), ...(missing.length > 0 && { leftOut: missing }), ...(note && { note }) } };
     // The film shows this one until the new one is there.
     const over = takeInFilm(store, shot);
-    return [{ shotId: shot.id, takeId, recipe: over && isDrawing(store, over) && !staysHere(store, shot, over) ? { ...recipe, params: { ...recipe.params, over: over.id } } : recipe }];
+    const withOver = (recipe: Recipe): Drawing => ({ shotId: shot.id, takeId, recipe: over && isDrawing(store, over) && !staysHere(store, shot, over) ? { ...recipe, params: { ...recipe.params, over: over.id } } : recipe });
+    const missing = [...leftOut].filter((name) => name !== undefined);
+    if (inSet) {
+      const { still, keyframe, follows } = inSet;
+      const chain: Chain = { still, ...(keyframe && { keyframe: { frame: keyframe.frame, mark: keyframe.mark } }), ...linksOf(shot, inSet), ...(follows && { follows }) };
+      const plain = stillRecipe(store, shot, "free", [], said, { chain, keyframeId: keyframe?.assetId });
+      return [withOver({ ...plain, params: { ...plain.params, ...(missing.length > 0 && { leftOut: missing }), ...(shotNote && { note: shotNote }) } })];
+    }
+    const after = [...shows].slice(0, MOST_EARLIER).map(([id, names]): Earlier => ({ takeId: id, shows: names, ...(id === there && { place: place?.data.name || "the place" }) }));
+    const plain = stillRecipe(store, shot, "free", after, said);
+    const recipe = { ...plain, params: { ...plain.params, ...(empty && { empty }), ...(missing.length > 0 && { leftOut: missing }), ...(shotNote && { note: shotNote }) } };
+    return [withOver(recipe)];
   });
 }
+
+/** Whether other stills can be drawn from the one that a shot has. */
+export const hasUsableStill = (store: Reader, shot: Shot): boolean => {
+  const still = stillOf(store, shot);
+  return still !== undefined && !staysHere(store, shot, still);
+};
+
+/**
+ * Why a still can't be drawn yet, in a sentence with what to do first, or nothing when it can. It is never drawn without
+ * what it has to follow, because then it would show another room. `together` are asked for in the same moment.
+ */
+export function whyHeld(store: Reader, shot: Shot, asked: Asked = () => undefined, together: ReadonlySet<string> = new Set()): string | undefined {
+  const place = placeInSet(store, shot, comingIn(store, asked, (one) => (together.has(one.id) ? one.id : undefined)), (one, take) => !staysHere(store, one, take), together);
+  if (!place?.lacks) return undefined;
+  const still = `Still ${place.still}`;
+  if (place.lacks === "frame") {
+    return stagedFrame(store, shot) ? `The frame in 3D of ${still} has a picture in it that isn’t cleared, so nothing is drawn from it. Clear that picture, or take it out of the shot, and film it again.` : `${still} has no frame in 3D to be drawn from. Film its scene in 3D again first.`;
+  }
+  const [first] = chainOf(store, shot);
+  const home = store.get("scene", first?.data.sceneId);
+  const where = home && home.id !== shot.data.sceneId && home.data.title.trim() ? ` of “${home.data.title.trim()}”` : "";
+  const people = first ? waitsFor(store, first).map(({ data }) => data.name).join(" and ") : "";
+  const next = isLocked(home) ? "Its scene is approved, so set that to Revise and draw it first." : people ? `It waits for your yes to ${people}.` : "Draw that one first.";
+  return `${still} is drawn after Still 1${where}, which ${first && stillOf(store, first) ? "is blocked" : "isn’t there"}. ${next}`;
+}
+
+/** Which take a shot is about to get. */
+const comingIn = (store: Reader, asked: Asked, wanted: Asked): Asked => (one) => {
+  const waiting = stillComing(store, one);
+  return wanted(one) ?? asked(one) ?? (waiting && !staysHere(store, one, waiting) ? waiting.id : undefined);
+};
 
 export type Drawing = { shotId: string; takeId: string; recipe: Recipe };
 
@@ -326,7 +401,8 @@ const saidIn = (recipe: Pick<Recipe, "params">): string => {
  * the place and the light stay, and `change` says what has to be different. `was` is the film it was drawn
  * for. Whoever was in it is known from it. A look of the film, of the place, of the product or of somebody in it
  * that has changed since would come back with it, so then the scene is drawn from its words. So it is when
- * that one stays here. What he says about the product himself is the change, and no reason to start over.
+ * that one stays here, or when it was drawn before the still or the frame in 3D that this one follows: nobody can keep the
+ * old room and match the new one. What he says about the product himself is the change, and no reason to start over.
  */
 export function drawnFrom(was: Reader, shot: Shot, take: Take, change: string, drawing: Drawing): Drawing {
   if (staysHere(was, shot, take)) {
@@ -336,7 +412,7 @@ export function drawnFrom(was: Reader, shot: Shot, take: Take, change: string, d
   const { after = [], empty, leftOut, ...params } = drawing.recipe.params as { after?: Earlier[]; empty?: string; leftOut?: string[] };
   const recipe = { ...drawing.recipe, params: { ...drawing.recipe.params, over: take.id } };
   const look = promptSource(was, shot).look?.text.trim();
-  if ((look && !take.data.recipe.prompt.startsWith(look)) || !isLookOfNow(was, shot, take.data.recipe)) return { ...drawing, recipe };
+  if ((look && !take.data.recipe.prompt.startsWith(look)) || !isLookOfNow(was, shot, take.data.recipe) || staleStill(was, shot, take) !== undefined) return { ...drawing, recipe };
   const hasMoved = placeIn(take.data.recipe) !== placeIn(drawing.recipe);
   if (!hasMoved && !hasRoomOfNow(was, take, was.get("set", placeIn(take.data.recipe)))) return { ...drawing, recipe };
   if (!hasMoved && !isPlaceOfNow(was, shot.projectId, take.data.recipe, was.get("set", placeIn(take.data.recipe)))) return { ...drawing, recipe };
@@ -397,7 +473,7 @@ function hasSamePeople(store: Reader, shot: Shot, recipe: Recipe): boolean {
  */
 export function isOldDrawing(store: Reader, shot: Shot, take: Take): boolean {
   const { recipe } = take.data;
-  const all = sceneSource(store, shot, saidIn(recipe));
+  const all = sceneSource(store, shot, saidIn(recipe), engineOf(recipe));
   const source = Array.isArray(recipe.params.onScreen) ? all : { ...all, onScreen: [] };
   const { place, product } = source;
   const now = stillRecipe(store, shot, engineOf(recipe), [], saidIn(recipe));
@@ -405,7 +481,7 @@ export function isOldDrawing(store: Reader, shot: Shot, take: Take): boolean {
   const room = place && placePicture(store, place);
   // One from before faces on a screen went along isn't old because of them.
   const unasked = new Set(Array.isArray(recipe.params.onScreen) ? [] : (all.onScreen ?? []).map(({ person }) => pictureToDraw(store, person, shot.projectId)));
-  const others = (one: Recipe) => one.referenceAssetIds.slice(0, one.referenceAssetIds.length - closeUpsIn(one).length).filter((id) => id !== room && !unasked.has(id)).join();
+  const others = (one: Recipe) => one.referenceAssetIds.slice(0, one.referenceAssetIds.length - closeUpsIn(one).length).filter((id) => id !== room && id !== lockIn(one) && !unasked.has(id)).join();
   const { name, description, notes } = place?.data ?? { name: "", description: "", notes: "" };
   // An older one was told everything about the place, and a newer one nothing about whoever isn't there.
   const hasPlace = [{ description, notes }, source.about ?? { description, notes }].some((about) => {
@@ -417,7 +493,15 @@ export function isOldDrawing(store: Reader, shot: Shot, take: Take): boolean {
   return !same || !hasPlace || !isPlaceOfNow(store, shot.projectId, recipe, place) || (placeIn(recipe) !== undefined && placeIn(recipe) !== place?.id)
     || !hasSamePeople(store, shot, recipe) || !hasProductOfNow(recipe, product)
     // The paid one goes without the pictures of the look.
-    || (engineOf(recipe) === "free" && !isLookOfNow(store, shot, recipe)) || !hasRoomOfNow(store, take, place);
+    || (engineOf(recipe) === "free" && !isLookOfNow(store, shot, recipe))
+    // What it follows shows the place, and is old once that one changes.
+    || (!chainIn(recipe)?.master && !hasRoomOfNow(store, take, place)) || isBehind(store, shot, take);
+}
+
+/** Whether a still was drawn before something it follows changed. One from before there was anything to follow is no older for it. */
+function isBehind(store: Reader, shot: Shot, take: Take): boolean {
+  const stale = chainIn(take.data.recipe) && staleStill(store, shot, take);
+  return stale !== undefined && stale !== "loose";
 }
 
 /** A talk shows its headings. */
@@ -452,14 +536,15 @@ export const hasPicture = (store: Reader, scene: Scene): boolean =>
 /**
  * The next scene of a run that has no picture and nobody is drawing, by its first shot. One that this run
  * tried already isn't tried again, or a scene that no tool wants to draw would never end. `refused` are the
- * shots that may not be drawn at all, such as those with somebody he blocked. One with somebody new waits for his yes.
+ * shots that may not be drawn at all, such as those with somebody he blocked. One with somebody new waits for his yes, and
+ * a still of a set for the first one.
  * With `only`, no other scene has its turn.
  */
 export function nextToDraw(store: Reader, projectId: string, run: string, refused?: ReadonlySet<string>, only?: ReadonlySet<string>): Shot | undefined {
   if (!isDrawable(store, projectId)) return undefined;
   return scenesOf(store, projectId).flatMap((scene) => {
     const [shot] = only && !only.has(scene.id) ? [] : shotsOf(store, scene);
-    if (!shot || refused?.has(shot.id) || hasPicture(store, scene) || !hasPictureInIt(store, scene) || waitsFor(store, shot).length > 0) return [];
+    if (!shot || refused?.has(shot.id) || hasPicture(store, scene) || !hasPictureInIt(store, scene) || waitsFor(store, shot).length > 0 || whyHeld(store, shot) !== undefined) return [];
     const isTried = takesOf(store, shot).some(({ data }) => data.status === "waiting" || store.get("job", data.jobId)?.data.input.run === run);
     return isTried ? [] : [shot];
   })[0];

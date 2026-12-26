@@ -447,6 +447,30 @@
       }
     },
     {
+      "what": "a scene before the shoot",
+      "type": "inspect",
+      "input": {
+        "sceneIds": [
+          "01a29cb8-190a-7405-b935-652e28049bbf"
+        ]
+      }
+    },
+    {
+      "what": "scenes and a picture that a local model looks at",
+      "type": "inspect",
+      "input": {
+        "assetIds": [
+          "01a29cb8-190a-7405-b935-652e28049bc0"
+        ],
+        "sceneIds": [
+          "01a29cb8-190a-7405-b935-652e28049bbf",
+          "01a29cb8-190a-7405-b935-652e28049bc0"
+        ],
+        "question": "Does anybody change clothes?",
+        "provider": "lmstudio"
+      }
+    },
+    {
       "what": "pictures that are only measured",
       "type": "inspect",
       "input": {
@@ -465,6 +489,68 @@
         ],
         "question": "Is it the same kitchen?",
         "provider": "ollama"
+      }
+    }
+  ],
+  "inspected": [
+    {
+      "what": "nothing is wrong",
+      "result": {
+        "findings": []
+      }
+    },
+    {
+      "what": "a rough cut with something of everything",
+      "result": {
+        "findings": [
+          {
+            "id": "staleStill/01a29cb8-190a-7405-b935-652e28049bc0",
+            "code": "staleStill",
+            "severity": "warn",
+            "message": "Still 2 was drawn before Still 1 changed.",
+            "sceneId": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "beatId": "01a29cb8-190a-7405-b935-652e28049bc0",
+            "assetId": "01a29cb8-190a-7405-b935-652e28049bc0",
+            "fix": {
+              "kind": "rechain",
+              "label": "Re-chain Still 2",
+              "sceneId": "01a29cb8-190a-7405-b935-652e28049bbf",
+              "beatId": "01a29cb8-190a-7405-b935-652e28049bc0",
+              "shotId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            }
+          },
+          {
+            "id": "cameraInWall/01a29cb8-190a-7405-b935-652e28049bbf",
+            "code": "cameraInWall",
+            "severity": "error",
+            "message": "The camera goes through the back wall on frames 0–12. Pick a longer lens.",
+            "sceneId": "01a29cb8-190a-7405-b935-652e28049bbf"
+          },
+          {
+            "id": "missingKeyframe/01a29cb8-190a-7405-b935-652e28049bbf",
+            "code": "missingKeyframe",
+            "severity": "warn",
+            "message": "The second line has no frame in 3D.",
+            "sceneId": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "beatId": "01a29cb8-190a-7405-b935-652e28049bc0",
+            "fix": {
+              "kind": "addKeyframe",
+              "label": "Add keyframe",
+              "sceneId": "01a29cb8-190a-7405-b935-652e28049bbf",
+              "beatId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            }
+          },
+          {
+            "id": "notLookedAt",
+            "code": "notLookedAt",
+            "severity": "info",
+            "message": "The model can't look at pictures."
+          }
+        ],
+        "marks": {
+          "01a29cb8-190a-7405-b935-652e28049bbf": "1a2b3c-4d5e6f"
+        },
+        "lookedBy": "llava:13b"
       }
     }
   ],

@@ -8,7 +8,7 @@ import { useScript } from "../script/ui-state";
 import { useSpot } from "../shell/router";
 import { drawingOf, isOldDrawing, leftOutOf } from "../production/drawing";
 import { canRedraw, drawingNews } from "../production/stills";
-import { useEntity, useSelect, useStore } from "../store";
+import { same, useEntity, useSelect, useStore } from "../store";
 import { formatLength } from "../story/length";
 import { isLocked } from "../story/read";
 import { Button, IconButton } from "../ui";
@@ -19,6 +19,7 @@ import { CameraLine } from "./CameraLine";
 import { redraw } from "./Draw";
 import { Frame, KeepSound } from "./Frame";
 import { PrevisFrame } from "./PrevisFrame";
+import { behindIn, fixBehind } from "./qa";
 import { visualFor } from "./visual-mode";
 import { Tune } from "./Tune";
 import { type Selection, useIsSelected } from "./selection";
@@ -131,10 +132,17 @@ function CardSheet({ id, locked }: { id: string; locked: boolean }) {
     const drawing = !locked && scene && drawingOf(each, scene);
     return drawing ? leftOutOf(drawing.take.data.recipe).map((name) => `“${name}”`).join(" and ") : "";
   });
+  const behind = useSelect((each) => (scene && !locked ? behindIn(each, scene) : undefined), same);
   const canDraw = useSelect((each) => scene !== undefined && canRedraw(each, scene));
   return (
     <div className="card-sheet">
-      {isOld && scene && (
+      {behind && scene && (
+        <p className="card-warning card-old">
+          {behind.words}
+          <Button look="quiet" disabled={behind.isBusy} onClick={() => fixBehind(store, scene)}>{behind.label}</Button>
+        </p>
+      )}
+      {isOld && !behind && scene && (
         <p className="card-warning card-old">
           Drawn before you changed this scene.
           {canDraw && <Button look="quiet" onClick={() => redraw(store, scene)}>Draw it again</Button>}

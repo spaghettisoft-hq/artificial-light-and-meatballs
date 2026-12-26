@@ -1,0 +1,55 @@
+@layer rooms {
+  /* What is in the way of the shoot, in the scene it is about */
+
+  .qa {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-items: start;
+    margin-bottom: var(--alm-space-5);
+  }
+
+  .qa-news {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--alm-space-3);
+    align-items: center;
+    min-height: var(--alm-control);
+    color: var(--alm-text-secondary);
+  }
+
+  /* A quiet button has no edge to see, so its word stands where the others begin. */
+  .qa-news > .button-quiet:first-child {
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .qa-list {
+    display: grid;
+    gap: var(--alm-space-2);
+    justify-self: stretch;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The panel is narrow, so a sentence gets all of its width and the button stands under it. */
+  .qa-list > li {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: baseline;
+  }
+
+  .qa-list > li > .button {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: calc(-1 * var(--alm-space-3));
+  }
+
+  .qa-word {
+    color: var(--alm-text-secondary);
+    font-size: var(--alm-text-small);
+  }
+
+  .qa-list > [data-severity="error"] > .qa-word {
+    color: var(--alm-accent-attention);
+    font-weight: 540;
+  }
+}

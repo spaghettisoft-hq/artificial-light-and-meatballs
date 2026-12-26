@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CAMERA_MOVES, LENSES, type PrevisControl, type PrevisFraming, SHOT_SIZES } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { same, useSelect, useStore } from "../store";
-import { isLocked, type Scene } from "../story/read";
+import { isLocked, type Scene, shotsOf } from "../story/read";
 import { setStatus } from "../story/scenes";
 import { Button, SegmentedControl, Slider } from "../ui";
 import { BareButton } from "../ui/Button";
 import { does } from "../ui/is";
 import { filmIn3d, isIn3d, previsNews, type PrevisNews, putStills, setControl, setFraming, showAs, stillsIn } from "./previs";
+import { canDrawShot } from "../production/stills";
+import { drawStills } from "../production/rechain";
 import type { VisualMode } from "./visual-mode";
 
 const MODES = [{ value: "keyframe", label: "Stills" }, { value: "previs-3d", label: "3D Previs" }] as const satisfies readonly { value: VisualMode; label: string }[];
@@ -37,6 +39,10 @@ function Shot({ scene, locked }: { scene: Scene; locked: boolean }) {
   const store = useStore();
   const news = useSelect((each) => previsNews(each, scene), same);
   const stills = useSelect((each) => stillsIn(each, scene).length);
+  const canDraw = useSelect((each) => {
+    const shots = shotsOf(each, scene);
+    return shots.length === 0 || shots.some((shot) => canDrawShot(each, shot));
+  });
   const { previs } = scene.data;
   if (!previs) return null;
   const { spec, diagnostics = [], usedSoftwareGl } = previs;
@@ -75,6 +81,11 @@ function Shot({ scene, locked }: { scene: Scene; locked: boolean }) {
       {!locked && stills > 0 && (
         <Button look="quiet" onClick={() => putStills(store, scene)} {...does("Puts the first 3D frame of each line on it as its still. One undo takes all of them back.")}>
           Use its frames as stills
+        </Button>
+      )}
+      {!locked && stills > 0 && canDraw && (
+        <Button look="quiet" onClick={() => drawStills(store, scene)} {...does("Draws a still in the look of the film from the first 3D frame of each shot, one after the other, so the room and the people stay the same. It costs nothing.")}>
+          Draw stills from its frames
         </Button>
       )}
       {usedSoftwareGl && <p className="previs-hint">Filmed without the graphics card. It looks the same and takes longer.</p>}

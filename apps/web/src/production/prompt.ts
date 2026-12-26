@@ -133,16 +133,17 @@ export function emptySetPrompt(look: string, place: Pick<EntityOf<"set">["data"]
 /**
  * What a drawing for the storyboard is told: what we see and who is in it, and nothing that is said or
  * that moves. `photos` says who or what is on each picture that goes along, in their order. What he said
- * about earlier ones comes last, where `withoutRefusals` looks for it.
+ * about earlier ones comes last, where `withoutRefusals` looks for it. In a set in 3D other pictures come before those of the
+ * people, so `isInSet` leaves the numbers to whoever puts them together.
  */
-export function stillPrompt(source: PromptSource, photos: readonly string[]): string {
+export function stillPrompt(source: PromptSource, photos: readonly string[], isInSet = false): string {
   const { beats, heardOnly, look, onScreen = [] } = source;
   const isSeen = (beat: EntityOf<"beat">) => isInPicture(beat) && !heardOnly.has(beat.id);
   const names = [...new Set([...source.people.map(({ data }) => data.name.trim()), ...beats.filter(isSeen).map(({ data }) => data.speaker?.trim() ?? "")])].filter((name, index, all) => name && all.findIndex((one) => one.toLowerCase() === name.toLowerCase()) === index);
   const who = [names.length > 0 ? `In the picture: ${names.join(", ")}.` : "", ...onScreen.map(({ person, where }) => `On ${where}, not in the room: ${person.data.name}.`)].filter(Boolean).join(" ");
   const added = addedWords(source).filter(({ id }) => id !== "directed");
   const textOf = (groups: readonly PromptGroup[]) => groups.map(({ text }) => text);
-  const pictures = photos.length > 0 ? `The pictures that come with this show, in order: ${photos.join(", ")}. Keep their looks${look ? ", and take nothing else from those pictures: not the place, the pose or the things around them" : ", and draw everything in the style of those pictures, the place as much as the people, so that every scene is from one film"}.` : "";
+  const pictures = photos.length > 0 ? `${isInSet ? `Among the pictures that come with this are ${photos.join(", ")}, each named with its number below` : `The pictures that come with this show, in order: ${photos.join(", ")}`}. Keep their looks${look ? ", and take nothing else from those pictures: not the place, the pose or the things around them" : ", and draw everything in the style of those pictures, the place as much as the people, so that every scene is from one film"}.` : "";
   // A model asked for "a smug billionaire" draws one everybody knows.
   const real = [...source.people, ...onScreen.map(({ person }) => person)].filter(({ data }) => data.likeness !== "fictional").map(({ data }) => data.name);
   const invented = `${real.length > 0 ? `Apart from ${real.join(" and ")}, everybody` : "Everybody"} in the picture is invented and resembles no real person.`;
@@ -159,10 +160,12 @@ export const withoutRefusals = (prompt: string): string => prompt.replace(/\n\nA
 export const cameraWords = ({ shot }: Pick<PromptSource, "shot">): string[] => [sentence(shot.data.camera)].filter(Boolean);
 
 /** What happens in a scene that is one picture: his own words for it, or else what the script says. */
-export function whatWeSee({ shot, beats, scene, heardOnly, onScreen = [] }: PromptSource): string {
+export function whatWeSee({ shot, beats, scene, heardOnly, isWholeScene, onScreen = [] }: PromptSource): string {
   // "He looks up" says nothing about who, once a scene is one picture.
   const deeds = beats.map((beat) => (beat.data.action.trim() && screenOf(beat, onScreen) ? `${beat.data.speaker?.trim() || "The face"}, on ${screenOf(beat, onScreen)}: ${beat.data.action.trim()}` : beat.data.action.trim() && isInPicture(beat) && !heardOnly.has(beat.id) && beat.data.speaker?.trim() ? `${beat.data.speaker.trim()}: ${beat.data.action.trim()}` : beat.data.action));
-  return sentence(shot.data.prompt) || [scene?.data.title ?? "", scene?.data.action ?? "", ...deeds].map(sentence).filter(Boolean).join(" ");
+  // For a part of the scene, what happens in it says more than how the scene opens.
+  const opens = isWholeScene || !deeds.some((deed) => deed.trim()) ? (scene?.data.action ?? "") : "";
+  return sentence(shot.data.prompt) || [scene?.data.title ?? "", opens, ...deeds].map(sentence).filter(Boolean).join(" ");
 }
 
 const partsText = (parts: readonly PromptPart[]): string => promptText(parts);

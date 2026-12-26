@@ -30,6 +30,7 @@ import { CastSetsHeader } from "./CastSetsHeader";
 import { directItems, shotsToDirect, shotToDirect } from "./direct";
 import { DirectPanel } from "./DirectPanel";
 import { drawItems, DrawPrice } from "./Draw";
+import { CheckStills } from "./PreShootQa";
 import { RunLine } from "./RunLine";
 import { toggleGuide, useGuide, useTallShare } from "./safe-zone";
 import { ScenePanel } from "./ScenePanel";
@@ -146,6 +147,7 @@ function Board({ projectId }: { projectId: string }) {
             <PlayButton projectId={projectId} />
             <RunningTime projectId={projectId} />
             <SceneBreaks projectId={projectId} />
+            {isFilm && !isWriting && <CheckStills projectId={projectId} />}
             {!hasOpen && <NextRoom {...(isFilm && { look: "primary" })} />}
           </span>
         </header>

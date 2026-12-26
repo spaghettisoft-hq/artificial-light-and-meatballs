@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { newId } from "../../web/src/protocol/index.ts";
 import type { JobContext } from "../src/job.ts";
 import { draw } from "../src/jobs/draw.ts";
@@ -12,6 +13,7 @@ import type { Order } from "../src/providers/provider.ts";
 import { lendProvider } from "../src/providers/registry.ts";
 import { useSecrets } from "../src/providers/secrets.ts";
 import type { DrawLimits, MakeAdapter, ProviderEntry } from "../src/providers/types.ts";
+import { until } from "./fake-api.ts";
 import "./quiet.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "alm-drawing-"));
@@ -23,12 +25,22 @@ const LOCAL: ProviderEntry = {
 };
 const PLAN: ProviderEntry = { ...LOCAL, id: "easel", label: "Easel", auth: { kind: "apiKey", slot: "easel" }, locality: "outside", billing: { kind: "subscription", unit: "none" }, http: { baseUrl: "https://example.com" } };
 
+/** While it is there, whoever paints waits for it. */
+let gate: Promise<void> | undefined;
+/** How many paint right now, and the most that ever did. */
+const painting = { now: 0, most: 0 };
 const drawn: { who: string; secret: string | undefined; order: Order; limits: DrawLimits }[] = [];
 const paints: MakeAdapter = ({ id, billing }, { secret }) => ({
   id, unit: billing.unit,
   probe: async () => ({ state: "ready", says: "", until: null, checkedAt: "" }),
   draw: async (order, limits) => {
     drawn.push({ who: id, secret, order, limits });
+    painting.most = Math.max(painting.most, ++painting.now);
+    try {
+      await gate;
+    } finally {
+      painting.now--;
+    }
     const path = join(limits.folder, "painted.webp");
     await writeFile(path, "a picture");
     return { path, mime: "image/webp", rights: "cleared", rightsNote: `Painted by ${id}.` };
@@ -38,6 +50,8 @@ const paints: MakeAdapter = ({ id, billing }, { secret }) => ({
 let back: (() => void)[] = [];
 beforeEach(() => {
   drawn.length = 0;
+  gate = undefined;
+  painting.most = 0;
   back = [LOCAL, PLAN].map((entry) => lendProvider(entry, paints));
 });
 afterEach(() => back.forEach((one) => one()));
@@ -121,6 +135,126 @@ describe("a storyboard", () => {
     assert.deepEqual([drawn, stored], [[], []]);
     await stayingHere({}, async () => ask("paintbox"));
     assert.equal(drawn.length, 1);
+  });
+});
+
+describe("a still of a set in 3D", () => {
+  /** A set whose first still and hero are there. `stays` are the files that may not leave. */
+  function set(stays: string[] = []) {
+    const uploads: Record<string, unknown>[] = [];
+    const asked: string[] = [];
+    const file = (id: string, origin: string) => ({ media: "image", mime: "image/png", sha256: id, rights: "cleared", origin, workspace: "studio", derived: { proxy: `small-${id}` } });
+    const files: Record<string, object> = { staging: file("staging", "render"), first: file("first", "generated"), hero: file("hero", "generated"), face: file("face", "upload"), radio: file("radio", "upload"), look: file("look", "upload") };
+    const takes: Record<string, object> = { "take-1": { status: "ready", assetId: "first" }, "take-2": { status: "picked", assetId: "hero" }, gone: { status: "failed" } };
+    const ctx = {
+      jobId: newId(), projectId: "film", lease: "", folder, drawUntil: 80, signal: new AbortController().signal, confirmedProviders: new Set(["paintbox"]), progress: () => undefined,
+      library: { find: async (kind: string, id: string) => { const data = (kind === "take" ? takes : kind === "asset" ? files : {})[id]; return data && { id, data }; } },
+      files: { download: async (sha: string) => join(folder, sha), upload: async (_: string, facts: Record<string, unknown>) => `made-${uploads.push(facts)}` },
+      http: { json: async (_: unknown, __: string, { json }: { json: { assetIds: string[] } }) => (asked.push(...json.assetIds), { assetIds: json.assetIds.filter((id) => !stays.includes(id)) }) },
+      writes: { edit: async () => true, signedBy: () => ctx.writes },
+    } as unknown as JobContext;
+    const params = { roles: { staging: "s", face: "f", radio: "p", look: "l" }, pictures: ["Karen"], product: "The radio", look: 1 };
+    const ask = (chain: object | undefined, more: object = {}, { shotId = "shot", atOnce = 4 } = {}) => draw.run(ctx, { shotId, takeId: "take", settings: { drawingsAtOnce: atOnce }, recipe: { provider: "paintbox", model: "oil", prompt: "Karen stirs.", params: { ...params, ...(chain && { chain }), ...more }, referenceAssetIds: ["staging", "face", "radio", "look"] } });
+    return { ask, uploads, asked, files };
+  }
+  const keyframe = { frame: 48, mark: "m" };
+  const all = { still: 3, keyframe, master: { takeId: "take-1", shows: ["Dave"] }, hero: { takeId: "take-2", shows: ["Mo"] } };
+  const shown = () => drawn.map(({ order }) => order.references.map(({ assetId }) => assetId));
+  /** What each number in the words is said to be. */
+  const said = () => [...(drawn[0]?.order.recipe.prompt ?? "").matchAll(/[Pp]icture (\d+) (?:that comes with this is |is |shows |that comes with this are )([^.:,]{0,40})/g)].map(([, number, what]) => `${number} ${what}`);
+
+  it("goes out with its frame, the first still and the hero before anything else, and its words count them in that order", async () => {
+    const { ask, uploads, asked } = set();
+    await ask(all);
+    assert.deepEqual(shown(), [["staging", "first", "hero", "face", "radio", "look"]]);
+    assert.deepEqual(said(), ["1 this very frame as rough 3D staging", "2 the first still of this set", "3 an earlier still of the same film", "4 Karen", "5 The radio", "6 from this studio's finished films"]);
+    assert.match(drawn[0]?.order.recipe.prompt ?? "", /It shows Dave as well.*Take from it only Mo:/s);
+    assert.deepEqual(uploads[0]?.madeFrom, ["staging", "first", "hero"]);
+    assert.deepEqual(asked.slice(-6), ["staging", "first", "hero", "face", "radio", "look"], "All of it was asked about right before it went out.");
+  });
+
+  it("begins with only its frame, and with only the first still where nothing is in 3D", async () => {
+    await set().ask({ still: 1, keyframe });
+    assert.deepEqual(shown(), [["staging", "face", "radio", "look"]]);
+    assert.deepEqual(said().slice(0, 3), ["1 this very frame as rough 3D staging", "2 Karen", "3 The radio"]);
+    drawn.length = 0;
+    await set().ask({ still: 2, master: { takeId: "take-1", shows: [] } }, { roles: { staging: "s", face: "f", radio: "p", look: "l" }, pictures: ["A bowl", "Karen"] });
+    assert.deepEqual(shown(), [["first", "staging", "face", "radio", "look"]]);
+    assert.deepEqual(said().slice(0, 3), ["1 the first still of this set", "2 A bowl and picture 3 is Karen", "4 The radio"]);
+  });
+
+  it("isn’t drawn when its frame or the first still has to stay, and goes without a hero that does", async () => {
+    for (const [stays, why] of [["staging", /^Its frame in 3D may not leave ALM/], ["first", /^The first still of this set may not go along/]] as const) await assert.rejects(set([stays]).ask(all), { name: "JobError", message: why });
+    await assert.rejects(set().ask({ ...all, master: { takeId: "gone", shows: [] } }), { name: "JobError", message: /^The first still of this set isn't there/ });
+    assert.equal(drawn.length, 0, "Nothing went out.");
+    await set(["hero"]).ask(all);
+    assert.deepEqual(shown(), [["staging", "first", "face", "radio", "look"]]);
+    assert.deepEqual(said().slice(1, 3), ["2 the first still of this set", "3 Karen"]);
+  });
+
+  /** Another drawing has the only place, and this one waits for it with all of its pictures ready. */
+  async function whileItWaits(stays: string[], blocks: string): Promise<{ after: Promise<unknown>; uploads: Record<string, unknown>[] }> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    gate = promise;
+    const first = set().ask({ still: 1, keyframe }, {}, { shotId: "elsewhere", atOnce: 1 });
+    await until(() => drawn.length === 1, "the one before it");
+    const { ask, asked, uploads } = set(stays);
+    const after = ask(all, {}, { atOnce: 1 });
+    after.catch(() => undefined);
+    await until(() => asked.includes("hero"), "its pictures");
+    await sleep(50);
+    assert.equal(drawn.length, 1, "It is still waiting.");
+    stays.push(blocks);
+    resolve();
+    await first;
+    return { after, uploads };
+  }
+
+  it("never sends a picture that he blocked while it waited for its turn", async () => {
+    for (const blocks of ["staging", "first", "face"]) {
+      const { after } = await whileItWaits([], blocks);
+      await assert.rejects(after, { name: "JobError", message: /may not leave ALM any more, so nothing was drawn/ }, blocks);
+      assert.equal(drawn.length, 1, `Nothing went out with ${blocks}.`);
+      drawn.length = 0;
+    }
+    // It can do without the hero, and then every number after it is another one.
+    const { after, uploads } = await whileItWaits([], "hero");
+    await after;
+    drawn.shift();
+    assert.deepEqual(shown(), [["staging", "first", "face", "radio", "look"]]);
+    assert.deepEqual(said(), ["1 this very frame as rough 3D staging", "2 the first still of this set", "3 Karen", "4 The radio", "5 from this studio's finished films"]);
+    assert.doesNotMatch(drawn[0]?.order.recipe.prompt ?? "", /Mo:/);
+    assert.deepEqual(uploads[0]?.madeFrom, ["staging", "first"]);
+  });
+
+  it("is drawn alone in its place, whoever asked for another one there, and next to one of another place", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    gate = promise;
+    const { ask } = set();
+    const kitchen = { setId: "kitchen" };
+    // Two pages that know nothing of each other, with shots of two scenes in one place.
+    const two = [ask({ ...all, still: 2 }, kitchen, { shotId: "a" }), ask({ ...all, still: 3 }, kitchen, { shotId: "b" })];
+    const other = ask({ still: 1, keyframe }, { setId: "porch" }, { shotId: "c" });
+    await until(() => drawn.length === 2, "one of each place");
+    await sleep(100);
+    assert.equal(drawn.length, 2, "The other one of the kitchen waits.");
+    resolve();
+    await Promise.all([...two, other]);
+    assert.deepEqual([drawn.length, painting.most], [3, 2]);
+    // One that fails, or is stopped while it waits, keeps nobody waiting.
+    gate = Promise.reject(new Error("It broke."));
+    gate.catch(() => undefined);
+    const broken = ask({ ...all, still: 2 }, kitchen, { shotId: "a" });
+    await assert.rejects(broken);
+    gate = undefined;
+    await ask({ ...all, still: 3 }, kitchen, { shotId: "b" });
+  });
+
+  it("is as private, and as free, as everything it was made from", async () => {
+    const { ask, uploads, files } = set();
+    Object.assign(files.first ?? {}, { workspace: "private", rights: "temp" });
+    await ask(all);
+    assert.deepEqual([uploads[0]?.workspace, uploads[0]?.rights], ["private", "temp"]);
   });
 });
 
