@@ -2,7 +2,7 @@ import { shortMark } from "../protocol";
 import type { Reader } from "../store/reader";
 import { keyframeAt, markOf, stillFrames } from "../story/keyframes";
 import { beatsOf, type Scene, type Shot, shotsOf } from "../story/read";
-import { keyframeFor, masterOf, stagedFrame, stillNumber, stillOf } from "./chain";
+import { keyframeFor, masterOf, stagedFrame, stillComing, stillNumber, stillOf } from "./chain";
 import { isOldDrawing, staleStill, stillRecipe } from "./drawing";
 import { hasFootage } from "./standing";
 
@@ -26,5 +26,5 @@ function shotMark(store: Reader, shot: Shot): unknown[] {
   const pictures = params.known === true ? referenceAssetIds.slice(0, -1) : referenceAssetIds;
   const { beatIds, characterIds, leftOutIds, setId, camera } = shot.data;
   const drawn = still && [still.id, store.get("asset", still.data.assetId)?.data.rights, staleStill(store, shot, still), isOldDrawing(store, shot, still)];
-  return [shot.id, beatIds, characterIds, leftOutIds, setId, camera, shot.data.prompt, prompt, pictures, drawn, hasFootage(store, shot), stillNumber(store, shot), masterOf(store, shot)?.id, stagedFrame(store, shot)?.assetId, keyframeFor(store, shot)?.assetId];
+  return [shot.id, beatIds, characterIds, leftOutIds, setId, camera, shot.data.prompt, prompt, pictures, drawn, stillComing(store, shot)?.id, hasFootage(store, shot), stillNumber(store, shot), masterOf(store, shot)?.id, stagedFrame(store, shot)?.assetId, keyframeFor(store, shot)?.assetId];
 }

@@ -546,9 +546,48 @@ fn ids_in(r#type: JobType, input: &Fields) -> (BTreeSet<Uuid>, BTreeSet<Uuid>) {
     let (mut ids, mut people) = (BTreeSet::new(), BTreeSet::new());
     for (field, value) in input {
         let is_people = r#type == JobType::Generate && field == "people";
-        find_ids(value, if is_people { &mut people } else { &mut ids });
+        if r#type == JobType::Draw && field == "recipe" {
+            find_draw_recipe_ids(value, &mut ids);
+        } else {
+            find_ids(value, if is_people { &mut people } else { &mut ids });
+        }
     }
     (ids, people)
+}
+
+/// Optional continuity references (`chain.hero`) are re-checked per picture right before sending, and
+/// `chain.follows` are only sequencing waiters that are never sent.
+fn find_draw_recipe_ids(value: &Value, ids: &mut BTreeSet<Uuid>) {
+    let Some(recipe) = value.as_object() else {
+        find_ids(value, ids);
+        return;
+    };
+    for (field, inner) in recipe {
+        if field == "params" {
+            find_draw_param_ids(inner, ids);
+        } else {
+            find_ids(inner, ids);
+        }
+    }
+}
+
+fn find_draw_param_ids(value: &Value, ids: &mut BTreeSet<Uuid>) {
+    let Some(params) = value.as_object() else {
+        find_ids(value, ids);
+        return;
+    };
+    for (param, val) in params {
+        if param == "chain"
+            && let Some(chain) = val.as_object()
+        {
+            chain
+                .iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "hero" | "follows"))
+                .for_each(|(_, link)| find_ids(link, ids));
+            continue;
+        }
+        find_ids(val, ids);
+    }
 }
 
 fn find_ids(value: &Value, ids: &mut BTreeSet<Uuid>) {

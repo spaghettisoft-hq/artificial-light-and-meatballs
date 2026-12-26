@@ -714,3 +714,64 @@ async fn a_photo_behind_a_frame_in_3d_stays_at_every_depth() {
         ok::<Entities>(send(file).await).await;
     }
 }
+
+/// Blocking an optional `chain.hero` still drops only that picture in `/pictures`, rather than failing the whole draw.
+#[sqlx::test]
+async fn a_blocked_optional_hero_still_is_dropped_without_aborting_the_draw() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let master_file = asset(
+        &alm,
+        "master.png",
+        json!({ "origin": "generated", "mime": "image/png", "projectId": story.project }),
+    )
+    .await;
+    let hero_file = asset(
+        &alm,
+        "hero.png",
+        json!({ "origin": "generated", "mime": "image/png", "projectId": story.project }),
+    )
+    .await;
+    let master_take = Uuid::now_v7();
+    let hero_take = Uuid::now_v7();
+    let take_data = |asset: Uuid, number: u32| {
+        json!({
+            "shotId": shot, "number": number, "assetId": asset, "status": "ready",
+            "recipe": recipe("codex", &[])
+        })
+    };
+    alm.change(json!([
+        create(
+            "take",
+            master_take,
+            Some(story.project),
+            take_data(master_file, 1)
+        ),
+        create(
+            "take",
+            hero_take,
+            Some(story.project),
+            take_data(hero_file, 2)
+        ),
+    ]))
+    .await;
+    let mut draw_recipe = recipe("codex", &[]);
+    draw_recipe["params"] = json!({
+        "chain": {
+            "still": 3,
+            "master": { "takeId": master_take, "shows": [] },
+            "hero": { "takeId": hero_take, "shows": ["Bob"] }
+        }
+    });
+    let (drawing, _, response) = ask(&alm, story.project, shot, draw_recipe).await;
+    ok::<Entities>(response).await;
+    let claimed = claim(&alm).await;
+    // Block the optional hero asset while the drawing is running.
+    alm.change(json!([patch(hero_file, 1, json!({ "rights": "blocked" }))]))
+        .await;
+    let path = format!("/api/worker/jobs/{}/pictures", drawing.job);
+    let body = json!({ "lease": claimed["lease"], "assetIds": [master_file, hero_file] });
+    let kept: Value = ok(alm.post_as("mini", &path, &body).await).await;
+    assert_eq!(kept["assetIds"], json!([master_file]));
+}

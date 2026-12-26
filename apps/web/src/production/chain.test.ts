@@ -5,7 +5,7 @@ import type { Store } from "../store";
 import { openFilm, PROJECT, settled } from "../test/film";
 import type { FakeStudio } from "../test/studio";
 import { chainIn, chainOf, staleStill, stillOf } from "./chain";
-import { type Drawing, drawnFrom, isOldDrawing, nextToDraw, whyHeld } from "./drawing";
+import { type Drawing, drawnFrom, freeDrawings, isOldDrawing, nextToDraw, whyHeld } from "./drawing";
 import { drawStills, rechain } from "./rechain";
 import { sceneMark } from "./scene-mark";
 import { drawingsFor } from "./stills";
@@ -226,4 +226,22 @@ it("asks for nothing in an approved scene", async () => {
   expect(store.notice?.text).toBe("This scene is approved. Set it to Revise to draw its stills again.");
   await settled(store);
   expect(JSON.stringify([...studio.entities.values()])).toBe(before);
+});
+
+it("changes sceneMark when a waiting drawing fails, and scopes a note only to the requested shot", async () => {
+  // Waiting -> failed must change the scene mark so QA doesn't stay falsely clean.
+  const waiting = "t-wait";
+  await add("take", waiting, { shotId: "s2", number: 1, status: "waiting", recipe: { provider: "codex", model: "m", prompt: "", params: {}, referenceAssetIds: [] } });
+  const whileWaiting = sceneMark(store, store.get("scene", "lunch")!);
+  await change(waiting, { status: "failed", reason: "Stopped." });
+  expect(sceneMark(store, store.get("scene", "lunch")!)).not.toBe(whileWaiting);
+
+  // Scoping a note with pasted pictures ensures an automatically prepended Still 1 never receives it.
+  const s1 = store.get("shot", "s1")!;
+  const s2 = store.get("shot", "s2")!;
+  const wish = { sentences: [{ text: "Make it warmer.", marks: [], isHeard: false }], marks: [], pictures: [{ assetId: "pasted-1" }] };
+  const scoped = freeDrawings(store, PROJECT, [s1, s2], ["t1", "t2"], () => undefined, (shot) => (shot.id === "s2" ? wish : undefined));
+  expect(scoped.map(({ shotId }) => shotId)).toEqual(["s1", "s2"]);
+  expect(scoped[0]?.recipe.params.note).toBeUndefined();
+  expect(scoped[1]?.recipe.params.note).toEqual(wish);
 });

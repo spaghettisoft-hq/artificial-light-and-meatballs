@@ -11,7 +11,7 @@ import { drawingOf, freeDrawings, hasPictureInIt, hasUsableStill, isDrawable, is
 import { coveredBeats, peopleIn, shotsInOrder, type Take, takesOf } from "./read";
 
 /** The free drawings for these shots, with what he asked for a moment ago in mind. */
-export const drawingsFor = (store: Store, projectId: string, shots: readonly Shot[], takeIds: readonly string[], note?: Wish): ReturnType<typeof freeDrawings> =>
+export const drawingsFor = (store: Store, projectId: string, shots: readonly Shot[], takeIds: readonly string[], note?: Wish | ((shot: Shot) => Wish | undefined)): ReturnType<typeof freeDrawings> =>
   freeDrawings(store, projectId, shots, takeIds, (shot) => comingTake(store, shot), note);
 
 /** The drawing a scene shows, and the one it would swap with: the one before it, or the newest when he went back. */
@@ -58,6 +58,8 @@ export function drawable(store: Store, projectId: string, asked: readonly Shot[]
   const all = shotsInOrder(store, projectId).filter(({ id }) => together.has(id));
   // The first ones are first, so whoever follows one that can't be drawn is held as well.
   for (const shot of all) if (whyHeld(store, shot, coming, together) !== undefined) together.delete(shot.id);
+  // Drop any automatically added Still 1 whose own continuity group has no surviving requested shot.
+  for (const first of firsts) if (!chainOf(store, first).some(({ id }) => ids.has(id) && together.has(id))) together.delete(first.id);
   const why = all.filter(({ id }) => ids.has(id)).map((shot) => whyHeld(store, shot, coming, together)).find(Boolean);
   const isAny = asked.some(({ id }) => together.has(id));
   return { shots: isAny ? all.filter(({ id }) => together.has(id)) : [], ...(why !== undefined && { why }) };

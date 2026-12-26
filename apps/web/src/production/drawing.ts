@@ -267,7 +267,7 @@ const MOST_EARLIER = 2;
  * further one of its scene, follows the first of them instead, one after the other. See `chain.ts`. One that can't be drawn
  * yet is left out, and `whyHeld` says why.
  */
-export function freeDrawings(store: Reader, projectId: string, shots: readonly Shot[], takeIds: readonly string[], asked: Asked = () => undefined, note?: Wish): Drawing[] {
+export function freeDrawings(store: Reader, projectId: string, shots: readonly Shot[], takeIds: readonly string[], asked: Asked = () => undefined, note?: Wish | ((shot: Shot) => Wish | undefined)): Drawing[] {
   const first = new Map<string, string>();
   const firstThere = new Map<string, string>();
   const order = new Map(shotsInOrder(store, projectId).map(({ id }, index) => [id, index]));
@@ -292,7 +292,6 @@ export function freeDrawings(store: Reader, projectId: string, shots: readonly S
     const keys = [...(drawing.setId && !firstThere.has(drawing.setId) ? [drawing.setId] : []), ...(drawing.shows ?? []).map(keyOf).filter((key) => !first.has(key))];
     for (const key of keys) if (!kept.has(key)) kept.set(key, pictureName(store, shot));
   }
-  const said = note && listOf(note);
   const wanted = new Map(shots.flatMap(({ id }, index) => (again.has(id) ? [[id, takeIds[index]] as const] : [])));
   const coming = comingIn(store, asked, ({ id }) => wanted.get(id));
   /**
@@ -321,6 +320,8 @@ export function freeDrawings(store: Reader, projectId: string, shots: readonly S
   return shots.flatMap((shot, index) => {
     const takeId = takeIds[index];
     if (!takeId || !again.has(shot.id)) return [];
+    const shotNote = typeof note === "function" ? note(shot) : note;
+    const said = shotNote && listOf(shotNote);
     const inSet = placeInSet(store, shot, coming, (one, take) => !staysHere(store, one, take), again);
     const place = placeOf(store, shot);
     const hasPicture = place !== undefined && placePicture(store, place) !== undefined;
@@ -345,11 +346,11 @@ export function freeDrawings(store: Reader, projectId: string, shots: readonly S
       const { still, keyframe, follows } = inSet;
       const chain: Chain = { still, ...(keyframe && { keyframe: { frame: keyframe.frame, mark: keyframe.mark } }), ...linksOf(shot, inSet), ...(follows && { follows }) };
       const plain = stillRecipe(store, shot, "free", [], said, { chain, keyframeId: keyframe?.assetId });
-      return [withOver({ ...plain, params: { ...plain.params, ...(missing.length > 0 && { leftOut: missing }), ...(note && { note }) } })];
+      return [withOver({ ...plain, params: { ...plain.params, ...(missing.length > 0 && { leftOut: missing }), ...(shotNote && { note: shotNote }) } })];
     }
     const after = [...shows].slice(0, MOST_EARLIER).map(([id, names]): Earlier => ({ takeId: id, shows: names, ...(id === there && { place: place?.data.name || "the place" }) }));
     const plain = stillRecipe(store, shot, "free", after, said);
-    const recipe = { ...plain, params: { ...plain.params, ...(empty && { empty }), ...(missing.length > 0 && { leftOut: missing }), ...(note && { note }) } };
+    const recipe = { ...plain, params: { ...plain.params, ...(empty && { empty }), ...(missing.length > 0 && { leftOut: missing }), ...(shotNote && { note: shotNote }) } };
     return [withOver(recipe)];
   });
 }
