@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ScreenMap, Thing } from "../protocol/splicey";
 import { type Known, mayPress } from "./price";

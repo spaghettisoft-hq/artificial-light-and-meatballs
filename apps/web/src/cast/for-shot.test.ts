@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DataOf, Entity, EntityOf, Kind } from "../protocol";
 import type { Reader } from "../store/reader";

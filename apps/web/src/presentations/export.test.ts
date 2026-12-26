@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { openFilm, PROJECT } from "../test/film";
 import { everythingSent } from "./ExportTalk";

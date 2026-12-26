@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import registry from "../../../../../providers/registry.json" with { type: "json" };
 import { clipModelAt, clipModelsIn, elsewhere, filmers, fullName, type Materials, missingFor, type Model, modelNamed, models, PROVIDER, roleLabel, roleOf, savedFor, settingsFor } from "./models";

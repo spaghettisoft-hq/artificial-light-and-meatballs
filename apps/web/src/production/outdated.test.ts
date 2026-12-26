@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Author, DataOf, Kind, Recipe } from "../protocol";
 import type { Store } from "../store";

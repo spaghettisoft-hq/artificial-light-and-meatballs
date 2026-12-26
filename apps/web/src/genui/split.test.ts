@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createMixedStreamParser } from "@json-render/core";
 import { describe, expect, it } from "vitest";
 import { mayPress } from "../splicey/price";

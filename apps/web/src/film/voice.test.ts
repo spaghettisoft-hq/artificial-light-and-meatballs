@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { VOICES } from "../cast/voices";
 import type { DataOf, Entity } from "../protocol";

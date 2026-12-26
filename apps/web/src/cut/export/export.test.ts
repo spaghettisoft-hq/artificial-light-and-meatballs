@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Cut } from "../edit/shots";
 import { type Choices, filesThatFit, FOR_GUESTS, limitsFor, limitsForAll, nameOf, offered, planFor, presetsFor, sentenceFor } from "./choices";

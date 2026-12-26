@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { type CardNote, EMPTY, type Heard, type Mark, sentencesOf, withHeard, withMark } from "./note";
 import { timesOf } from "../memo/spoken";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import { type DataOf, type Entity, type EntityOf, type Kind } from "../protocol";
 import { kitOf, kitOfCampaign, lookFor, type Shelf } from "./kit-of";

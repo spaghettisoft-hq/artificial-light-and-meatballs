@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { OwnVoice, Room } from "./own";
 import { loudness, RATE } from "./sound";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Film } from "../film";
 import { duckLevel, placedSounds, planVoices } from "./audio/plan";

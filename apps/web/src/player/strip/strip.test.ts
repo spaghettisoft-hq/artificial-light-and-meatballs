@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { BeatSpan, Film } from "../../film";
 import { Playhead } from "./playhead";

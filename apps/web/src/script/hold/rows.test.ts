@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Hold, Line, Seat } from "./model";
 import { lettersIn, rowsOf, shownOf, WIDEST, wrap } from "./rows";

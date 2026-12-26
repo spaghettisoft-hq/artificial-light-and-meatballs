@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { type Onboarding, ONBOARDING_STEPS } from "../protocol/settings";
 import { begin, type Facts, finish, next, reconcile } from "./flow";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import type { Section } from "../../protocol";
 import { type Cut, type Edit, lengthOf } from "../edit/shots";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newId } from "../protocol";
 import { Api, Store } from "../store";
