@@ -345,8 +345,7 @@ async fn sources_of(
     let known: Vec<Jsonb<Vec<Uuid>>> = sqlx::query_scalar(
         "select data -> 'madeFrom' from entities
          where kind = 'asset' and data ->> 'sha256' = $1 and data -> 'madeFrom' is not null
-           and (data ->> 'workspace' <> 'private' or $2)
-           and (project_id is null or project_id = $3)
+           and (data ->> 'workspace' <> 'private' or ($2 and project_id is not distinct from $3))
          order by id",
     )
     .bind(request.sha256.as_str())

@@ -813,6 +813,33 @@ async fn a_private_film_never_shares_what_it_made_with_the_studio() {
         assert_eq!(data["rights"], json!("temp"));
     }
     assert_eq!(alm.data(studio).await, before, "nobody touched this one");
+    // Re-uploading the Studio file never inherits a Private project's distinct private provenance.
+    let secret = asset(
+        &alm,
+        "secret.mp4",
+        json!({ "rights": "cleared", "workspace": "private", "projectId": private }),
+    )
+    .await;
+    let mut private_render = file(bytes);
+    private_render["projectId"] = json!(private);
+    private_render["workspace"] = json!("private");
+    private_render["origin"] = json!("render");
+    private_render["madeFrom"] = json!([secret]);
+    ok::<Value>(alm.post_as("mini", "/api/uploads", &private_render).await).await;
+    ok::<Value>(alm.post("/api/uploads", &plain).await).await;
+    let studio_sources: Vec<Uuid> = alm.data(studio).await["madeFrom"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().and_then(|s| s.parse().ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !studio_sources.contains(&secret),
+        "private source must never attach to a studio asset"
+    );
     let blobs: i64 = sqlx::query_scalar("select count(*) from blobs where sha256 = $1")
         .bind(before["sha256"].as_str().unwrap())
         .fetch_one(&alm.db.reader)
