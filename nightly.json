@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1-nightly.20261227.6",
+  "pub_date": "2026-12-27T17:13:04Z",
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v0.0.1-nightly.20261227.6/alm_0.0.1-nightly.20261227.6_windows_x86_64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbmVmWUtTblZpaGg5cGVVaUg3NEJiMDYrSExsV21wUnhXSUtSQ0NlL0JHZXdxem5Nb1N0cXFzY0xyMGZxQ3A2cEZGRHR1MzNkTmVPVWltRm0zWUNuaFc5UjBkdHFDRUFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzkxNTgzCWZpbGU6YWxtXzAuMC4xLW5pZ2h0bHkuMjAyNjEyMjcuNl93aW5kb3dzX3g4Nl82NC1zZXR1cC5leGUJdmVyc2lvbjowLjAuMS1uaWdodGx5LjIwMjYxMjI3LjYKa2F4SEJ0c1hmVFVVMERZOWNHRWU4SjR3T2tSa0V5K1FPbE1jZEhPVm5nbnhPWU9oSEl0dDdvSjBDOFRIZVNadVZsbDZlRjVFVThvUXJXZDhORE96QXc9PQo="
+    },
+    "darwin-aarch64": {
+      "url": "https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v0.0.1-nightly.20261227.6/alm_0.0.1-nightly.20261227.6_macos_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbmVmWUtTblZpaGphOXBzc01IeVU3RHpzdkx2TlJlRlV5OVBVeHpBK2NyekhRWGtyOWJzUzJkV1lrVHVBNkxHdHR0Z1JRb3Y4MHZyVnlONXB5QlViNzFhaU03dU1nWlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mzk2MDA2CWZpbGU6YWxtXzAuMC4xLW5pZ2h0bHkuMjAyNjEyMjcuNl9tYWNvc19hYXJjaDY0LmFwcC50YXIuZ3oJdmVyc2lvbjowLjAuMS1uaWdodGx5LjIwMjYxMjI3LjYKWUJMQi9UdStwdXpJclRQQXhXcEQxVGtGL3JKaHo2aU55eFlBZFhRQUZHTlhKMXFYNmxqUkZxdXQxamZPL0dPTjZKTlRFL0E5SmNiR0NmWForTnVKQVE9PQo="
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v0.0.1-nightly.20261227.6/alm_0.0.1-nightly.20261227.6_linux_x86_64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbmVmWUtTblZpaHFXRnlKY1ErZk50dUQzUUF4SEl0blhSQVVEaTMzeHBnV1g3UGtPZ1E3S0NZRDNKWGNDSVFmL3ZWZWZBME96K1pvdzMwdlo1MjRTRGFlKzdIWDgra2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzkxNTgzCWZpbGU6YWxtXzAuMC4xLW5pZ2h0bHkuMjAyNjEyMjcuNl9saW51eF94ODZfNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjAuMS1uaWdodGx5LjIwMjYxMjI3LjYKcmYrYi9uQzE2ZjJwSXRMTmdHNzZMOUZOVXVMOEdDMlpDdHZWWjgrUHowNTZuMkZpUVViOXNOVXJNNmFqZzdreVhzaitBZFA4cmxCQzJTQXpzQWozQXc9PQo="
+    },
+    "linux-x86_64-deb": {
+      "url": "https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases/download/v0.0.1-nightly.20261227.6/alm_0.0.1-nightly.20261227.6_linux_x86_64.deb",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbmVmWUtTblZpaG4yeDJsWTNuTWE0WDdOOXU4VmlkdER4azJ0MDRDY1QzdDBIOVh4NmhDTURwTFNPLzVGVTVuT0d6VUtVR0M1bGhuRzk5VW5xd3k0dU52aGJURzI3dkFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzkxNTg0CWZpbGU6YWxtXzAuMC4xLW5pZ2h0bHkuMjAyNjEyMjcuNl9saW51eF94ODZfNjQuZGViCXZlcnNpb246MC4wLjEtbmlnaHRseS4yMDI2MTIyNy42CkhRcWhkOVg3TVdLQWkxRGhlYWljM0s4RlhrTVFsMzFkY3h5THpqSjF2NDVQdHB2R0c1WVFpNlRGdGZjTXdHNlIrN3d6ODZLSTJndytFb1JYVEJrbUNBPT0K"
+    }
+  }
+}
