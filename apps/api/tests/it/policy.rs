@@ -829,13 +829,12 @@ async fn a_private_film_never_shares_what_it_made_with_the_studio() {
     ok::<Value>(alm.post("/api/uploads", &plain).await).await;
     let studio_sources: Vec<Uuid> = alm.data(studio).await["madeFrom"]
         .as_array()
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|v| v.as_str().and_then(|s| s.parse().ok()))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     assert!(
         !studio_sources.contains(&secret),
         "private source must never attach to a studio asset"
