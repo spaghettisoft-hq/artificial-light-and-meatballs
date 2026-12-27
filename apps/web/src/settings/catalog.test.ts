@@ -79,7 +79,7 @@ describe("what each choice means", () => {
     const under = (id: string) => EVERYTHING.filter((one) => FILTERS.find((each) => each.id === id)?.has(one, now)).map(({ id: which }) => which);
     expect(under("device")).toEqual(["splicey", "look"]);
     expect(under("changed")).toEqual([]);
-    expect(under("money")).toEqual(["writers", "editor", "video", "openai", "anthropic", "gemini-api", "openrouter", "xai", "higgsfield", "fal", "elevenlabs"]);
+    expect(under("money")).toEqual(["writers", "editor", "video", "openai", "anthropic", "gemini-api", "openrouter", "xai", "higgsfield", "fal", "kie", "elevenlabs"]);
     // Nobody is connected, so only Splicey sends anything.
     expect(under("online")).toEqual(["splicey"]);
     expect(under("changed").length).toBe(0);

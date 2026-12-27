@@ -94,7 +94,7 @@ it("sorts and narrows, in a sentence", async () => {
   await open();
   await userEvent.click(screen.getByRole("button", { name: "Task: any task" }));
   await userEvent.click(await screen.findByRole("menuitemradio", { name: "video" }));
-  await waitFor(() => expect([...document.querySelectorAll(".account-tile")].map((each) => each.querySelector("strong")?.textContent)).toEqual(["Higgsfield", "fal.ai"]));
+  await waitFor(() => expect([...document.querySelectorAll(".account-tile")].map((each) => each.querySelector("strong")?.textContent)).toEqual(["Higgsfield", "fal.ai", "Kie AI"]));
 });
 
 describe("an API key", () => {
