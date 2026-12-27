@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { newId } from "../../web/src/protocol/index.ts";
-import type { JobContext } from "../src/job.ts";
+import { type JobContext, Later } from "../src/job.ts";
 import { draw } from "../src/jobs/draw.ts";
 import { stayingHere } from "../src/providers/local.ts";
 import type { Order } from "../src/providers/provider.ts";
@@ -135,6 +135,43 @@ describe("a storyboard", () => {
     assert.deepEqual([drawn, stored], [[], []]);
     await stayingHere({}, async () => ask("paintbox"));
     assert.equal(drawn.length, 1);
+  });
+  it("rechecks picture permissions before switching to a newly chosen drawer after a limit", async () => {
+    let blocked = false;
+    const called: string[] = [];
+    const limited: MakeAdapter = ({ id, billing }) => ({
+      id, unit: billing.unit,
+      probe: async () => ({ state: "ready", says: "", until: null, checkedAt: "" }),
+      draw: async () => {
+        called.push(id);
+        blocked = true;
+        throw new Later(new Date(Date.now() + 60_000), "Drawing waits.");
+      },
+    });
+    const backup = lendProvider({ ...LOCAL, id: "limited", label: "Limited" }, limited);
+    try {
+      const face = { media: "image", mime: "image/png", sha256: "face", rights: "cleared", derived: { proxy: "small-face" } };
+      const ctx = {
+        jobId: newId(), projectId: "film", lease: "", folder, drawUntil: 80, signal: new AbortController().signal, confirmedProviders: new Set(["paintbox"]), progress: () => undefined,
+        library: { find: async (_kind: string, id: string) => (id === "face" ? { data: face } : undefined) },
+        files: { download: async (sha: string) => join(folder, sha), upload: async () => "made-1" },
+        http: {
+          json: async (_: unknown, path: string, more?: { json?: { assetIds?: string[] } }) => {
+            if (path === "/api/settings") return { settings: { imagesBy: "paintbox" } };
+            return { assetIds: blocked ? [] : (more?.json?.assetIds ?? []) };
+          },
+        },
+        writes: { edit: async () => true, signedBy: () => ctx.writes },
+      } as unknown as JobContext;
+      await assert.rejects(
+        draw.run(ctx, { shotId: "shot", takeId: "take", recipe: { provider: "limited", model: "oil", prompt: "Karen stirs.", params: { roles: { face: "face" }, pictures: ["Karen"] }, referenceAssetIds: ["face"] } }),
+        { name: "JobError", message: /may not leave ALM any more, so nothing was drawn/ },
+      );
+      assert.deepEqual(called, ["limited"]);
+      assert.deepEqual(drawn, [], "Nothing went out to the fallback provider after the picture was blocked.");
+    } finally {
+      backup();
+    }
   });
 });
 

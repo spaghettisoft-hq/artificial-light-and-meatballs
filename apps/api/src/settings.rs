@@ -19,6 +19,7 @@ use sqlx::types::Json as Jsonb;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use crate::db::Id;
 use crate::error::{ApiError, Body};
 use crate::store::Write;
 use crate::{App, Shared, metered, policy, secrets};
@@ -226,7 +227,7 @@ pub(crate) async fn keep(
             return Ok(());
         }
         // A run begins with several jobs at once, and the director may choose somebody else between two of them.
-        if let Some(theirs) = of_run(db, input.get("run")).await? {
+        if let Some(theirs) = of_run(db, project, run_id(input)).await? {
             input.insert(SETTINGS.to_owned(), theirs);
             return Ok(());
         }
@@ -239,16 +240,23 @@ pub(crate) async fn keep(
         input.insert(SETTINGS.to_owned(), settings.for_job()?);
         return Ok(());
     };
-    let is_known: bool = sqlx::query_scalar(
-        "select exists (select 1 from entities
-             where kind = 'job' and data -> '$.input.run' = $1 and data -> '$.input.settings' = $2
-                 and data ->> 'type' in (select value from json_each($3)))",
-    )
-    .bind(input.get("run").map(Jsonb))
-    .bind(Jsonb(settings))
-    .bind(Jsonb(FOLLOW.map(JobType::name)))
-    .fetch_one(db)
-    .await?;
+    let is_known = match run_id(input) {
+        Some(run) => {
+            sqlx::query_scalar(
+                "select exists (select 1 from entities
+                     where kind = 'job' and project_id is not distinct from $1
+                         and data ->> '$.input.run' = $2 and data -> '$.input.settings' = $3
+                         and data ->> 'type' in (select value from json_each($4)))",
+            )
+            .bind(project.map(Id))
+            .bind(run)
+            .bind(Jsonb(settings))
+            .bind(Jsonb(FOLLOW.map(JobType::name)))
+            .fetch_one(db)
+            .await?
+        }
+        None => false,
+    };
     if follows && is_known {
         return Ok(());
     }
@@ -259,20 +267,31 @@ pub(crate) async fn keep(
     .into())
 }
 
-/// What a run began with, if it has begun.
+/// The run UUID of a job, when it carries one. `null` or any other shape never shares settings.
+fn run_id(input: &Fields) -> Option<&str> {
+    input
+        .get("run")
+        .and_then(Value::as_str)
+        .filter(|id| Uuid::parse_str(id).is_ok())
+}
+
+/// What a run in this project began with, if it has begun.
 async fn of_run(
     db: &mut SqliteConnection,
-    run: Option<&Value>,
+    project: Option<Uuid>,
+    run: Option<&str>,
 ) -> Result<Option<Value>, sqlx::Error> {
     let Some(run) = run else { return Ok(None) };
     let first: Option<Jsonb<Value>> = sqlx::query_scalar(
         "select data -> '$.input.settings' from entities
-         where kind = 'job' and data -> '$.input.run' = $1
+         where kind = 'job' and project_id is not distinct from $1
+             and data ->> '$.input.run' = $2
              and data -> '$.input.settings' is not null
-             and data ->> 'type' in (select value from json_each($2))
+             and data ->> 'type' in (select value from json_each($3))
          order by id limit 1",
     )
-    .bind(Jsonb(run))
+    .bind(project.map(Id))
+    .bind(run)
     .bind(Jsonb(FOLLOW.map(JobType::name)))
     .fetch_optional(db)
     .await?;

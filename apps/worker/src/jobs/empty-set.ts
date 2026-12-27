@@ -3,7 +3,7 @@ import type { Recipe } from "../../../web/src/protocol/index.ts";
 import type { JobContext } from "../job.ts";
 import { JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
-import { haveOrderDrawn, madeBy } from "../people/drawer.ts";
+import { allowedPictures, haveOrderDrawn, madeBy } from "../people/drawer.ts";
 import { WRITERS } from "../writers/cast.ts";
 import { store } from "./generate.ts";
 
@@ -60,7 +60,12 @@ async function drawAnew(ctx: JobContext, { setId, words, aspect, by: chosen, ove
   try {
     const recipe: Recipe = { ...chosen, prompt: words, params: {}, referenceAssetIds: [] };
     const order = { recipe: { ...recipe, prompt: `${words}\n\nThe picture is ${aspect}.`, params: { aspect_ratio: aspect } }, references: closeUps.map((one) => ({ ...one, role: "reference" })) };
-    const { by, ...drawn } = await haveOrderDrawn(ctx, chosen.provider, order, { folder: ctx.folder, signal });
+    const recheck = async () => {
+      const may = await allowedPictures(ctx, closeUps.map(({ assetId }) => assetId));
+      if (!closeUps.every(({ assetId }) => may.has(assetId))) throw new JobError("A picture of the look may not leave ALM any more, so nothing was drawn.");
+      return { order };
+    };
+    const { by, ...drawn } = await haveOrderDrawn(ctx, chosen.provider, order, { folder: ctx.folder, signal, onSwitch: recheck });
     const storedRecipe = by === chosen.provider ? recipe : { ...recipe, ...madeBy(by) };
     made = await store(ctx, { name: by }, drawn, { setId, recipe: storedRecipe }, closeUps.map(({ assetId }) => assetId));
   } catch (error) {

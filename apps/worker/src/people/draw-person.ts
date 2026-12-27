@@ -69,29 +69,33 @@ export function drawOnly(ctx: JobContext, wanted: Omit<Wanted, "person" | "title
 }
 
 async function drawNow(ctx: JobContext, { by: chosen, prompt, along, last = "", aspect, hasText = false }: Omit<Wanted, "person" | "title">, until: AbortSignal): Promise<Drawn> {
-  const going = await mayGo(ctx, along);
-  const images: string[] = [];
-  const words: string[] = [];
-  for (const one of going) {
-    const { sha256, mime } = await toSend(ctx, one.assetId);
-    const path = await ctx.files.download(sha256, mime, ctx.signal);
-    images.push(path);
-    words.push(one.words(images.length));
-    if (!one.marks?.marks.length) continue;
-    images.push(await drawMarks({ path, mime }, one.marks, { ...ctx, folder: await ownFolder(ctx) }));
-    words.push(marksWords(images.length));
-  }
-  const whole = [prompt, ...words, last, `The picture is ${aspect}.${hasText ? "" : " No text, no lines, no frames and no labels in it."}`].filter(Boolean).join("\n\n");
+  const prepare = async () => {
+    const going = await mayGo(ctx, along);
+    const images: string[] = [];
+    const words: string[] = [];
+    for (const one of going) {
+      const { sha256, mime } = await toSend(ctx, one.assetId);
+      const path = await ctx.files.download(sha256, mime, ctx.signal);
+      images.push(path);
+      words.push(one.words(images.length));
+      if (!one.marks?.marks.length) continue;
+      images.push(await drawMarks({ path, mime }, one.marks, { ...ctx, folder: await ownFolder(ctx) }));
+      words.push(marksWords(images.length));
+    }
+    const whole = [prompt, ...words, last, `The picture is ${aspect}.${hasText ? "" : " No text, no lines, no frames and no labels in it."}`].filter(Boolean).join("\n\n");
+    return { prompt: whole, images, aspect, from: [...new Set(going.map(({ assetId }) => assetId))] };
+  };
+  const first = await prepare();
   const folder = await ownFolder(ctx);
   const signal = AbortSignal.any([until, AbortSignal.timeout(MINUTES * 60_000)]);
   // It may have been told to make room while it got ready.
   signal.throwIfAborted();
-  const { by, ...made } = await haveItDrawn(ctx, { by: chosen, prompt: whole, images, aspect }, { folder, signal }).catch((error: unknown) => {
+  const { by, prompt: usedPrompt, from, ...made } = await haveItDrawn(ctx, { by: chosen, prompt: first.prompt, images: first.images, aspect }, { folder, signal, onSwitch: prepare }).catch((error: unknown) => {
     ctx.signal.throwIfAborted();
     if (signal.aborted) throw new JobError(`The drawing took longer than ${MINUTES} minutes, so it was stopped.`, { cause: error });
     throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
   });
-  return { made, by, prompt: whole, from: [...new Set(going.map(({ assetId }) => assetId))], aspect };
+  return { made, by, prompt: usedPrompt, from: from ?? first.from, aspect };
 }
 
 /** Several are drawn at once, and each leaves a file of the same name. */

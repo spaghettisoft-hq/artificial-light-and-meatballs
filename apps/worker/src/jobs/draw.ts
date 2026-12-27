@@ -74,15 +74,16 @@ async function drawOne(ctx: JobContext, input: Input): Promise<{ assetId: string
   ctx.progress(undefined, "Drawing");
   return oneAtATime(ctx, await groupOf(ctx, input, chain), async () => {
     const { by, made, from } = await inTurn(ctx, { rank: STORYBOARD, most: drawerIn(input.settings).most }, async () => {
-      // He may have blocked something while this one waited for its turn, so all of it is asked about once more.
-      const { order, from } = compose(input.recipe, await stillAllowed(ctx, parts));
+      // He may have blocked something while this one waited for its turn, or before a switch to another provider.
+      const build = async () => compose(input.recipe, await stillAllowed(ctx, parts));
+      const { order, from: initialFrom } = await build();
       const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(MINUTES * 60_000)]);
-      const { by, ...made } = await haveOrderDrawn(ctx, provider, order, { folder: ctx.folder, signal }).catch((error: unknown) => {
+      const { by, from, ...made } = await haveOrderDrawn(ctx, provider, order, { folder: ctx.folder, signal, onSwitch: build }).catch((error: unknown) => {
         ctx.signal.throwIfAborted();
         if (signal.aborted) throw new JobError(`The drawing took longer than ${MINUTES} minutes, so it was stopped.`, { cause: error });
         throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
       });
-      return { by, made, from };
+      return { by, made, from: from ?? initialFrom };
     });
     // A clip that starts from it is as free as it is.
     return { assetId: await store(ctx, { name: by }, made, input, from) };

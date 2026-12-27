@@ -537,11 +537,31 @@ async fn a_running_film_goes_on_as_it_began() {
     // The page starts a run with several at once. They choose somebody else between two of them.
     let run = Uuid::now_v7();
     let first: Entities = ok(alm.post("/api/jobs", &place(json!({ "run": run }))).await).await;
+    let first_null: Entities =
+        ok(alm.post("/api/jobs", &place(json!({ "run": null }))).await).await;
+    assert_eq!(settings(&first_null)["imagesBy"], "codex");
     ok::<Value>(set(&alm, json!({ "imagesBy": "google" })).await).await;
     let second: Entities = ok(alm.post("/api/jobs", &place(json!({ "run": run }))).await).await;
     assert_eq!(settings(&second), settings(&first));
     let other: Entities = ok(alm.post("/api/jobs", &place(json!({}))).await).await;
     assert_eq!(settings(&other)["imagesBy"], "google");
+    // Explicit `run: null` never shares settings with an earlier `run: null`, and another film never inherits this run.
+    let second_null: Entities =
+        ok(alm.post("/api/jobs", &place(json!({ "run": null }))).await).await;
+    assert_eq!(settings(&second_null)["imagesBy"], "google");
+    let film_b = alm.project().await;
+    let cross_film = json!({
+        "id": Uuid::now_v7(), "type": "place", "projectId": film_b,
+        "input": { "setId": Uuid::now_v7(), "run": run }
+    });
+    let made: Entities = ok(alm.post("/api/jobs", &cross_film).await).await;
+    assert_eq!(settings(&made)["imagesBy"], "google");
+    let forged = json!({
+        "id": Uuid::now_v7(), "type": "place", "projectId": film_b,
+        "input": { "setId": Uuid::now_v7(), "run": run, "settings": settings(&first) }
+    });
+    let refused = refusal(alm.post("/api/jobs", &forged).await).await;
+    assert!(refused.1.contains("`settings`"), "{refused:?}");
 
     // Another job has nothing to do with them.
     let job = json!({ "id": Uuid::now_v7(), "type": "crew", "projectId": project,
