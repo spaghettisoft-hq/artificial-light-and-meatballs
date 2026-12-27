@@ -138,7 +138,7 @@ it("says who can't work, what happens without them and what is left of the week"
   const model = (vendor: ModelStanding["vendor"], name: string, state: ModelStanding["state"]): ModelStanding => ({ vendor, model: name, state, until: null });
   studio.set({}, {
     models: [model("anthropic", "claude-opus-5-5", "ready"), model("openai", "gpt-6.2-astra", "ready"), model("google", "gemini-4-neon", "signIn")],
-    chatgpt: { windows: [{ usedPercent: 42, resetsAt: null, minutes: 10_080 }, { usedPercent: 3, resetsAt: null, minutes: 300 }], drawUntil: 80 },
+    allowances: { codex: { windows: [{ usedPercent: 42, resetsAt: null, minutes: 10_080 }, { usedPercent: 3, resetsAt: null, minutes: 300 }], drawUntil: 80 }, google: { windows: [{ usedPercent: 10, resetsAt: null, minutes: 10_080 }], drawUntil: 80 } },
   });
   const store = await openStore();
   store.start();
@@ -149,6 +149,20 @@ it("says who can't work, what happens without them and what is left of the week"
   expect(line("Written by").getByText("Not signed in")).toBeTruthy();
   expect(screen.getByText("Gemini can’t write right now, so Claude and GPT write without it. Sign in to Gemini on the worker’s Mac.")).toBeTruthy();
   expect(screen.getByText(/At 20% drawings wait/)).toBeTruthy();
+});
+
+it("has Gemini draw instead, and says what it is sent and what is left of its week", async () => {
+  studio.set({}, { allowances: { google: { windows: [{ usedPercent: 10, resetsAt: null, minutes: 10_080 }], drawUntil: 80 } } });
+  const store = await openStore();
+  store.start();
+  show(store);
+  await waitFor(() => expect(studio.requests).toContain("GET /api/settings"));
+  expect(line("Drawn by").getAllByRole("radio").slice(0, 2).map((one) => one.getAttribute("aria-label"))).toEqual(["ChatGPT", "Gemini"]);
+  expect(line("Drawn by").getByText(/ChatGPT is sent .*photos of real people/)).toBeTruthy();
+  await userEvent.click(line("Drawn by").getByRole("radio", { name: "Gemini" }));
+  expect(line("Drawn by").getByText(/Gemini is sent .*photos of real people/)).toBeTruthy();
+  expect(screen.getByText("90% of the week is left.")).toBeTruthy();
+  await waitFor(() => expect(studio.settings.settings.imagesBy).toBe("google"));
 });
 
 it("reads a model's name, and a limit that is over is no limit", () => {

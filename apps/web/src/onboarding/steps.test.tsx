@@ -107,6 +107,17 @@ describe("the writers", () => {
     expect(await screen.findByText("Waiting for its turn")).toBeTruthy();
   });
 
+  it("has Gemini draw what Gemini writes, because the page says so", async () => {
+    await ready("openai", "google");
+    show(<Writer projectId={PROJECT} onNext={onNext} />);
+    await userEvent.click(await screen.findByRole("radio", { name: "Gemini" }));
+    expect(screen.getByText(/Gemini gets the words of this film/).textContent).toMatch(/It also draws a picture for each new scene/);
+    await userEvent.click(button("Have Gemini write them"));
+    await waitFor(() => expect(jobs("write")).toHaveLength(1));
+    expect(studio.settings.settings).toMatchObject({ editor: "google", imagesBy: "google" });
+    expect(studio.requests.indexOf("PATCH /api/settings")).toBeLessThan(studio.requests.indexOf("POST /api/jobs"));
+  });
+
   it("goes on with the one that is under way after a reload, and two windows ask for one", async () => {
     await ready("anthropic");
     const other = await reload();
@@ -175,6 +186,20 @@ describe("the rough cut", () => {
     expect(studio.entities.get("s2")?.data).toMatchObject({ frameAssetId: "cat" });
     expect(await screen.findByText(/Next in line|Starting/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Draw it/ })).toBeNull();
+  });
+
+  it("names whoever really draws: the one they chose, or the only one who is there, who is chosen then", async () => {
+    await second();
+    studio.set({ imagesBy: "google" });
+    show(<Iterate projectId={PROJECT} onNext={onNext} onFinish={() => undefined} />);
+    await ready("openai", "google");
+    expect(await screen.findByRole("button", { name: "Draw it with Gemini" })).toBeTruthy();
+    studio.set({ imagesBy: "codex" });
+    await ready("google");
+    await userEvent.click(await screen.findByRole("button", { name: "Draw it with Gemini" }));
+    await waitFor(() => expect(jobs("draw")).toHaveLength(1));
+    expect(studio.settings.settings.imagesBy).toBe("google");
+    expect(studio.requests.lastIndexOf("PATCH /api/settings")).toBeLessThan(studio.requests.lastIndexOf("POST /api/jobs"));
   });
 
   it.each(["made by hand", "added by writers whose ids sort first"])("goes on calling the same scene a stand-in when it moves to the front: %s", async (how) => {

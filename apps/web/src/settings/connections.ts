@@ -1,5 +1,5 @@
 import { money } from "../protocol/credits";
-import { canWrite, PROVIDERS, type ProviderInfo, writtenName } from "../protocol/providers";
+import { canWrite, isFreeDrawer, PROVIDERS, type ProviderInfo, writtenName } from "../protocol/providers";
 import { type ProviderCap, type Vendor, VENDORS } from "../protocol/settings";
 import type { Connections } from "../store/providers";
 import type { Standing } from "./words";
@@ -14,6 +14,9 @@ function seat(vendor: Vendor): number {
   const at = VENDORS.findIndex((each) => each === vendor);
   return at < 0 ? VENDORS.length : at;
 }
+
+/** Everybody who can draw a rough cut: for nothing, or on a subscription. */
+export const DRAWERS: readonly ProviderInfo[] = [...PROVIDERS.values()].filter(({ id }) => isFreeDrawer(id));
 
 /** The most that write one film. */
 export const MOST_WRITERS = 3;

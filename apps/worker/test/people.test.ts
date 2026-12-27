@@ -94,7 +94,7 @@ it("asks what may go out when its turn has come, each time, and not when it was 
   } };
   const said: string[] = [];
   const ctx = { http, signal, jobId: "j", lease: "l", folder } as unknown as JobContext;
-  const sheet = (along: Along[]) => drawOnly(ctx, { prompt: "The back.", along, aspect: "1:1", rank: LATER, most: 1, onStart: () => said.push("on"), onStop: () => said.push("off") });
+  const sheet = (along: Along[]) => drawOnly(ctx, { prompt: "The back.", along, aspect: "1:1", by: "codex", rank: LATER, most: 1, onStart: () => said.push("on"), onStop: () => said.push("off") });
   await forAScene(async () => {
     const drawn = [sheet([{ assetId: "front", isNeeded: true, words: () => "" }]), sheet([])].map((one) => assert.rejects(one, /Gil is blocked/));
     await sleep(20);
@@ -118,7 +118,7 @@ it("begins no sheet in the moment between two scenes, and draws no version of so
 
   const http = { json: () => assert.fail("Nothing goes out.") };
   const ctx = { http, signal } as unknown as JobContext;
-  await assert.rejects(drawOnly(ctx, { prompt: "Version 2.", along: [], aspect: "1:1", rank: sketchRank(1, 0), most: 1, isWanted: async () => false }), NotWanted);
+  await assert.rejects(drawOnly(ctx, { prompt: "Version 2.", along: [], aspect: "1:1", by: "codex", rank: sketchRank(1, 0), most: 1, isWanted: async () => false }), NotWanted);
 });
 
 it("stops a sheet for good when its job is stopped, and says what went wrong with one", async () => {

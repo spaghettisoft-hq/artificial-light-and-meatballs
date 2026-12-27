@@ -17,9 +17,9 @@ use crate::mcp::Agent;
 
 fn defaults() -> Value {
     json!({
-        "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-        "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null,
-        "updateChannel": "stable"
+        "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "imagesBy": "codex",
+        "drawingsAtOnce": 4, "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false,
+        "onboarding": null, "updateChannel": "stable"
     })
 }
 
@@ -65,6 +65,7 @@ async fn two_devices_set_different_things_and_both_stay() {
     let news = [
         json!({ "editor": "google" }),
         json!({ "drawingsAtOnce": 4 }),
+        json!({ "imagesBy": "google" }),
         json!({ "goAllTheWay": true, "talkKey": "meta-right" }),
         json!({ "writers": ["openai"] }),
     ];
@@ -72,7 +73,7 @@ async fn two_devices_set_different_things_and_both_stay() {
         assert_eq!(answer.status(), StatusCode::OK);
     }
     let all = json!({
-        "writers": ["openai"], "editor": "google", "drawingsAtOnce": 4, "roughVoices": "own",
+        "writers": ["openai"], "editor": "google", "imagesBy": "google", "drawingsAtOnce": 4, "roughVoices": "own",
         "talkKey": "meta-right", "goAllTheWay": true, "onboarding": null,
         "updateChannel": "stable"
     });
@@ -83,6 +84,7 @@ async fn two_devices_set_different_things_and_both_stay() {
     for bad in [
         json!({ "editor": "google", "drawingsAtOnce": 9 }),
         json!({ "roughVoices": "elevenlabs" }),
+        json!({ "imagesBy": "fal" }),
         json!({ "volume": 11 }),
     ] {
         assert_eq!(refusal(set(&alm, bad).await).await.0, "invalid_data");
@@ -518,6 +520,28 @@ async fn a_running_film_goes_on_as_it_began() {
     .await
     .unwrap();
     assert_eq!(theirs, kept(new["settings"].clone()));
+
+    // So does a place, and one that is drawn ahead for a run keeps what the run has.
+    let place = |more: Value| {
+        let mut input = json!({ "setId": Uuid::now_v7() });
+        let fields = input.as_object_mut().unwrap();
+        fields.extend(more.as_object().unwrap().clone());
+        json!({ "id": Uuid::now_v7(), "type": "place", "projectId": project, "input": input })
+    };
+    let made: Entities = ok(alm.post("/api/jobs", &place(json!({}))).await).await;
+    assert_eq!(settings(&made), kept(new["settings"].clone()));
+    let ahead = place(json!({ "run": run, "settings": began }));
+    let made: Entities = ok(alm.post_as("mini", "/api/jobs", &ahead).await).await;
+    assert_eq!(settings(&made), began);
+
+    // The page starts a run with several at once. They choose somebody else between two of them.
+    let run = Uuid::now_v7();
+    let first: Entities = ok(alm.post("/api/jobs", &place(json!({ "run": run }))).await).await;
+    ok::<Value>(set(&alm, json!({ "imagesBy": "google" })).await).await;
+    let second: Entities = ok(alm.post("/api/jobs", &place(json!({ "run": run }))).await).await;
+    assert_eq!(settings(&second), settings(&first));
+    let other: Entities = ok(alm.post("/api/jobs", &place(json!({}))).await).await;
+    assert_eq!(settings(&other)["imagesBy"], "google");
 
     // Another job has nothing to do with them.
     let job = json!({ "id": Uuid::now_v7(), "type": "crew", "projectId": project,

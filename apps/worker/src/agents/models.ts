@@ -27,6 +27,7 @@ export const MODELS = {
   memeWrong: play("claude", "writer", "low", "images"),
   /** It only hands the words to the drawing tool. */
   drawing: play("codex", "draw", "low", "draw"),
+  drawingGemini: play("google", "draw", "low", "draw"),
   /** Says what a photo of somebody shows. The director lets photos go to ChatGPT, and to nobody else who writes. */
   photo: play("codex", "fast", "low", "images"),
   /** Who somebody is, from their picture. It is read in every film they are in. */

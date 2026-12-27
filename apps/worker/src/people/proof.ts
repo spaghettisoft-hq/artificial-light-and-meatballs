@@ -5,6 +5,7 @@ import { MODELS } from "../agents/models.ts";
 import type { JobContext } from "../job.ts";
 import { detail, log } from "../log.ts";
 import { type Along, drawOnly, keep } from "./draw-person.ts";
+import { type Drawer, madeBy } from "./drawer.ts";
 import type { Person } from "./person.ts";
 import { LATER } from "./turns.ts";
 
@@ -26,15 +27,15 @@ const showsThem = (name: string) => (picture: number): string =>
  * Tries out how to get somebody right: in two scenes that have little in common, from the front alone and the
  * words, as in every scene later. What a try gets wrong is put into the words, and it is tried once more.
  */
-export async function findTheWay(ctx: JobContext, { person, front, exactly, wears, most }: { person: Person; front: string; exactly: string; wears: string; most: number }): Promise<Omit<Recipe, "id">> {
+export async function findTheWay(ctx: JobContext, { person, front, exactly, wears, drawer }: { person: Person; front: string; exactly: string; wears: string; drawer: Drawer }): Promise<Omit<Recipe, "id">> {
   const name = person.data.name || "this person";
   const base = `${name}: ${exactly.trim()}${wears.trim() ? ` Wears: ${wears.trim()}` : ""}`;
   const along: Along[] = [{ assetId: front, words: showsThem(name), isNeeded: true }];
   const tried = await Promise.all(TRIES.map(async (scene) => {
     let words = base;
     for (let attempt = 1; ; attempt++) {
-      const drawn = await drawOnly(ctx, { prompt: `${scene.prompt}\n\nThe only person in it is ${words}\n\nIt is the same kind of picture as the one that comes with this, made in the same way from the same materials.`, along, aspect: "16:9, lying", rank: LATER, most });
-      const { isSame, off } = await judge(ctx, front, drawn.path);
+      const drawn = await drawOnly(ctx, { prompt: `${scene.prompt}\n\nThe only person in it is ${words}\n\nIt is the same kind of picture as the one that comes with this, made in the same way from the same materials.`, along, aspect: "16:9, lying", rank: LATER, ...drawer });
+      const { isSame, off } = await judge(ctx, front, drawn.made.path);
       if (isSame !== false || !off.trim() || attempt === 2) return { scene, words, isSame, drawn };
       words = `${words} ${off.trim()}`;
     }
@@ -43,7 +44,7 @@ export async function findTheWay(ctx: JobContext, { person, front, exactly, wear
   const learned = [...new Set(tried.flatMap(({ words }) => words.slice(base.length).trim() || []))].join(" ");
   const proofs = await Promise.all(tried.map(({ drawn, scene }) => keep(ctx, person, `${name}, ${scene.name}`, drawn)));
   return {
-    provider: "codex", model: "image_generation", words: [base, learned].filter(Boolean).join(" "),
+    ...madeBy(tried[best]?.drawn.by ?? drawer.by), words: [base, learned].filter(Boolean).join(" "),
     params: { holds: tried.filter(({ isSame }) => isSame).length, of: tried.length },
     referenceAssetIds: [front],
     ...(proofs[best] && { proofAssetId: proofs[best] }),

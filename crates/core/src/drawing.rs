@@ -68,6 +68,7 @@ mod tests {
         };
         for free in [None, Some(0)] {
             assert!(draw("codex", free).check_free().is_ok());
+            assert!(draw("google", free).check_free().is_ok());
         }
         let costs = draw("codex", Some(1)).check_free();
         assert_eq!(costs.unwrap_err().code, "needs_approval");

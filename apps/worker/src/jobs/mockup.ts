@@ -5,16 +5,15 @@ import { toSend } from "./order.ts";
 import { listOf, type Wish, wish } from "../../../web/src/cards/note.ts";
 import { plainName } from "../../../web/src/film/index.ts";
 import { askFor } from "../agents/ask.ts";
-import { readLeft } from "../agents/codex.ts";
-import { checkLeft } from "../agents/draw.ts";
+import { checkChatGPT } from "../agents/draw-chatgpt.ts";
 import { MODELS } from "../agents/models.ts";
-import { noteLeft } from "../agents/standing.ts";
 import { page, part } from "../agents/prompts.ts";
 import { settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
 import { again, type Along, drawPerson, NotWanted } from "../people/draw-person.ts";
-import { assetIds, atOnce, frontOf, type Person, personOf, shelfOf, type Style, styleOf } from "../people/person.ts";
+import { type Drawer, drawerIn, drawerNow } from "../people/drawer.ts";
+import { assetIds, frontOf, type Person, personOf, shelfOf, type Style, styleOf } from "../people/person.ts";
 import { showsHow } from "../people/style.ts";
 import { FIRST, sketchRank } from "../people/turns.ts";
 
@@ -52,6 +51,7 @@ export const mockup = defineJob({
     const shelf = await shelfOf(ctx);
     const style = await styleOf(ctx, input.productId, person.id);
     const { over, note, change = "" } = input;
+    const drawer = drawerIn(input.settings);
     const own: Version = { description: person.data.description, wardrobe: person.data.wardrobe };
     // What he put with it: a picture of who this is, or of one thing he wants from it.
     const things = (note?.pictures ?? []).flatMap(({ assetId, what }) => (what ? [{ assetId, what }] : []));
@@ -66,11 +66,11 @@ export const mockup = defineJob({
     const count = input.count ?? HOW_MANY;
     const alike = (one: Seen) => Array.from<Seen>({ length: count }).fill(one);
     const ways = async (): Promise<Seen[]> => {
-      if (over) return [await inTheWords(ctx, base, note, change, things)];
+      if (over) return [await inTheWords(ctx, drawer, base, note, change, things)];
       // He was looking at one of them, and its words are what he goes on from.
-      if (them.length > 0) return alike(await asInPhoto(ctx, input.versions?.[0] ?? own, photos, note));
+      if (them.length > 0) return alike(await asInPhoto(ctx, drawer, input.versions?.[0] ?? own, photos, note));
       if (input.versions) return input.versions;
-      return photos.length > 0 ? alike(await asInPhoto(ctx, own, photos)) : differentWays(ctx, note ? await inTheWords(ctx, own, note, change, things) : own, count);
+      return photos.length > 0 ? alike(await asInPhoto(ctx, drawer, own, photos)) : differentWays(ctx, note ? await inTheWords(ctx, drawer, own, note, change, things) : own, count);
     };
     const versions = await ways();
     // Three drawings of one person have to differ in something, and it can't be who they are.
@@ -93,7 +93,7 @@ export const mockup = defineJob({
       // The others' jobs begin in the same moment. Whoever goes first there would have every place.
       if (place >= 0) await sleep(index > 0 ? GATHER_MS : Math.min(place, 1) * (GATHER_MS / 4), undefined, { signal: ctx.signal });
       const along: Along[] = [...(over ? [again(over, note, change)] : []), ...photos.map((id) => isThem(shelf.get("asset", id)?.data.photoOfPerson === true, style.assetIds.length > 0)(id)), ...things.map(onlyThis), ...style.assetIds.map(showsHow(style, "The person described above"))];
-      const assetId = await drawPerson(ctx, { person, title: `${person.data.name || "Somebody new"}, version ${wasThere.size + index + 1}`, prompt: frontWords(person, one, style), along, last: strength(index, typical), aspect: "2:3, upright", rank: place < 0 ? FIRST : sketchRank(index, place), most: atOnce(input.settings), isWanted }).catch((error: unknown) => {
+      const assetId = await drawPerson(ctx, { person, title: `${person.data.name || "Somebody new"}, version ${wasThere.size + index + 1}`, prompt: frontWords(person, one, style), along, last: strength(index, typical), aspect: "2:3, upright", rank: place < 0 ? FIRST : sketchRank(index, place), ...drawer, isWanted }).catch((error: unknown) => {
         if (error instanceof NotWanted) return undefined;
         throw error;
       });
@@ -121,7 +121,7 @@ const STRENGTHS: ((typical: readonly string[]) => string)[] = [
 ];
 
 /** What somebody looks like in their photos, in words. Without them their hair and clothes would be made up. */
-async function asInPhoto(ctx: JobContext, own: Version, photos: readonly string[], note?: Wish): Promise<Seen> {
+async function asInPhoto(ctx: JobContext, drawer: Drawer, own: Version, photos: readonly string[], note?: Wish): Promise<Seen> {
   const first = note
     ? "The director looked at a drawing made from the words below, and put a photo here to say that this is who it is. So what the photos show of the person takes the place of what was written about their looks, and only what no photo can show stays, such as who they are and what they do. The clothes stay as they are written, and come from the photos only when nothing is written. What the director said about it counts more than both."
     : "What the director wrote about them comes first and stays as it is, also where a photo shows something else, and you add only what it leaves open.";
@@ -129,7 +129,7 @@ async function asInPhoto(ctx: JobContext, own: Version, photos: readonly string[
   try {
     const going = (await Promise.all(photos.map(async (id) => ((await mayGo(ctx, id)) ? [id] : [])))).flat();
     if (going.length === 0) return own;
-    return await lookAt(ctx, going, role, inPhoto, page(part("description", own.description), part("wardrobe", own.wardrobe), ...(note ? [part("What the director said", listOf(note))] : [])));
+    return await lookAt(ctx, drawer, going, role, inPhoto, page(part("description", own.description), part("wardrobe", own.wardrobe), ...(note ? [part("What the director said", listOf(note))] : [])));
   } catch (error) {
     ctx.signal.throwIfAborted();
     if (error instanceof Later) throw error;
@@ -140,15 +140,18 @@ async function asInPhoto(ctx: JobContext, own: Version, photos: readonly string[
 }
 
 /** Asks somebody who sees these pictures. */
-async function lookAt<S extends z.ZodMiniType>(ctx: JobContext, pictures: readonly string[], role: string, shape: S, prompt: string): Promise<z.infer<S>> {
+async function lookAt<S extends z.ZodMiniType>(ctx: JobContext, { by }: Drawer, pictures: readonly string[], role: string, shape: S, prompt: string): Promise<z.infer<S>> {
   const images = await Promise.all(pictures.map(async (id) => {
     const { sha256, mime } = await toSend(ctx, id);
     return ctx.files.download(sha256, mime, ctx.signal);
   }));
-  // This is the subscription the drawings are on. Asked when it's nearly used up, it could cost credits.
-  const left = await readLeft({ folder: ctx.folder, signal: ctx.signal });
-  noteLeft(left);
-  checkLeft(left, ctx.drawUntil);
+  // ChatGPT looks at them, whoever draws. Asked when it's nearly used up, it could cost credits.
+  await checkChatGPT({ folder: ctx.folder, signal: ctx.signal, until: ctx.drawUntil }).catch(async (error: unknown) => {
+    // When it draws too, there is nothing to do but wait. Anybody else can draw meanwhile, without its words.
+    const isAlone = async () => by === MODELS.photo.provider && (await drawerNow(ctx.http, ctx.signal)).by === by;
+    if (!(error instanceof Later) || (await isAlone())) throw error;
+    throw new JobError("ChatGPT has no room to look at a picture.", { cause: error });
+  });
   return askFor({ model: MODELS.photo, role, prompt: prompt || "Nothing is written down yet.", images, shape }, { folder: ctx.folder, signal: ctx.signal, minutes: 3 });
 }
 
@@ -171,7 +174,7 @@ async function differentWays(ctx: JobContext, own: Version, count: number): Prom
 }
 
 /** The words of the version he talked about, with what he said in them. Otherwise the next picture would bring the old one back. */
-async function inTheWords(ctx: JobContext, was: Version, note: Wish | undefined, change: string, things: readonly Thing[] = []): Promise<Version> {
+async function inTheWords(ctx: JobContext, drawer: Drawer, was: Version, note: Wish | undefined, change: string, things: readonly Thing[] = []): Promise<Version> {
   const said = [note && listOf(note), change].filter(Boolean).join("\n");
   if (!said) return { description: was.description, wardrobe: was.wardrobe };
   const role = "Two short texts say what somebody looks like: `description` is the person, and `wardrobe` is what they wear. The director looked at their picture and said what should be different. Change the words so that they say what they want now, and copy everything else letter for letter. Say what is there, never what isn't. If they only want another pose, light or mood, change nothing.";
@@ -181,7 +184,7 @@ async function inTheWords(ctx: JobContext, was: Version, note: Wish | undefined,
     if (shown.length === 0) return await askFor({ model: MODELS.tune, role, prompt, shape: version }, { folder: ctx.folder, signal: ctx.signal, minutes: 2 });
     // Without words of its own, the next drawing of them would lose it.
     const each = shown.map(({ what }, index) => `Picture ${index + 1} is only for this: ${what}.`).join(" ");
-    return await lookAt(ctx, shown.map(({ assetId }) => assetId), `${role} They put pictures with it. ${each} Say in the words what that looks like there, with its colors and what it is made of, so that somebody who never saw the picture could draw it. Say nothing else of what a picture shows, and nothing of a person in it.`, version, prompt);
+    return await lookAt(ctx, drawer, shown.map(({ assetId }) => assetId), `${role} They put pictures with it. ${each} Say in the words what that looks like there, with its colors and what it is made of, so that somebody who never saw the picture could draw it. Say nothing else of what a picture shows, and nothing of a person in it.`, version, prompt);
   } catch (error) {
     ctx.signal.throwIfAborted();
     if (error instanceof Later) throw error;

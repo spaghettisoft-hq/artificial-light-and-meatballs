@@ -85,14 +85,7 @@ pub(crate) async fn start(
         });
     }
     // First of all, because who is asked is in them, and that decides whether anything leaves.
-    settings::keep(
-        &mut write.tx,
-        request.r#type,
-        request.project_id,
-        &mut request.input,
-    )
-    .await?;
-    check_writer(&request)?;
+    settle(&mut write.tx, &mut request).await?;
     check(app, &mut write.tx, author, (&request, map.as_ref(), lease)).await?;
     let name = request.r#type.name();
     let a = if name.starts_with(['e', 'i']) {
@@ -124,6 +117,15 @@ pub(crate) async fn start(
     Ok(entities)
 }
 
+/// Gives a new job its settings, and holds it to them.
+async fn settle(db: &mut SqliteConnection, request: &mut JobRequest) -> Result<(), ApiError> {
+    settings::keep(db, request.r#type, request.project_id, &mut request.input).await?;
+    if request.r#type == JobType::Draw {
+        drawing::settle_drawer(&mut request.input);
+    }
+    Ok(check_writer(request)?)
+}
+
 /// Keeps the map of his screen for the worker, and lets go of those from long ago.
 async fn keep_map(
     db: &mut SqliteConnection,
@@ -148,10 +150,16 @@ async fn keep_map(
 /// The answer to a job that is there already. An id that now carries something else is refused.
 fn check_same(author: &Author, entity: &Entity, request: &JobRequest) -> Result<(), ApiError> {
     access::check_read(author, [entity])?;
+    let asked_like = |job: &Job| {
+        if request.r#type == JobType::Draw {
+            return drawing::with_drawer_of(&request.input, &job.input);
+        }
+        request.input.clone()
+    };
     let is_same = matches!(
         Data::parse(entity.kind, entity.data.clone())?,
         Data::Job(job) if job.r#type == request.r#type
-            && settings::is_same_input(&job.input, &request.input)
+            && settings::is_same_input(&job.input, &asked_like(&job))
             && entity.project_id == request.project_id
     );
     if is_same {

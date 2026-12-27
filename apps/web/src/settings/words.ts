@@ -25,8 +25,8 @@ export function versionOf(model: string): string {
   return words || model;
 }
 
-/** What is left of the ChatGPT week, which every drawing uses. */
-export function weekOf(allowance: Allowance | null): { left: number; floor: number; startsOver: string | undefined } | undefined {
+/** What is left of the week of whoever draws. */
+export function weekOf(allowance: Allowance | undefined): { left: number; floor: number; startsOver: string | undefined } | undefined {
   const week = allowance?.windows.toSorted((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))[0];
   if (!allowance || !week) return undefined;
   return {

@@ -3,7 +3,6 @@ import { kitOf, kitOfCampaign, type LookOfThem } from "../../../web/src/kit/kit-
 import { knownIn } from "../../../web/src/kit/known.ts";
 import type { DataOf, EntityOf, PatchOf } from "../../../web/src/protocol/index.ts";
 import { MOST_LOOK_PICTURES } from "../../../web/src/production/place-picture.ts";
-import { settingsIn } from "../../../web/src/protocol/settings.ts";
 import { type JobContext, JobError } from "../job.ts";
 import { Reading } from "../reading.ts";
 
@@ -70,8 +69,5 @@ export async function styleOf(ctx: JobContext, workspaceId: string | undefined, 
   const somebody = known.find(({ isInvented }) => isInvented) ?? known[0];
   return { words: kit.look, assetIds: somebody ? [somebody.assetId] : [], isPerson: somebody !== undefined };
 }
-
-/** How many he lets ALM draw at once. */
-export const atOnce = (settings: Record<string, unknown> | undefined): number => settingsIn({ settings }).drawingsAtOnce;
 
 export const assetIds = z.object({ assetIds: z.array(z.string()) });

@@ -3,14 +3,12 @@ import type { Recipe } from "../../../web/src/protocol/index.ts";
 import type { JobContext } from "../job.ts";
 import { JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
-import { drawWith } from "../providers/drawing.ts";
+import { haveOrderDrawn, madeBy } from "../people/drawer.ts";
 import { WRITERS } from "../writers/cast.ts";
 import { store } from "./generate.ts";
 
 /** Longer than one drawing takes. */
 export const MINUTES = 5;
-
-/** How anything drawn on the subscription is kept. Cleared only once the director has confirmed the terms, like any other provider. */
 
 /** A picture of the look, on this Mac. */
 export type CloseUp = { assetId: string; path: string };
@@ -56,14 +54,15 @@ export async function drawEmptySet(ctx: JobContext, { setId, words, aspect, by, 
 
 const stopped = (signal: AbortSignal): Promise<void> => new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
 
-async function drawAnew(ctx: JobContext, { setId, words, aspect, by, over, closeUps }: Wanted, isDone: (now: string | null | undefined) => now is string | null): Promise<string | null> {
+async function drawAnew(ctx: JobContext, { setId, words, aspect, by: chosen, over, closeUps }: Wanted, isDone: (now: string | null | undefined) => now is string | null): Promise<string | null> {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(MINUTES * 60_000)]);
   let made: string | null = null;
   try {
-    const recipe: Recipe = { ...by, prompt: words, params: {}, referenceAssetIds: [] };
+    const recipe: Recipe = { ...chosen, prompt: words, params: {}, referenceAssetIds: [] };
     const order = { recipe: { ...recipe, prompt: `${words}\n\nThe picture is ${aspect}.`, params: { aspect_ratio: aspect } }, references: closeUps.map((one) => ({ ...one, role: "reference" })) };
-    const drawn = await drawWith(by.provider, order, { folder: ctx.folder, signal, until: ctx.drawUntil });
-    made = await store(ctx, { name: by.provider }, drawn, { setId, recipe }, closeUps.map(({ assetId }) => assetId));
+    const { by, ...drawn } = await haveOrderDrawn(ctx, chosen.provider, order, { folder: ctx.folder, signal });
+    const storedRecipe = by === chosen.provider ? recipe : { ...recipe, ...madeBy(by) };
+    made = await store(ctx, { name: by }, drawn, { setId, recipe: storedRecipe }, closeUps.map(({ assetId }) => assetId));
   } catch (error) {
     ctx.signal.throwIfAborted();
     if (error instanceof Later) throw error;

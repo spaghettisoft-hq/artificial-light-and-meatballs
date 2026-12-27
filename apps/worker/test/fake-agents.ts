@@ -23,12 +23,26 @@ export type Scene = {
   left?: object;
   /** A picture its drawing tool makes, in base 64. */
   draw?: string;
+  /** What Antigravity says is left of Gemini, from 0 to 1. */
+  geminiLeft?: { window: "weekly" | "5h"; fraction?: number; resets?: string }[];
+  /** What Antigravity's image tool is told instead of the words it was given. */
+  tells?: string;
+  /** How many of the pictures it takes along. */
+  takes?: number;
+  /** What Antigravity calls this run. */
+  conversation?: string;
+  /** The shape its image tool is told instead. */
+  shape?: string;
+  /** ChatGPT has room, and its drawing tool has none until then, in seconds. */
+  drawsNoMore?: number;
+  /** It writes down nothing about what it did. */
+  forgets?: boolean;
   /** Nobody is signed in to this one. */
   signedOut?: ToolName;
   /** Only the first request gets this one. */
   once?: boolean;
 };
-export type Request = { tool: ToolName; args: string[]; prompt: string; role: string; keys: string[]; pictures: number; heard: string[]; pid: number; /** The files that Codex was shown, in their order. */ images?: string[] };
+export type Request = { tool: ToolName; args: string[]; prompt: string; role: string; keys: string[]; pictures: number; heard: string[]; pid: number; /** The files that Codex was shown, in their order. */ images?: string[]; /** What was in the files that Gemini draws from, in base 64. */ files?: string[] };
 
 let isPretending = false;
 

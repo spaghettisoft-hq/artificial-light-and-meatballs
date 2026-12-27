@@ -136,7 +136,7 @@ export function troubleFor(store: Store, projectId: string, person: Person): str
   const failed = failedFor(store, projectId, person);
   if (failed) return `They couldn’t be drawn. ${failed.error ?? ""}`.trim();
   const held = store.list("job", projectId).findLast(({ data }) => data.type === "mockup" && data.input.characterId === person.id && data.status === "queued" && data.notBefore);
-  return held && (held.data.progress?.message || "Drawing waits until there is room in the ChatGPT week again.");
+  return held && (held.data.progress?.message || "Drawing waits until the subscription has room again.");
 }
 
 // What he decides

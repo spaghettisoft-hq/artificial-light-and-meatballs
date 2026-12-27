@@ -6,6 +6,7 @@ use alm_core::data::{Data, Kind};
 use alm_core::drawing::DrawInput;
 use alm_core::job::{Job, JobStatus, JobType};
 use alm_core::newer::read_strictly;
+use alm_core::settings::Settings;
 use alm_core::{Fields, Refusal};
 use serde_json::Value;
 use sqlx::SqliteConnection;
@@ -32,6 +33,32 @@ pub(crate) fn to_fields(input: &DrawInput) -> Result<Fields, Refusal> {
 pub(crate) fn read_new(input: &Fields) -> Result<DrawInput, Refusal> {
     read_strictly(&Value::Object(input.clone()))
         .map_err(|error| Refusal::invalid(format!("ALM can't read that: {error}.")))
+}
+
+/// Whoever the job's settings have draws it. A page or an agent can have older ones, and then it would go to somebody
+/// the director went away from.
+pub(crate) fn settle_drawer(input: &mut Fields) {
+    let chosen = Settings::read(input.get("settings").unwrap_or(&Value::Null)).images_by;
+    put_drawer(input, &chosen);
+}
+
+/// What was asked for, by whoever draws the job that is there already. That was ALM's to say, so it makes no other job.
+pub(crate) fn with_drawer_of(asked: &Fields, stored: &Fields) -> Fields {
+    let mut asked = asked.clone();
+    if let Some(chosen) = drawer_in(stored) {
+        put_drawer(&mut asked, chosen);
+    }
+    asked
+}
+
+fn drawer_in(input: &Fields) -> Option<&str> {
+    input.get("recipe")?.get("provider")?.as_str()
+}
+
+fn put_drawer(input: &mut Fields, id: &str) {
+    if let Some(Value::Object(recipe)) = input.get_mut("recipe") {
+        recipe.insert("provider".to_owned(), id.into());
+    }
 }
 
 /// The take a new drawing lands in. The rules of the shot and its people were checked before.

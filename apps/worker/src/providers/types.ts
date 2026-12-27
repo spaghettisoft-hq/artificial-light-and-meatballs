@@ -166,6 +166,9 @@ export type ConnectStep =
   | { kind: "wait"; says: string }
   | { kind: "done"; standing: Standing };
 
+/** What to draw. `images` are pictures on this disk that go along, and the words know them by their place here. */
+export type Drawing = { prompt: string; images: readonly string[]; /** Such as "16:9", with or without words behind it. */ aspect: string };
+
 /** `until` is how many percent of a subscription may be used up, by anybody, before a drawing waits. */
 export type DrawLimits = Limits & { until: number };
 

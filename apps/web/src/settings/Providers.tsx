@@ -6,6 +6,7 @@ import { useSelect, useStore } from "../store";
 import { Button } from "../ui/Button";
 import { does } from "../ui/is";
 import { capOf, hasKey, hundredthsIn, isWindows, monthLine } from "./connections";
+import { sentTo } from "./sent";
 import { type Standing, standingOf } from "./words";
 
 /** Who gets the director's keys, their films and their money is theirs alone to say, so Splicey presses and types nothing here. */
@@ -66,6 +67,7 @@ function Provider({ info, model }: { info: ProviderInfo; model: ModelStanding | 
       <div className="tool-about">
         <strong id={id}>{info.label}</strong>
         <p>{aboutOf(info)}</p>
+        {!info.isLocal && <p>{sentTo(info)}</p>}
         {info.id === "claude" && isWindows() && (
           <p>
             On Windows, Claude Code needs Git Bash. Install <Out href="https://git-scm.com/downloads/win">Git for Windows</Out>, and then start Claude Code once to sign in.

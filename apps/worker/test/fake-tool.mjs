@@ -1,5 +1,6 @@
 // A pretend command line agent. See fake-agents.ts.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -96,12 +97,18 @@ if (tool === "claude") {
       print({ method: "turn/completed", params: { turn: { status: "failed", error: { message: scene.fail, codexErrorInfo: "other" } } } });
       continue;
     }
+    if (scene.drawsNoMore) print({ method: "item/completed", params: { item: { type: "imageGeneration", id: "i1", status: "failed", failure: { type: "usageLimitExceeded", resetsAt: scene.drawsNoMore } } } });
     if (scene.draw) print({ method: "item/completed", params: { item: { type: "imageGeneration", id: "i1", status: "completed", failure: null, result: scene.draw, generationId: null } } });
     print({ method: "item/started", params: { item: { type: "agentMessage", text: "" } } });
     for (const delta of pieces(scene.text)) print({ method: "item/agentMessage/delta", params: { delta } });
     print({ method: "item/completed", params: { item: { type: "agentMessage", text: scene.text } } });
     print({ method: "turn/completed", params: { turn: { status: "completed", error: null } } });
   }
+} else if (option("-p") === "/usage") {
+  // It says what is left without asking a model. Without a scene that says so, it says nothing of use.
+  const left = JSON.parse(readFileSync(join(bin, "scenes.json"), "utf8")).find(({ geminiLeft }) => geminiLeft)?.geminiLeft;
+  const buckets = (left ?? []).map(({ window, fraction, resets }) => ({ id: `gemini-${window}`, window, remaining_fraction: fraction, reset_time: resets ?? "1970-01-01T00:00:00Z" }));
+  print({ status: "SUCCESS", response: "", command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets }, { name: "Others", buckets: [{ id: "3p-weekly", window: "weekly", remaining_fraction: 0 }] }] } } });
 } else {
   const role = readFileSync(".agents/agents/alm.md", "utf8");
   let url;
@@ -110,10 +117,24 @@ if (tool === "claude") {
   } catch {
     // This run has no tools.
   }
-  const scene = await playScene({ prompt: option("-p"), role, pictures: 0, url });
+  const [, listed = "none", aspect, words] = /^FILES\n([\s\S]*?)\nASPECT (.*)\nWORDS\n([\s\S]*)$/.exec(option("-p")) ?? [];
+  const files = listed === "none" ? [] : listed.split("\n");
+  // The files are gone when the job is over, so what was in them is looked at now.
+  const scene = await playScene({ prompt: option("-p"), role, pictures: files.length, url, extra: { files: files.map((path) => readFileSync(path).toString("base64")) } });
   if (scene.fail) {
     process.stderr.write(`${scene.fail}\n`);
     process.exit(1);
+  }
+  const conversation = scene.conversation ?? randomUUID();
+  print({ event: "init", conversation_id: conversation });
+  if (scene.draw) {
+    // As the real one does: a folder for each run, with the picture and what its tool was told, as JSON inside of JSON.
+    const run = join(bin, "brain", conversation);
+    mkdirSync(join(run, ".system_generated/logs"), { recursive: true });
+    scene.text = join(run, "a_picture_1.png");
+    writeFileSync(scene.text, Buffer.from(scene.draw, "base64"));
+    const args = { AspectRatio: JSON.stringify(scene.shape ?? aspect), ImagePaths: JSON.stringify(files.slice(0, scene.takes)), Prompt: JSON.stringify(scene.tells ?? words) };
+    if (!scene.forgets) writeFileSync(join(run, ".system_generated/logs/transcript_full.jsonl"), `${JSON.stringify({ step_index: 1, tool_calls: [{ name: "generate_image", args }] })}\n${JSON.stringify({ step_index: 2 })}\n`);
   }
   for (const piece of pieces(scene.text)) print({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: piece } });
   print({ event: "result", result: { status: "SUCCESS", response: scene.text } });

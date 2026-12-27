@@ -31,10 +31,11 @@ const CHANNEL_WITHIN: Duration = Duration::from_secs(2);
 
 /// The jobs that follow the settings. No other may have any, or an agent could write its own into one
 /// and point at that.
-const FOLLOW: [JobType; 5] = [
+const FOLLOW: [JobType; 6] = [
     JobType::Pitch,
     JobType::Write,
     JobType::Draw,
+    JobType::Place,
     JobType::Mockup,
     JobType::Develop,
 ];
@@ -224,6 +225,11 @@ pub(crate) async fn keep(
         if !follows {
             return Ok(());
         }
+        // A run begins with several jobs at once, and the director may choose somebody else between two of them.
+        if let Some(theirs) = of_run(db, input.get("run")).await? {
+            input.insert(SETTINGS.to_owned(), theirs);
+            return Ok(());
+        }
         let mut settings = Settings::read(&Row::load(db).await?.chosen);
         if policy::is_private(db, project).await?
             && let Some(here) = settings.only_local()
@@ -247,10 +253,30 @@ pub(crate) async fn keep(
         return Ok(());
     }
     Err(Refusal::invalid(
-        "Only a pitch, a script, a drawing and the jobs that make a character have `settings`, from ALM or from another of those in \
+        "Only a pitch, a script and the jobs that draw for a film have `settings`, from ALM or from another of those in \
          the same `run`.",
     )
     .into())
+}
+
+/// What a run began with, if it has begun.
+async fn of_run(
+    db: &mut SqliteConnection,
+    run: Option<&Value>,
+) -> Result<Option<Value>, sqlx::Error> {
+    let Some(run) = run else { return Ok(None) };
+    let first: Option<Jsonb<Value>> = sqlx::query_scalar(
+        "select data -> '$.input.settings' from entities
+         where kind = 'job' and data -> '$.input.run' = $1
+             and data -> '$.input.settings' is not null
+             and data ->> 'type' in (select value from json_each($2))
+         order by id limit 1",
+    )
+    .bind(Jsonb(run))
+    .bind(Jsonb(FOLLOW.map(JobType::name)))
+    .fetch_optional(db)
+    .await?;
+    Ok(first.map(|Jsonb(settings)| settings))
 }
 
 /// Whether this is the same job asked for again. The first time ALM may have added the settings, and

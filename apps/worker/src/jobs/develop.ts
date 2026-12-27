@@ -9,8 +9,10 @@ import type { DataOf, PatchOf } from "../../../web/src/protocol/index.ts";
 import { settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
 import { detail, log } from "../log.ts";
+import { isFreeDrawingProvider } from "../providers/registry.ts";
 import { again, type Along, drawOnly, drawPerson, keep, NotWanted } from "../people/draw-person.ts";
-import { assetIds, atOnce, frontOf, isUsual, lookOf, lookPatch, type Person, personOf, type Place, shelfOf, styleOf } from "../people/person.ts";
+import { assetIds, frontOf, isUsual, lookOf, lookPatch, type Person, personOf, type Place, shelfOf, styleOf } from "../people/person.ts";
+import { type Drawer, drawerIn } from "../people/drawer.ts";
 import { findTheWay } from "../people/proof.ts";
 import { showsHow } from "../people/style.ts";
 import { FIRST, LATER } from "../people/turns.ts";
@@ -44,9 +46,9 @@ export const develop = defineJob({
     if (!person) return { assetIds: [] };
     if (person.data.likeness === "blocked") throw new JobError(`${person.data.name || "This person"} is blocked, so nobody draws them.`);
     const front = frontOf(lookOf(person, input.lookId));
-    if (!front && input.lookId !== undefined) return { assetIds: await frontOfLook(ctx, person, input.lookId, atOnce(input.settings), input.only) };
+    if (!front && input.lookId !== undefined) return { assetIds: await frontOfLook(ctx, person, input.lookId, drawerIn(input.settings), input.only) };
     if (!front) throw new JobError("Approve a picture of them from the front first. Everything else is made to match it.");
-    const sheet = new SheetOf(ctx, person, front, input.lookId, atOnce(input.settings));
+    const sheet = new SheetOf(ctx, person, front, input.lookId, drawerIn(input.settings));
     if (input.only) return { assetIds: await sheet.again(input.only) };
     return { assetIds: await sheet.whole() };
   },
@@ -60,16 +62,16 @@ class SheetOf {
   private readonly person: Person;
   private readonly front: string;
   private readonly lookId: string | undefined;
-  private readonly most: number;
+  private readonly drawer: Drawer;
   private readonly made: string[] = [];
   private readonly underWay = new Set<string>();
 
-  constructor(ctx: JobContext, person: Person, front: string, lookId: string | undefined, most: number) {
+  constructor(ctx: JobContext, person: Person, front: string, lookId: string | undefined, drawer: Drawer) {
     this.ctx = ctx;
     this.person = person;
     this.front = front;
     this.lookId = lookId;
-    this.most = most;
+    this.drawer = drawer;
   }
 
   /** One picture again, the way he says, or a few to choose from. */
@@ -138,10 +140,10 @@ class SheetOf {
   private async way(words: Words | undefined): Promise<void> {
     const now = await personOf(this.ctx, this.person.id);
     const look = now && lookOf(now, this.lookId);
-    if (!now || !look || !words || look.recipes?.some(({ provider }) => provider === "codex")) return;
+    if (!now || !look || !words || look.recipes?.some(({ provider }) => isFreeDrawingProvider(provider))) return;
     this.ctx.progress(undefined, "Trying them out in two scenes");
     const wears = look.outfits?.find(({ id }) => id === look.usualOutfitId)?.words ?? words.outfit.words;
-    const way = await findTheWay(this.ctx, { person: now, front: this.front, exactly: words.exactly, wears, most: this.most }).catch((error: unknown) => {
+    const way = await findTheWay(this.ctx, { person: now, front: this.front, exactly: words.exactly, wears, drawer: this.drawer }).catch((error: unknown) => {
       this.ctx.signal.throwIfAborted();
       if (error instanceof Later) throw error;
       log("nobody could try them out", { characterId: now.id, error: detail(error) });
@@ -163,9 +165,9 @@ class SheetOf {
     const isThere = (one: View["places"][number]) => (known.sheet ?? []).some((place) => place.place === one.place && place.feeling === one.feeling && isUsual(known, place) && (place.assetId !== undefined || place.candidateIds.some((id) => !isOfOldFront(shelf, { ...person.data, ...known }, id))));
     const missing = view.places.filter((one) => into !== undefined || !isThere(one));
     if (missing.length === 0) return;
-    const drawn = await drawOnly(ctx, { prompt: view.prompt, along: [{ assetId: front, isNeeded: true, words: () => "" }, ...(over ? [over] : [])], aspect: view.aspect, rank, most: this.most, isWanted: () => this.isStill(), onStart: () => this.say(view, true), onStop: () => this.say(view, false) }).finally(() => this.say(view, false));
+    const drawn = await drawOnly(ctx, { prompt: view.prompt, along: [{ assetId: front, isNeeded: true, words: () => "" }, ...(over ? [over] : [])], aspect: view.aspect, rank, ...this.drawer, isWanted: () => this.isStill(), onStart: () => this.say(view, true), onStop: () => this.say(view, false) }).finally(() => this.say(view, false));
     const name = person.data.name || "Somebody";
-    const pieces = view.places.length === 1 ? [drawn] : (await inSquares(drawn.path, ctx)).map((path) => ({ ...drawn, path, aspect: "1:1" }));
+    const pieces = view.places.length === 1 ? [drawn] : (await inSquares(drawn.made.path, ctx)).map((path) => ({ ...drawn, made: { ...drawn.made, path, mime: "image/png" }, aspect: "1:1" }));
     const kept = await Promise.all(view.places.map(async (one, index) => {
       const piece = pieces[index];
       if (!piece || !missing.includes(one)) return [];
@@ -214,7 +216,7 @@ class SheetOf {
  * The same person made another way. It starts with their front, from the one he approved in the first look, and
  * waits for his yes like any other new face. Once there is one to choose from, only he asks for another.
  */
-async function frontOfLook(ctx: JobContext, person: Person, lookId: string, most: number, wanted?: z.infer<typeof only>): Promise<string[]> {
+async function frontOfLook(ctx: JobContext, person: Person, lookId: string, drawer: Drawer, wanted?: z.infer<typeof only>): Promise<string[]> {
   const { productId, name, sheet } = person.data.looks?.find(({ id }) => id === lookId) ?? {};
   const first = frontOf(person.data);
   if (!first) throw new JobError("Approve a picture of them from the front first. Every other look is made from it.");
@@ -222,7 +224,7 @@ async function frontOfLook(ctx: JobContext, person: Person, lookId: string, most
   const style = await styleOf({ ...ctx, projectId: null }, productId, person.id);
   ctx.progress(undefined, "Drawing the front");
   const assetId = await drawPerson(ctx, {
-    person, title: `${person.data.name || "Somebody"}, ${name || "another look"}, front`, aspect: "2:3, upright", rank: FIRST, most,
+    person, title: `${person.data.name || "Somebody"}, ${name || "another look"}, front`, aspect: "2:3, upright", rank: FIRST, ...drawer,
     prompt: [style.words && `This is what everything looks like here. It comes before anything else:\n${style.words}`, "The person in Picture 1, made the way things are made here. It is the same person and everybody who knows them sees that at once: the shape of the head, hairline, hair, beard, brows, eyes, nose, mouth, marks, skin, age and build, and the same clothes. What is different is only what they are made of and how they are drawn. Full length from the top of the head to the soles of the shoes, straight from the front, standing relaxed with arms hanging, in front of a plain light grey background. Nobody else is in the picture."].filter(Boolean).join("\n\n"),
     along: [{ assetId: first, isNeeded: true, words: () => "Picture 1 is who this is. Take from it the person, and not how that picture was made." }, ...style.assetIds.map(showsHow(style, "The person in Picture 1")), ...(wanted?.over ? [again(wanted.over, wanted.note, "")] : [])],
   });

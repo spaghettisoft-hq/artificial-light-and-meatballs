@@ -77,7 +77,7 @@ export async function follow<T extends JobType>({ http, projectId, signal }: Job
  * Has the places drawn whose scenes all wait for somebody new, in the order of the film. He looks at the sketches
  * meanwhile, and a scene can begin with its people as soon as he says yes. Every other place is drawn with its first scene.
  */
-export async function drawPlaces(ctx: JobContext, { run, sceneIds }: Going): Promise<void> {
+export async function drawPlaces(ctx: JobContext, { run, settings: set, sceneIds }: Going): Promise<void> {
   const { http, projectId, signal } = ctx;
   if (!projectId) return;
   const now = new Reading((await insist(signal, () => Snapshot.read(http, projectId, signal))).all);
@@ -87,7 +87,7 @@ export async function drawPlaces(ctx: JobContext, { run, sceneIds }: Going): Pro
   const places = new Map(first.filter(waits).flatMap((shot) => placeOf(now, shot) ?? []).map((place) => [place.id, place]));
   for (const place of places.values()) {
     if (soon.has(place.id) || !canBeDrawnEmpty(place) || placePicture(now, place)) continue;
-    await follow(ctx, { run }, `place/${place.id}`, "place", { setId: place.id }).catch((error: unknown) => {
+    await follow(ctx, { run, settings: set }, `place/${place.id}`, "place", { setId: place.id }).catch((error: unknown) => {
       signal.throwIfAborted();
       // Then it is drawn with its first scene.
       log("a place isn't drawn ahead", { run, place: place.id, error: error instanceof Error ? error.message : String(error) });

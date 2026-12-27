@@ -19,7 +19,7 @@ export default function Settings() {
   const scroll = useKeptScroll("settings");
   const now = useSelect((store) => store.settings.now);
   const models = useSelect((store) => store.settings.models);
-  const chatgpt = useSelect((store) => store.settings.chatgpt);
+  const allowances = useSelect((store) => store.settings.allowances);
   const connections = useSelect((store) => store.providers.now);
   const isOn = useSpliceyOn();
   useEffect(() => providers.watch(), [providers]);
@@ -35,7 +35,7 @@ export default function Settings() {
           </Button>
         </p>
       )}
-      <Credits connections={connections} settings={now} models={models} chatgpt={chatgpt} talkKeys={isTouch() ? [] : TALK_KEYS} onChange={(change) => settings.change(change)} splicey={{ isOn, onTurn: turnSplicey }} />
+      <Credits connections={connections} settings={now} models={models} allowances={allowances} talkKeys={isTouch() ? [] : TALK_KEYS} onChange={(change) => settings.change(change)} splicey={{ isOn, onTurn: turnSplicey }} />
       <Providers models={models} />
       <Tools />
       <Updates channel={now.updateChannel} onChange={(updateChannel) => settings.change({ updateChannel })} />
