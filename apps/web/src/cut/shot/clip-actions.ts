@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Section } from "../../protocol";
 import type { Shot } from "../../story/read";
 import type { Desk } from "../desk";
+import { fixWithCode } from "../postfx/FixClip";
 
 /** The picture under the playhead, for something that works on it. `shot` is what it was made for, when ALM knows. */
 export type Clip = { desk: Desk; projectId: string; section: Exclude<Section, { type: "card" }>; shot: Shot | undefined };
@@ -19,5 +20,5 @@ export type ClipAction = {
   run: (clip: Clip) => void;
 };
 
-/** Everything here stands beside "Regenerate clip". There is nothing yet. Fixes made in code on this machine go here. */
-export const extraClipActions: ClipAction[] = [];
+/** Everything here stands beside "Regenerate clip". */
+export const extraClipActions: ClipAction[] = [fixWithCode];

@@ -12,6 +12,7 @@ import type { CardSection } from "../cards/styles";
 import { CardPanel } from "../cards/CardPanel";
 import type { Desk } from "../desk";
 import { shotAt, shotsOf } from "../edit/shots";
+import { FixNews } from "../postfx/FixClip";
 import { extraClipActions } from "./clip-actions";
 import { stripLesson } from "./first-time";
 import { RegenerateButton, RegenerateNews, useRegenerate } from "./Regenerate";
@@ -92,6 +93,7 @@ export function ShotPanel({ desk, projectId }: { desk: Desk; projectId: string }
         </div>
       )}
       {shot && <RegenerateNews projectId={projectId} shot={shot} standing={standing} />}
+      {shown && <FixNews projectId={projectId} assetId={shown} />}
       {!knowsStrip && <p className="shot-hint">Drag the end of a shot to trim it. Hold a shot to pick it up and move it.</p>}
       <Picker
         anchor={add}

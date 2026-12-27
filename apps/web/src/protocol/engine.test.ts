@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import good from "../../../../fixtures/engine/good.json" with { type: "json" };
 import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };
-import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, type PrevisSpec } from "./index";
+import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, postFxResult, type PostFxResult, type PrevisSpec } from "./index";
 
 type Changed = { what: string; at: string; value: unknown };
 
@@ -42,6 +42,17 @@ describe("what an inspect job answers", () => {
 
   it.each(refused.inspected)("never has $what", (one) => {
     expect(inspectResult.safeParse(changed(good.inspected.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
+  });
+});
+
+describe("what a postfx job answers", () => {
+  it.each(good.fixed)("can be that $what, here and on the server", ({ result }) => {
+    expect(postFxResult.parse(result)).toEqual(result);
+    expectTypeOf<JobResults["postfx"]>().toEqualTypeOf<PostFxResult>();
+  });
+
+  it.each(refused.fixed)("never has $what", (one) => {
+    expect(postFxResult.safeParse(changed(good.fixed.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
   });
 });
 

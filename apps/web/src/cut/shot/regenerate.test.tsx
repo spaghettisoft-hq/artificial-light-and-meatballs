@@ -14,6 +14,7 @@ import CutRoom from "../CutRoom";
 import { type ClipAction, extraClipActions } from "./clip-actions";
 import { shotFor, takesFor } from "./takes";
 
+const OURS = [...extraClipActions];
 let store: Store;
 let studio: FakeStudio;
 let film: ProjectFilm;
@@ -47,7 +48,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   stopKeys();
-  extraClipActions.length = 0;
+  extraClipActions.splice(0, extraClipActions.length, ...OURS);
   store.close();
   go("/");
   vi.restoreAllMocks();
@@ -270,13 +271,13 @@ describe("Regenerate clip", () => {
     expect(booking.get().asking).toBeUndefined();
   });
 
-  it("has room beside it for what else can be done to a clip, and nothing there yet", async () => {
-    expect(extraClipActions).toEqual([]);
+  it("has room beside it for what else can be done to a clip", async () => {
+    expect(extraClipActions.map(({ label }) => label)).toEqual(["Fix with Code ($0)"]);
     const run = vi.fn<ClipAction["run"]>();
     extraClipActions.push({ id: "tidy", label: "Tidy it", does: "Tidies it on this computer", run }, { id: "never", label: "Not for this", does: "", isFor: ({ shot: made }) => made === undefined, run });
     await edit();
     const group = screen.getByRole("group", { name: "This clip" });
-    expect(within(group).getAllByRole("button").map((one) => one.textContent)).toEqual([expect.stringContaining("Regenerate clip"), "Tidy it"]);
+    expect(within(group).getAllByRole("button").map((one) => one.textContent)).toEqual([expect.stringContaining("Regenerate clip"), "Fix with Code ($0)", "Tidy it"]);
     await userEvent.click(within(group).getByRole("button", { name: "Tidy it" }));
     expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ projectId: PROJECT, shot: store.get("shot", "lid"), section: expect.objectContaining({ assetId: "old" }) }));
   });

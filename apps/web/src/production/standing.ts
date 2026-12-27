@@ -1,3 +1,4 @@
+import { waitsForPick } from "../film";
 import type { EntityOf } from "../protocol";
 import type { Moderation } from "../protocol/kinds";
 import { priceAt } from "../protocol";
@@ -68,7 +69,7 @@ export function lostJob(store: Reader, take: Take): Job | undefined {
 export const needsTake = (store: Reader, shot: Shot): boolean => !hasFootage(store, shot) && standingOf(store, shot).type === "idle";
 
 export const hasFootage = (store: Reader, shot: Shot): boolean =>
-  watchable(takesOf(store, shot)).some(({ data }) => store.get("asset", data.assetId)?.data.media === "video");
+  watchable(takesOf(store, shot)).some((take) => !waitsForPick(take) && store.get("asset", take.data.assetId)?.data.media === "video");
 
 /** Jobs whose charge passed its price. ALM sends their provider nothing until he says so. */
 export const stoppers = (store: Reader): EntityOf<"job">[] => store.list("job").filter(({ data }) => data.paid?.stoppedProvider);

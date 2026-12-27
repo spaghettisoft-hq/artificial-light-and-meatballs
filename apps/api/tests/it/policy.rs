@@ -778,6 +778,75 @@ async fn a_render_answers_for_what_it_was_made_from() {
     assert_eq!(found, wanted);
 }
 
+/// The same effects on the same clip come out as the same bytes, whoever asks for them.
+#[sqlx::test]
+async fn a_private_film_never_shares_what_it_made_with_the_studio() {
+    let alm = Alm::start().await;
+    let (private, open) = (alm.project_in("private").await, alm.project().await);
+    let take = asset(&alm, "take.mp4", json!({ "rights": "cleared" })).await;
+    let bytes = b"the take with effects";
+    let mut plain = file(bytes);
+    plain["rights"] = json!("cleared");
+    let studio: Value = upload(&alm, &plain, bytes).await;
+    let studio: Uuid = serde_json::from_value(studio["assetId"].clone()).unwrap();
+    let before = alm.data(studio).await;
+    // Even when the worker didn't say that it is private.
+    let mut made = Vec::new();
+    for (project, workspace) in [(private, "studio"), (private, "private"), (open, "studio")] {
+        let mut render = file(bytes);
+        render["projectId"] = json!(project);
+        render["workspace"] = json!(workspace);
+        render["rights"] = json!("temp");
+        render["origin"] = json!("render");
+        render["madeFrom"] = json!([take]);
+        let stored: Value = ok(alm.post_as("mini", "/api/uploads", &render).await).await;
+        made.push(serde_json::from_value::<Uuid>(stored["assetId"].clone()).unwrap());
+    }
+    // Asked twice, the private film has it once.
+    assert_eq!(made[0], made[1]);
+    assert_ne!(made[0], made[2]);
+    assert!(!made.contains(&studio));
+    for (id, workspace) in [(made[0], "private"), (made[2], "studio")] {
+        let data = alm.data(id).await;
+        assert_eq!(data["workspace"], json!(workspace));
+        assert_eq!(data["madeFrom"], json!([take]));
+        assert_eq!(data["rights"], json!("temp"));
+    }
+    assert_eq!(alm.data(studio).await, before, "nobody touched this one");
+    // Re-uploading the Studio file never inherits a Private project's distinct private provenance.
+    let secret = asset(
+        &alm,
+        "secret.mp4",
+        json!({ "rights": "cleared", "workspace": "private", "projectId": private }),
+    )
+    .await;
+    let mut private_render = file(bytes);
+    private_render["projectId"] = json!(private);
+    private_render["workspace"] = json!("private");
+    private_render["origin"] = json!("render");
+    private_render["madeFrom"] = json!([secret]);
+    ok::<Value>(alm.post_as("mini", "/api/uploads", &private_render).await).await;
+    ok::<Value>(alm.post("/api/uploads", &plain).await).await;
+    let studio_sources: Vec<Uuid> = alm.data(studio).await["madeFrom"]
+        .as_array()
+        .map_or_default(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().and_then(|s| s.parse().ok()))
+                .collect()
+        });
+    assert!(
+        !studio_sources.contains(&secret),
+        "private source must never attach to a studio asset"
+    );
+    let blobs: i64 = sqlx::query_scalar("select count(*) from blobs where sha256 = $1")
+        .bind(before["sha256"].as_str().unwrap())
+        .fetch_one(&alm.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(blobs, 1, "the bytes are there once");
+}
+
 async fn problems(alm: &Alm, cut: Uuid) -> Vec<(String, Uuid)> {
     let body = json!({ "cutId": cut, "audience": "public" });
     let found: Value = ok(alm.post("/api/exports/check", &body).await).await;

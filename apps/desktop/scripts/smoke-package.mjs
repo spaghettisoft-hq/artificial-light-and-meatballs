@@ -60,9 +60,9 @@ async function smoke(options) {
   for (const part of ["runtime", "worker"]) cpSync(join(resolve(options.resources), part), join(resources, part), { recursive: true });
   for (const folder of ["data", "media", "home"]) mkdirSync(at(folder), { recursive: true });
 
-  const native = 'await import("onnxruntime-node"); await (await import("@fugood/whisper.node")).loadWhisperModule();';
+  const native = 'await import("onnxruntime-node"); await (await import("@fugood/whisper.node")).loadWhisperModule(); if (typeof (await import("webgpu")).create !== "function") throw new Error("There is no Dawn."); process.exit(0);';
   execFileSync(join(resources, "runtime", program("node")), ["--input-type=module", "-e", native], { cwd: join(resources, "worker"), env: environment(), stdio: ["ignore", "inherit", "inherit"] });
-  say("the Node of the package loads the parts of the voices that are made for this system");
+  say("the Node of the package loads the parts of the voices and of the effects that are made for this system");
 
   const { url, origin } = await startServer(server);
   const call = async (path, body) => {

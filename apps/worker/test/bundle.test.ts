@@ -18,12 +18,13 @@ import { Stage } from "../../../engines/cut/stage.ts";
 import { drawStill } from "../../../engines/cut/still.ts";
 import { filmFromCut } from "../../web/src/film/index.ts";
 import type { Asked, Found } from "./bundle-probe.ts";
+import { onePicture } from "./one-picture.ts";
 import { fakeApi, until } from "./fake-api.ts";
 
 const exec = promisify(execFile);
 const from = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const REPO = from("../../../");
-const PACKAGES = ["@fugood/whisper.node", "onnxruntime-node", "playwright-core"];
+const PACKAGES = ["@fugood/whisper.node", "onnxruntime-node", "playwright-core", "webgpu"];
 const notOnWindows = process.platform === "win32" && "Windows has no groups, and no scripts to stand in for its programs.";
 
 const root = await realpath(await mkdtemp(join(tmpdir(), "alm-bundle-")));
@@ -51,10 +52,17 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
+/** Whether effects are drawn by a graphics card here, asked of the source. */
+async function hasGpu(): Promise<boolean> {
+  const folder = join(root, "from-source");
+  await mkdir(folder);
+  return (await onePicture(folder)).isGpu;
+}
+
 describe("the worker's bundle", () => {
   it("has everything it needs and none of its source", async () => {
     const files = (await readdir(bundle, { recursive: true, withFileTypes: true })).filter((one) => one.isFile() && !one.parentPath.includes("node_modules")).map((one) => join(one.parentPath, one.name));
-    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
+    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "postfx-child.js", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "licenses/vgpu.txt", "licenses/vgpu-core.txt", "licenses/vgpu-adapter-node.txt", "licenses/vgpu-wgsl.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
       assert(files.includes(join(bundle, name)), name);
     }
     assert.deepEqual(files.filter((file) => /\.(ts|tsx|map)$/.test(file)), []);
@@ -108,6 +116,9 @@ describe("the worker's bundle", () => {
     assert.match(found.ear, /whisper context/);
     // The page in 3D is there too, with three.js in it.
     assert.deepEqual(await readdir(join(folder, "previs")), ["color.mp4"]);
+    // So is the process that draws effects. It gets as far on this computer as it does from the source.
+    assert.deepEqual([found.effects.path, found.effects.isGpu], [join(folder, "effects", "fixed.png"), await hasGpu()]);
+    assert((await readFile(found.effects.path)).length > 500);
 
     // The same browser draws the same picture from the source, and knows it for the same page.
     const drawn = await readFile(join(folder, "card.png"));

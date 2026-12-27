@@ -97,7 +97,14 @@ impl Lab {
             let claimed = self.must_as("engine", "/api/worker/claim", &asks)?;
             check_claimed(&claimed)?;
             let job = claimed["job"]["id"].as_str().unwrap_or_default();
-            let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": {} });
+            // The page reads what effects came to, so the server does too.
+            let result = if claimed["job"]["data"]["type"] == Work::PostFx.name() {
+                json!({ "fxStackHash": "ab".repeat(32), "lowConfidenceFrames": [1] })
+            } else {
+                json!({})
+            };
+            let done =
+                json!({ "lease": claimed["lease"], "status": "succeeded", "result": result });
             self.must_as("engine", &format!("/api/worker/jobs/{job}"), &done)?;
             if job == id.to_string() {
                 break;

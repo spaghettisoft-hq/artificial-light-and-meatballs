@@ -20,7 +20,11 @@ const { build } = createRequire(join(engines, "package.json"))("esbuild");
 /** Only this script writes it, so a folder that has it can be emptied. A name in a `package.json` could be anybody's. */
 const MARKER = ".alm-worker-bundle";
 /** What stays a package of its own next to the bundle, because it brings programs along or finds its files by itself. */
-const EXTERNAL = ["@fugood/whisper.node", "onnxruntime-node", "playwright-core"];
+const EXTERNAL = ["@fugood/whisper.node", "onnxruntime-node", "playwright-core", "webgpu"];
+/** Nothing imports this one: `engines/postfx/gpu.ts` names the file in it that is for this system. */
+const BY_PATH = ["webgpu"];
+/** Packages that end up inside a script here. Each one's license goes where the script goes. */
+const INSIDE = { three: "three", vgpu: "vgpu", "vgpu-core": "@vgpu/core", "vgpu-adapter-node": "@vgpu/adapter-node", "vgpu-wgsl": "@vgpu/wgsl" };
 
 const { values } = parseArgs({ options: { out: { type: "string" }, entry: { type: "string", multiple: true, default: [] } } });
 const out = values.out ? resolve(values.out) : join(repo, "apps/worker/dist/bundle");
@@ -50,6 +54,7 @@ const { metafile } = await build({
     "tts-child": join(engines, "voice/child.ts"),
     "stt-child": join(engines, "voice/listener-child.ts"),
     "phonemes-child": join(engines, "voice/phonemizer-child.ts"),
+    "postfx-child": join(engines, "postfx/child.ts"),
     ...more,
   },
   outdir: out,
@@ -67,8 +72,7 @@ const { metafile } = await build({
 });
 for (const [name, contents] of await buildStage()) await writeFile(join(out, "stage", name), contents);
 for (const [name, contents] of await buildPrevis()) await writeFile(join(out, "previs", name), contents);
-// three.js is inside the page, and its license goes where it goes.
-await cp(join(engines, "node_modules/three/LICENSE"), join(out, "licenses/three.txt"));
+for (const [name, from] of Object.entries(INSIDE)) await cp(join(engines, "node_modules", from, "LICENSE"), join(out, "licenses", `${name}.txt`));
 await cp(join(engines, "fonts"), join(out, "fonts"), { recursive: true });
 await mkdir(join(out, "tools"));
 await cp(join(engines, "tools/catalog.json"), join(out, "tools/catalog.json"));
@@ -79,7 +83,7 @@ const used = new Set(Object.values(metafile.outputs).flatMap(({ imports }) => im
 const manifest = {
   name: "alm-worker-bundle", private: true, version, license, type: "module",
   description: "The worker of ALM. Its dependencies have to be installed next to it.",
-  dependencies: Object.fromEntries(EXTERNAL.filter((name) => used.has(name)).map((name) => [name, dependencies[name]])),
+  dependencies: Object.fromEntries(EXTERNAL.filter((name) => used.has(name) || BY_PATH.includes(name)).map((name) => [name, dependencies[name]])),
   overrides,
 };
 await writeFile(join(out, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);

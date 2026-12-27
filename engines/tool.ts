@@ -105,7 +105,7 @@ export async function run(
 }
 
 /** A render can wait a little. Someone waiting to hear a line can't. */
-function yieldToSpeech(pid: number): void {
+export function yieldToSpeech(pid: number): void {
   try {
     setPriority(pid, constants.priority.PRIORITY_LOW);
   } catch {

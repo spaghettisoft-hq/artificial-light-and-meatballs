@@ -3,7 +3,7 @@ import { type DataOf, newId, type Section } from "../../protocol";
 import { pieceOf } from "../../store";
 import { linesOf } from "./lines";
 import { TAKES } from "./freeze";
-import { type Edit, isInStep, putTogether, type Shot, shotAt, shotsOf } from "./shots";
+import { type Edit, isInStep, putTogether, type Shot, shotAt, shotsOf, type SoundPiece } from "./shots";
 
 /*
  * Everything a hand can do to the strip. Each takes a cut and returns a new one, and none of it knows
@@ -206,6 +206,36 @@ export function swap(edit: Edit, id: string, assetId: string, asset: AssetData, 
     }),
   }));
   return { ...edit, sections: edit.sections.map((each) => (each.id === id ? next : each)), mix: { ...edit.mix, tracks } };
+}
+
+/**
+ * Shows another version of the very same clip or picture: as long, and with the same sound. So everything he did to it stays, how it is
+ * cut, framed, held, moved and heard. Nothing changes when the new one is of another kind.
+ */
+export function replaceFile(edit: Edit, id: string, assetId: string, asset: Pick<AssetData, "media" | "silentOnly">): Edit {
+  const shot = shotsOf(edit).find(({ section }) => section.id === id);
+  if (!shot || asset.media !== { clip: "video", still: "image", card: undefined }[shot.section.type]) return edit;
+  const { section, was } = shot;
+  const [start, end] = [was.at, was.at + was.frames];
+  // Its own sound goes along, or it wouldn't move with the picture any more. A version without a sound leaves the one that plays.
+  const isOwn = (clip: SoundPiece): boolean => !asset.silentOnly && clip.at < end && clip.at + clip.frames > start && isInStep(clip, section, start);
+  const tracks = edit.mix.tracks.map((track) => ({
+    ...track,
+    clips: track.clips.flatMap((clip) => {
+      if (!isOwn(clip)) return [clip];
+      // Two shots cut from one take share one piece of sound. Only the part under this shot is of the new one,
+      // unless a fade crosses the split boundary — effects keep identical audio, so leaving it unsplit preserves the mix.
+      const [from, to, last] = [Math.max(clip.at, start), Math.min(clip.at + clip.frames, end), clip.at + clip.frames];
+      if ((from > clip.at && clip.fadeIn > from - clip.at) || (to < last && clip.fadeOut > last - to)) return [clip];
+      return [
+        ...(from > clip.at ? [{ ...clip, frames: from - clip.at, fadeOut: 0 }] : []),
+        { ...clip, assetId, at: from, in: clip.in + from - clip.at, frames: to - from, fadeIn: from > clip.at ? 0 : clip.fadeIn, fadeOut: to < last ? 0 : clip.fadeOut },
+        ...(to < last ? [{ ...clip, at: to, in: clip.in + to - clip.at, frames: last - to, fadeIn: 0 }] : []),
+      ];
+    }),
+  }));
+  const sections = edit.sections.map((each) => (each.id === id && each.type !== "card" ? { ...each, assetId } : each));
+  return { ...edit, sections, mix: { ...edit.mix, tracks } };
 }
 
 /** Changes the words in one slot of a card, and leaves its other lines to whoever writes there. */

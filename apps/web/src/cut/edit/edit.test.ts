@@ -6,7 +6,7 @@ import { cutRoomFilm } from "./film";
 import { freeze } from "./freeze";
 import { linesOf } from "./lines";
 import { addScore, addStop, chooseScore, setLevel, setStops } from "./mix";
-import { insert, insertFile, move, moveBehind, remove, setPause, split, swap, trim, trimRange, trimTo } from "./moves";
+import { insert, insertFile, move, moveBehind, remove, replaceFile, setPause, split, swap, trim, trimRange, trimTo } from "./moves";
 import { type Cut, type Edit, lengthOf, type SoundPiece } from "./shots";
 
 const FPS = 24;
@@ -130,6 +130,29 @@ describe("rearranging", () => {
     expect(fades(swap(halves, second, "other", asset(), FPS))).toEqual([["take", 24, 0], ["other", 0, 12]]);
     expect(fades(swap(halves, first, "other", asset(), FPS))).toEqual([["other", 24, 0], ["take", 0, 12]]);
     expect(fades(swap(faded, "c", "other", asset(), FPS))).toEqual([["other", 24, 12]]);
+  });
+
+  it("shows another version of the same clip, and keeps all that he did to it", () => {
+    const section: Section = { ...clip("c", "take", 10, 48), fit: "contain", muted: false, hold: true, focus: { x: 0.2, y: 0.8 }, sceneId: "kitchen" } as Section;
+    const own = { ...piece("take", 96, 48, 10), gainDb: -4, fadeIn: 24, fadeOut: 12, sceneId: "kitchen" };
+    const edited = { ...film, sections: [...film.sections.slice(0, 2), section], signs: [{ id: "s", at: 100, frames: 10, template: "title", text: {} }], mix: { ...film.mix, tracks: [...film.mix.tracks.slice(0, 1), track("takes", "dialogue", [own]), ...film.mix.tracks.slice(2)] } };
+    const next = replaceFile(edited, "c", "fixed", asset());
+    expect(next).toEqual({ ...edited, sections: [...film.sections.slice(0, 2), { ...section, assetId: "fixed" }], mix: { ...edited.mix, tracks: [edited.mix.tracks[0], { ...edited.mix.tracks[1], clips: [{ ...own, assetId: "fixed" }] }, edited.mix.tracks[2]] } });
+    // One that has to be silent leaves the sound that he hears as it is.
+    expect(replaceFile(edited, "c", "quiet", asset({ silentOnly: true })).mix).toEqual(edited.mix);
+    expect(replaceFile(edited, "gone", "fixed", asset())).toBe(edited);
+    expect(replaceFile(edited, "c", "picture", asset({ media: "image" }))).toBe(edited);
+  });
+
+  it("shows another version of a still with its camera move, and of one half without the sound of the other", () => {
+    const pan = { from: { x: 0, y: 0, w: 1, h: 1 }, to: { x: 0.5, y: 0.25, w: 0.5, h: 0.5 }, offset: 6, frames: 90 };
+    const section = { ...still("a", 60), move: pan, focus: { x: 0.1, y: 0.1 }, sceneId: "porch" } as Section;
+    expect(replaceFile(cut([section]), "a", "fixed", asset({ media: "image" })).sections).toEqual([{ ...section, assetId: "fixed" }]);
+    const halves = split(film, 120);
+    const [first = "", second = ""] = halves.sections.slice(2).map(({ id }) => id);
+    const sounds = (edit: Edit) => edit.mix.tracks[1]?.clips.map(({ assetId, at: place, in: start, frames }) => [assetId, place, start, frames]);
+    expect(sounds(replaceFile(halves, second, "fixed", asset()))).toEqual([["take", 96, 10, 24], ["fixed", 120, 34, 24]]);
+    expect(sounds(replaceFile(halves, first, "fixed", asset()))).toEqual([["fixed", 96, 10, 24], ["take", 120, 34, 24]]);
   });
 
   it("splits a still that moves without changing its pace, however often", () => {
@@ -282,5 +305,23 @@ describe("making a cut", () => {
 
   it("puts every line on the strip", () => {
     expect(cutRoomFilm(made, entities).beats).toMatchObject([{ at: 0, frames: 24, gap: 0, sceneId: "s1" }]);
+  });
+
+  it("keeps a shared sound clip unsplit when a fade crosses the replacement boundary", () => {
+    const splitFilm: Edit = {
+      sections: [
+        { id: "first", type: "clip", assetId: "take", in: 0, frames: 12, fit: "cover", muted: false },
+        { id: "second", type: "clip", assetId: "take", in: 12, frames: 36, fit: "cover", muted: false },
+      ],
+      mix: {
+        ...film.mix,
+        tracks: [{ id: "t1", role: "dialogue", name: "Dialogue", gainDb: 0, muted: false, solo: false, clips: [{ assetId: "take", at: 0, in: 0, frames: 48, gainDb: 0, fadeIn: 24, fadeOut: 0 }] }],
+        stops: [],
+      },
+      signs: [],
+    };
+    const next = replaceFile(splitFilm, "second", "fx-take", { media: "video", silentOnly: false });
+    expect(next.sections[1]).toMatchObject({ id: "second", assetId: "fx-take", fit: "cover", muted: false });
+    expect(next.mix.tracks[0]?.clips).toEqual(splitFilm.mix.tracks[0]?.clips);
   });
 });

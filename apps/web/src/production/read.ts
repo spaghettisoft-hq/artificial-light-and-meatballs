@@ -1,6 +1,6 @@
 import { castIn, peopleHere, uncastIn } from "../cast/parts";
 import { kitOf } from "../kit/kit-of";
-import { newestOf, shownOf } from "../film";
+import { newestOf, shownOf, waitsForPick } from "../film";
 import type { EntityOf } from "../protocol";
 import type { Reader } from "../store/reader";
 import { beatsOf, cardWords, recordingOn, type Scene, scenesOf, type Shot, shotLetter, shotsOf, timesOf } from "../story/read";
@@ -64,7 +64,7 @@ export function shotFrames(store: Reader, shot: Shot): number {
 /** The still a shot starts from: a frame he picked for it, the line's, or the scene's. */
 export function frameOf(store: Reader, shot: Shot): EntityOf<"asset"> | undefined {
   const drawn = watchable(takesOf(store, shot)).filter(({ data }) => store.get("asset", data.assetId)?.data.media === "image");
-  const best = drawn.find(({ id }) => id === shot.data.pickedTakeId) ?? drawn.at(-1);
+  const best = drawn.find(({ id }) => id === shot.data.pickedTakeId) ?? drawn.findLast((take) => !waitsForPick(take));
   const ids = [best?.data.assetId, ...coveredBeats(store, shot).map(({ data }) => data.frameAssetId), store.get("scene", shot.data.sceneId)?.data.frameAssetId];
   const stills = ids.map((id) => store.get("asset", id)).filter((asset) => asset?.data.media === "image");
   // A provider gets the small copy, so one that has none yet is the last choice.

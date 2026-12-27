@@ -13,6 +13,7 @@ import { setPause } from "./edit/moves";
 import type { Edit } from "./edit/shots";
 import type { Lens } from "./lens";
 import { Opening } from "./Opening";
+import { FixClip } from "./postfx/FixClip";
 import { addFile } from "./shot/shot-commands";
 import { RegenerateQuestion } from "./shot/Regenerate";
 import { ShotPanel } from "./shot/ShotPanel";
@@ -98,6 +99,7 @@ export function Cutting({ projectId, projectFilm, lens, isPhone, hasFilm, onMake
         )}
       </div>
       <RegenerateQuestion desk={desk} projectId={projectId} />
+      <FixClip desk={desk} projectId={projectId} />
       {cut.data.status === "approved" && (
         <footer className="cut-foot" ref={inCorner}>
           <NextRoom look="primary" />

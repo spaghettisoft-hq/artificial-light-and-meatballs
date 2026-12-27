@@ -49,6 +49,25 @@ describe("the take of a shot", () => {
     expect(picture(take(1, "clip", "failed"))).toMatchObject({ type: "card" });
   });
 
+  it("isn't one with effects that waits for his pick, in the place of footage, of a drawing or of the frame of a scene", () => {
+    const waiting = (number: number, assetId: string, more: Record<string, unknown> = {}): Entity => {
+      const one = take(number, assetId);
+      return one.kind === "take" ? { ...one, data: { ...one.data, recipe: { ...recipe, params: { postfx: { hash: "h", waits: true } } }, ...more } } : one;
+    };
+    expect(picture(take(1, "drawing"), waiting(2, "clip"))).toMatchObject({ type: "still", assetId: "drawing" });
+    expect(picture(take(1, "clip"), waiting(2, "clip2"))).toMatchObject({ type: "video", assetId: "clip" });
+    // There was never a take, only the frame that he approved. Neither a clip nor a still takes its place, on a line or without one.
+    const framed = parts.map((one): Entity => (one.kind === "scene" ? { ...one, data: { ...one.data, status: "approved", frameAssetId: "frame" } } : one));
+    const all = [...framed, file("frame", "image"), file("clip2", "video")];
+    const line: Entity = { ...at, id: "b1", kind: "beat", data: { sceneId: "s", order: "a", line: "Here.", action: "", advance: { type: "frames", frames: 24 }, gapFrames: 0, alternates: [] } };
+    for (const more of [[], [line]]) {
+      for (const one of ["clip", "drawing"]) expect(buildFilm([...all, ...more, waiting(1, one)]).segments[0]?.picture).toMatchObject({ type: "still", assetId: "frame" });
+    }
+    // His pick is his yes.
+    const picked = all.map((one): Entity => (one.kind === "shot" ? { ...one, data: { ...one.data, pickedTakeId: "t1" } } : one));
+    expect(buildFilm([...picked, waiting(1, "clip", { status: "picked" })]).segments[0]?.picture).toMatchObject({ type: "video", assetId: "clip" });
+  });
+
   it("moves on a drawn frame as each of its lines says", () => {
     const box = (x: number) => ({ x, y: 0, w: 0.5, h: 0.5 });
     const line = (id: string, x?: number): Entity => ({

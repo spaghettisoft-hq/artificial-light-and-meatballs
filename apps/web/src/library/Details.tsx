@@ -1,5 +1,5 @@
 import { downloadUrl, lengthText, sizeText, typeText } from "../media";
-import { type EntityOf, priceAt } from "../protocol";
+import { type EntityOf, fxHashIn, priceAt } from "../protocol";
 import { EditableText } from "../shell/EditableText";
 import { useSelect, useStore } from "../store";
 import { MenuButton } from "../ui";
@@ -92,7 +92,8 @@ const ORIGINS: Record<EntityOf<"asset">["data"]["origin"], string> = {
 };
 
 function originText({ id, data }: EntityOf<"asset">, take: EntityOf<"take"> | undefined): string {
-  const made = take ? `Generated with ${take.data.recipe.model}` : ORIGINS[data.origin];
+  // It was generated once, and what ALM put on it since is what makes this file another one.
+  const made = fxHashIn(data.tags) ? "Fixed with effects in ALM" : take ? `Generated with ${take.data.recipe.model}` : ORIGINS[data.origin];
   const at = madeAt(id);
   return at ? `${made}, ${at.toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" })}` : made;
 }

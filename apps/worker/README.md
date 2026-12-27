@@ -27,6 +27,7 @@ There is no build while you work on it. Node 24 runs the TypeScript, and `src/re
 | `ALM_AGENTS_DIR` | The folder with the agents' prompts. `agents` in the repository or in the bundle by default. |
 | `ALM_STAGE_DIR` | The page that draws cards and stills, already built. By default the one in the bundle, and from source it is built at the start. |
 | `ALM_PREVIS_DIR` | The same for the page that draws in rough 3D. |
+| `ALM_FX_DEVICE` | `cpu` draws effects without the graphics card, for one whose driver doesn't get them right. |
 | `ALM_SUPERVISED` | `1` does the same as `--supervised`: the worker belongs to the app that started it. See below. |
 | `ALM_MODEL_DIR` | The older name of `ALM_TOOLS_DIR`. It counts when that one isn't set. |
 
@@ -40,13 +41,13 @@ The voice models are a gigabyte. Neither starting the worker nor a job downloads
 
 | In it | What it is |
 | --- | --- |
-| `main.js`, `tts-child.js`, `stt-child.js`, `phonemes-child.js` | The worker and the processes it starts. They share the `chunk-*.js` files, so all of them have to stay in one folder. |
+| `main.js`, `tts-child.js`, `stt-child.js`, `phonemes-child.js`, `postfx-child.js` | The worker and the processes it starts. They share the `chunk-*.js` files, so all of them have to stay in one folder. |
 | `stage/` | The page that draws cards and stills, already built. |
 | `previs/` | The page that draws in rough 3D, already built, with three.js in it. |
-| `licenses/` | The license of three.js, which is inside `previs/`. |
+| `licenses/` | The licenses of what is inside these files: three.js in `previs/`, and vgpu in `postfx-child.js`. |
 | `fonts/`, `tools/catalog.json`, `agents/` | Copies from the source. |
 | `.alm-worker-bundle` | Says that `scripts/bundle.mjs` made this folder. The script only empties a folder that has it. |
-| `package.json` | Its `dependencies` are the packages that have to be installed next to it, with their exact versions: `playwright-core`, `onnxruntime-node` and `@fugood/whisper.node`. |
+| `package.json` | Its `dependencies` are the packages that have to be installed next to it, with their exact versions: `playwright-core`, `onnxruntime-node`, `@fugood/whisper.node` and `webgpu`. |
 
 A file the worker reads at run time goes through `shipped()` in `engines/shipped.ts`, and `scripts/bundle.mjs` copies it. `test/bundle.test.ts` runs the bundle far away from the source.
 
@@ -122,6 +123,17 @@ iPhone photos (HEIC) and Apple sounds (CAF) are opened by macOS on a Mac, and by
 **The code in a previs may be from a model, so it gets nothing.** `launchPrevisBrowser()` in `engines/browser.ts` always keeps Chromium's sandbox, and there is no way to start it without. The page has no cookies, no storage of anybody's, no workers and no network, and the browser with everything it started is killed at a limit, when nothing happens for a minute, and when the job is cancelled. That limit holds for everything from the start of the browser to the last look at a clip. **What the page hands over is checked like anything from outside:** the code runs in that same page, so `runner.ts` takes only the frames it asked for, by names of its own. On Linux the sandbox needs a browser that the system lets have one, such as Chrome from its own package. Titles, captions and slides never come through here: they keep `SAME_EVERY_TIME`, without the graphics card.
 
 The page writes H.264 with WebCodecs, and FFmpeg only puts it into an MP4. A browser without that encoder hands over every picture, and FFmpeg encodes them. Each clip is looked at with ffprobe before it counts.
+
+## How effects work
+
+`engines/postfx` puts effects on a clip or a picture, from files to a file. `runner.ts` starts three programs at once: FFmpeg takes the frames of the range apart, `child.ts` draws on them, and FFmpeg puts them back between all the others. No frame is ever a file.
+
+- **`steps.ts` turns a stack into small steps,** always the same ones for every frame. A node can have any name, so the pictures of nodes, those on the way there and ALM's own each begin in a way of their own. `kernels.ts` has each step twice, in WGSL and in plain numbers. `gpu.ts` runs the first with `vgpu` on Dawn, and `cpu.ts` the second, for a computer without a graphics card. Mesa's software driver counts as none, because ALM's own way is the same on every machine. To add an effect, write its kernel, its steps, and its node in the protocol. `test/postfx.test.ts` holds the two against each other.
+- **`child.ts` gets as little as it can.** Node's `--permission` lets it read ALM's own files, Dawn and the job's folder. It can't write a file, start a program or a thread, and it sees none of anybody's keys. Node 24 has no such rule for the network, and Dawn is a program of its own that `--allow-addons` lets in. So `gpu.ts` names the file of Dawn itself, because `vgpu` would otherwise look for one on the internet. When the driver takes the process down, `runner.ts` starts again without the graphics card.
+- **`track/` follows a logo,** without a model. `flow.ts` holds each frame against the one that was pinned, so nothing adds up over time. A frame that it gave up on is `isLost`, and so is one with a number that isn't one or without a way back. `isUsable()` says so for the runner and for whoever draws. `looks.ts` finds its light, its blur and what is in front of it. What it found lies in the worker's cache as JSON, one entry for each frame, with the points, the homography, the matte and how sure it is. Another tracker goes in with `addTracker()`, which takes only Apache-2.0 and MIT.
+- **`matte.ts` puts a part of another clip over one** with FFmpeg alone, in YUV, so that what is outside of the matte goes to the encoder as it was.
+
+Raise `FX_ENGINE` in `hash.ts` when the same stack comes out another way.
 
 ## How the check before the shoot works
 

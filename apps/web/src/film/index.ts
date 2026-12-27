@@ -12,7 +12,7 @@ export { type TrackSetting, trackLevels } from "./mix";
 export * from "./notes";
 export { sourcesIn } from "./sources";
 export { boxAt, boxTransform, focusAt } from "./move";
-export { newestOf, shownOf } from "./takes";
+export { newestOf, shownOf, waitsForPick } from "./takes";
 export * from "./talk";
 export { clipFrames, cueOf, isOnScreen, isTitleCard } from "./timing";
 export type * from "./types";

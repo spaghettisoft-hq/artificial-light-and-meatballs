@@ -181,7 +181,8 @@ async fn first_private(
     Ok(None)
 }
 
-/// The kit and the campaign that say how something looks and sounds. Their words are in every prompt for it.
+/// The kit and the campaign that say how something looks and sounds, whose words are in every prompt for it. And what a
+/// file was made from, because that is still to be seen in it.
 fn made_with(data: &Data) -> Vec<Uuid> {
     if let Data::Project(film) = data {
         let kits = [film.brand_id, film.product_id, film.campaign_id];
@@ -192,6 +193,9 @@ fn made_with(data: &Data) -> Vec<Uuid> {
     }
     if let Data::Brand(kit) = data {
         return kit.product_id.into_iter().collect();
+    }
+    if let Data::Asset(file) = data {
+        return file.made_from.clone().unwrap_or_default();
     }
     Vec::new()
 }

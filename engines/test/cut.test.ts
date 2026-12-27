@@ -4,9 +4,10 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { filmFromCut } from "../../apps/web/src/film/index.ts";
-import type { Section } from "../../apps/web/src/protocol/index.ts";
+import { fxTag, type Section } from "../../apps/web/src/protocol/index.ts";
 import { probe } from "../media/probe.ts";
 import { makeProxy } from "../media/proxy.ts";
+import { fxStackHash } from "../postfx/hash.ts";
 import { ffmpeg } from "../tool.ts";
 import { asset, bench, cutOf, decodeSound, frameHashes, SMALL } from "./bench.ts";
 import { numberedClip, readNumbers, scratch, withCoverFirst } from "./helpers.ts";
@@ -75,6 +76,22 @@ describe("a twenty second cut", () => {
     const moved = after.flatMap((hash, frame) => (hash === before[frame] ? [] : [frame]));
     assert(moved.length > 0 && moved.every((frame) => frame >= 96 && frame < 168), `Frames ${moved[0]} to ${moved.at(-1)} changed.`);
     test.diagnostic(`whole cut ${first.seconds.toFixed(2)} s, one new title ${changed.seconds.toFixed(2)} s, frames ${moved[0]} to ${moved.at(-1)} changed`);
+  });
+});
+
+describe("a clip with effects", () => {
+  it("is made again when its effects are others, and nothing else is", async () => {
+    const own = await scratch();
+    const files = { clip: at("clip.mp4"), fixed: at("clip.mp4"), still: at("still.png"), score: at("score.wav") };
+    const cut = cutOf([clip("open", "clip", 0, 12), clip("shot", "fixed", 20, 12), title("Nobody looks up"), clip("end", "clip", 40, 12)]);
+    const again = bench(own, files);
+    const withEffects = (hash: string | undefined) => again(cut, [...assets, asset("fixed", { media: "video", mime: "video/mp4", frames: 300, fps: 24, ...(hash && { tags: ["post-fx", fxTag(hash)] }) })]);
+    const made = async (hash: string | undefined): Promise<string[]> => (await withEffects(hash)).sections.filter(({ reused }) => !reused).map(({ id }) => id);
+    assert.deepEqual(await made(undefined), ["open", "shot", "title", "end"]);
+    const [one, other] = [fxStackHash({ nodes: [{ id: "a", type: "source", assetId: "clip" }], output: "a" }), fxStackHash({ nodes: [{ id: "a", type: "source", assetId: "clip" }], output: "a" }, [0, 4])];
+    assert.deepEqual(await made(one), ["shot"]);
+    assert.deepEqual(await made(one), []);
+    assert.deepEqual(await made(other), ["shot"]);
   });
 });
 

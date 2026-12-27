@@ -61,7 +61,7 @@ function stageWorker(folder) {
   prune(join(folder, "node_modules"));
 }
 
-/** ONNX Runtime brings its library for every system, and Whisper its source and builds for graphics cards that nobody asks for. */
+/** ONNX Runtime and Dawn bring their library for every system, and Whisper its source and builds for graphics cards that nobody asks for. */
 function prune(packages) {
   const remove = (...path) => rmSync(join(packages, ...path), { recursive: true, force: true, maxRetries: 3 });
   const onnx = ["onnxruntime-node", "bin", "napi-v3"];
@@ -72,9 +72,13 @@ function prune(packages) {
   const whisper = `node-whisper-${target.os}-${target.cpu}`;
   for (const name of readdirSync(join(packages, "@fugood"))) if (name.startsWith("node-whisper-") && name !== whisper) remove("@fugood", name);
   for (const source of ["src", "whisper.cpp", "CMakeLists.txt"]) remove("@fugood", "whisper.node", source);
+  // Windows has the compiler for shaders itself, and what is left is for whoever builds Dawn.
+  const dawn = `${target.os}-${target.os === "darwin" ? "universal" : target.cpu}.dawn.node`;
+  for (const name of readdirSync(join(packages, "webgpu", "dist"))) if (name !== dawn) remove("webgpu", "dist", name);
+  remove("webgpu", "build");
   // Links to commands that nobody runs, which an installer can't carry everywhere.
   remove(".bin");
-  for (const path of [[...onnx, target.os, target.cpu, "onnxruntime_binding.node"], ["@fugood", whisper, "index.node"], ["playwright-core", "package.json"]]) {
+  for (const path of [[...onnx, target.os, target.cpu, "onnxruntime_binding.node"], ["@fugood", whisper, "index.node"], ["playwright-core", "package.json"], ["webgpu", "dist", dawn], ["webgpu", "LICENSE.md"]]) {
     if (!existsSync(join(packages, ...path))) throw new Error(`The worker's packages don't have ${path.join("/")}.`);
   }
 }
