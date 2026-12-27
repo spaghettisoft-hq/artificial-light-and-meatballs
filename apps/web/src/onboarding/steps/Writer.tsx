@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isGoing, stopRun } from "../../crew/jobs";
 import { type ProviderInfo, vendorName } from "../../protocol/providers";
 import type { Vendor } from "../../protocol/settings";
@@ -7,11 +7,12 @@ import { same, useSelect, useStore } from "../../store";
 import { Button } from "../../ui";
 import { ConnectCard, useConnection } from "../ConnectCard";
 import { Next } from "../Next";
+import { addSampleScenes } from "../starter";
 import { type Group, groupsOf, infoOf, startWriting, writingOf } from "../writing";
 
 type WriterProps = { projectId: string; onNext: () => void };
 
-/** Two more scenes, from whoever the director chooses. Until the press that says so, nobody hears of the film. */
+/** Two more scenes, from whoever the director chooses — or the rest of "Are You Eating?" for free with no LLM. */
 export function Writer({ projectId, onNext }: WriterProps) {
   const store = useStore();
   const work = useSelect((each) => writingOf(each, projectId), same);
@@ -55,6 +56,9 @@ function Choose({ projectId, problem, last, onNext }: WriterProps & { problem: s
   const groups = useSelect(groupsOf, same);
   const [chosen, setChosen] = useState<Vendor>();
   const [isBusy, setBusy] = useState(false);
+  const [isLoadingSample, setLoadingSample] = useState(false);
+  const sampleAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => sampleAbort.current?.abort(), []);
   const [first] = groups;
   // Whoever is ready is there already. Of the others none is any better, so they say.
   const vendor = chosen ?? last ?? (first?.isReady ? first.writers[0]?.vendor : undefined);
@@ -66,9 +70,19 @@ function Choose({ projectId, problem, last, onNext }: WriterProps & { problem: s
     await startWriting(store, projectId, vendor);
     setBusy(false);
   };
+  const useSamples = async (): Promise<void> => {
+    sampleAbort.current?.abort();
+    const controller = new AbortController();
+    sampleAbort.current = controller;
+    setLoadingSample(true);
+    const added = await addSampleScenes(store, projectId, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    setLoadingSample(false);
+    if (added) onNext();
+  };
   return (
     <>
-      <p>A writer adds two scenes after yours. Yours stays as it is.</p>
+      <p>Have a writer add two scenes after yours — or load the rest of “Are You Eating?” right now with no model. Yours stays as it is.</p>
       {problem && <p className="welcome-problem" role="status">{problem}</p>}
       <Writers groups={groups} chosen={vendor} onChoose={setChosen} />
       {info && vendor && (
@@ -78,8 +92,11 @@ function Choose({ projectId, problem, last, onNext }: WriterProps & { problem: s
         </>
       )}
       <div className="welcome-ways">
-        <Button look="primary" disabled={!connection.isReady || isBusy} onClick={() => void write()} {...only(`Sends the words of the film to ${info?.label ?? "a writer"}, who adds two scenes to it`)}>
+        <Button look="primary" disabled={!connection.isReady || isBusy || isLoadingSample} onClick={() => void write()} {...only(`Sends the words of the film to ${info?.label ?? "a writer"}, who adds two scenes to it`)}>
           {info && vendor ? `Have ${vendorName(vendor)} write them` : "Write two scenes"}
+        </Button>
+        <Button disabled={isBusy || isLoadingSample} onClick={() => void useSamples()}>
+          Use sample scenes
         </Button>
         <ByHand onNext={onNext} />
       </div>

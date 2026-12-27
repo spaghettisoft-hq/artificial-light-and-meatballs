@@ -21,7 +21,7 @@ export function Change({ projectId, isChanged, onNext }: ChangeProps) {
   return (
     <>
       <h1>Move in on it.</h1>
-      <p>Click whatever matters in the picture, and the camera goes there.</p>
+      <p>Click whatever matters in the picture, and the camera goes there while you watch — all in code, for $0.</p>
       {beat && <Edits projectId={projectId} beat={beat} />}
       <div className="welcome-ways">
         <Next onPress={onNext} isOff={!isChanged}>

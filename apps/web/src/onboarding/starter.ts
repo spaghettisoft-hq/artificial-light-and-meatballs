@@ -2,19 +2,53 @@ import { digest } from "../media/digest";
 import type { Onboarding } from "../protocol/settings";
 import { idFrom } from "../protocol/uuid";
 import { RequestError, same, settled, type Store } from "../store";
+import { ranksAt } from "../story/order";
 import { isLocked, scenesOf } from "../story/read";
 import { addScene } from "../story/scenes";
 import { begin, factsOf, STARTER } from "./flow";
-import picture from "./starter.webp";
+import callPicture from "./frames/call.webp";
+import knockPicture from "./frames/knock.webp";
+import launchPicture from "./frames/launch.webp";
 
 /** What a page can show with no help from FFmpeg, which may still be on its way. */
 export const PICTURE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+
+export const STARTER_PICTURE_NAME = "The call.webp";
+
+/** The rest of "Are You Eating?", ready to append locally with zero LLM or media spend. */
+export const SAMPLE_SCENES = [
+  {
+    key: "launch" as const,
+    title: "Launch",
+    action: "A red cooking pot blasts off through the tiled roof of Nonna’s Tuscan kitchen at dusk.",
+    line: "Three. Two. Basta.",
+    file: "Launch.webp",
+    src: launchPicture,
+    frames: 72,
+  },
+  {
+    key: "knock" as const,
+    title: "The knock",
+    action: "Outside the spacecraft porthole, a floating mason jar holds a hot meatball with a fresh basil leaf.",
+    line: "…Nonna?",
+    file: "The knock.webp",
+    src: knockPicture,
+    frames: 72,
+  },
+] as const;
 
 /** Everything in a first film has an id that comes from the film's own, so making it twice makes it once. */
 export const idsOf = (projectId: string) => ({
   scene: idFrom(`${projectId} first scene`),
   beat: idFrom(`${projectId} first line`),
   change: idFrom(`${projectId} first film`),
+  sample: {
+    change: idFrom(`${projectId} sample scenes`),
+    scenes: [
+      { scene: idFrom(`${projectId} sample scene 2`), beat: idFrom(`${projectId} sample beat 2`) },
+      { scene: idFrom(`${projectId} sample scene 3`), beat: idFrom(`${projectId} sample beat 3`) },
+    ] as const,
+  },
 });
 
 /** Writes down where they are, and says whether the studio has it. */
@@ -59,7 +93,7 @@ async function wholeFilm(store: Store): Promise<string | null> {
   const { projectId } = made;
   const hasPicture = () => factsOf(store, projectId).hasPicture;
   if (!made.wasThere || hasPicture()) return projectId;
-  const frameAssetId = await bringStarter(store);
+  const frameAssetId = await bringAsset(store, callPicture, STARTER_PICTURE_NAME);
   if (!frameAssetId) return null;
   // Another window may have been faster.
   if (hasPicture()) return projectId;
@@ -74,7 +108,13 @@ const openScene = (store: Store, projectId: string) => scenesOf(store, projectId
 
 /** In place of one they deleted. The studio never uses an id twice, so it gets one of its own. */
 const addFirstScene = (store: Store, projectId: string, frameAssetId?: string): string =>
-  addScene(store, projectId, scenesOf(store, projectId).length, { line: STARTER.line, advance: { type: "frames", frames: STARTER.frames } }, frameAssetId ? { frameAssetId } : {}).sceneId;
+  addScene(
+    store,
+    projectId,
+    scenesOf(store, projectId).length,
+    { line: STARTER.line, advance: { type: "frames", frames: STARTER.frames } },
+    frameAssetId ? { title: STARTER.sceneTitle, action: STARTER.action, frameAssetId } : { title: "", action: "" },
+  ).sceneId;
 
 /** All of a film that is there has to be on this device, or it would look as if its scenes were gone. */
 async function whenWhole(store: Store, projectId: string): Promise<Made | null> {
@@ -83,7 +123,7 @@ async function whenWhole(store: Store, projectId: string): Promise<Made | null> 
   return isWhole() ? { projectId, wasThere: true } : unreachable(store);
 }
 
-async function makeFilm(store: Store): Promise<Made | null> {
+async function makeFilm(store: Store, { ownPicture = false }: { ownPicture?: boolean } = {}): Promise<Made | null> {
   let saved = store.settings.now.onboarding ?? begin();
   if (!store.get("project", saved.projectId)) {
     const isGone = await wasThere(store, saved.projectId);
@@ -94,16 +134,118 @@ async function makeFilm(store: Store): Promise<Made | null> {
   const { projectId } = saved;
   if (!(await keepPlace(store, { ...saved, status: "open" }))) return null;
   if (store.get("project", projectId)) return whenWhole(store, projectId);
-  const frameAssetId = await bringStarter(store);
+  const frameAssetId = await bringAsset(store, callPicture, STARTER_PICTURE_NAME);
   if (!frameAssetId) return null;
   if (store.get("project", projectId)) return whenWhole(store, projectId);
   const { scene, beat, change } = idsOf(projectId);
   store.change("Start your first film", (tx) => {
-    tx.create("project", { id: projectId, projectId: null, data: { type: "commercial", title: STARTER.title, stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false } });
-    tx.create("scene", { id: scene, projectId, data: { order: "a0", title: "", status: "open", action: "", sound: "", frameAssetId } });
+    tx.create("project", { id: projectId, projectId: null, data: { type: "commercial", title: ownPicture ? "My first film" : STARTER.title, stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false } });
+    tx.create("scene", { id: scene, projectId, data: { order: "a0", title: ownPicture ? "" : STARTER.sceneTitle, status: "open", action: ownPicture ? "" : STARTER.action, sound: "", frameAssetId } });
     tx.create("beat", { id: beat, projectId, data: { sceneId: scene, order: "a0", line: STARTER.line, action: "", advance: { type: "frames", frames: STARTER.frames }, gapFrames: 0, alternates: [] } });
   }, change);
   return { projectId, wasThere: false };
+}
+
+type HistoryState = "never" | "live" | "deleted";
+
+const addingSamples = new WeakMap<Store, Promise<boolean>>();
+
+/**
+ * Appends Scenes 2 and 3 of "Are You Eating?" locally with cleared frames and zero LLM calls.
+ * Deterministic ids make concurrent first adds across windows idempotent; if those ids were
+ * undone or deleted, fresh ids are allocated so retrying always restores the sample scenes.
+ */
+export function addSampleScenes(store: Store, projectId: string, { signal }: { signal?: AbortSignal } = {}): Promise<boolean> {
+  const existing = addingSamples.get(store);
+  if (existing) return existing;
+  const run = doAddSampleScenes(store, projectId, signal).finally(() => addingSamples.delete(store));
+  addingSamples.set(store, run);
+  return run;
+}
+
+async function doAddSampleScenes(store: Store, projectId: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted || !store.get("project", projectId)) return false;
+  const { sample } = idsOf(projectId);
+  const hasLocally = (spec: (typeof SAMPLE_SCENES)[number], ids: (typeof sample.scenes)[number]): boolean =>
+    store.get("scene", ids.scene) !== undefined || scenesOf(store, projectId).some((scene) => scene.data.title === spec.title);
+  if (SAMPLE_SCENES.every((spec, index) => {
+    const ids = sample.scenes[index];
+    return ids !== undefined && hasLocally(spec, ids);
+  })) return true;
+
+  const assetIds = await Promise.all(SAMPLE_SCENES.map(({ src, file }) => bringAsset(store, src, file, signal)));
+  if (signal?.aborted || !store.get("project", projectId)) return false;
+
+  const states = await Promise.all(sample.scenes.map(({ scene }) => entityState(store, scene)));
+  if (signal?.aborted || !store.get("project", projectId)) return false;
+  if (states.some((state) => state === null)) {
+    unreachable(store);
+    return false;
+  }
+
+  const existing = scenesOf(store, projectId);
+  const wasUndone = store.isTakenBack(sample.change);
+  const missing: { spec: (typeof SAMPLE_SCENES)[number]; ids: (typeof sample.scenes)[number]; frameAssetId: string; canReuseId: boolean }[] = [];
+  let waitingForOtherWindow = false;
+  for (let index = 0; index < SAMPLE_SCENES.length; index++) {
+    const spec = SAMPLE_SCENES[index];
+    const ids = sample.scenes[index];
+    const frameAssetId = assetIds[index];
+    const state = states[index];
+    if (!spec || !ids || !frameAssetId || !state) return false;
+    if (hasLocally(spec, ids)) continue;
+    const locallyRemoved = wasUndone || store.replica.serverCopy(ids.scene) !== undefined;
+    if (state === "live" && !locallyRemoved) {
+      waitingForOtherWindow = true;
+      continue;
+    }
+    missing.push({ spec, ids, frameAssetId, canReuseId: state === "never" && !locallyRemoved });
+  }
+
+  if (missing.length === 0) {
+    if (waitingForOtherWindow) {
+      await settled(store, () =>
+        Boolean(signal?.aborted) ||
+        SAMPLE_SCENES.every((spec, index) => {
+          const ids = sample.scenes[index];
+          return ids !== undefined && hasLocally(spec, ids);
+        }),
+      );
+    }
+    return !signal?.aborted;
+  }
+
+  const useDeterministic = missing.length === SAMPLE_SCENES.length && missing.every(({ canReuseId }) => canReuseId);
+  const orders = ranksAt(existing.map(({ data }) => data.order), existing.length, missing.length);
+  store.change(
+    "Add sample scenes",
+    (tx) => {
+      missing.forEach(({ spec, ids, frameAssetId }, index) => {
+        const order = orders[index];
+        if (!order) return;
+        if (useDeterministic) {
+          tx.create("scene", { id: ids.scene, projectId, data: { order, title: spec.title, status: "open", action: spec.action, sound: "", frameAssetId } });
+          tx.create("beat", { id: ids.beat, projectId, data: { sceneId: ids.scene, order: "a0", line: spec.line, action: "", advance: { type: "frames", frames: spec.frames }, gapFrames: 0, alternates: [] } });
+        } else {
+          const sceneId = tx.create("scene", { projectId, data: { order, title: spec.title, status: "open", action: spec.action, sound: "", frameAssetId } });
+          tx.create("beat", { projectId, data: { sceneId, order: "a0", line: spec.line, action: "", advance: { type: "frames", frames: spec.frames }, gapFrames: 0, alternates: [] } });
+        }
+      });
+    },
+    useDeterministic ? sample.change : undefined,
+  );
+  return true;
+}
+
+/** Whether the studio had this entity once, and whether it is still live there. Null when it can't be asked. */
+async function entityState(store: Store, id: string): Promise<HistoryState | null> {
+  try {
+    const entries = await store.api.history(id);
+    if (entries.length === 0) return "never";
+    return entries[0]?.after === null ? "deleted" : "live";
+  } catch {
+    return null;
+  }
 }
 
 /** Whether the studio had this film once. Null when it can't be asked. */
@@ -114,16 +256,28 @@ function unreachable(store: Store): null {
   return null;
 }
 
+/** Checks for the RIFF....WEBP container header so an error page or fallback HTML is never uploaded as a frame. */
+const isWebp = (bytes: Uint8Array): boolean =>
+  bytes.byteLength >= 12 &&
+  bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+  bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
 /** The studio keeps equal files once, so sending it again only asks for its id. */
-async function bringStarter(store: Store): Promise<string | null> {
+async function bringAsset(store: Store, url: string, name: string, signal?: AbortSignal): Promise<string | null> {
   try {
-    const file = await (await fetch(picture)).blob();
+    const response = await fetch(url, signal ? { signal } : undefined);
+    if (!response.ok) throw new Error(`Could not load ${name} (${response.status}).`);
+    const file = await response.blob();
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    if (!isWebp(head)) throw new Error(`${name} is not a WebP image.`);
     const sha256 = await digest(file, () => undefined);
-    const about = { sha256, name: "The last meatball.webp", mime: "image/webp", workspace: "studio", silentOnly: false, rights: "cleared" } as const;
-    const id = await store.api.upload(file, about);
-    await settled(store, () => store.get("asset", id) !== undefined);
-    return id;
+    const about = { sha256, name, mime: "image/webp", workspace: "studio", silentOnly: false, rights: "cleared" } as const;
+    const id = await store.api.upload(file, about, signal ? { signal } : undefined);
+    if (signal?.aborted) return null;
+    await settled(store, () => store.get("asset", id) !== undefined || Boolean(signal?.aborted));
+    return signal?.aborted ? null : id;
   } catch (error) {
+    if (signal?.aborted) return null;
     if (error instanceof RequestError) store.say(error.message);
     else unreachable(store);
     return null;
@@ -140,7 +294,7 @@ export async function bringPicture(store: Store, file: File): Promise<boolean> {
     return false;
   }
   // A film that is there gets theirs only, and not the starter picture first.
-  const made = await makeFilm(store);
+  const made = await makeFilm(store, { ownPicture: true });
   if (!made) return false;
   const { projectId } = made;
   const sceneId = openScene(store, projectId)?.id ?? addFirstScene(store, projectId);

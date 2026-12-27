@@ -51,12 +51,17 @@ export default function Welcome() {
   const now = reconcile(saved ?? begin(), facts);
   const keep = (onboarding: Onboarding) => store.settings.change({ onboarding });
   /** What was saved and what there is by now, because a step may just have made it. */
-  const on = () => {
+  const on = (from: OnboardingStep) => {
     const { onboarding } = store.settings.now;
-    if (!onboarding) return;
-    // Somebody who only had to put the picture back goes to where they were, and not one step past it.
-    const isBack = now.at === "picture" && onboarding.at !== "picture";
-    keep((isBack ? reconcile : next)(onboarding, factsOf(store, onboarding.projectId)));
+    if (!onboarding || onboarding.status !== "open") return;
+    const latest = factsOf(store, onboarding.projectId);
+    const current = reconcile(onboarding, latest);
+    if (current.at === from) {
+      keep(next(current, latest));
+    } else if (ONBOARDING_STEPS.indexOf(from) < ONBOARDING_STEPS.indexOf(current.at) && !same(current, onboarding)) {
+      // Somebody who only had to restore an earlier step goes back to where they were, never past it.
+      keep(current);
+    }
   };
   const skip = () => {
     keep({ ...now, status: "skipped" });
@@ -64,11 +69,11 @@ export default function Welcome() {
   };
   const { projectId } = now;
   const steps: Record<OnboardingStep, ReactNode> = {
-    picture: <Picture onNext={on} />,
-    change: <Change projectId={projectId} isChanged={facts.isChanged} onNext={on} />,
-    writer: <Writer projectId={projectId} onNext={on} />,
-    iterate: <Iterate projectId={projectId} onNext={on} onFinish={() => keep(finish(now, facts))} />,
-    shoot: <Shoot projectId={projectId} onNext={on} />,
+    picture: <Picture onNext={() => on("picture")} />,
+    change: <Change projectId={projectId} isChanged={facts.isChanged} onNext={() => on("change")} />,
+    writer: <Writer projectId={projectId} onNext={() => on("writer")} />,
+    iterate: <Iterate projectId={projectId} onNext={() => on("iterate")} onFinish={() => keep(finish(now, facts))} />,
+    shoot: <Shoot projectId={projectId} onNext={() => on("shoot")} />,
   };
   return (
     <div className="welcome" data-at={now.at}>

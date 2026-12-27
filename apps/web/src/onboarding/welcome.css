@@ -50,6 +50,36 @@
     letter-spacing: -0.03em;
   }
 
+  .welcome-kicker {
+    color: var(--alm-text-secondary);
+    font: 600 var(--alm-text-small) / 1.2 var(--alm-font-display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .welcome-rooms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--alm-space-1) var(--alm-space-2);
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--alm-text-muted);
+    font-size: var(--alm-text-small);
+  }
+
+  .welcome-rooms li {
+    display: flex;
+    gap: var(--alm-space-2);
+    align-items: center;
+  }
+
+  .welcome-rooms li + li::before {
+    content: "→";
+    color: var(--alm-border-strong);
+  }
+
   .welcome-step > p {
     color: var(--alm-text-secondary);
     font-size: var(--alm-text-lead);

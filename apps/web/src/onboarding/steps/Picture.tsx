@@ -4,7 +4,9 @@ import { Button } from "../../ui";
 import { Next } from "../Next";
 import { bringPicture, PICTURE_TYPES, startFilm } from "../starter";
 
-/** The first scene is a picture: the one on the canvas, or one of theirs. */
+const STUDIO_ROOMS = ["Script", "Rough Cut", "Produce", "Edit", "Publish"] as const;
+
+/** Welcome screen and first scene: "Are You Eating?" on the canvas, or a picture of theirs. */
 export function Picture({ onNext }: { onNext: () => void }) {
   const store = useStore();
   const [isBusy, setBusy] = useState(false);
@@ -17,8 +19,14 @@ export function Picture({ onNext }: { onNext: () => void }) {
   };
   return (
     <>
-      <h1>Start with a picture.</h1>
-      <p>It’s the first scene of your film. There is always a film, from here on.</p>
+      <p className="welcome-kicker">Artificial Light and Meatballs</p>
+      <h1>Make the film before you pay for a clip.</h1>
+      <p>Start with “Are You Eating?” — or drop in a picture of your own. There is always a film, from here on.</p>
+      <ol className="welcome-rooms" aria-label="The five rooms of a film">
+        {STUDIO_ROOMS.map((room) => (
+          <li key={room}>{room}</li>
+        ))}
+      </ol>
       <div className="welcome-ways">
         <Next onPress={() => void go(startFilm(store))} isOff={isBusy}>
           Use this one
@@ -40,7 +48,7 @@ export function Picture({ onNext }: { onNext: () => void }) {
           }}
         />
       </div>
-      <p className="welcome-small">A PNG, a JPEG or a WebP. It stays on this computer.</p>
+      <p className="welcome-small">No account, no download and no model yet. A PNG, JPEG or WebP of yours stays on this computer.</p>
     </>
   );
 }

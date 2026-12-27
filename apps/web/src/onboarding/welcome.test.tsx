@@ -16,8 +16,11 @@ import { settled } from "../test/film";
 import { begin, factsOf, STARTER } from "./flow";
 import { idsOf, startFilm } from "./starter";
 
-const PICTURE = readFileSync(join(process.cwd(), "src/onboarding/starter.webp"));
+const PICTURE = readFileSync(join(process.cwd(), "src/onboarding/frames/call.webp"));
+const LAUNCH = readFileSync(join(process.cwd(), "src/onboarding/frames/launch.webp"));
+const KNOCK = readFileSync(join(process.cwd(), "src/onboarding/frames/knock.webp"));
 const UNDO = /Mac/.test(navigator.userAgent) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}";
+const WELCOME_HEADING = "Make the film before you pay for a clip.";
 
 let studio: FakeStudio;
 let store: Store;
@@ -40,10 +43,12 @@ async function reload(): Promise<void> {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.setItem("alm.launched", "1");
-  // The app's own file. Everything else goes through the studio.
+  // The app's own files. Everything else goes through the studio.
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
-    if (!path.endsWith("starter.webp")) throw new TypeError(`Nothing may be asked of ${path}`);
-    return new Response(PICTURE, { headers: { "Content-Type": "image/webp" } });
+    if (path.endsWith("call.webp")) return new Response(PICTURE, { headers: { "Content-Type": "image/webp" } });
+    if (path.endsWith("launch.webp")) return new Response(LAUNCH, { headers: { "Content-Type": "image/webp" } });
+    if (path.endsWith("knock.webp")) return new Response(KNOCK, { headers: { "Content-Type": "image/webp" } });
+    throw new TypeError(`Nothing may be asked of ${path}`);
   }));
   studio = new FakeStudio();
   studio.settings.settings.onboarding = null;
@@ -76,7 +81,7 @@ const jobs = () => studio.requests.filter((each) => each.startsWith("POST /api/j
 async function start(): Promise<void> {
   await open();
   show();
-  await heading("Start with a picture.");
+  await heading(WELCOME_HEADING);
   await press("Use this one");
   await heading("Move in on it.");
 }
@@ -92,7 +97,7 @@ describe("who sees it", () => {
   it("opens by itself in a new studio, with nothing around it", async () => {
     await open();
     show();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     expect(here()).toMatchObject({ page: "welcome" });
     expect(document.querySelector(".rail, .crew, .splicey-mark")).toBeNull();
     expect(screen.queryByRole("button", { name: "Call Splicey" })).toBeNull();
@@ -147,11 +152,11 @@ describe("the first film", () => {
     await open();
     show();
     await waitFor(() => expect(projects().map(({ id }) => id)).toEqual([plan.projectId]));
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     // As if the answer got lost: the same again changes nothing.
     await Promise.all([startFilm(store), startFilm(store)]);
     await reload();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     await settled(store);
     expect(projects()).toHaveLength(1);
     expect(studio.made.filter((id) => studio.entities.get(id)?.kind === "beat")).toEqual([idsOf(plan.projectId).beat]);
@@ -166,7 +171,7 @@ describe("the first film", () => {
     act(() => void store.change("Delete", (tx) => tx.delete(first)));
     await settled(store);
     await reload();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     await waitFor(() => expect(studio.requests.at(-1)).toBe(`GET /api/entities/${first}/history`));
     expect(projects()).toEqual([]);
     await press("Use this one");
@@ -180,7 +185,7 @@ describe("the first film", () => {
   it("begins with their own picture, and takes no kind that needs FFmpeg", async () => {
     await open();
     show();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     const input = screen.getByLabelText<HTMLInputElement>("A picture of yours");
     expect(input.accept).toBe("image/png,image/jpeg,image/webp");
     fireEvent.change(input, { target: { files: [new File(["x"], "clip.heic", { type: "image/heic" })] } });
@@ -188,8 +193,11 @@ describe("the first film", () => {
     expect(projects()).toEqual([]);
     fireEvent.change(input, { target: { files: [new File(["mine"], "mine.png", { type: "image/png" })] } });
     await heading("Move in on it.");
-    const { frameAssetId } = store.get("scene", idsOf(film()).scene)?.data ?? {};
-    expect(store.get("asset", frameAssetId)?.data.name).toBe("mine.png");
+    const firstScene = store.get("scene", idsOf(film()).scene)?.data;
+    expect(store.get("asset", firstScene?.frameAssetId)?.data.name).toBe("mine.png");
+    expect(firstScene?.title).toBe("");
+    expect(firstScene?.action).toBe("");
+    expect(store.get("project", film())?.data.title).toBe("My first film");
     // A picture is no edit yet.
     expect(screen.getByRole<HTMLButtonElement>("button", { name: named("Continue") }).disabled).toBe(true);
   });
@@ -205,7 +213,7 @@ describe("the first film", () => {
       act(lose);
       await settled(store);
       await reload();
-      await heading("Start with a picture.");
+      await heading(WELCOME_HEADING);
       const seen: unknown[] = [];
       const stop = store.subscribe(() => seen.push(store.get("asset", store.list("scene", id)[0]?.data.frameAssetId)?.data.name));
       if (way === "Use mine") fireEvent.change(screen.getByLabelText("A picture of yours"), { target: { files: [new File(["mine"], "mine.png", { type: "image/png" })] } });
@@ -218,7 +226,7 @@ describe("the first film", () => {
       const scenes = store.list("scene", id);
       expect(scenes).toHaveLength(1);
       expect(store.list("beat", id).map(({ data }) => data)).toMatchObject([{ sceneId: scenes[0]?.id, line: STARTER.line, advance: { type: "frames", frames: 72 } }]);
-      const name = way === "Use mine" ? "mine.png" : "The last meatball.webp";
+      const name = way === "Use mine" ? "mine.png" : "The call.webp";
       expect(store.get("asset", scenes[0]?.data.frameAssetId)?.data).toMatchObject({ name });
       expect(studio.entities.get(scenes[0]?.id ?? "")?.data).toEqual(scenes[0]?.data);
       // Theirs goes in by itself, and not over the starter.
@@ -232,7 +240,7 @@ describe("the first film", () => {
     act(() => void store.change("Approve", (tx) => tx.patch("scene", scene, { frameAssetId: null, status: "approved" })));
     await settled(store);
     const before = studio.entities.get(scene);
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     await press("Use this one");
     await waitFor(() => expect(factsOf(store, film())).toMatchObject({ hasPicture: true, scenes: 2 }));
     await settled(store);
@@ -242,11 +250,11 @@ describe("the first film", () => {
   it("says so when the studio is away, and makes no film", async () => {
     await open();
     show();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     studio.isDown = true;
     await press("Use this one");
     expect(await screen.findByText(/can’t be reached/)).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Start with a picture.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(WELCOME_HEADING);
     expect(store.list("project")).toEqual([]);
   });
 });
@@ -337,6 +345,94 @@ describe("the way through", () => {
     expect(jobs()).toEqual([]);
   });
 
+  it("loads the rest of Are You Eating? locally with no LLM and keeps scene 1 untouched", async () => {
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+    const lines = screen.getAllByRole<HTMLTextAreaElement>("textbox", { name: "Line" }).map(({ value }) => value);
+    expect(lines).toEqual([STARTER.line, "Three. Two. Basta.", "…Nonna?"]);
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call", "Launch", "The knock"]);
+    expect(saved()).toMatchObject({ status: "open", at: "iterate", passed: [] });
+    expect(jobs()).toEqual([]);
+  });
+
+  it("can undo sample scenes and add them again cleanly without jumping past Rough Cut", async () => {
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+    expect(store.list("scene", film())).toHaveLength(3);
+
+    await userEvent.keyboard(UNDO);
+    await heading("Grow it to three scenes.");
+    await settled(store);
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call"]);
+
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call", "Launch", "The knock"]);
+    expect(saved()).toMatchObject({ status: "open", at: "iterate", passed: [] });
+
+    await reload();
+    await heading("This is your rough cut.");
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call", "Launch", "The knock"]);
+  });
+
+  it("does not jump to Shoot when I’ll write them is chosen while sample frames are still loading", async () => {
+    let releaseLaunch: (() => void) | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path.endsWith("call.webp")) return new Response(PICTURE, { headers: { "Content-Type": "image/webp" } });
+      if (path.endsWith("launch.webp")) {
+        await new Promise<void>((resolve) => {
+          releaseLaunch = resolve;
+        });
+        return new Response(LAUNCH, { headers: { "Content-Type": "image/webp" } });
+      }
+      if (path.endsWith("knock.webp")) return new Response(KNOCK, { headers: { "Content-Type": "image/webp" } });
+      throw new TypeError(`Nothing may be asked of ${path}`);
+    }));
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await waitFor(() => expect(releaseLaunch).toBeDefined());
+    await press("I’ll write them");
+    await heading("This is your rough cut.");
+    releaseLaunch?.();
+    await settled(store);
+    await heading("This is your rough cut.");
+    expect(saved()).toMatchObject({ status: "open", at: "iterate", passed: ["writer"] });
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call"]);
+  });
+
+  it("refuses a missing or non-WebP sample frame instead of uploading error text", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path.endsWith("call.webp")) return new Response(PICTURE, { headers: { "Content-Type": "image/webp" } });
+      if (path.endsWith("launch.webp")) return new Response("Frame unavailable", { status: 404, headers: { "Content-Type": "text/plain" } });
+      if (path.endsWith("knock.webp")) return new Response(KNOCK, { headers: { "Content-Type": "image/webp" } });
+      throw new TypeError(`Nothing may be asked of ${path}`);
+    }));
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    expect(await screen.findByText(/can’t be reached/)).toBeTruthy();
+    await heading("Grow it to three scenes.");
+    expect(store.list("scene", film())).toHaveLength(1);
+    const uploadedNames = [...studio.entities.values()].filter(({ kind }) => kind === "asset").map(({ data }) => (data as { name?: string }).name);
+    expect(uploadedNames).not.toContain("Launch.webp");
+  });
+
   it("comes back to the same step and the same edits after a crash", async () => {
     await start();
     await aimAt(0.7, 0.45);
@@ -391,7 +487,7 @@ describe("the way through", () => {
     await press("I’ll write them");
     await heading("This is your rough cut.");
     act(() => void store.change("Clear", (tx) => tx.patch("scene", idsOf(film()).scene, { frameAssetId: null })));
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     await press("Use this one");
     await heading("This is your rough cut.");
     await settled(store);
@@ -476,7 +572,7 @@ describe("leaving", () => {
   it("can be skipped before there is anything", async () => {
     await open();
     show();
-    await heading("Start with a picture.");
+    await heading(WELCOME_HEADING);
     await press("Skip onboarding");
     await screen.findByRole("heading", { level: 1, name: "Home" });
     await waitFor(() => expect(saved()).toMatchObject({ status: "skipped", at: "picture" }));

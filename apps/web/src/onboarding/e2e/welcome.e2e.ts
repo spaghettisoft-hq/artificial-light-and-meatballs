@@ -4,7 +4,8 @@ import { button, heading, test } from "./studio";
 
 /** The key that ALM takes for Command. It goes by what the browser says it runs on, and WebKit says a Mac on Linux too. */
 const modOf = (page: Page) => page.evaluate(() => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Meta" : "Control"));
-const LINE = "Nobody touched the last meatball.";
+const LINE = "Are you eating?";
+const WELCOME_HEADING = "Make the film before you pay for a clip.";
 
 /** Where a 16:9 picture is on the screen, without the black around it. */
 const whereDrawn = (element: Element): { top: number; height: number } => {
@@ -23,7 +24,7 @@ const scale = (page: Page) => page.locator(".alm-stage-picture img").first().eva
 test("a new studio opens on a film that can be changed at once, and it is on Home in the end", async ({ page, studio }) => {
   await page.goto(studio.url);
   await expect(page).toHaveURL(/\/welcome$/);
-  await heading(page, "Start with a picture.");
+  await heading(page, WELCOME_HEADING);
   expect(await studio.place()).toBeNull();
   const before = await page.locator(".welcome-preview").evaluate(whereDrawn);
   await page.keyboard.press("Enter");
@@ -75,7 +76,7 @@ test("a new studio opens on a film that can be changed at once, and it is on Hom
   await heading(page, "Shoot the final take.");
   await button(page, "Skip for now").click();
   await expect(page).toHaveURL(`${studio.url}/`);
-  await expect(page.getByRole("link", { name: "My first film" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Are You Eating?" }).first()).toBeVisible();
   await expect.poll(studio.place).toMatchObject({ status: "done", passed: ["writer", "shoot"] });
   // Only the picture gets a small copy of itself later, which nobody waited for.
   const jobs = [...(await studio.all("job")), ...(await studio.all("job", (await studio.place())?.projectId))];
@@ -84,9 +85,80 @@ test("a new studio opens on a film that can be changed at once, and it is on Hom
   await expect(page).toHaveURL(`${studio.url}/`);
 });
 
+test("sample scenes grow Are You Eating? to three playable scenes without an LLM", async ({ page, studio }, info) => {
+  await page.setViewportSize({ width: 1200, height: 820 });
+  await page.goto(studio.url);
+  await heading(page, WELCOME_HEADING);
+  if (process.env.ALM_SHOTS) await page.screenshot({ path: join(process.env.ALM_SHOTS, `${info.project.name}-welcome.png`) });
+  await button(page, /^Use this one/).click();
+  await heading(page, "Move in on it.");
+  await button(page, /^The picture\./).click({ position: { x: 300, y: 200 } });
+  await button(page, /^Continue/).click();
+  await heading(page, "Grow it to three scenes.");
+  await button(page, "Use sample scenes").click();
+  await heading(page, "This is your rough cut.");
+  await expect(page.getByRole("textbox", { name: "Line" })).toHaveCount(3);
+  if (process.env.ALM_SHOTS) await page.screenshot({ path: join(process.env.ALM_SHOTS, `${info.project.name}-rough-cut.png`) });
+  const sceneTitles = async () =>
+    (await studio.inFilm("scene"))
+      .toSorted((a, b) => (a.data.order < b.data.order ? -1 : 1))
+      .map(({ data }) => data.title);
+  await expect.poll(sceneTitles).toEqual(["The call", "Launch", "The knock"]);
+  expect(await studio.jobs("write")).toEqual([]);
+
+  // Undoing sample scenes returns to Writer, and retrying restores all three scenes cleanly in the studio.
+  await page.keyboard.press(`${await modOf(page)}+z`);
+  await heading(page, "Grow it to three scenes.");
+  await expect.poll(sceneTitles).toEqual(["The call"]);
+  await button(page, "Use sample scenes").click();
+  await heading(page, "This is your rough cut.");
+  await expect.poll(sceneTitles).toEqual(["The call", "Launch", "The knock"]);
+  await page.reload();
+  await heading(page, "This is your rough cut.");
+  await expect.poll(sceneTitles).toEqual(["The call", "Launch", "The knock"]);
+});
+
+test("two windows clicking Use sample scenes with a delayed upload stay on Rough Cut with three scenes", async ({ page, studio }) => {
+  await page.goto(studio.url);
+  await button(page, /^Use this one/).click();
+  await heading(page, "Move in on it.");
+  await button(page, /^The picture\./).click({ position: { x: 300, y: 200 } });
+  await button(page, /^Continue/).click();
+  await heading(page, "Grow it to three scenes.");
+  await expect.poll(async () => (await studio.place())?.at).toBe("writer");
+
+  const other = await page.context().newPage();
+  await other.goto(`${studio.url}/welcome`);
+  await heading(other, "Grow it to three scenes.");
+
+  let releaseOther: (() => void) | undefined;
+  const paused = new Promise<void>((resolve) => {
+    releaseOther = resolve;
+  });
+  let held = false;
+  await other.route("**/api/uploads", async (route) => {
+    held = true;
+    await paused;
+    await route.continue();
+  });
+
+  await Promise.all([button(page, "Use sample scenes").click(), button(other, "Use sample scenes").click()]);
+  await heading(page, "This is your rough cut.");
+  await expect.poll(() => held).toBe(true);
+  releaseOther?.();
+  await heading(other, "This is your rough cut.");
+  await expect.poll(async () => (await studio.place())?.at).toBe("iterate");
+  await expect.poll(async () =>
+    (await studio.inFilm("scene"))
+      .toSorted((a, b) => (a.data.order < b.data.order ? -1 : 1))
+      .map(({ data }) => data.title),
+  ).toEqual(["The call", "Launch", "The knock"]);
+  await other.close();
+});
+
 test("their own picture is the first scene, and a crash loses neither it nor the place", async ({ page, studio }) => {
   await page.goto(studio.url);
-  await heading(page, "Start with a picture.");
+  await heading(page, WELCOME_HEADING);
   await page.getByLabel("A picture of yours").setInputFiles(join(import.meta.dirname, "../../../../../brand/mark/c/icon.png"));
   await heading(page, "Move in on it.");
   const [film] = await studio.all("project");
@@ -96,7 +168,7 @@ test("their own picture is the first scene, and a crash loses neither it nor the
     const [scene] = await studio.all("scene", film?.id);
     return (await files()).find(({ id }) => id === scene?.data.frameAssetId)?.data.name;
   }).toBe("icon.png");
-  expect((await files()).find(({ data }) => data.name === "The last meatball.webp")?.data.rights).toBe("cleared");
+  expect((await files()).find(({ data }) => data.name === "The call.webp")?.data.rights).toBe("cleared");
 
   await page.getByRole("textbox", { name: "Line" }).fill("Smile.");
   // No goodbye: the page is gone while the words are on their way.
@@ -155,7 +227,7 @@ test("fits every width, and the light ends where the screen begins", async ({ pa
 test("moves nothing for whoever asked for less motion", async ({ page, studio }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(studio.url);
-  await heading(page, "Start with a picture.");
+  await heading(page, WELCOME_HEADING);
   const running = () => page.locator(".projectionist").evaluate((drawing) => drawing.getAnimations({ subtree: true }).length);
   expect(await running()).toBe(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
