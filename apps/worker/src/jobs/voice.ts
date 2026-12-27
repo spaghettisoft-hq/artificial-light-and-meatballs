@@ -127,7 +127,8 @@ async function say(ctx: JobContext, words: string, { voiceId, speed: wanted, eng
   // Its length goes on before anything uses it, so a film is timed right from the start.
   const durationMs = Math.round((sound.samples.length * 1000) / sound.rate);
   // The very same sound may have been here before, as somebody nobody copied. From now on it is no freer than the recording.
-  await writes.edit("time", { kind: "asset", id: assetId, projectId: null }, "Timed a voice", (one) => ({ durationMs, ...(reference !== undefined && heldTo(one, { rights, hasPhoto })) }));
+  // Key by asset and attempt so a crash/retry producing different bytes never gets swallowed by id_reused.
+  await writes.edit(`time/${assetId}/${ctx.attempt}`, { kind: "asset", id: assetId, projectId: null }, "Timed a voice", (one) => ({ durationMs, ...heldTo(one, { rights, hasPhoto }) }));
   return { assetId, ...(sound.provenance && { provenance: { ...sound.provenance, durationMs } }) };
 }
 

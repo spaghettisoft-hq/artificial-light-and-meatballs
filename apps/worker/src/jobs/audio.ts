@@ -32,6 +32,8 @@ export const audio = defineJob({
     if (input.does === "beats") {
       const { path } = await soundOf(ctx, input.assetId);
       const { bpm, beatsSec, confidence } = await beatsIn(path, { signal: ctx.signal });
+      // Recheck lineage and privacy in case an ancestor was blocked or turned private during analysis.
+      await sourceOf(ctx, input.assetId, "sound", await filmOf(ctx));
       return { bpm, beatsSec: [...beatsSec], confidence };
     }
     if (input.does === "tempo") return { assetId: await playAt(ctx, input.assetId, input.tempo) };

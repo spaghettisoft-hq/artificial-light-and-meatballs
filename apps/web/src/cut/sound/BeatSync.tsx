@@ -85,7 +85,9 @@ export function BeatSync({ desk, mix, projectId }: { desk: Desk; mix: Mix; proje
 function step(store: Store, desk: Desk, projectId: string, wish: Wish): Wish | undefined {
   const works = workOf(store, "audio", projectId);
   const { assetId, jobId } = wish;
-  const waited = works.find(({ id }) => id === jobId);
+  const waited = jobId ? works.find(({ id }) => id === jobId) : undefined;
+  // The server permanently refused this job and the outbox dropped it (after saying why); stop instead of hanging or looping.
+  if (jobId && !waited) return undefined;
   if (waited && (waited.status === "failed" || waited.status === "cancelled")) {
     store.say(waited.error ?? "That was stopped, so nothing changed.");
     return undefined;

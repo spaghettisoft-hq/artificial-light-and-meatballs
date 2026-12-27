@@ -152,9 +152,17 @@ def plain_ending(path):
 
 def seed_in(used):
     """The seed that a model used, for the answer. Some say -1 when they don't know, and that is none."""
-    try:
+    if isinstance(used, bool) or used is None:
+        return {}
+    if isinstance(used, float):
+        if not used.is_integer():
+            return {}
         seed = int(used)
-    except (TypeError, ValueError, OverflowError):
+    elif isinstance(used, int):
+        seed = used
+    elif isinstance(used, str) and re.fullmatch(r"\d+", used.strip()):
+        seed = int(used.strip())
+    else:
         return {}
     return {"seed": seed} if 0 <= seed <= 2**53 - 1 else {}
 
