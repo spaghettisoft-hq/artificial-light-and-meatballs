@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { FxNode, FxPreview } from "../../apps/web/src/protocol/index.ts";
@@ -17,13 +17,13 @@ import type { MatteOrder } from "../postfx/matte.ts";
 import { matteGraph } from "../postfx/matte.ts";
 import type { Pixels } from "../postfx/order.ts";
 import { FxTrouble, type FxLost, type FxMade, type FxOptions, renderFx } from "../postfx/runner.ts";
-import { artName, planOf } from "../postfx/steps.ts";
+import { artName, nodeName, planOf, type Setup, WHITE } from "../postfx/steps.ts";
 import type { LogoTrack } from "../postfx/track/artifacts.ts";
 import { readBase, readSource } from "../postfx/video.ts";
 import { prepareOwn, ShaderTrouble } from "../postfx/wgsl.ts";
 import { isGroupLeft, watchPrograms } from "../process.ts";
 import { ffmpeg, ffprobe } from "../tool.ts";
-import { scratch } from "./helpers.ts";
+import { scratch, withCoverFirst } from "./helpers.ts";
 import { drifting, type SignFilm, signFrame } from "./moving-sign.ts";
 
 const folder = await scratch();
@@ -132,6 +132,45 @@ describe("the name of a stack", () => {
   });
 });
 
+describe("the names of nodes", () => {
+  it("can be anything, also what ALM calls its own pictures", async () => {
+    // Each of these was once the name of a step, of a mask that isn't there, or of a piece of art.
+    const odd = ["white", "wipe/", WHITE, "sys:wipe", artName(ART), `art/${ART}`, "a/bright", "a/glow-soft", "step:1:bright", "node:take", "__proto__", "constructor"];
+    const nodes = (names: readonly string[]): FxNode[] => {
+      const [first = "", second = "", third = ""] = names;
+      return [
+        { id: first, type: "source", assetId: STILL },
+        { id: second, type: "grade", input: first, exposure: -4, contrast: 1, saturation: 0 },
+        { id: third, type: "bloom", input: first, threshold: 0.3, amount: 0.8 },
+        // Without a mask it is everywhere, whatever is called `white`.
+        { id: "a", type: "blend", input: third, over: first, mode: "add", amount: 0.5 },
+        { id: "b", type: "logoRepair", input: "a", assetId: ART, pins: [{ frame: 0, corners: [[0.1, 0.1], [0.5, 0.1], [0.5, 0.6], [0.1, 0.6]] }], shading: 0, blur: 0, grain: 0 },
+      ];
+    };
+    const plain = await readFile((await made(nodes(["x", "y", "z"]))).path);
+    for (let at = 0; at < odd.length; at += 3) {
+      const names = odd.slice(at, at + 3);
+      for (const device of [undefined, "cpu"] as const) {
+        const one = await made(nodes(names), { ...(device && { device }) });
+        if (!device || !hasGpu) assert.deepEqual(await readFile(one.path), plain, `${names} by ${one.drawer.type}`);
+        else assert(apart(await readFile(one.path), await readFile((await made(nodes(["x", "y", "z"]), { device: "cpu" })).path)) === 0, `${names} by the processor`);
+      }
+    }
+    const clip: FxNode[] = [{ id: "wipe/", type: "source", assetId: CLIP }, { ...warm, id: "sys:wipe", input: "wipe/" } as FxNode];
+    const wipes = [await made(clip, { range: [0, 4], preview: "splitWipe" }), await made([warm], { range: [0, 4], preview: "splitWipe" })];
+    const [one, other] = await Promise.all(wipes.map(({ path }) => pixelsOf(path)));
+    assert.deepEqual(one, other);
+  });
+
+  it("never meet in a plan, however they are chosen", () => {
+    const nodes: FxNode[] = [take, { ...EVERY[1], id: "step:1:bright" } as FxNode, { ...EVERY[6], id: "step:2:drawn", input: "step:1:bright" } as FxNode, { ...EVERY[5], id: WHITE, input: "step:2:drawn" } as FxNode];
+    const setup: Setup = { nodes, output: WHITE, ...SIZE, fps: 24, first: 0, frames: 2, preview: "splitWipe", logos: {} };
+    const { steps, brought } = planOf(setup, 0);
+    const names = [WHITE, nodeName("take"), ...brought.keys(), ...steps.map(({ name }) => name)];
+    assert.equal(new Set(names).size, names.length);
+  });
+});
+
 describe("effects on a clip", () => {
   it("change only the frames they are for, and never the sound", async () => {
     const { path, mime, drawer } = await made([warm, { id: "dark", type: "vignette", input: "warm", amount: 0.7 }], { range: [12, 30] });
@@ -178,7 +217,7 @@ describe("effects on a clip", () => {
     const pixels: Pixels = { width: 4, height: 1, data: Uint8Array.from([200, 40, 30, 255, 110, 24, 18, 255, 40, 150, 60, 255, 120, 120, 120, 255]) };
     const node: FxNode = { id: "blue", type: "colorSwap", input: "take", from: "#c8281e", to: "#1f6feb", tolerance: 0.08, softness: 0.05 };
     const setup = { nodes: [take, node], output: "blue", width: 4, height: 1, fps: 24, first: 0, frames: 1, preview: "normal", logos: {} } as const;
-    const out = await cpuCompositor().draw(planOf({ ...setup, nodes: [...setup.nodes] }, 0), new Map([["take", pixels]]));
+    const out = await cpuCompositor().draw(planOf({ ...setup, nodes: [...setup.nodes] }, 0), new Map([[nodeName("take"), pixels]]));
     const light = (from: Uint8Array, one: number): number => 0.2126 * (from[one * 4] ?? 0) + 0.7152 * (from[one * 4 + 1] ?? 0) + 0.0722 * (from[one * 4 + 2] ?? 0);
     for (const one of [0, 1]) {
       assert((out[one * 4 + 2] ?? 0) > (out[one * 4] ?? 0) + 40, `${out.subarray(one * 4, one * 4 + 3)} is blue`);
@@ -244,6 +283,11 @@ describe("a shader of somebody's own", () => {
     assert(isNear(colorAt(now as Uint8Array, 320, 30, 20), colorAt(then as Uint8Array, 320, 30, 20).reverse(), 6), "Red and blue changed places.");
     // What only a compiler finds is said with its line, and before a frame is drawn.
     await assert.rejects(made([shader(SWAP.replace("c.bgr", "c.zzz.q"), { amount: 1 })]), (error: Error) => error instanceof FxTrouble && /^Line 6 of the shader/.test(error.message));
+    // Its own numbers never stand in for those that every shader has.
+    const named: FxNode = { id: "own", type: "wgsl", input: "take", source: SWAP, uniforms: { amount: 1, size: 7, time: 9 } };
+    const [step] = planOf({ nodes: [take, named], output: "own", ...SIZE, fps: 24, first: 12, frames: 2, preview: "normal", logos: {} }, 0).steps;
+    assert.deepEqual([step?.values.size, step?.values.time, step?.values.amount], [[320, 180], 0.5, 1]);
+    assert.throws(() => prepareOwn({ source: SWAP, uniforms: { amount: 1, size: 7 } }), /has `size` already/);
     nobodyIsLeft();
   });
 });
@@ -275,6 +319,28 @@ describe("the process that draws", () => {
     nobodyIsLeft();
   });
 
+  it("has one limit from the first look at the file on", async () => {
+    let probes = 0;
+    watchPrograms((child, isGroup) => {
+      programs.push({ child, isGroup });
+      // The first thing that is asked of the file never ends.
+      if (probes++ === 0) child.kill("SIGSTOP");
+    });
+    const since = performance.now();
+    await assert.rejects(fix([warm], { limitMs: 500 }), (error: Error) => error instanceof FxTrouble && /too long/.test(error.message));
+    assert(performance.now() - since < 4_000);
+    watchPrograms((child, isGroup) => programs.push({ child, isGroup }));
+    nobodyIsLeft();
+  });
+
+  it("says that the disk or the clip was at fault, when it was", async () => {
+    // FFmpeg can't write there, and the process that draws is the first to notice.
+    const job = await mkdtemp(at("job-"));
+    await mkdir(join(job, "fixed.mp4"));
+    await assert.rejects(renderFx({ stack: { nodes: [take, warm], output: "warm" }, files }, { folder: job }), (error: Error) => error.name === "ToolError" && /FFmpeg stopped/.test(error.message));
+    nobodyIsLeft();
+  });
+
   it("is ended when it takes too long or gets nowhere", async () => {
     const heavy = [{ ...warm, id: "a" }, { ...EVERY[5], id: "b", input: "a" } as FxNode];
     const since = performance.now();
@@ -294,7 +360,8 @@ describe("the process that draws", () => {
         kills++;
         void (isEarly ? once(child, "spawn") : once(child, "message")).then(() => child.kill("SIGSEGV"));
       });
-      const { usedCpuFallback, path } = await made([warm], { range: [0, 6] });
+      // All of the clip, so FFmpeg still has much to hand over, and breaks off as well. That is not what went wrong.
+      const { usedCpuFallback, path } = await made([warm]);
       assert.deepEqual([kills, usedCpuFallback, await countFrames(path)], [1, true, FRAMES]);
       nobodyIsLeft();
     }
@@ -384,6 +451,23 @@ describe("a part of another clip over this one", () => {
     }
   });
 
+  it("is there as much as its matte is bright, whether FFmpeg does it or the effects do", async () => {
+    // Blue is dark and green is bright, and the first picture in the file is only its cover.
+    await ffmpeg(["-f", "lavfi", "-i", "color=blue:s=160x180:r=24:d=2", "-f", "lavfi", "-i", "color=lime:s=160x180:r=24:d=2", "-filter_complex", "[0][1]hstack", "-c:v", "libx264", "-crf", "4", "-pix_fmt", "yuv444p", at("bare.mp4")]);
+    await withCoverFirst(at("bare.mp4"), at("colors.mp4"));
+    files.set("colors", { path: at("colors.mp4"), mime: "video/mp4" });
+    const nodes = over({ mask: "matte" }).map((node) => (node.id === "matte" ? { ...node, assetId: "colors" } : node) as FxNode);
+    const [plain, drawn] = [await made(nodes), await made([...nodes, { id: "end", type: "vignette", input: "both", amount: 0 }])];
+    assert.equal(plain.drawer.name, "FFmpeg");
+    const [then, one, other] = [await pixelsOf(at("clip.mp4"), 5, 1), await pixelsOf(plain.path, 5, 1), await pixelsOf(drawn.path, 5, 1)];
+    for (const x of [40, 280]) {
+      const [before, by, also] = [then, one, other].map((pixels) => colorAt(pixels[0] as Uint8Array, 320, x, 20)) as [number[], number[], number[]];
+      assert(isNear(by, also, 6), `${by} and ${also} at ${x}`);
+      const share = x === 40 ? 0.0722 : 0.7152;
+      assert(isNear(by, before.map((value) => value + (255 - 2 * value) * share), 10), `${by} at ${x}, from ${before}`);
+    }
+  });
+
   it("goes the same way as any other effects, with the clip's own sound", async () => {
     const { path, mime } = await made(over({ mask: "matte" }), { range: [10, 20] });
     assert.deepEqual([mime, await countFrames(path), await soundOf(path)], ["video/mp4", FRAMES, await soundOf(at("clip.mp4"))]);
@@ -394,6 +478,5 @@ describe("a part of another clip over this one", () => {
     // Anything more than that is drawn, and looks the same.
     const drawn = await made([...over({ mask: "matte" }), { id: "end", type: "vignette", input: "both", amount: 0 }], { range: [10, 20] });
     assert(apart((await pixelsOf(drawn.path, 15, 1))[0] as Uint8Array, now[0] as Uint8Array) < 1.5);
-    assert.equal(artName("x"), "art/x");
   });
 });

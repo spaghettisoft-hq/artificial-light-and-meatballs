@@ -7,7 +7,7 @@ import { prepareShader } from "@vgpu/wgsl/prepare";
 import type { Compositor } from "./cpu.ts";
 import { wgslOf } from "./kernels.ts";
 import type { Drawer, Pixels, Size } from "./order.ts";
-import { lastUses, type Plan, type Step, WHITE } from "./steps.ts";
+import { isArt, lastUses, type Plan, type Step, WHITE } from "./steps.ts";
 import { type Prepared, prepareOwn, ShaderTrouble } from "./wgsl.ts";
 
 type Gpu = Awaited<ReturnType<typeof init>>;
@@ -61,8 +61,7 @@ export function gpuCompositor(gpu: Gpu): Compositor {
       known = texture(gpu, { kind: "2d", size: [width, height], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
       textures.set(name, known);
     }
-    // The art is the same in every frame.
-    if (isNew || !name.startsWith("art/")) gpu.gpu.queue.writeTexture({ texture: known.gpu }, data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height]);
+    if (isNew || !isArt(name)) gpu.gpu.queue.writeTexture({ texture: known.gpu }, data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height]);
   };
 
   async function setUp(plan: Plan): Promise<void> {

@@ -3,6 +3,7 @@ use std::io;
 use alm_core::author::AuthorType;
 use alm_core::change::Snapshot;
 use alm_core::data::library::{Asset, Derived, Media, Origin, Rights};
+use alm_core::data::project::Workspace;
 use alm_core::data::{Data, Kind};
 use alm_core::{Author, Refusal};
 use alm_protocol::{UploadRequest, UploadState};
@@ -21,7 +22,7 @@ use super::files::Append;
 use crate::db::{At, Id};
 use crate::error::{ApiError, Body};
 use crate::store::{self, NewChange, Write};
-use crate::{App, Shared, changes, jobs};
+use crate::{App, Shared, changes, jobs, policy};
 
 /// `POST /api/uploads`
 ///
@@ -389,6 +390,36 @@ async fn add_sources(
     Ok(())
 }
 
+/// The asset that has these bytes already and can be the new file as well.
+///
+/// One that is silent-only wins. One that isn't can't stand in for one that is, and neither can one of the studio's for a
+/// private one. What was made in a film has rules of its own, from what it was made of. So only a file of that very film
+/// stands in for it, and none that everybody else has too gets those rules.
+async fn stands_in(
+    db: &mut SqliteConnection,
+    request: &UploadRequest,
+    is_private: bool,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let sources = request.made_from.as_deref().unwrap_or_default();
+    let is_made = request.project_id.is_some() && !sources.is_empty();
+    let found: Option<Id> = sqlx::query_scalar(
+        "select id from entities
+         where kind = 'asset' and not deleted and data ->> 'sha256' = $1
+           and (project_id = $2 or project_id is null and not $5)
+           and (data -> 'silentOnly' = 'true' or not $3)
+           and (data ->> 'workspace' = 'private' or not $4)
+         order by id limit 1",
+    )
+    .bind(request.sha256.as_str())
+    .bind(request.project_id.map(Id))
+    .bind(request.silent_only.unwrap_or(false))
+    .bind(is_private)
+    .bind(is_made)
+    .fetch_optional(db)
+    .await?;
+    Ok(found.map(Uuid::from))
+}
+
 /// Gives stored bytes their asset: the one that already fits, or a new one with a derive job.
 async fn settle(
     write: &mut Write<'_>,
@@ -403,21 +434,12 @@ async fn settle(
         });
     }
     let silent_only = request.silent_only.unwrap_or(false);
-    // An asset that is already silent-only wins. One that isn't can't stand in for one that is.
-    let existing: Option<Id> = sqlx::query_scalar(
-        "select id from entities
-         where kind = 'asset' and not deleted and data ->> 'sha256' = $1
-           and (project_id is null or project_id = $2)
-           and (data -> 'silentOnly' = 'true' or not $3)
-         order by id limit 1",
-    )
-    .bind(request.sha256.as_str())
-    .bind(request.project_id.map(Id))
-    .bind(silent_only)
-    .fetch_optional(&mut *write.tx)
-    .await?;
+    // A film of the Private workspace keeps to itself whatever comes into it.
+    let is_private = request.workspace == Workspace::Private
+        || policy::is_private(&mut write.tx, request.project_id).await?;
+    let existing = stands_in(&mut write.tx, &request, is_private).await?;
     let sources = sources_of(&mut write.tx, &request).await?;
-    if let Some(Id(asset_id)) = existing {
+    if let Some(asset_id) = existing {
         add_sources(write, author, asset_id, sources).await?;
         return Ok(UploadState::Asset { asset_id });
     }
@@ -446,7 +468,11 @@ async fn settle(
         source_url: None,
         silent_only,
         photo_of_person: is_photo.then_some(true),
-        workspace: request.workspace,
+        workspace: if is_private {
+            Workspace::Private
+        } else {
+            request.workspace
+        },
         tags: Vec::new(),
         derived: Derived::default(),
         made_from: (!sources.is_empty()).then_some(sources),

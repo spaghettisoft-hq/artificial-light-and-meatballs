@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { waitsForPick } from "../film";
 import type { Recipe } from "../protocol";
 import type { Reader } from "../store/reader";
 import { isSameMoment, type Keyframe, keyframeAt, markOf, stillFrames } from "../story/keyframes";
@@ -67,7 +68,7 @@ export function keyframeFor(store: Reader, shot: Shot): Keyframe | undefined {
 /** The still a shot has: the one he picked, or the newest. Footage over it changes nothing about it. */
 export function stillOf(store: Reader, shot: Shot): Take | undefined {
   const stills = takesOf(store, shot).filter((take) => isDrawing(store, take) && ["ready", "picked"].includes(take.data.status));
-  return stills.find(({ id }) => id === shot.data.pickedTakeId) ?? stills.at(-1);
+  return stills.find(({ id }) => id === shot.data.pickedTakeId) ?? stills.findLast((take) => !waitsForPick(take));
 }
 
 /** The still of a shot that is on its way. */

@@ -39,7 +39,7 @@ export function Preview({ asset, other, art, draft, frame, fps, children }: Prev
       if (picture) pictures.set(artName(artId), picture);
       if (isOver) return;
       const { nodes, output } = stackOf(draft, "clip", { id: "", number: 1 });
-      const after = await drawPreview({ stack: { nodes, output }, pictures, frame, fps });
+      const after = await drawPreview({ stack: { nodes, output }, pictures, frame, fps, range: draft.range });
       if (isOver) return;
       setSeen({ before, after });
       setTrouble(undefined);
@@ -84,6 +84,7 @@ export function Preview({ asset, other, art, draft, frame, fps, children }: Prev
         <Slider label="Before and after" value={line} format={(value) => `${value}% of it with effects`} onChange={setLine} />
         <span aria-hidden="true">Before</span>
       </figcaption>
+      {draft.range && (frame < draft.range[0] || frame >= draft.range[1]) && <p className="fx-hint" role="status">This frame gets no effects.</p>}
       {trouble && <p className="fx-hint" role="status">{trouble} The effects still go on the clip.</p>}
     </figure>
   );

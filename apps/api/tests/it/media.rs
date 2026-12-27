@@ -181,11 +181,14 @@ async fn the_same_file_is_stored_once() {
     let in_b: Value = ok(alm.post("/api/uploads", &in_project(b)).await).await;
     assert!(in_b["assetId"].is_string());
     assert_ne!(in_a, in_b);
-    // The old mark for a workspace says nothing any more.
+    // What is private never turns into a file that the whole studio has, and is still stored once.
     let mut marked = file(bytes);
     marked["workspace"] = json!("private");
-    let marked: Value = ok(alm.post("/api/uploads", &marked).await).await;
-    assert_eq!(first, marked);
+    let private: Value = ok(alm.post("/api/uploads", &marked).await).await;
+    assert_ne!(first, private);
+    let again: Value = ok(alm.post("/api/uploads", &marked).await).await;
+    assert_eq!(private, again);
+    assert_eq!(first, upload(&alm, &file(bytes), bytes).await);
     let cover = |asset: &Value| json!([patch(a, 1, json!({ "coverAssetId": asset["assetId"] }))]);
     assert_eq!(alm.refused(cover(&in_b)).await.0, "bad_reference");
     alm.change(cover(&first)).await;

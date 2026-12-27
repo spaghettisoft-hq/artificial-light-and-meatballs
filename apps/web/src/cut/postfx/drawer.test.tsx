@@ -12,7 +12,8 @@ import { openFilm, PROJECT } from "../../test/film";
 import type { FakeStudio } from "../../test/studio";
 import CutRoom from "../CutRoom";
 import { between, stretches } from "./Drawer";
-import { readDraft } from "./fix";
+import { nextFor } from "./fixes";
+import { draftKey, readDraft } from "./fix";
 
 let store: Store;
 let studio: FakeStudio;
@@ -100,6 +101,15 @@ const shown = (id: string): string | undefined => {
 const apply = (drawer: ReturnType<typeof within>) => drawer.getByRole("button", { name: "Apply as New Version ($0)" });
 
 describe("effects on a clip of the cut", () => {
+  /** Asks for a vignette on the clip that is up, and closes the drawer. */
+  async function asked(drawer: ReturnType<typeof within>, from: ReturnType<typeof worker>): Promise<string> {
+    await userEvent.click(drawer.getByRole("button", { name: "Vignette" }));
+    await userEvent.click(apply(drawer));
+    await waitFor(() => expect(from.asked).toHaveLength(1));
+    await userEvent.click(drawer.getByRole("button", { name: "Close the effects" }));
+    return from.asked[0]?.id ?? "";
+  }
+
   it("are asked for with the frames that the cut shows, and take its place once they are there. Undo takes them back", async () => {
     const { asked, paid, answer } = worker();
     const drawer = await edit();
@@ -128,6 +138,19 @@ describe("effects on a clip of the cut", () => {
     for (const spent of paid) expect(spent).not.toHaveBeenCalled();
   });
 
+  it("leave the clip framed, held and heard as he has it", async () => {
+    const from = worker();
+    const mine = { ...clip("one", OLD), fit: "contain", muted: false, hold: true, focus: { x: 0.2, y: 0.7 } } as Section;
+    await add("cut", CUT, { ...cutOf("draft"), sections: [mine] });
+    go(`/p/${PROJECT}/edit?cut=${CUT}`);
+    render(<StoreProvider store={store}><Room /></StoreProvider>);
+    const id = await asked(await openDrawer(), from);
+    await add("asset", NEW, video("new"));
+    await from.answer(id, { assetId: NEW, fxStackHash: HASH });
+    await waitFor(() => expect(shown(CUT)).toBe(NEW));
+    expect(store.get("cut", CUT)?.data.sections).toEqual([{ ...mine, assetId: NEW }]);
+  });
+
   it("make a new version of an approved cut, and leave that one alone", async () => {
     const { asked, answer } = worker();
     const drawer = await edit("approved");
@@ -141,6 +164,79 @@ describe("effects on a clip of the cut", () => {
     expect(JSON.stringify(store.get("cut", CUT)?.data)).toBe(before);
     const next = store.list("cut", PROJECT).find(({ id }) => id !== CUT);
     expect([next?.data.parentId, shown(next?.id ?? "")]).toEqual([CUT, NEW]);
+  });
+
+  const places = () => Object.keys(localStorage).filter((key) => key.startsWith("alm.landing.") && localStorage.getItem(key)?.startsWith("{"));
+
+  it("find their place after the page was opened anew, and only once", async () => {
+    const from = worker();
+    const id = await asked(await edit(), from);
+    expect(places()).toEqual([`alm.landing.${id}`]);
+    cleanup();
+    await add("asset", NEW, video("new"));
+    await from.answer(id, { assetId: NEW, fxStackHash: HASH });
+    expect(shown(CUT)).toBe(OLD);
+    render(<StoreProvider store={store}><Room /></StoreProvider>);
+    await waitFor(() => expect(shown(CUT)).toBe(NEW));
+    expect(places()).toEqual([]);
+    await act(async () => void (await store.undo()));
+    await waitFor(() => expect(shown(CUT)).toBe(OLD));
+    cleanup();
+    render(<StoreProvider store={store}><Room /></StoreProvider>);
+    await screen.findByRole("button", { name: "Fix with Code ($0)" });
+    expect(shown(CUT), "An undo stays undone.").toBe(OLD);
+  });
+
+  it("go into the cut they were asked for in, and never into another one that is up by then", async () => {
+    const from = worker();
+    const id = await asked(await edit(), from);
+    const second = "01a29cb8-190a-7405-b935-652e28049bc2";
+    await add("cut", second, { ...cutOf("draft"), number: 2, name: "Cut 2" });
+    act(() => go(`/p/${PROJECT}/edit?cut=${second}`));
+    await screen.findByRole("button", { name: /Cut 2/ });
+    await add("asset", NEW, video("new"));
+    await from.answer(id, { assetId: NEW, fxStackHash: HASH });
+    await add("asset", LOGO.replace(/.$/, "8"), video("noise"));
+    expect([shown(CUT), shown(second), places().length]).toEqual([OLD, OLD, 1]);
+    act(() => go(`/p/${PROJECT}/edit?cut=${CUT}`));
+    await waitFor(() => expect(shown(CUT)).toBe(NEW));
+    expect([shown(second), places()]).toEqual([OLD, []]);
+  });
+
+  it("are given up once he shows something else there himself", async () => {
+    const from = worker();
+    const id = await asked(await edit(), from);
+    await userEvent.click(screen.getByRole("button", { name: "Take 2" }));
+    await waitFor(() => expect(shown(CUT)).toBe(OTHER));
+    await waitFor(() => expect(places()).toEqual([]));
+    await userEvent.click(screen.getByRole("button", { name: "Take 1" }));
+    await waitFor(() => expect(shown(CUT)).toBe(OLD));
+    await add("asset", NEW, video("new"));
+    await from.answer(id, { assetId: NEW, fxStackHash: HASH });
+    await add("asset", LOGO.replace(/.$/, "8"), video("noise"));
+    expect(shown(CUT)).toBe(OLD);
+  });
+
+  it("wait for a file that isn't ready yet, and are given up when there is none", async () => {
+    const from = worker();
+    const id = await asked(await edit(), from);
+    const place = { projectId: PROJECT, cutId: CUT, sectionId: "one", assetId: OLD };
+    expect(nextFor(store, id, place)).toEqual({ type: "wait" });
+    expect(nextFor(store, "another", { ...place, sectionId: "gone" })).toEqual({ type: "forget" });
+    expect(nextFor(store, "another", { ...place, cutId: "gone" })).toEqual({ type: "forget" });
+    expect(nextFor(store, "another", { ...place, cutId: "gone", projectId: "not here yet" })).toEqual({ type: "wait" });
+    await add("asset", NEW, video("new", { derived: {} }));
+    await from.answer(id, { assetId: NEW, fxStackHash: HASH });
+    expect([nextFor(store, id, place), places().length]).toEqual([{ type: "wait" }, 1]);
+    // The page may have started from nothing, and then it hears of no job that is over. A take says whose it is.
+    await add("asset", LOGO.replace(/.$/, "7"), video("other-result"));
+    const recipe = { provider: "alm", model: "post-fx", prompt: "", params: {}, referenceAssetIds: [] };
+    await add("take", "t9", { shotId: SHOT, number: 9, assetId: LOGO.replace(/.$/, "7"), jobId: "unheard", recipe, status: "ready" });
+    expect(nextFor(store, "unheard", place)).toMatchObject({ type: "land", made: LOGO.replace(/.$/, "7") });
+    await add("job", "lost", { type: "postfx", input: from.asked[0]?.input ?? {}, status: "succeeded", attempt: 1, result: { fxStackHash: HASH, lowConfidenceFrames: [3] } });
+    expect(nextFor(store, "lost", place)).toEqual({ type: "forget" });
+    await add("job", "broken", { type: "postfx", input: from.asked[0]?.input ?? {}, status: "failed", attempt: 1, error: "No." });
+    expect(nextFor(store, "broken", place)).toEqual({ type: "forget" });
   });
 
   it("can be looked at first, and what is to look at never gets into the cut", async () => {
@@ -204,7 +300,7 @@ describe("effects on a clip of the cut", () => {
     // The page goes away without a word, as it does when a browser is killed.
     const typed = valueOf(code);
     cleanup();
-    expect(readDraft(OLD)?.settings).toMatchObject([{ type: "wgsl", source: typed }]);
+    expect(readDraft(draftKey({ assetId: OLD, cutId: CUT, sectionId: "one" }))?.settings).toMatchObject([{ type: "wgsl", source: typed }]);
     render(<StoreProvider store={store}><Room /></StoreProvider>);
     expect(valueOf((await openDrawer()).getByRole("textbox", { name: "The shader, in WGSL" }))).toBe(typed);
     expect(asked).toEqual([]);

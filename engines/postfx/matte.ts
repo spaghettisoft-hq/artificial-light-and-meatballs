@@ -48,7 +48,7 @@ export function matteGraph({ base, over, matte, region, span }: Omit<MatteOrder,
   const isNow = `gte(n,${span.from})*lt(n,${span.to})`;
   const parts = [
     `[0:V:0]${plain.join(",")}[base]`,
-    `[1:v:0]${[...alongside(over), ...toStandardRange(over.picture), `${cover}${over.isImage ? ":out_color_matrix=bt709:out_range=tv" : `:${toBt709(over.picture)}`}`, `crop=${width}:${height}`, "setsar=1", "format=yuv420p", hold, clock].join(",")}[over]`,
+    `[1:V:0]${[...alongside(over), ...toStandardRange(over.picture), `${cover}${over.isImage ? ":out_color_matrix=bt709:out_range=tv" : `:${toBt709(over.picture)}`}`, `crop=${width}:${height}`, "setsar=1", "format=yuv420p", hold, clock].join(",")}[over]`,
   ];
   if (region) {
     const soft = Math.max(1, Math.round(height * SOFT));
@@ -57,7 +57,13 @@ export function matteGraph({ base, over, matte, region, span }: Omit<MatteOrder,
     const near = `min(min(X-${x},${x + w - 1}-X),min(Y-${y},${y + h - 1}-Y))`;
     parts.push(`color=black:s=${width}x${height}:r=${rateText(fps)},trim=end_frame=1,format=gray,geq=lum='255*clip(${near}/${soft},0,1)',${hold},${clock}[region]`);
   }
-  if (matte) parts.push(`[2:v:0]${[...alongside(matte), cover, `crop=${width}:${height}`, "format=gbrp", "extractplanes=g", hold, clock].join(",")}[shape]`);
+  // As bright as it looks, the same as for an effect that goes by a mask. FFmpeg's own way from color to gray weighs them as old television did.
+  if (matte) {
+    parts.push(
+      `[2:V:0]${[...alongside(matte), cover, `crop=${width}:${height}`, "format=gbrp", "extractplanes=r+g+b"].join(",")}[red][green][blue]`,
+      `[red][green][blue]mix=inputs=3:weights='2126 7152 722':scale=0.0001,${hold},${clock}[shape]`,
+    );
+  }
   const shape = matte && region ? "both" : matte ? "shape" : "region";
   if (matte && region) parts.push("[shape][region]blend=all_mode=multiply[both]");
   // Three matte planes, because the color of a picture is half as large as its light. A color sample is only touched where all four pixels around it may be.

@@ -1,4 +1,4 @@
-import type { Homography } from "./homography.ts";
+import { back, type Homography } from "./homography.ts";
 
 /** Light, color and bends are kept for this many places on each side of the thing. */
 export const GRID = 9;
@@ -11,6 +11,8 @@ export type LogoFrame = {
   frame: number;
   /** How sure it is that all of this is right, from 0 to 1. */
   confidence: number;
+  /** Nobody could follow it here, or two pins say what can't both be right. However little certainty somebody asks for, this is none. */
+  isLost?: boolean;
   /** From the thing itself, 0 to 1 on each side, to the picture. */
   homography: Homography;
   /** How far off that each place is, because cloth bends: `GRID` rows of right and down. */
@@ -31,5 +33,11 @@ export type LogoFrame = {
 
 export type LogoTrack = { version: 1; /** Who followed it. */ tracker: string; frames: LogoFrame[] };
 
-/** The frames in which nobody can be sure enough. */
-export const lostIn = (frames: readonly Pick<LogoFrame, "frame" | "confidence">[], least: number): number[] => frames.filter(({ confidence }) => confidence < least).map(({ frame }) => frame);
+type Placed = Pick<LogoFrame, "frame" | "confidence" | "homography" | "isLost">;
+
+/** Whether anything can be put there at all. A number that isn't one says no, also one that a file has kept as `null`. */
+export const isUsable = ({ confidence, homography, isLost }: Omit<Placed, "frame">): boolean =>
+  isLost !== true && Number.isFinite(confidence) && confidence > 0 && homography.length === 9 && homography.every((one) => Number.isFinite(one)) && back(homography) !== undefined;
+
+/** The frames in which nobody can be sure enough. Those in which it can't be anywhere are among them, whatever `least` is. */
+export const lostIn = (frames: readonly Placed[], least: number): number[] => frames.filter((one) => !isUsable(one) || !(one.confidence >= least)).map(({ frame }) => frame);

@@ -1,6 +1,6 @@
 import { KERNELS, type Picture } from "./kernels.ts";
 import type { Pixels } from "./order.ts";
-import { lastUses, type Plan, WHITE } from "./steps.ts";
+import { isArt, lastUses, type Plan, WHITE } from "./steps.ts";
 
 /** Whoever works the steps out. `pictures` are those of the sources, and the art. */
 export type Compositor = {
@@ -28,8 +28,7 @@ export function cpuCompositor(): Compositor {
         if (found) return found;
         if (!pixels) throw new Error(`There is no picture called ${name}.`);
         const picture = toPicture(pixels);
-        // The art is the same in every frame.
-        (name.startsWith("art/") ? art : known).set(name, picture);
+        (isArt(name) ? art : known).set(name, picture);
         return picture;
       };
       for (const [index, step] of plan.steps.entries()) {

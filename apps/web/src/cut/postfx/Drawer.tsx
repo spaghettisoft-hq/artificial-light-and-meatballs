@@ -9,7 +9,7 @@ import { Button, IconButton, Slider, Timecode } from "../../ui";
 import { X } from "../../ui/icons";
 import { does } from "../../ui/is";
 import { Effects, START_PIN } from "./Effects";
-import { cornersAt, type Draft, type EffectType, firstFor, keepDraft, orderOf, type Range, readDraft, settingOf, toggled, turned, whyNot, withPin } from "./fix";
+import { cornersAt, type Draft, draftKey, type EffectType, firstFor, keepDraft, orderOf, type Range, readDraft, settingOf, toggled, turned, whyNot, withPin } from "./fix";
 import { fix, type Fix, refOf, useFixes } from "./fixes";
 import { Handles } from "./Handles";
 import { Preview } from "./Preview";
@@ -49,10 +49,11 @@ const SMALLEST = 0.04;
 export function Drawer({ target, onClose, onAskPaid }: DrawerProps) {
   const store = useStore();
   const { projectId, assetId, note = "", name } = target;
+  const key = draftKey(target);
   const asset = useEntity("asset", assetId)?.data;
   const fps = asset?.fps ?? 24;
   const frames = asset?.media === "video" ? (asset.frames ?? 1) : 1;
-  const [draft, setDraft] = useState<Draft>(() => readDraft(assetId) ?? startOf(note, target.range));
+  const [draft, setDraft] = useState<Draft>(() => readDraft(key) ?? startOf(note, target.range));
   const [frame, setFrame] = useState(() => Math.max(0, target.frame ?? target.range?.[0] ?? 0));
   const [open, setOpen] = useState<EffectType | undefined>(() => draft.settings.at(-1)?.type);
   const box = useRef<HTMLElement>(null);
@@ -64,7 +65,7 @@ export function Drawer({ target, onClose, onAskPaid }: DrawerProps) {
 
   const change = (next: Draft): void => {
     setDraft(next);
-    keepDraft(assetId, next);
+    keepDraft(key, next);
   };
   const why = whyNot(draft, frames);
   const isBusy = isGoing(fixes.at(-1)?.work);

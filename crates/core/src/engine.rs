@@ -757,6 +757,19 @@ pub fn check(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Refuses what the worker says that a job of the ALM Engine came to, when the page couldn't read it. Any other passes.
+pub fn check_result(r#type: JobType, result: Option<&Fields>) -> Result<(), Refusal> {
+    if r#type != JobType::PostFx {
+        return Ok(());
+    }
+    let result = result.cloned().unwrap_or_default();
+    hold(
+        !result.values().any(has_null),
+        "Leave a field of what `postfx` came to out instead of sending null.",
+    )?;
+    read::<PostFxResult>("result", &result)?.check()
+}
+
 /// Whether there is a null in here, however deep.
 fn has_null(value: &Value) -> bool {
     match value {
@@ -1484,8 +1497,8 @@ mod tests {
             assert!(read.check().is_ok(), "{}", one.what);
         }
         for one in good.fixed {
-            let read = read_strictly::<PostFxResult>(&one.result).unwrap();
-            assert!(read.check().is_ok(), "{}", one.what);
+            let checked = check_result(JobType::PostFx, one.result.as_object());
+            assert!(checked.is_ok(), "{}: {checked:?}", one.what);
         }
         for model in good.audio_models {
             let read = read_strictly::<AudioModelManifest>(&model).unwrap();
@@ -1516,8 +1529,8 @@ mod tests {
             let what = changed.what.clone();
             let of = good.fixed.iter().find(|one| one.what == changed.of);
             let result = changed.made_from(&of.expect(&what).result);
-            let read = read_strictly::<PostFxResult>(&result);
-            assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
+            let why = check_result(JobType::PostFx, result.as_object()).expect_err(&what);
+            assert_eq!(why.code, "invalid_data", "{what}");
         }
         for changed in refused.audio_models {
             let what = changed.what.clone();
@@ -1526,6 +1539,27 @@ mod tests {
             let read = read_strictly::<AudioModelManifest>(&model);
             assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
         }
+    }
+
+    #[test]
+    fn a_field_that_is_null_is_no_answer() {
+        let good: Good = serde_json::from_str(GOOD).unwrap();
+        for one in good.fixed {
+            for field in [
+                "assetId",
+                "usedCpuFallback",
+                "lowConfidenceFrames",
+                "newTakeId",
+                "previewAssetId",
+            ] {
+                let mut result = one.result.clone();
+                result[field] = Value::Null;
+                let checked = check_result(JobType::PostFx, result.as_object());
+                assert!(checked.is_err(), "{} with {field}", one.what);
+            }
+        }
+        assert!(check_result(JobType::PostFx, None).is_err());
+        assert!(check_result(JobType::Previs, None).is_ok());
     }
 
     #[test]

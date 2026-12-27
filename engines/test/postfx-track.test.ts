@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { lostIn, MATTE } from "../postfx/track/artifacts.ts";
-import { back, fitted, moved, type Point, toCorners } from "../postfx/track/homography.ts";
+import { isUsable, lostIn, MATTE } from "../postfx/track/artifacts.ts";
+import { back, fitted, type Homography, moved, SAME, type Point, toCorners } from "../postfx/track/homography.ts";
+import { planOf } from "../postfx/steps.ts";
 import { addTracker, OWN_TRACKER, track } from "../postfx/track/track.ts";
 import { drifting, farthest, signFilm, type SignFilm } from "./moving-sign.ts";
 
@@ -74,6 +75,39 @@ describe("something flat that is followed", () => {
     // The pin is on the wall, and says that it moves like the sign.
     const wrong = await followed({ ...SIZE, frames: 30, place: drifting }, [0, 29], (frame) => (frame === 0 ? drifting(0) : [[0.05, 0.05], [0.2, 0.05], [0.2, 0.2], [0.05, 0.2]]));
     assert(lostIn(wrong.frames, 0.6).length > 5, "Two pins that can't both be right.");
+  });
+
+  it("is lost for good where nobody could follow it, however little certainty he asks for", async () => {
+    const hand = (frame: number) => (frame >= 5 && frame <= 8 ? { x: 0.05, y: 0.05, w: 0.9, h: 0.9 } : undefined);
+    const { frames } = await followed({ ...SIZE, frames: 12, place: drifting, hand }, [0]);
+    for (const least of [0, 0.01, 0.6]) assert.deepEqual(lostIn(frames, least), [105, 106, 107, 108]);
+    // Two pins that can't both be right leave nothing to go by either.
+    const torn = await followed({ ...SIZE, frames: 12, place: drifting }, [0, 11], (frame) => drifting(frame).map(([x, y]) => [x + (frame === 11 ? 0.15 : 0), y]) as never);
+    assert.deepEqual(lostIn(torn.frames, 0), [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+  });
+
+  it("is lost when a number isn't one, or there is no way back from where it is", () => {
+    const numbers = (at: number, value: number): Homography => SAME.map((one, index) => (index === at ? value : one)) as unknown as Homography;
+    const flat: Homography = [1, 0, 0, 1, 0, 0, 0, 0, 1];
+    const wrong: [confidence: number, homography: Homography, isLost?: boolean][] = [
+      [0, SAME], [Number.NaN, SAME], [Number.POSITIVE_INFINITY, SAME], [-1, SAME], [1, numbers(2, Number.NaN)], [1, numbers(0, Number.POSITIVE_INFINITY)], [1, flat], [1, SAME, true],
+      // What a file has in the place of a number that isn't one.
+      [null as unknown as number, SAME], [1, numbers(4, null as unknown as number)], [1, [] as unknown as Homography],
+    ];
+    const frames = wrong.map(([confidence, homography, isLost], frame) => ({ frame, confidence, homography, ...(isLost && { isLost }) }));
+    assert.deepEqual(lostIn(frames, 0), frames.map(({ frame }) => frame));
+    assert.deepEqual(lostIn([{ frame: 3, confidence: 0.7, homography: SAME }], 0.6), []);
+    assert.deepEqual(lostIn([{ frame: 3, confidence: 0.7, homography: SAME }], Number.NaN), [3]);
+    assert.equal(isUsable({ confidence: 0.1, homography: SAME }), true);
+    assert.deepEqual([back(flat), back(numbers(0, Number.NaN)), toCorners([[0, 0], [1, Number.NaN], [1, 1], [0, 1]])], [undefined, undefined, undefined]);
+  });
+
+  it("is never drawn in a frame in which it was lost", () => {
+    const logo = { id: "logo", type: "logoRepair" as const, input: "take", assetId: "art", pins: [], shading: 1, blur: 1, grain: 1 };
+    const found = { frame: 0, homography: SAME, confidence: 1, mesh: [], light: [], plate: [], blur: 0, grain: 0, matte: "", points: [] };
+    const plan = (more: object) => planOf({ nodes: [{ id: "take", type: "source", assetId: "a" }, logo], output: "logo", ...SIZE, fps: 24, first: 0, frames: 1, preview: "normal", logos: { logo: [{ ...found, ...more }] } }, 0);
+    assert.equal(plan({}).steps.length, 1);
+    for (const more of [{ homography: [1, 0, 0, 1, 0, 0, 0, 0, 1] }, { confidence: 0 }, { isLost: true }, { confidence: Number.NaN }]) assert.throws(() => plan(more), /was lost in frame 0/);
   });
 
   it("goes by two pins, and by nobody who isn't free to use", async () => {

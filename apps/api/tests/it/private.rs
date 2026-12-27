@@ -325,6 +325,13 @@ async fn splicey_never_sees_it_on_the_screen() {
     let (story, _) = film(&alm).await;
     let map = |page: String, things: Value| json!({ "page": page, "title": "", "things": things });
     let line = json!([{ "is": "line", "id": story.beat, "label": "Nobody hears this." }]);
+    // A file of the studio's, made from one that was made from a scene of that film.
+    let mut behind = story.scene;
+    for name in ["first", "second"] {
+        let made = json!({ "madeFrom": [behind], "origin": "render" });
+        behind = asset(&alm, name, made).await;
+    }
+    let file = json!([{ "is": "asset", "id": behind, "label": "second" }]);
     let anywhere = Uuid::now_v7();
     for (screen, is_there) in [
         (
@@ -332,6 +339,7 @@ async fn splicey_never_sees_it_on_the_screen() {
             true,
         ),
         (map("/".to_owned(), line), true),
+        (map("/library".to_owned(), file), true),
         (map(format!("/p/{anywhere}"), json!([])), false),
     ] {
         let context = json!({ "ask": "splicey", "page": "mac", "map": screen });

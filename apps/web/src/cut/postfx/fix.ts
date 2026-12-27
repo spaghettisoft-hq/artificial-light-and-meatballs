@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { EFFECT_COLORS } from "../../film/effect-colors";
-import { type EngineInputs, type FxNode, type FxNodeOf, type FxPin, type FxPreview, type FxStack, newId } from "../../protocol";
+import { type EngineInputs, type FxNode, type FxNodeOf, type FxPin, type FxPreview, type FxStack, isFlat, MOST_FX_FRAMES, newId } from "../../protocol";
 import { keepLocal, readLocal } from "../../store/local";
 import { checkWgsl } from "./check-wgsl";
 
@@ -36,7 +36,7 @@ export const EFFECTS: { readonly [T in EffectType]: { name: string; does: string
   },
   logoRepair: {
     name: "Logo repair", does: "Puts a picture on something flat that moves, in place of what is on it.",
-    knobs: [knob("shading", "Its light"), knob("blur", "Its blur"), knob("grain", "Its grain"), knob("confidence", "How sure")],
+    knobs: [knob("shading", "Its light"), knob("blur", "Its blur"), knob("grain", "Its grain"), knob("confidence", "How sure", 1, percent, 0.1)],
     start: () => ({ type: "logoRepair", assetId: "", pins: [], shading: 1, blur: 1, grain: 1, confidence: 0.6 }),
   },
   steamSoften: {
@@ -115,15 +115,21 @@ export function stackOf({ settings }: Pick<Draft, "settings">, assetId: string, 
   return { version: 1, ref, nodes, output: input };
 }
 
+const MOST_PINS = 32;
+
 /** What keeps him from putting them on, in one sentence. Nothing when all of it can be done. */
 export function whyNot({ settings, range }: Draft, frames: number): string | undefined {
   if (settings.length === 0) return "Turn on an effect first.";
+  const [from, to] = range ?? [0, frames];
+  if (to - from > MOST_FX_FRAMES) return `Effects go on up to ${MOST_FX_FRAMES} frames at once. Choose a part of this.`;
   for (const setting of settings) {
     if (setting.type === "blend" && !setting.over) return "Choose the take that a part of this comes from.";
     if (setting.type === "logoRepair") {
       if (!setting.assetId) return "Choose the picture that goes on.";
       if (setting.pins.length === 0) return "Show ALM where the logo is: put its four corners around it, and pin them.";
-      const [from, to] = range ?? [0, frames];
+      const crossed = setting.pins.find(({ corners }) => !isFlat(corners));
+      if (crossed) return `The corners in frame ${crossed.frame + 1} cross each other. Drag them so that they go around the logo.`;
+      if (setting.pins.length > MOST_PINS) return `A logo has up to ${MOST_PINS} pins. Take some away.`;
       if (setting.pins.some(({ frame }) => frame < from || frame >= to)) return "A pin is on a frame without effects. Take it away, or let the effects go on until there.";
     }
     if (setting.type === "wgsl" && checkWgsl(setting.source, setting.uniforms).length > 0) return "The shader isn’t right yet. What is wrong is under it.";
@@ -157,6 +163,9 @@ export function orderOf(draft: Draft, target: Target, before: FxStack["ref"] | u
 
 const kept = z.object({ settings: z.array(z.looseObject({ type: z.enum(ORDER) })), range: z.optional(z.tuple([z.number(), z.number()])) });
 const KEY = "alm.effects.";
+
+/** What a draft is for: this take, or this very clip of this cut. The same file in another place may show other frames of it. */
+export const draftKey = ({ assetId, takeId, cutId, sectionId }: Target): string => [cutId && sectionId ? `${cutId}/${sectionId}` : (takeId ?? "file"), assetId].join("/");
 
 /** Every turn of a knob and every letter of a shader is on this device at once, so closing the drawer or the app loses none of it. */
 export function keepDraft(key: string, draft: Draft | null): void {

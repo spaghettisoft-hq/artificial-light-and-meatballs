@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { engineInputs, type FxPin } from "../../protocol";
-import { cornersAt, type Draft, EFFECTS, type EffectType, firstFor, keepDraft, ORDER, orderOf, readDraft, stackOf, toggled, turned, whyNot, withPin } from "./fix";
+import { cornersAt, type Draft, draftKey, EFFECTS, type EffectType, firstFor, keepDraft, ORDER, orderOf, readDraft, stackOf, toggled, turned, whyNot, withPin } from "./fix";
+import { artName } from "../../../../../engines/postfx/steps.ts";
 import { drawPreview, type Picture } from "./one-frame";
 
 const CLIP = "01a29cb8-190a-7405-b935-652e28049bbf";
@@ -39,6 +40,31 @@ describe("the effects he turns on", () => {
     expect(whyNot(turned(toggled(NOTHING, "wgsl"), "wgsl", { source: "loop {}" }), 48)).toMatch(/shader isn’t right/);
   });
 
+  it("are never asked for when the server or the worker would only refuse them", () => {
+    const logo = (corners: FxPin["corners"]) => turned(toggled(NOTHING, "logoRepair"), "logoRepair", { assetId: OTHER, pins: [{ frame: 4, corners }] });
+    expect(whyNot(logo([[0.2, 0.2], [0.6, 0.6], [0.6, 0.2], [0.2, 0.6]]), 48)).toMatch(/corners in frame 5 cross/);
+    expect(whyNot(turned(toggled(NOTHING, "logoRepair"), "logoRepair", { assetId: OTHER, pins: Array.from({ length: 33 }, (_, at) => pin(at)) }), 48)).toMatch(/up to 32 pins/);
+    expect(whyNot(toggled(NOTHING, "grade"), 3601)).toMatch(/up to 3600 frames/);
+    expect(whyNot({ ...toggled(NOTHING, "grade"), range: [0, 3601] }, 9000)).toMatch(/up to 3600 frames/);
+    expect(whyNot({ ...toggled(NOTHING, "grade"), range: [10, 3610] }, 9000)).toBeUndefined();
+    const own = toggled(NOTHING, "wgsl");
+    const { source = "", uniforms = {} } = own.settings.find((one) => one.type === "wgsl") ?? {};
+    const named = (name: string) => turned(own, "wgsl", { source: source.replace("zoom: f32", `zoom: f32, ${name}: f32`), uniforms: { ...uniforms, [name]: 1 } });
+    expect(whyNot(named("speed"), 48)).toBeUndefined();
+    for (const name of ["provider", "vendor", "engine", "costCenticredits", "time"]) expect(whyNot(named(name), 48), name).toMatch(/shader isn’t right/);
+    expect(whyNot(turned(own, "wgsl", { source: `${source}// ${"x".repeat(65_536)}` }), 48)).toMatch(/shader isn’t right/);
+    const many = Array.from({ length: 32 }, (_, at) => `n${at}`);
+    expect(whyNot(turned(own, "wgsl", { source: source.replace("zoom: f32", ["zoom", ...many].map((name) => `${name}: f32`).join(", ")), uniforms: { ...uniforms, ...Object.fromEntries(many.map((name) => [name, 1])) } }), 48)).toMatch(/shader isn’t right/);
+  });
+
+  it("are kept for one place each, also when two places show the same file", () => {
+    const inCut = { assetId: CLIP, cutId: "c1", sectionId: "a" };
+    const keys = [{ assetId: CLIP }, { assetId: CLIP, takeId: "t1" }, inCut, { ...inCut, sectionId: "b" }, { ...inCut, cutId: "c2" }, { ...inCut, assetId: OTHER }].map(draftKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Which shot it is of is only known sometimes, and says nothing about the place.
+    expect(draftKey({ ...inCut, shotId: "s" })).toBe(draftKey(inCut));
+  });
+
   it("begin with what the critic saw", () => {
     const words: [string, EffectType][] = [["There are black bars at the top and the bottom.", "wgsl"], ["The label on the jar is misspelled text.", "logoRepair"], ["The steam looks like cotton.", "steamSoften"], ["Her apron is red and not blue.", "colorSwap"], ["The lamp flickers.", "grade"]];
     for (const [note, type] of words) expect(firstFor(note)).toBe(type);
@@ -74,7 +100,7 @@ describe("the frame he sees while he turns something", () => {
     const draft = withAll(["blend", "wgsl", "grade", "logoRepair"]);
     const { nodes, output } = stackOf(turned(draft, "grade", { exposure: 1 }), CLIP, { id: CLIP, number: 1 });
     const gray = picture([100, 100, 100, 255]);
-    const seen = await drawPreview({ stack: { nodes, output }, frame: 4, fps: 24, pictures: new Map([["clip", gray], ["other", picture([200, 40, 40, 255])], [`art/${OTHER}`, picture([0, 255, 0, 255])]]) });
+    const seen = await drawPreview({ stack: { nodes, output }, frame: 4, fps: 24, pictures: new Map([["clip", gray], ["other", picture([200, 40, 40, 255])], [artName(OTHER), picture([0, 255, 0, 255])]]) });
     const [corner, red, logo] = [at(seen, 1, 1), at(seen, 20, 12), at(seen, 12, 7)];
     expect(corner[0]).toBeGreaterThan(125);
     expect(corner[0]).toBe(corner[1]);
@@ -84,6 +110,15 @@ describe("the frame he sees while he turns something", () => {
     const less = await drawPreview({ stack: { nodes, output }, frame: 4, fps: 24, pictures: new Map([["clip", gray]]) });
     expect(at(less, 12, 7)).toEqual(corner);
     expect(await drawPreview({ stack: stackOf(toggled(NOTHING, "wgsl"), CLIP, { id: CLIP, number: 1 }), frame: 0, fps: 24, pictures: new Map([["clip", gray]]) })).toEqual(gray);
+  });
+
+  it("has no effects outside of the frames they are for", async () => {
+    const gray = picture([100, 100, 100, 255]);
+    const { nodes, output } = stackOf(turned(toggled(NOTHING, "grade"), "grade", { exposure: 1 }), CLIP, { id: CLIP, number: 1 });
+    const seen = async (frame: number) => at(await drawPreview({ stack: { nodes, output }, frame, fps: 24, range: [10, 20], pictures: new Map([["clip", gray]]) }), 1, 1)[0];
+    expect([await seen(9), await seen(20)]).toEqual([100, 100]);
+    expect(await seen(10)).toBeGreaterThan(125);
+    expect(await seen(19)).toBeGreaterThan(125);
   });
 
   it("knows every effect that can be turned on", () => {

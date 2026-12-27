@@ -71,7 +71,7 @@ async function followLogo(frames: Frames, { first, pins }: Pick<TrackOrder, "fir
         await count();
       }
       const seen = next && way.found.get(next.index);
-      if (next && seen && seen.confidence >= USABLE) way.isOdd = apartIn(next.corners, cornersOf(seen.homography)) > APART;
+      if (next && seen && seen.confidence >= USABLE) way.isOdd = !(apartIn(next.corners, cornersOf(seen.homography)) <= APART);
       if (!next || !seen || seen.confidence >= USABLE) break;
     }
     ways.push(way);
@@ -90,11 +90,12 @@ async function followLogo(frames: Frames, { first, pins }: Pick<TrackOrder, "fir
     return known;
   };
   const seen: LogoFrame[] = [];
-  for (const [index, { homography, confidence, spots, pin }] of decided.entries()) {
+  for (const [index, { homography, confidence, isLost, spots, pin }] of decided.entries()) {
     const look = lookOf(frames, index, homography, lookLike(pin));
     seen.push({
       frame: first + index,
       confidence,
+      ...(isLost && { isLost }),
       homography: inShares(homography, width, height),
       mesh: meshOf(spots).flatMap(([x, y]) => [x / width, y / height]),
       light: [...look.light],
@@ -113,7 +114,7 @@ async function followLogo(frames: Frames, { first, pins }: Pick<TrackOrder, "fir
 type Way = { pin: Pin; found: Map<number, Found>; isOdd: boolean };
 type Decided = Found & { pin: Pin };
 
-/** Below this, nobody goes by it. */
+/** Below this, nobody goes by it. The one that follows gives up there as well. */
 const USABLE = 0.35;
 /** How sure anybody can be of two things that can't both be right. */
 const TORN = 0.2;
@@ -132,7 +133,7 @@ function decide(index: number, ways: readonly Way[]): Decided {
   });
   const shown = all.find(({ pin }) => pin.index === index);
   // The director's own word.
-  if (shown) return { ...shown, confidence: 1 };
+  if (shown) return { ...shown, confidence: 1, isLost: false };
   const far = ({ pin }: Decided): number => Math.abs(pin.index - index);
   /** From the nearest pin on one side that still knows where it is. */
   const from = (isThere: (pin: Pin) => boolean) => all.filter((one) => one.confidence >= USABLE && isThere(one.pin)).toSorted((a, b) => far(a) - far(b))[0];
@@ -142,13 +143,15 @@ function decide(index: number, ways: readonly Way[]): Decided {
     if (!best) throw new Error("Every frame is followed from a pin.");
     return best;
   }
-  if (!other) return { ...one, confidence: one.isOdd ? Math.min(one.confidence, TORN) : one.confidence };
+  if (!other) return one.isOdd ? { ...one, confidence: Math.min(one.confidence, TORN), isLost: true } : one;
   const [a, b] = [cornersOf(one.homography), cornersOf(other.homography)];
   const way = far(one) / (far(one) + far(other));
   const share = ((1 - way) * one.confidence) / ((1 - way) * one.confidence + way * other.confidence);
   const sure = Math.max(one.confidence, other.confidence);
   const between = toCorners(a.map(([x, y], at): Point => [x * share + (b[at]?.[0] ?? 0) * (1 - share), y * share + (b[at]?.[1] ?? 0) * (1 - share)]));
-  return { ...one, homography: between ?? one.homography, confidence: apartIn(a, b) > APART ? Math.min(sure, TORN) : sure };
+  // Asked this way round, so that a distance that isn't a number is too far.
+  const isTorn = !between || !(apartIn(a, b) <= APART);
+  return { ...one, homography: between ?? one.homography, confidence: isTorn ? Math.min(sure, TORN) : sure, isLost: isTorn };
 }
 
 /** The same from pixels to shares of the picture. */

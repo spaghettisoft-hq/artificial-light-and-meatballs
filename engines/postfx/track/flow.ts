@@ -6,7 +6,7 @@ import { at, type Frames, type Gray } from "./image.ts";
 
 export type Pin = { /** Counted from the first of the frames. */ index: number; corners: readonly Point[] };
 /** `homography` goes from the thing, 0 to 1 on each side, to pixels. */
-export type Found = { homography: Homography; confidence: number; spots: Spot[] };
+export type Found = { homography: Homography; confidence: number; /** It is only where it was last. */ isLost: boolean; spots: Spot[] };
 /** `off` is how far from where the homography has it. */
 export type Spot = { at: Point; seen: [number, number]; off: [number, number]; isIn: boolean };
 
@@ -189,7 +189,7 @@ export class Follower {
 
   /** On to a frame, and with that. The first time, the pin itself comes too. */
   *until(end: number): Generator<[index: number, found: Found]> {
-    const give = ({ index, held: { homography, confidence, spots } }: Follower["last"]): [number, Found] => [index, { homography: after(homography, this.thing), confidence, spots }];
+    const give = ({ index, held: { homography, confidence, spots } }: Follower["last"]): [number, Found] => [index, { homography: after(homography, this.thing), confidence, isLost: !(confidence >= LOST), spots }];
     yield give(this.last);
     const step = end < this.last.index ? -1 : 1;
     while (this.last.index !== end) {

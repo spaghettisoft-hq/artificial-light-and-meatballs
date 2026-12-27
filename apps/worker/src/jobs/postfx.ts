@@ -2,7 +2,6 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fxStackHash } from "../../../../engines/postfx/hash.ts";
 import { type FxMade, FxTrouble, renderFx } from "../../../../engines/postfx/runner.ts";
-import { newestOf } from "../../../web/src/film/index.ts";
 import { type DataOf, type EngineInputs, engineInputs, type Entity, type EntityOf, fxFiles, fxTag, type JobResults, postFxResult } from "../../../web/src/protocol/index.ts";
 import { defineJob, type JobContext, JobError } from "../job.ts";
 import { log } from "../log.ts";
@@ -35,11 +34,12 @@ export const postfx = defineJob({
     const { stack, range, preview = "normal" } = input;
     ctx.progress(0, "Getting the clip");
     const ids = fxFiles(stack.nodes);
-    const target = await targetOf(ctx, input, ids[0]);
     const hash = fxStackHash(stack, range);
-    // A worker that died after it had made the take, and before it said so, has done all there is to do.
-    const done = ctx.attempt > 1 && target ? await madeBefore(ctx) : undefined;
+    // A worker that died after it had made the take, and before it said so, has done all there is to do. Whatever became of the cut or the
+    // shot since is no reason to say otherwise.
+    const done = ctx.attempt > 1 ? await madeBefore(ctx, hash) : undefined;
     if (done) return done;
+    const target = await targetOf(ctx, input, ids[0]);
     const before = await factsOf(ctx, ids);
     const files = new Map(await Promise.all(ids.map(async (id) => [id, await fetchAsset(ctx, before, id, OPENS)] as const)));
     const folder = join(ctx.folder, "fx");
@@ -114,10 +114,12 @@ type Origin = { ids: string[]; facts: Facts; base: AssetData | undefined; isRevi
 async function store(ctx: JobContext, { path, mime, hash }: FxMade, { ids, facts: { hasPhoto, ...facts }, base, isReview }: Origin): Promise<string> {
   const name = `${(base?.name ?? "Clip").replace(/\.\w{2,4}$/, "").replace(/(?: \((?:effects|to look at)\))+$/, "")} (${isReview ? "to look at" : "effects"})${mime === "video/mp4" ? ".mp4" : ".png"}`;
   const id = await ctx.files.upload(path, { ...facts, name, mime, projectId: ctx.projectId, origin: "render", madeFrom: ids }, ctx);
-  // The same bytes may have been here before, with fewer rules on them. Before anybody hears of this file it has all of them. One that
-  // belongs to the whole studio stays there, and what it was made from says who may have it.
-  const isOurs = (await ctx.library.find("asset", id, null, ctx.signal))?.projectId === ctx.projectId;
-  await ctx.writes.edit(`facts/${id}`, { kind: "asset", id, projectId: null }, "Noted which effects are on it", ({ tags, photoOfPerson, rights, silentOnly, workspace }) => {
+  // ALM gives a film a file of its own for what was made in it, also when the studio has the same bytes. Nothing here may ever change
+  // one that others have too.
+  if ((await ctx.library.find("asset", id, null, ctx.signal))?.projectId !== ctx.projectId) throw new Error("What was made belongs to somebody else.");
+  // This very film may have made the same before, with fewer rules on it. Before anybody hears of this file it has all of them. Each try
+  // looks again, because somebody may have loosened them since.
+  await ctx.writes.edit(`facts/${id}/${ctx.attempt}`, { kind: "asset", id, projectId: null }, "Noted which effects are on it", ({ tags, photoOfPerson, rights, silentOnly, workspace }) => {
     const wanted = isReview ? [TAG] : [TAG, fxTag(hash)];
     const strict = STRICTEST.find((one) => one === rights || one === facts.rights) ?? rights;
     const patch = {
@@ -125,7 +127,7 @@ async function store(ctx: JobContext, { path, mime, hash }: FxMade, { ids, facts
       ...(hasPhoto && !photoOfPerson && { photoOfPerson: true }),
       ...(strict !== rights && { rights: strict }),
       ...(facts.silentOnly && !silentOnly && { silentOnly: true }),
-      ...(facts.workspace === "private" && workspace !== "private" && isOurs && { workspace: "private" as const }),
+      ...(facts.workspace === "private" && workspace !== "private" && { workspace: "private" as const }),
     };
     return Object.keys(patch).length > 0 ? patch : undefined;
   });
@@ -134,7 +136,7 @@ async function store(ctx: JobContext, { path, mime, hash }: FxMade, { ids, facts
 
 /**
  * One more take of the shot. The one it was made from stays, and so does everything the director picked. In a scene that they approved
- * the film goes on with what it plays now, until they pick this one.
+ * the film goes on with what it plays now, be that a take or a frame, until they pick this one. `waitsForPick` in `film/takes.ts` sees to that.
  */
 async function addTake(ctx: JobContext, { stack: { ref } }: Input, { shot, from }: Target, { assetId, fxStackHash: hash, usedCpuFallback }: Result): Promise<string | undefined> {
   const { library, projectId, signal, jobId } = ctx;
@@ -145,27 +147,26 @@ async function addTake(ctx: JobContext, { stack: { ref } }: Input, { shot, from 
   if (!all.some((one) => one.kind === "shot" && one.id === shot.id)) return undefined;
   const takes = all.filter((one): one is Take => one.kind === "take" && one.data.shotId === shot.id);
   const scene = all.find((one): one is EntityOf<"scene"> => one.kind === "scene" && one.id === shot.data.sceneId);
-  const inFilm = takes.find((one) => one.id === shot.data.pickedTakeId) ?? newestOf(takes);
-  const stays = scene?.data.status === "approved" ? inFilm : undefined;
+  const waits = scene?.data.status === "approved";
   const number = Math.max(0, ...takes.map(({ data }) => data.number)) + 1;
   // It was asked for with the same words, and says the same lines. Only the effects are new, and they cost nothing.
   const recipe = from?.data.recipe ?? { provider: "alm", model: TAG, prompt: "", params: {}, referenceAssetIds: [] };
-  const params = { ...recipe.params, postfx: { ...(from && { from: from.id }), stack: ref, hash, ...(usedCpuFallback && { usedCpuFallback }) } };
+  const params = { ...recipe.params, postfx: { ...(from && { from: from.id }), stack: ref, hash, ...(usedCpuFallback && { usedCpuFallback }), ...(waits && { waits }) } };
   await ctx.writes.change(STEP, from ? `Fixed take ${from.data.number} with effects` : "Made a take with effects", [
     {
       op: "create", kind: "take", id, projectId,
       data: {
         shotId: shot.id, number, assetId, jobId, status: "ready", recipe: { ...recipe, params, costCenticredits: 0 },
-        ...(stays && { critic: { why: `${from ? `Take ${from.data.number}` : "It"} with effects. The scene is approved, so it waits here until you pick it.`, betterTakeId: stays.id } }),
+        ...(waits && { critic: { why: `${from ? `Take ${from.data.number}` : "The shot"} with effects. The scene is approved, so it waits here until you pick it.` } }),
       },
     },
   ]);
   return id;
 }
 
-/** What an earlier run of this very job has done. */
-async function madeBefore({ library, writes, projectId, signal }: JobContext): Promise<Result | undefined> {
+/** What an earlier run of this very job has done, as long as it was these very effects. */
+async function madeBefore({ library, writes, projectId, signal }: JobContext, wanted: string): Promise<Result | undefined> {
   const take = await library.find("take", writes.idFor(STEP), projectId, signal);
   const { hash, usedCpuFallback } = (take?.data.recipe.params.postfx ?? {}) as { hash?: string; usedCpuFallback?: boolean };
-  return take?.data.assetId && hash ? { assetId: take.data.assetId, fxStackHash: hash, newTakeId: take.id, ...(usedCpuFallback && { usedCpuFallback }) } : undefined;
+  return take?.data.assetId && hash === wanted ? { assetId: take.data.assetId, fxStackHash: hash, newTakeId: take.id, ...(usedCpuFallback && { usedCpuFallback }) } : undefined;
 }

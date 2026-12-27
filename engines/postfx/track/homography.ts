@@ -20,9 +20,12 @@ export function after(outer: Homography, inner: Homography): Homography {
 export function back([a, b, c, d, e, f, g, h, i]: Homography): Homography | undefined {
   const [x, y, z] = [e * i - f * h, f * g - d * i, d * h - e * g];
   const size = a * x + b * y + c * z;
-  if (Math.abs(size) < 1e-14) return undefined;
-  return scaled([x, c * h - b * i, b * f - c * e, y, a * i - c * g, c * d - a * f, z, b * g - a * h, a * e - b * d]);
+  // Asked this way round, so that a number that isn't one is no way back either.
+  if (!(Math.abs(size) >= 1e-14)) return undefined;
+  return finite(scaled([x, c * h - b * i, b * f - c * e, y, a * i - c * g, c * d - a * f, z, b * g - a * h, a * e - b * d]));
 }
+
+const finite = (all: Homography): Homography | undefined => (all.every((one) => Number.isFinite(one)) ? all : undefined);
 
 function scaled(all: readonly number[]): Homography {
   const last = all[8] || 1;
@@ -53,7 +56,7 @@ export function fitted(pairs: readonly Pair[]): Homography | undefined {
   }
   const found = solved(sums);
   const home = back(to0);
-  return found && home && after(home, after([...found, 1] as unknown as Homography, from0));
+  return found && home && finite(after(home, after([...found, 1] as unknown as Homography, from0)));
 }
 
 function evenedOut(points: readonly Point[]): Homography | undefined {
@@ -72,7 +75,7 @@ function solved(rows: Float64Array[]): number[] | undefined {
     let best = column;
     for (let row = column + 1; row < size; row++) if (Math.abs(rows[row]?.[column] ?? 0) > Math.abs(rows[best]?.[column] ?? 0)) best = row;
     const [pivot, other] = [rows[best], rows[column]];
-    if (!pivot || !other || Math.abs(pivot[column] ?? 0) < 1e-10) return undefined;
+    if (!pivot || !other || !(Math.abs(pivot[column] ?? 0) >= 1e-10)) return undefined;
     rows[best] = other;
     rows[column] = pivot;
     for (let row = 0; row < size; row++) {

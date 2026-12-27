@@ -25,6 +25,8 @@ const TRACKED_SIDE = 640;
 /** The most room that those may take, in bytes. */
 const MOST_TRACKED = 384 * 1024 * 1024;
 const LARGEST_ART = 2048;
+/** Raise this when a `LogoTrack` says something else than before. */
+const TRACK = 2;
 /** How sure ALM has to be of where a logo is, when the director doesn't say. */
 const SURE = 0.6;
 /** Everything that has nothing to do with how long it is: starting, and compiling shaders. */
@@ -32,6 +34,8 @@ const START_MS = 60_000;
 /** What a million pixels take for each effect, without a graphics card on a slow machine. */
 const STEP_MS = 4_000;
 const LONGEST_MS = 3_600_000;
+/** Until it is known how long the clip is. Counting the frames of a long one takes a while. */
+const LOOK_MS = 600_000;
 /** Nothing that works is quiet for longer than this and the time that one frame may take. */
 const STALL_MS = 60_000;
 
@@ -76,22 +80,28 @@ export async function renderFx(request: FxRequest, options: FxOptions): Promise<
   const [baseId, ...more] = fxFiles(all);
   if (!baseId) throw new FxTrouble("There is no picture or clip to put effects on.");
   const nodes = withBase(liveNodes({ nodes: all, output }, fxInputs), all);
-  await readShader(nodes);
 
+  // From the very start, also for a file that never tells how long it is.
+  const since = performance.now();
   const late = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, late.signal]) : late.signal;
+  const give = (limitMs: number) => setTimeout(() => late.abort(new FxTrouble("This took too long, so ALM stopped it. Use fewer effects, or fewer frames.")), Math.max(1, limitMs - (performance.now() - since)));
+  let timer = give(options.limitMs ?? LOOK_MS);
   const open = async (id: string): Promise<Source> => {
     const file = files.get(id);
     const source = file && (await readSource(file.path, file.mime, { signal }));
     if (!source) throw new FxTrouble("ALM can't read one of the pictures or clips in this. Swap it for another one.");
     return source;
   };
-  const base = await readBase(await open(baseId), { signal });
-  const span = spanOf(base, range, preview);
-  const megapixels = (base.width * base.height) / 1e6;
-  const limitMs = options.limitMs ?? Math.min(LONGEST_MS, START_MS + (span.to - span.from) * (500 + nodes.length * megapixels * STEP_MS) + base.frames * megapixels * 400);
-  const timer = setTimeout(() => late.abort(new FxTrouble("This took too long, so ALM stopped it. Use fewer effects, or fewer frames.")), limitMs);
   try {
+    await readShader(nodes);
+    const base = await readBase(await open(baseId), { signal });
+    const span = spanOf(base, range, preview);
+    const megapixels = (base.width * base.height) / 1e6;
+    if (options.limitMs === undefined) {
+      clearTimeout(timer);
+      timer = give(Math.min(LONGEST_MS, START_MS + (span.to - span.from) * (500 + nodes.length * megapixels * STEP_MS) + base.frames * megapixels * 400) + (performance.now() - since));
+    }
     const target = join(options.folder, base.isImage ? "fixed.png" : "fixed.mp4");
     const stallMs = options.stallMs ?? STALL_MS + nodes.length * megapixels * STEP_MS;
     const job: Job = { base, span, target, isSilent, preview, options: { ...options, signal, stallMs }, hash };
@@ -100,6 +110,7 @@ export async function renderFx(request: FxRequest, options: FxOptions): Promise<
     const used = more.filter((id) => nodes.some((node) => "assetId" in node && node.assetId === id));
     const others = new Map(await Promise.all(used.map(async (id) => [id, await open(id)] as const)));
     const logos = await followLogos(job, nodes, files.get(baseId)?.path ?? "");
+    // Nothing is drawn, not even the frames in which it is sure.
     if ("frames" in logos) return { type: "lost", hash, frames: logos.frames };
     return await drawAll(job, { nodes, output, others, logos: logos.paths });
   } catch (error) {
@@ -156,21 +167,21 @@ async function compositeOver(job: Job, { over, matte, region }: NonNullable<Retu
 /** Where each logo is, in files. Or the frames in which nobody can be sure, and then nothing is made. */
 async function followLogos(job: Job, nodes: readonly FxNode[], path: string): Promise<{ paths: Record<string, string> } | { frames: number[] }> {
   const { span, options } = job;
-  const paths: Record<string, string> = {};
+  const paths = new Map<string, string>();
   const lost = new Set<number>();
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     if (node.type !== "logoRepair") continue;
     options.progress?.(0.02, "Following the logo");
-    const place = await followLogo(job, node, path);
-    paths[node.id] = place;
+    const place = await followLogo(job, node, index, path);
+    paths.set(node.id, place);
     const { frames } = JSON.parse(await readFile(place, "utf8")) as LogoTrack;
-    if (frames.length !== span.to - span.from) throw new Error("A logo was followed through other frames than these.");
+    if (frames.length !== span.to - span.from || frames.some(({ frame }, index) => frame !== span.from + index)) throw new Error("A logo was followed through other frames than these.");
     for (const frame of lostIn(frames, node.confidence ?? SURE)) lost.add(frame);
   }
-  return lost.size === 0 ? { paths } : { frames: [...lost].sort((a, b) => a - b) };
+  return lost.size === 0 ? { paths: Object.fromEntries(paths) } : { frames: [...lost].sort((a, b) => a - b) };
 }
 
-async function followLogo({ base, span, options }: Job, node: FxNodeOf<"logoRepair">, path: string): Promise<string> {
+async function followLogo({ base, span, options }: Job, node: FxNodeOf<"logoRepair">, index: number, path: string): Promise<string> {
   const frames = span.to - span.from;
   const pins = node.pins.map(({ frame, corners }) => ({ frame, corners: corners.map(([x, y]): [number, number] => [x, y]) }));
   if (pins.some(({ frame }) => frame < span.from || frame >= span.to)) throw new FxTrouble("The pins of a logo have to be on frames that get the effects.");
@@ -178,7 +189,7 @@ async function followLogo({ base, span, options }: Job, node: FxNodeOf<"logoRepa
   if (size.width * size.height * 3 * frames > MOST_TRACKED) size = fitInside(base.width, base.height, Math.floor(TRACKED_SIDE * Math.sqrt(MOST_TRACKED / (size.width * size.height * 3 * frames))));
   const order: TrackOrder = { ...size, frames, first: span.from, tracker: "alm-flow", pins };
   const make = async (target: string): Promise<void> => {
-    const orderPath = join(options.folder, `follow-${node.id.replace(/\W/g, "_")}.json`);
+    const orderPath = join(options.folder, `follow-${index}.json`);
     await writeFile(orderPath, JSON.stringify(order));
     const out: Buffer[] = [];
     await together({
@@ -191,7 +202,7 @@ async function followLogo({ base, span, options }: Job, node: FxNodeOf<"logoRepa
   };
   // The same clip with the same pins is never followed twice, whatever else he turns.
   const { size: bytes } = await stat(path);
-  const name = `${keyOf(["logo", FX_ENGINE, path.split(/[\\/]/).at(-1), bytes, order])}.track.json`;
+  const name = `${keyOf(["logo", TRACK, FX_ENGINE, path.split(/[\\/]/).at(-1), bytes, order])}.track.json`;
   if (options.cache) return options.cache.get(name, make);
   const target = join(options.folder, name);
   await make(target);
@@ -323,16 +334,18 @@ async function together({ what, orderPath, reads, decode, encode, take, heard, o
       const code = await drawing.closed;
       if (failed?.kind === "order") throw new FxTrouble(failed.why);
       if (failed?.kind === "gpu") throw new GpuGaveUp(failed.why);
-      const read = await Promise.race([reader.closed, code === 0 ? reader.closed : Promise.resolve(0)]);
-      if (read !== 0) throw new ToolError(`FFmpeg stopped with ${read ?? "a signal"}: ${reader.said()}`);
-      // An encoder that ran out of room closes the way, and then this one can't write either.
       if (code !== 0 || !isDone) {
-        const wrote = writer && (await Promise.race([writer.closed, new Promise<0>((resolve) => setTimeout(resolve, 1_000, 0))]));
-        if (writer && wrote !== 0) throw new ToolError(`FFmpeg stopped with ${wrote ?? "a signal"}: ${writer.said()}`);
-        const why = failed?.why ?? `It stopped with ${code ?? "a signal"}: ${drawing.said()}`;
-        // One that died without a word had its driver crash under it, maybe before it could say that there is one.
-        throw what === "draw" && drawer?.type !== "cpu" && !failed ? new GpuGaveUp(why) : new Error(why);
+        // One that died without a word had its driver crash under it, maybe before it could say that there is one. FFmpeg on both of its
+        // sides fails right after that as well, and says nothing about why.
+        if (!failed && what === "draw" && drawer?.type !== "cpu") throw new GpuGaveUp(`It stopped with ${code ?? "a signal"}: ${drawing.said()}`);
+        // Only when it says that the others let it down is it worth asking them.
+        const other = failed?.kind === "output" ? writer : failed?.kind === "input" ? reader : undefined;
+        const ended = other && (await Promise.race([other.closed, new Promise<0>((resolve) => setTimeout(resolve, 1_000, 0))]));
+        if (other && ended !== 0) throw new ToolError(`FFmpeg stopped with ${ended ?? "a signal"}: ${other.said()}`);
+        throw new Error(failed?.why ?? `It stopped with ${code ?? "a signal"}: ${drawing.said()}`);
       }
+      const read = await reader.closed;
+      if (read !== 0) throw new ToolError(`FFmpeg stopped with ${read ?? "a signal"}: ${reader.said()}`);
       await Promise.all(pipes);
       const wrote = writer ? await writer.closed : 0;
       if (writer && wrote !== 0) throw new ToolError(`FFmpeg stopped with ${wrote ?? "a signal"}: ${writer.said()}`);

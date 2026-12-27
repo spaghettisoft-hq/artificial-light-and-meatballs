@@ -53,8 +53,24 @@ async fn its_work_is_done_here_for_nothing_whatever_film_it_is_for() {
                 _ => json!({}),
             };
             assert_eq!(claimed["local"], local, "{type} in {workspace}");
-            let done = json!({ "lease": claimed["lease"], "status": "succeeded", "result": {} });
             let path = format!("/api/worker/jobs/{id}");
+            let mut done =
+                json!({ "lease": claimed["lease"], "status": "succeeded", "result": {} });
+            if r#type == "postfx" {
+                // Nothing, half an answer or one that contradicts itself doesn't end it.
+                let lost = json!({ "fxStackHash": "ab".repeat(32), "lowConfidenceFrames": [3] });
+                for wrong in [
+                    json!({}),
+                    json!({ "fxStackHash": "ab".repeat(32) }),
+                    json!({ "fxStackHash": "ab".repeat(32), "lowConfidenceFrames": [3], "assetId": null }),
+                    json!({ "fxStackHash": "ab".repeat(32), "lowConfidenceFrames": [3], "costCenticredits": 0 }),
+                ] {
+                    done["result"] = wrong;
+                    let (code, why) = refusal(alm.post_as("mini", &path, &done).await).await;
+                    assert_eq!(code, "invalid_data", "{why}");
+                }
+                done["result"] = lost;
+            }
             ok::<Value>(alm.post_as("mini", &path, &done).await).await;
             assert_eq!(wait_for(&alm, id, "succeeded").await.get("paid"), None);
         }

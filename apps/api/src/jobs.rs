@@ -835,6 +835,9 @@ fn check_report(job: &Job, report: &JobReport) -> Result<(), Refusal> {
     if job.r#type == JobType::Quote && report.status == ReportStatus::Succeeded {
         return spending::check_prices(&job.input, report.result.as_ref());
     }
+    if report.status == ReportStatus::Succeeded {
+        return engine::check_result(job.r#type, report.result.as_ref());
+    }
     Ok(())
 }
 

@@ -7,8 +7,8 @@ import { drifting, signFrame, type SignFilm } from "../../../engines/test/moving
 import { countFrames } from "../../../engines/media/proxy.ts";
 import { probe } from "../../../engines/media/probe.ts";
 import { ffmpeg } from "../../../engines/tool.ts";
-import { newestOf } from "../../web/src/film/index.ts";
-import { type DataOf, type EntityOf, type FxNode, fxHashIn, type JobResults, newId, parseEntities, type PostFxResult, syncResponse } from "../../web/src/protocol/index.ts";
+import { buildFilm, newestOf } from "../../web/src/film/index.ts";
+import { type DataOf, type Entity, type EntityOf, type FxNode, fxHashIn, type JobResults, newId, parseEntities, type PostFxResult, syncResponse } from "../../web/src/protocol/index.ts";
 import type { JobContext } from "../src/job.ts";
 import { postfx as postfxJob } from "../src/jobs/postfx.ts";
 import { Writes } from "../src/writes.ts";
@@ -83,7 +83,9 @@ it("changes nothing in a scene that he approved, or in what he picked, until he 
   const takes = await takesOf(shot);
   assert.deepEqual([await now(scene), await now(shot), takes[0]], [approved, shot, take]);
   assert.equal(newestOf(takes)?.id, take.id, "The film plays what he approved.");
-  assert.deepEqual([takes[1]?.id, takes[1]?.data.critic?.betterTakeId], [newTakeId, take.id]);
+  assert.deepEqual([takes[1]?.id, (takes[1]?.data.recipe.params.postfx as { waits?: boolean }).waits], [newTakeId, true]);
+  // Also when he turns the first one down: this one is only ever his to pick.
+  assert.equal(newestOf(takes.slice(1)), undefined);
   assert.match(takes[1]?.data.critic?.why ?? "", /^Take 1 with effects\. The scene is approved/);
 
   const picked = await filmed("picked");
@@ -91,6 +93,51 @@ it("changes nothing in a scene that he approved, or in what he picked, until he 
   await patch(picked.shot, { pickedTakeId: picked.take.id });
   await run("postfx", { stack: stackOn(picked.asset.id), takeId: picked.take.id });
   assert.equal((await now(picked.shot)).data.pickedTakeId, picked.take.id);
+});
+
+it("never takes the place of a frame that he approved, when the shot has no take", async () => {
+  for (const kind of ["clip", "still"] as const) {
+    await ffmpeg(["-f", "lavfi", "-i", `color=${kind === "clip" ? "navy" : "olive"}:s=320x180`, "-frames:v", "1", at(`frame-${kind}.png`)]);
+    const frame = (await derived(await upload(at(`frame-${kind}.png`), { mime: "image/png", projectId: null }))).id;
+    const source = kind === "clip" ? (await clip("spare", { projectId: null })).id : frame;
+    const film = newId();
+    await create("project", { type: "commercial", title: kind, stage: "board", workspace: "studio", fps: 24, aspect: "16:9", archived: false }, film);
+    const scene = await create("scene", { order: "a0", title: kind, status: "approved", action: "She waits.", sound: "", frameAssetId: frame }, newId(), film);
+    const shot = await create("shot", { sceneId: scene.id, order: "a0", beatIds: [], title: kind, camera: "", prompt: "", characterIds: [], params: {}, frames: 36 }, newId(), film);
+    const plays = async () => {
+      const all = (await library.project(film)).filter((one): one is Entity => one.projectId === film || one.kind === "project" || one.kind === "asset");
+      const picture = buildFilm(all, { projectId: film }).segments[0]?.picture;
+      return picture && "assetId" in picture ? picture.assetId : picture?.type;
+    };
+    assert.equal(await plays(), frame);
+    const { newTakeId, assetId } = resultOf(await run("postfx", { stack: stackOn(source), shotId: shot.id }, { project: film }));
+    await derived(assetId);
+    const [take, ...others] = await takesOf(shot);
+    assert(take && others.length === 0 && take.id === newTakeId);
+    assert.equal(await plays(), frame, `The film still plays the frame, and not the ${kind}.`);
+    await patch(take, { status: "picked" });
+    await patch(shot, { pickedTakeId: take.id });
+    assert.equal(await plays(), assetId, "Once he picks it, it plays.");
+  }
+});
+
+it("keeps what a private film made apart from the same bytes in the studio, and changes nothing there", async () => {
+  const stack = stackOn((await clip("same", { projectId: null })).id);
+  const first = resultOf(await run("postfx", { stack }));
+  const bytes = await assetOf(first.assetId);
+  // The very same file is in the library of the whole studio as well, cleared and with tags of its own.
+  const plain = await upload(await files.download(bytes.sha256, bytes.mime), { mime: "video/mp4", projectId: null, name: "Mine.mp4" });
+  const theirs = await derived(plain);
+  assert.equal(theirs.projectId, null);
+  const film = newId();
+  await create("project", { type: "commercial", title: "Ours", stage: "board", workspace: "private", fps: 24, aspect: "16:9", archived: false }, film);
+  const ours = resultOf(await run("postfx", { stack }, { project: film }));
+  const again = resultOf(await run("postfx", { stack: { ...stack, ref: { id: newId(), number: 2 } } }, { project: film }));
+  const [made, home] = [await assetOf(ours.assetId), (await library.find("asset", ours.assetId, null))?.projectId];
+  assert.deepEqual([made.sha256, made.workspace, home, again.assetId], [bytes.sha256, "private", film, ours.assetId]);
+  assert(new Set([first.assetId, plain, ours.assetId]).size === 3);
+  assert.deepEqual(await library.find("asset", plain, null), theirs, "Nobody touched the studio's.");
+  assert.equal((await assetOf(first.assetId)).workspace, "studio");
 });
 
 it("passes on every rule of what it was made from", async () => {
@@ -177,6 +224,9 @@ it("does nothing twice when a worker dies after the take, and stops when somebod
   // The same job on its second try, with nothing to draw with.
   const context = { library, http, files: undefined, writes: new Writes(library, id, {}), jobId: id, attempt: 2, projectId, folder, signal, progress: () => undefined } as unknown as JobContext;
   assert.deepEqual(await postfxJob.run(context, { stack, takeId: take.id }), result);
+  // Whatever became of the clip in the cut meanwhile. What it asks for is still what it made.
+  assert.deepEqual(await postfxJob.run(context, { stack, takeId: take.id, cutId: newId(), sectionId: "gone" }), result);
+  await assert.rejects(postfxJob.run(context, { stack: stackOn(asset.id, []), takeId: take.id, cutId: newId(), sectionId: "gone" }), /isn't in the cut any more/);
   assert.equal((await takesOf(shot)).length, 2);
 
   const slow: FxNode[] = Array.from({ length: 24 }, (_, index) => ({ id: `n${index}`, type: "steamSoften", input: index === 0 ? "take" : `n${index - 1}`, amount: 0.5, scale: 0.1, seed: index }));

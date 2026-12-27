@@ -1,6 +1,6 @@
 import { compareRank, fxHashIn, type Kind } from "../protocol";
 import type { Media } from "./film";
-import { newestOf } from "./takes";
+import { newestOf, waitsForPick } from "./takes";
 import type { AssetData, Entity, EntityOf, FilmKind } from "./types";
 
 type Tables = { [K in FilmKind]: Map<string, EntityOf<K>> };
@@ -65,7 +65,7 @@ export class EntityIndex {
   newestStill(shotId: string): EntityOf<"take"> | undefined {
     this.stills ??= new Map(
       this.all("take")
-        .filter(({ data }) => (data.status === "ready" || data.status === "picked") && this.asset(data.assetId)?.media === "image")
+        .filter((take) => (take.data.status === "ready" || take.data.status === "picked") && !waitsForPick(take) && this.asset(take.data.assetId)?.media === "image")
         .sort((a, b) => a.data.number - b.data.number)
         .map((take) => [take.data.shotId, take]),
     );

@@ -1,9 +1,9 @@
 import { cpuCompositor } from "../../../../../engines/postfx/cpu.ts";
-import { artName, planOf } from "../../../../../engines/postfx/steps.ts";
+import { artName, isArt, nodeName, planOf } from "../../../../../engines/postfx/steps.ts";
 import type { LogoFrame } from "../../../../../engines/postfx/track/artifacts.ts";
 import { moved, toCorners } from "../../../../../engines/postfx/track/homography.ts";
 import type { FxNode, FxStack } from "../../protocol";
-import { cornersAt } from "./fix";
+import { cornersAt, type Range } from "./fix";
 
 /*
  * What he sees while he turns something: one frame, small, worked out in this page by the very steps that the worker takes for the
@@ -14,15 +14,16 @@ import { cornersAt } from "./fix";
 export const LONGEST = 480;
 
 export type Picture = { width: number; height: number; data: Uint8Array };
-type Asked = { stack: Pick<FxStack, "nodes" | "output">; /** By their node, and the art by its file. */ pictures: ReadonlyMap<string, Picture>; frame: number; fps: number };
+type Asked = { stack: Pick<FxStack, "nodes" | "output">; /** By their node, and the art by its file. */ pictures: ReadonlyMap<string, Picture>; frame: number; fps: number; range?: Range | undefined };
 
 const compositor = cpuCompositor();
 
-/** One frame with the effects on it. */
-export async function drawPreview({ stack: { nodes, output }, pictures, frame, fps }: Asked): Promise<Picture> {
+/** One frame with the effects on it. One outside of their `range` is as it was. */
+export async function drawPreview({ stack: { nodes, output }, pictures, frame, fps, range }: Asked): Promise<Picture> {
   const base = nodes.find((node) => node.type === "source");
   const picture = base && pictures.get(base.id);
   if (!picture) throw new Error("There is no picture to put effects on.");
+  if (range && (frame < range[0] || frame >= range[1])) return picture;
   const { width, height } = picture;
   const logos: Record<string, LogoFrame[]> = {};
   const has = new Set(pictures.keys());
@@ -42,7 +43,8 @@ export async function drawPreview({ stack: { nodes, output }, pictures, frame, f
     return [{ ...node, input }];
   });
   const plan = planOf({ nodes: drawn, output: instead.get(output) ?? output, width, height, fps, first: frame, frames: 1, preview: "normal", logos }, 0);
-  return { width, height, data: await compositor.draw(plan, pictures) };
+  const named = new Map([...pictures].map(([name, one]) => [isArt(name) ? name : nodeName(name), one]));
+  return { width, height, data: await compositor.draw(plan, named) };
 }
 
 /** Where his pins have it. Its light and what is in front of it are only known once ALM has followed it through the clip. */

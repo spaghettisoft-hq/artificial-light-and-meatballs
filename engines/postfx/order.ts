@@ -34,7 +34,8 @@ export type FromChild =
   | { type: "ready"; drawer: Drawer }
   | { type: "frame"; at: number }
   | { type: "done" }
-  | { type: "failed"; kind: "order" | "gpu" | "other"; why: string };
+  /** `input` when not all frames came, and `output` when nobody took its answer. Then whoever is on that side knows more. */
+  | { type: "failed"; kind: "order" | "gpu" | "input" | "output" | "other"; why: string };
 
 export type LogoFrames = readonly LogoFrame[];
 

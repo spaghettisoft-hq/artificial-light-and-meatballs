@@ -137,6 +137,8 @@
     { "what": "no lost frame", "of": "a logo was lost", "at": "/lowConfidenceFrames", "value": [] },
     { "what": "lost frames out of order", "of": "a logo was lost", "at": "/lowConfidenceFrames", "value": [32, 31] },
     { "what": "a lost frame past u32", "of": "a logo was lost", "at": "/lowConfidenceFrames", "value": [4294967296] },
+    { "what": "a hole in the lost frames", "of": "a logo was lost", "at": "/lowConfidenceFrames", "value": [31, null] },
+    { "what": "a file that is a list", "of": "a take was put right", "at": "/assetId", "value": [null] },
     { "what": "a take without a file", "of": "a logo was lost", "at": "/newTakeId", "value": "01a29cb8-190a-7405-b935-652e28049bc0" },
     { "what": "a take of something to look at", "of": "there is a wipe to look at", "at": "/newTakeId", "value": "01a29cb8-190a-7405-b935-652e28049bc0" },
     { "what": "another file to look at", "of": "there is a wipe to look at", "at": "/previewAssetId", "value": "01a29cb8-190a-7405-b935-652e28049bc0" },

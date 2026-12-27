@@ -7,7 +7,7 @@ import { Button, IconButton, Slider } from "../../ui";
 import { BareButton } from "../../ui/Button";
 import { X } from "../../ui/icons";
 import { does } from "../../ui/is";
-import { checkWgsl, type ShaderProblem } from "./check-wgsl";
+import { checkWgsl, FX_FIELDS, MOST_BYTES, MOST_NUMBERS, RESERVED, type ShaderProblem } from "./check-wgsl";
 import { cornersAt, type Draft, EFFECTS, type EffectType, ORDER, type Setting, settingOf, type SettingOf, toggled, turned, withPin } from "./fix";
 import type { FxPin } from "../../protocol";
 
@@ -141,14 +141,14 @@ function Logo({ setting: { assetId, pins, occlusion }, projectId, frame, onFrame
   );
 }
 
-const BYTES = 64 * 1024;
-
 function Shader({ setting: { source, uniforms = {} }, onChange }: { setting: SettingOf<"wgsl">; onChange: (more: Partial<SettingOf<"wgsl">>) => void }) {
   const id = useId();
   const problems = useProblems(source, uniforms);
   const size = new TextEncoder().encode(source).length;
   const [name, setName] = useState("");
-  const isName = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(name) && !(name in uniforms);
+  const isTaken = Object.hasOwn(FX_FIELDS, name) || RESERVED.includes(name);
+  const isFull = Object.keys(uniforms).length >= MOST_NUMBERS;
+  const isName = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(name) && !Object.hasOwn(uniforms, name) && !isTaken && !isFull;
   return (
     <>
       <textarea
@@ -156,7 +156,7 @@ function Shader({ setting: { source, uniforms = {} }, onChange }: { setting: Set
         onChange={(event) => onChange({ source: event.target.value })}
       />
       <div id={id} role="status" className="fx-problems">
-        {size > BYTES ? (
+        {size > MOST_BYTES ? (
           <p>This is {Math.ceil(size / 1024)} KB, and 64 KB fit.</p>
         ) : problems.length === 0 ? (
           <p>Nothing is wrong with it. You see what it does once it is on the clip.</p>
@@ -179,6 +179,7 @@ function Shader({ setting: { source, uniforms = {} }, onChange }: { setting: Set
         <input type="text" className="data" aria-label="A new number for the shader" placeholder="name" value={name} onChange={(event) => setName(event.target.value)} />
         <Button type="submit" look="quiet" disabled={!isName} {...does("Gives the shader one more number, which it reads as a field of `fx` with this name")}>Add a number</Button>
       </form>
+      {(isTaken || isFull) && <p className="fx-hint" role="status">{isFull ? `A shader gets up to ${MOST_NUMBERS} numbers.` : `ALM uses the name ${name} itself. Choose another one.`}</p>}
     </>
   );
 }
