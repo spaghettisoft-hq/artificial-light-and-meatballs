@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import good from "../../../../fixtures/engine/good.json" with { type: "json" };
 import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };
-import { audioModelManifest, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, postFxResult, type PostFxResult, type PrevisSpec } from "./index";
+import { audioModelManifest, audioResult, type AudioResult, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, postFxResult, type PostFxResult, type PrevisSpec } from "./index";
 
 type Changed = { what: string; at: string; value: unknown };
 
@@ -53,6 +53,24 @@ describe("what a postfx job answers", () => {
 
   it.each(refused.fixed)("never has $what", (one) => {
     expect(postFxResult.safeParse(changed(good.fixed.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
+  });
+});
+
+describe("what an audio job answers", () => {
+  it.each(good.sounded)("can be that $what, here and on the server", ({ result }) => {
+    expect(audioResult.parse(result)).toEqual(result);
+    expectTypeOf<JobResults["audio"]>().toEqualTypeOf<AudioResult>();
+  });
+
+  it.each(refused.sounded)("never has $what", (one) => {
+    expect(audioResult.safeParse(changed(good.sounded.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
+  });
+});
+
+describe("somebody's voice", () => {
+  it("is never copied without a yes, in any job that has one", () => {
+    const { input } = good.jobs.find(({ what }) => what === "a sound with everything set") ?? {};
+    for (const no of [null, false]) expect(engineInputs.audio.safeParse(changed(input, { what: "", at: "/consentVerified", value: no })).success).toBe(false);
   });
 });
 

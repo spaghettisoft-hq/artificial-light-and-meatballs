@@ -1,7 +1,9 @@
 import type { Desk } from "../desk";
 import type { Cut } from "../edit/shots";
 import { useEdit } from "../use-desk";
+import { BeatSync } from "./BeatSync";
 import { Faders, Loudness } from "./Faders";
+import { MakeSound } from "./MakeSound";
 import { Scores } from "./Scores";
 import { SoundCheck } from "./SoundCheck";
 import { Stops } from "./Stops";
@@ -16,6 +18,8 @@ export function Listening({ desk, cut, projectId, isPhone }: { desk: Desk; cut: 
   return (
     <div className="listening">
       {scores}
+      <BeatSync key={cut.id} desk={desk} mix={mix} projectId={projectId} />
+      <MakeSound desk={desk} projectId={projectId} />
       <Faders desk={desk} mix={mix} />
       {mix.scores.length > 0 && <Stops desk={desk} mix={mix} />}
       <Loudness desk={desk} mix={mix} />

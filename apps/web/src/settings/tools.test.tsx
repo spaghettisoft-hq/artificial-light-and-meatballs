@@ -75,6 +75,36 @@ it("leaves a model of their own alone when they accept the rest", async () => {
   expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "my-ear" });
 });
 
+it("says for every kind of model what its code, its weights and its sounds are under, and which computer it is for", async () => {
+  const license = (spdx: string) => ({ spdx, url: `https://example.com/${spdx}` });
+  const model = (id: string, kind: ToolEntry["kind"], name: string, more: Partial<ToolEntry>) =>
+    ({ id, kind, version: "1", name, description: "", recommended: false, requires: [], sizeBytes: 1_000_000, license: { name: "MIT" }, codeLicense: license("MIT"), weightLicense: license("MIT"), outputRights: "cleared", hardware: { tiers: ["cpu"] }, fits: true, custom: false, installed: false, status: "idle", ...more }) as ToolEntry;
+  act(() => void studio.setTools({
+    entries: [
+      ...studio.tools.entries,
+      model("band", "music", "Band", { recommended: true, hardware: { tiers: ["apple-silicon-16gb", "gpu-vram-8gb"] }, missingPack: "packs/band/pack.json" }),
+      model("choir", "music", "Choir", { weightLicense: license("CC-BY-NC-4.0"), outputRights: "temp", fits: false, hardware: { tiers: ["gpu-vram-24gb"] } }),
+      model("foley", "sfx_text", "Foley", {}),
+    ],
+  }));
+  const music = await screen.findByRole("radiogroup", { name: "Music" });
+  expect(within(music).getByRole<HTMLInputElement>("radio", { name: /Band/ }).checked).toBe(true);
+  expect(within(music).getByRole("link", { name: "MIT, the license of Choir’s code" })).toBeTruthy();
+  expect(within(music).getByRole("link", { name: "CC-BY-NC-4.0, the license of Choir’s model" })).toBeTruthy();
+  expect(within(music).getByText("Not for a public film")).toBeTruthy();
+  expect(within(music).getByText("Too large for this computer")).toBeTruthy();
+  expect(within(music).getByText("For a Mac with Apple silicon and 16 GB, or a graphics card by NVIDIA with 8 GB")).toBeTruthy();
+  expect(within(music).getByText("packs/band/pack.json")).toBeTruthy();
+  expect(group("Sound Effects").getByText("Cleared for a public film")).toBeTruthy();
+  expect(within(screen.getByRole("group", { name: "Lip-Sync" })).getByText(/^No model that moves lips/)).toBeTruthy();
+
+  // The recommended ones are FFmpeg and a voice. Music is large, and comes only when he asks for it.
+  await press("Accept Recommended Defaults");
+  await waitFor(() => expect(studio.tools.wanted).toEqual(["ffmpeg", "espeak-phonemizer", "kokoro-82m"]));
+  await userEvent.click(within(music).getByRole("radio", { name: /Choir/ }));
+  await waitFor(() => expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "none", music: "choir" }));
+});
+
 it("skips local models, and stops the ones that were still coming", async () => {
   await press("Accept Recommended Defaults");
   await waitFor(() => expect(studio.tools.wanted).toHaveLength(3));

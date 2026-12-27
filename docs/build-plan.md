@@ -105,21 +105,22 @@ M2 also drops `kokoro-js` and `@huggingface/transformers`. They are what brings 
 | :--- | :--- | :--- | :--- |
 | **FFmpeg + FFprobe** | ~80 MB | In the background during onboarding | Proxies, waveforms, audio mix, frame-exact MP4 assembly |
 | **A local voice (TTS)** — candidate default: Kokoro 82M | ~330 MB | With the recommended defaults, or once chosen in the picker | Free, fast, private rough-cut voices |
-| **Local dictation (STT)** — candidate default: Parakeet TDT 0.6B | ~650 MB | Opt-in during onboarding (or on first mic press) | Free, private speech-to-text |
+| **Local dictation (STT)** — Whisper, small or large by the computer | 80–550 MB | Opt-in during onboarding (or on first mic press) | Free, private speech-to-text. Parakeet can still be chosen |
+| **Music, sounds and lip-sync** — ACE-Step 1.5, MOSS-SoundEffect 2, MuseTalk 1.5 | 3–11 GB each | Only when chosen by name in Settings | Scores, effects and moving lips, made on this computer |
 | **Official CLIs (`codex`, `claude`, `gemini`, `higgsfield`)** | ~20–80 MB each | Only when user connects that provider | First-class subscription sign-in with zero terminal friction |
 
 ### ALM Engine & Local Audio v2
 
-The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. Slice 2 has stills that follow each other from the frames in 3D, and the worker's `inspect` job with the check before the shoot in Rough Cut. Slice 3 sends the shot in 3D and those stills to the model that films it, puts words another way for the filters of providers, never sends again what one turned down, and measures each take before a model looks at it. Slice 4 has the ALM Post-FX Engine: the effects, a shader of the director's own, the tracker behind Logo Repair, the worker's `postfx` job, and one drawer that "Fix with Code" in Edit and "Fix locally with GPU Post-FX" in Produce both open.
+The two parts line up with everything above and add no new way to spend or to leave the machine. Slice 0 has the job types, the shapes and the checks. Slice 1 has the ALM Previs Engine: the solver, the page that draws, the worker's `previs` job and 3D Previs in Rough Cut. Slice 2 has stills that follow each other from the frames in 3D, and the worker's `inspect` job with the check before the shoot in Rough Cut. Slice 3 sends the shot in 3D and those stills to the model that films it, puts words another way for the filters of providers, never sends again what one turned down, and measures each take before a model looks at it. Slice 4 has the ALM Post-FX Engine: the effects, a shader of the director's own, the tracker behind Logo Repair, the worker's `postfx` job, and one drawer that "Fix with Code" in Edit and "Fix locally with GPU Post-FX" in Produce both open. Slice 5 has the Pluggable Local Audio Engine v2: a catalog in which each model says its own terms, its computer and its controls, the worker's `audio` job, voices that take direction, a yes for every copied voice, the beat, and cuts that land on it.
 
 | Part | What it is | How it fits |
 | :--- | :--- | :--- |
 | **ALM Previs Engine** (`previs`) | A shot in rough 3D: Three.js on the GPU, in a sandboxed page without a network, exported as H.264 with WebCodecs | Judge the framing and the move before a paid take. Cards, captions and slides stay on the CPU, so they are the same everywhere |
 | **ALM Post-FX Engine** (`postfx`) | A typed graph of effects, and one shader of its own: WGSL on `vgpu/node`, in a process that a watchdog can end. The processor does the same without a graphics card. Logos are followed with code of ALM's own | Effects on takes and cuts without another provider. A stack that was used is never changed, and neither is the take or the cut it was for |
 | **Local looks** (`inspect`) | The stills of a scene are measured and held against what they follow, or shown to a vision model in Ollama or LM Studio | Works offline and for a `private` film |
-| **Pluggable Local Audio Engine v2** | The [catalog](#local-tools--model-catalog-m2) again, for voices, dictation, music and effects, with the license of the code, the license of the weights and the rights to the sounds each on its own | ALM's own picks are Apache-2.0 or MIT. The director can add others |
+| **Pluggable Local Audio Engine v2** (`audio`, `voice`) | The [catalog](#local-tools--model-catalog-m2) again, for voices, dictation, music, sounds and lip-sync, with the license of the code, the license of the weights and the rights to the sounds each on its own. Each model runs in a program of its own, on a pack that the director brings | ALM's own picks are Apache-2.0, MIT, BSD or ISC, and the largest that fits the computer. The director can add others with one entry |
 
-All three jobs cost nothing and stay here, and the server refuses one that names a provider outside. [The decisions](decisions.md) say why, and [the wire contract](protocol.md#the-alm-engine) has the shapes. A ComfyUI of the director's own is for Phase 2 or later, and is never bundled.
+All four jobs cost nothing and stay here, and the server refuses one that names a provider outside. [The decisions](decisions.md) say why, and [the wire contract](protocol.md#the-alm-engine) has the shapes. A ComfyUI of the director's own is for Phase 2 or later, and is never bundled.
 
 ---
 
@@ -262,7 +263,11 @@ After M4, two tracks give the studio its final shape. They can run side by side,
 
 - **ALM Previs Engine:** a 3D previs mode for each scene or shot, where the director places the camera and the people and sees the move before any take is paid for.
 - **ALM Post-FX Engine:** fixes to a clip made in code on this machine, next to Regenerate Clip. What code can fix needs no new take.
-- **Local audio bake-off:** candidate audio models that run on this machine are compared on the same material. The winners become the recommended defaults in the [catalog](#local-tools--model-catalog-m2), and pass its license check first.
+- **Local audio bake-off:** candidate audio models that run on this machine are compared on the same material. The winners become the recommended defaults in the [catalog](#local-tools--model-catalog-m2), and pass its license check first. The catalog has the candidates that passed it, and the engine that runs them. They still have to be heard side by side, on real computers with their real weights.
+- **Slice 6, which waits:** none of these needs a change to the engine.
+  - **A ComfyUI of the director's own** is a pack with a `command`: one small program that speaks `engines/audio/runners/alm_protocol.py` on one side and to their ComfyUI on this machine on the other. It is never bundled.
+  - **Vork** has no design yet. Whatever part of it is a model for sound goes in as one adapter in `engines/audio/adapters` and its entries in the catalog.
+  - **Act-It-Out** has the sound half of its way in already: a `voice` job with the director's recording as its `referenceAudio`, and the yes that this takes. The task `align` is there for when each word is said, and nothing does it yet.
 
 ### Where the Two Tracks Meet
 

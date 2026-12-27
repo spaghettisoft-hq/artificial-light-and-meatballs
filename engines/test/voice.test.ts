@@ -5,8 +5,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { measureLoudness } from "../cut/loudness.ts";
 import { runProgram } from "../tools/program.ts";
-import { TooLong, voiceFor } from "../voice/adapter.ts";
+import { TooLong, ttsAdapter, voiceFor } from "../voice/adapter.ts";
 import { kokoroTokens, kokoroVoice } from "../voice/kokoro.ts";
 import { kokoroPhonemes, prepare } from "../voice/kokoro-words.ts";
 import { Listener } from "../voice/listener.ts";
@@ -14,7 +15,7 @@ import { chosenEar, chosenVoice } from "../voice/model.ts";
 import { macVoices, windowsVoice } from "../voice/os-voice.ts";
 import { Phonemizer } from "../voice/phonemes.ts";
 import { piperIds } from "../voice/piper.ts";
-import { cleanUp, fromWav, type Sound, toWav } from "../voice/sound.ts";
+import { fromWav, levelLine, LINE_LUFS, loudnessOf, type Sound, toWav, trimSilence } from "../voice/sound.ts";
 import { Speaker } from "../voice/speaker.ts";
 import { SCRATCH_VOICES } from "../voice/voices.ts";
 import { halve, onlyWords, sentences, spokenWords } from "../voice/words.ts";
@@ -22,6 +23,23 @@ import { scratch } from "./helpers.ts";
 
 /** Whether the real models are on this machine. */
 const ready = { voice: (await chosenVoice()).state === "ready", ear: (await chosenEar()).state === "ready" };
+
+/** A made-up voice: so many seconds at each level. */
+function spokenAs(rate: number, parts: readonly (readonly [seconds: number, level: number])[]): Sound {
+  const samples = parts.flatMap(([seconds, level]) => Array.from({ length: Math.round(seconds * rate) }, (_, n) => level * Math.sin((2 * Math.PI * 200 * n) / rate) * (0.6 + 0.4 * Math.sin((2 * Math.PI * 4 * n) / rate))));
+  return { samples: Float32Array.from(samples), rate };
+}
+const decibels = (samples: Float32Array): number => 10 * Math.log10(samples.reduce((sum, one) => sum + one ** 2, 0) / samples.length);
+/** What FFmpeg measures. A player gives one channel to both ears, and `measureLoudness` takes both, so that is 3 dB more than the file has. */
+async function heardByFfmpeg({ samples, rate }: Sound) {
+  const both = Float32Array.from({ length: Math.floor((samples.length * 48_000) / rate) * 2 }, (_, n) => {
+    const at = (Math.floor(n / 2) * rate) / 48_000;
+    const [one = 0, other = one] = samples.subarray(Math.floor(at), Math.floor(at) + 2);
+    return one + (other - one) * (at % 1);
+  });
+  const { lufs, peakDb } = await measureLoudness(both);
+  return { lufs: lufs - 10 * Math.log10(2), peakDb };
+}
 
 describe("scratch voices", () => {
   it("skip stage directions and keep every word of a long line", () => {
@@ -41,9 +59,69 @@ describe("scratch voices", () => {
   it("lose the silence at both ends", () => {
     const samples = new Float32Array(24_000);
     for (let n = 6000; n < 18_000; n++) samples[n] = 0.05 * Math.sin(n / 5);
-    const { samples: kept } = cleanUp({ samples, rate: 24_000 });
+    const { samples: kept } = trimSilence({ samples, rate: 24_000 });
     assert(kept.length > 12_000 && kept.length < 12_000 + 24_000 * 0.12, `${kept.length}`);
-    assert.equal(cleanUp({ samples: new Float32Array(100), rate: 24_000 }).samples.length, 0);
+    assert.equal(trimSilence({ samples: new Float32Array(100), rate: 24_000 }).samples.length, 0);
+    assert(Math.max(...kept) <= 0.05 + 1e-6, "How loud it is stays as it was said.");
+  });
+
+  it("are as loud as each other over a whole line, by the same measure as FFmpeg's", async () => {
+    for (const [rate, level] of [[16_000, 0.01], [22_050, 0.2], [24_000, 0.9], [48_000, 0.05]] as const) {
+      const said = spokenAs(rate, [[2, level]]);
+      const line = levelLine(said);
+      assert(Math.abs(loudnessOf(line) - LINE_LUFS) < 0.2, `${loudnessOf(line)} LUFS at ${rate}`);
+      const { lufs, peakDb } = await heardByFfmpeg(line);
+      assert(Math.abs(lufs - LINE_LUFS) < 0.3 && peakDb <= -1, `FFmpeg hears ${lufs} LUFS and a peak of ${peakDb} dB.`);
+    }
+    const nothing = { samples: new Float32Array(2_400), rate: 24_000 };
+    assert.deepEqual(levelLine(nothing), nothing);
+    assert.equal(levelLine({ samples: new Float32Array(0), rate: 24_000 }).samples.length, 0);
+  });
+
+  it("keep a whisper a whisper next to a shout in the same line", () => {
+    const parts = [[1.5, 0.02], [1.5, 0.4], [1.5, 0.1]] as const;
+    const said = spokenAs(24_000, parts);
+    const line = levelLine(said);
+    const part = ({ samples }: Sound, index: number) => decibels(samples.subarray(index * 36_000 + 2_400, (index + 1) * 36_000 - 2_400));
+    for (const [one, other] of [[0, 1], [1, 2]] as const) {
+      const [before, after] = [part(said, other) - part(said, one), part(line, other) - part(line, one)];
+      assert(Math.abs(before) > 10 && Math.abs(before - after) < 1, `${before} dB became ${after} dB.`);
+    }
+  });
+
+  it("go to the model whole, unless it says a few sentences at a time", async () => {
+    const speaker = (sentencesOnly: boolean, limit?: string) => {
+      const plan = { said: join(folder, `${sentencesOnly}-${limit}`), limit };
+      const one = new Speaker(new URL("./fake-voice.ts", import.meta.url), async () => ({ state: "ready", plan, entry: { outputRights: "cleared", sentences: sentencesOnly } }));
+      after(() => one.close());
+      return { one, said: async () => (await readFile(plan.said, "utf8")).trim().split("\n").map((line) => JSON.parse(line)) };
+    };
+    const folder = await scratch();
+    const text = `${"She waited. And waited! ".repeat(14)}Then she left?`;
+    const line = { text, voice: "ryan", speed: 1, emotion: "sad", stylePrompt: "close to tears", seed: 7, tags: ["sigh"] };
+    const [whole, parts, short] = [speaker(false), speaker(true), speaker(false, "200")];
+    await whole.one.speak(line);
+    assert.deepEqual(await whole.said(), [line]);
+    await parts.one.speak(line);
+    assert((await parts.said()).length > 1);
+    // One that can't hold it gets halves, and each of them knows how to say it.
+    await short.one.speak(line);
+    const asked = await short.said();
+    assert.equal(asked[0].text, text);
+    assert(asked.length > 2 && asked.every(({ emotion, seed }) => emotion === "sad" && seed === 7));
+    assert.deepEqual((await whole.one.speak({ ...line, text: "…!" })).samples.length, 0);
+  });
+
+  it("copy nobody's voice without a yes, at any step", async () => {
+    const line = { text: "Hello.", voice: "", speed: 1, referenceAudio: "/a/recording.wav" };
+    const speaker = new Speaker(new URL("./fake-voice.ts", import.meta.url));
+    after(() => speaker.close());
+    const adapter = await ttsAdapter({ adapter: "os-voice", folder: "", voices: {} });
+    for (const said of [{}, { consentVerified: false }, { consentVerified: "true" }, { consentVerified: 1 }] as { consentVerified?: boolean }[]) {
+      await assert.rejects(speaker.speak({ ...line, ...said }), { name: "NoConsent" });
+      await assert.rejects(adapter.speak({ ...line, ...said }), { name: "NoConsent" });
+    }
+    assert((await speaker.speak({ ...line, consentVerified: true })).samples.length > 0);
   });
 
   it("lets go of a line at once when its job is cancelled, and speaks the next one", async () => {

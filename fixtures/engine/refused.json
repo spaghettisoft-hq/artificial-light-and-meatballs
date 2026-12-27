@@ -121,7 +121,21 @@
     { "what": "no scenes", "of": "a scene before the shoot", "at": "/sceneIds", "value": [] },
     { "what": "a scene twice", "of": "a scene before the shoot", "at": "/sceneIds", "value": ["01a29cb8-190a-7405-b935-652e28049bbf", "01a29cb8-190a-7405-b935-652e28049bbf"] },
     { "what": "scenes shown to somebody outside", "of": "a scene before the shoot", "at": "/provider", "value": "claude" },
-    { "what": "scenes with a price", "of": "a scene before the shoot", "at": "/costCenticredits", "value": 1 }
+    { "what": "scenes with a price", "of": "a scene before the shoot", "at": "/costCenticredits", "value": 1 },
+    { "what": "sound that nobody knows", "of": "a score in a few words", "at": "/does", "value": "karaoke" },
+    { "what": "music about nothing", "of": "a score in a few words", "at": "/prompt", "value": " " },
+    { "what": "a prompt that never ends", "of": "a score in a few words", "at": "/prompt", "value": "la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la la " },
+    { "what": "music without a word", "of": "a score in a few words", "at": "/prompt", "value": null },
+    { "what": "a score for a clip", "of": "a score in a few words", "at": "/videoAssetId", "value": "01a29cb8-190a-7405-b935-652e28049bbf" },
+    { "what": "a model by its path", "of": "a sound with everything set", "at": "/modelId", "value": "../model" },
+    { "what": "a control inside a control", "of": "a sound with everything set", "at": "/controls/deep", "value": {"er": 1} },
+    { "what": "a voice by its path", "of": "a sound with everything set", "at": "/controls/referenceAudio", "value": "/tmp/voice.wav" },
+    { "what": "a yes that is a word", "of": "a sound with everything set", "at": "/consentVerified", "value": "true" },
+    { "what": "lips without a line", "of": "lips that go with a line", "at": "/audioAssetId", "value": null },
+    { "what": "lips on nobody", "of": "lips that go with a line", "at": "/videoAssetId", "value": null },
+    { "what": "music that plays much faster", "of": "music that plays a little slower", "at": "/tempo", "value": 1.05 },
+    { "what": "music that plays much slower", "of": "music that plays a little slower", "at": "/tempo", "value": 0.95 },
+    { "what": "beats by a model", "of": "the beats of some music", "at": "/modelId", "value": "ace-step" }
   ],
   "inspected": [
     { "what": "two findings with one id", "of": "a rough cut with something of everything", "at": "/findings/1/id", "value": "staleStill/01a29cb8-190a-7405-b935-652e28049bc0" },
@@ -146,6 +160,18 @@
     { "what": "no hash", "of": "a take was put right", "at": "/fxStackHash", "value": null },
     { "what": "a price", "of": "a take was put right", "at": "/costCenticredits", "value": 0 }
   ],
+  "sounded": [
+    { "what": "a file and its beats", "of": "the beats were found", "at": "/assetId", "value": "01a29cb8-190a-7405-b935-652e28049bbf" },
+    { "what": "beats out of order", "of": "the beats were found", "at": "/beatsSec", "value": [1, 0.5] },
+    { "what": "a beat before the start", "of": "the beats were found", "at": "/beatsSec", "value": [-1, 0.5] },
+    { "what": "beats without a tempo", "of": "the beats were found", "at": "/bpm", "value": null },
+    { "what": "more than sure", "of": "the beats were found", "at": "/confidence", "value": 1.5 },
+    { "what": "nothing", "of": "music plays slower", "at": "/assetId", "value": null },
+    { "what": "a model without a checksum", "of": "a model made a file", "at": "/provenance/modelHash", "value": "abc" },
+    { "what": "a model without a name", "of": "a model made a file", "at": "/provenance/modelId", "value": "" },
+    { "what": "rights that no model gives", "of": "a model made a file", "at": "/provenance/rights", "value": "blocked" },
+    { "what": "a price", "of": "a model made a file", "at": "/costCenticredits", "value": 0 }
+  ],
   "audioModels": [
     { "what": "a pick whose weights are for no commercial", "of": "a-voice", "at": "/weightLicense/spdx", "value": "CC-BY-NC-4.0" },
     { "what": "a pick with GPL code", "of": "a-voice", "at": "/codeLicense/spdx", "value": "GPL-3.0-or-later" },
@@ -153,6 +179,28 @@
     { "what": "weights without a license", "of": "a-voice", "at": "/weightLicense", "value": null },
     { "what": "one license for all of it", "of": "a-voice", "at": "/license", "value": "MIT" },
     { "what": "a model without files", "of": "a-voice", "at": "/files", "value": [] },
-    { "what": "a checksum that isn't one", "of": "a-voice", "at": "/files/0/sha256", "value": "abc" }
+    { "what": "a checksum that isn't one", "of": "a-voice", "at": "/files/0/sha256", "value": "abc" },
+    { "what": "a kind of model that nobody knows", "of": "a-voice", "at": "/does", "value": "effects" },
+    { "what": "a pick whose code is under OpenRAIL", "of": "a-voice", "at": "/codeLicense/spdx", "value": "CreativeML-OpenRAIL++-M" },
+    { "what": "a pick with weights under CC BY", "of": "a-voice", "at": "/weightLicense/spdx", "value": "CC-BY-4.0" },
+    { "what": "a pick with sounds only for a try", "of": "a-voice", "at": "/outputRights", "value": "temp" },
+    { "what": "a model whose sounds are blocked", "of": "for-tests-only", "at": "/outputRights", "value": "blocked" },
+    { "what": "a runtime nobody knows", "of": "a-voice", "at": "/runtime", "value": "docker" },
+    { "what": "a model for no computer", "of": "a-voice", "at": "/hardware/tiers", "value": [] },
+    { "what": "a computer nobody knows", "of": "a-voice", "at": "/hardware/tiers", "value": ["quantum-8gb"] },
+    { "what": "a control without a title", "of": "a-voice", "at": "/controls/seed/title", "value": null },
+    { "what": "a control of an odd type", "of": "a-voice", "at": "/controls/seed/type", "value": "object" },
+    { "what": "a control that names who does it", "of": "a-voice", "at": "/controls/provider", "value": {"type": "string", "title": "Who"} },
+    { "what": "a control that says yes by itself", "of": "a-voice", "at": "/controls/consentVerified", "value": {"type": "boolean", "title": "Yes", "default": true} },
+    { "what": "a file under another name", "of": "a-voice", "at": "/controls/voiceFile", "value": {"type": "string", "title": "Voice", "format": "asset"} },
+    { "what": "a voice to copy that is only words", "of": "a-voice", "at": "/controls/referenceAudio/format", "value": null },
+    { "what": "a range that is upside down", "of": "a-voice", "at": "/controls/guidance/minimum", "value": 9 },
+    { "what": "a start that isn't in the range", "of": "a-voice", "at": "/controls/guidance/default", "value": 7 },
+    { "what": "a start between two steps", "of": "a-voice", "at": "/controls/guidance/default", "value": 2.2 },
+    { "what": "a start that isn't a choice", "of": "a-voice", "at": "/controls/emotion/default", "value": "bored" },
+    { "what": "a choice twice", "of": "a-voice", "at": "/controls/emotion/enum", "value": ["calm", "calm"] },
+    { "what": "a list of numbers", "of": "a-voice", "at": "/controls/tags/items/type", "value": "number" },
+    { "what": "a limit on words that are a number", "of": "a-voice", "at": "/controls/seed/maxLength", "value": 3 },
+    { "what": "something on a control that nobody knows", "of": "a-voice", "at": "/controls/seed/onChange", "value": "alert(1)" }
   ]
 }

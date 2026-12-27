@@ -1,4 +1,5 @@
 import type { JobType } from "../job.ts";
+import { audio } from "./audio.ts";
 import { crew } from "./crew.ts";
 import { derive } from "./derive.ts";
 import { develop } from "./develop.ts";
@@ -24,4 +25,4 @@ import { voice } from "./voice.ts";
 import { write } from "./write.ts";
 
 /** Everything this worker can do. To add a job type, write its file and list it here. */
-export const jobs: readonly JobType[] = [derive, voice, render, exportCut, pitch, write, crew, notes, panel, quote, produce, draw, place, kit, mockup, develop, proof, generate, transcribe, icon, previs, postfx, inspect];
+export const jobs: readonly JobType[] = [derive, voice, render, exportCut, pitch, write, crew, notes, panel, quote, produce, draw, place, kit, mockup, develop, proof, generate, transcribe, icon, previs, postfx, inspect, audio];

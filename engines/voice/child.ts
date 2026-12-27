@@ -1,6 +1,5 @@
 // Runs in its own process. The model stays loaded here, and a crash in it can't take the worker down.
 import { endOwnGroup } from "../process.ts";
-import type { TtsAdapterName } from "../tools/catalog.ts";
 import { type Plan, TooLong, type TtsAdapter, ttsAdapter } from "./adapter.ts";
 import type { SpeakReply, SpeakRequest } from "./speaker.ts";
 
@@ -29,10 +28,10 @@ process.on("message", async ({ id, ...line }: SpeakRequest) => {
 });
 
 async function load(): Promise<TtsAdapter> {
-  const plan = JSON.parse(process.argv[2] ?? "") as Plan<TtsAdapterName>;
+  const plan = JSON.parse(process.argv[2] ?? "") as Plan;
   const adapter = await ttsAdapter(plan);
   await adapter.load(plan.folder);
-  // The first line is slower than the rest, so spend it on nothing. The system's voices never get faster.
-  if (plan.adapter !== "os-voice") await adapter.speak({ text: "Ready.", voice: "af_heart", speed: 1 });
+  // The first line is slower than the rest, so it is spent on nothing.
+  await adapter.warm?.();
   return adapter;
 }

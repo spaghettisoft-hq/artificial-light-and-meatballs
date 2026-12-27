@@ -33,7 +33,7 @@ There is no build while you work on it. Node 24 runs the TypeScript, and `src/re
 
 ALM's folder is `%LOCALAPPDATA%\spaghettisoft\alm` on Windows, `~/Library/Application Support/spaghettisoft/alm` on a Mac, and `$XDG_DATA_HOME/spaghettisoft/alm` (`~/.local/share/spaghettisoft/alm`) on Linux. `engines/paths.ts` knows them all.
 
-The voice models are a gigabyte. Neither starting the worker nor a job downloads them: only `node engines/voice/install.ts` does. A job that needs one that isn't there fails and says so. Models from before the catalog, in `~/.local/share/spaghettisoft/alm/models`, aren't used any more and can be deleted.
+The voice models are a gigabyte. Neither starting the worker nor a job downloads them: only `node engines/voice/install.ts` does. A job that needs one that isn't there fails and says so. Some models also need a pack, which is a Python or a program that the director puts there: [the wire contract](../../docs/protocol.md#tools-on-this-computer) says how. ALM never installs one. Models from before the catalog, in `~/.local/share/spaghettisoft/alm/models`, aren't used any more and can be deleted.
 
 ## The bundle
 
@@ -42,6 +42,8 @@ The voice models are a gigabyte. Neither starting the worker nor a job downloads
 | In it | What it is |
 | --- | --- |
 | `main.js`, `tts-child.js`, `stt-child.js`, `phonemes-child.js`, `postfx-child.js` | The worker and the processes it starts. They share the `chunk-*.js` files, so all of them have to stay in one folder. |
+| `adapter-*.js` | One for each kind of model, from `engines/audio/adapters`. A model in the catalog names the one that runs it. |
+| `runners/` | ALM's side of the models that run in the director's own Python. `alm_protocol.py` says how the two talk. |
 | `stage/` | The page that draws cards and stills, already built. |
 | `previs/` | The page that draws in rough 3D, already built, with three.js in it. |
 | `licenses/` | The licenses of what is inside these files: three.js in `previs/`, and vgpu in `postfx-child.js`. |

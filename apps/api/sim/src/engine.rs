@@ -19,16 +19,18 @@ pub enum Work {
     Previs,
     PostFx,
     Inspect,
+    Audio,
 }
 
 impl Work {
-    pub const ALL: [Self; 3] = [Self::Previs, Self::PostFx, Self::Inspect];
+    pub const ALL: [Self; 4] = [Self::Previs, Self::PostFx, Self::Inspect, Self::Audio];
 
     const fn name(self) -> &'static str {
         match self {
             Self::Previs => "previs",
             Self::PostFx => "postfx",
             Self::Inspect => "inspect",
+            Self::Audio => "audio",
         }
     }
 
@@ -46,6 +48,7 @@ impl Work {
             Self::Inspect => {
                 json!({ "assetIds": [id], "sceneIds": [id], "provider": "ollama" })
             }
+            Self::Audio => json!({ "does": "music", "prompt": "A slow waltz" }),
         }
     }
 }
@@ -98,8 +101,11 @@ impl Lab {
             check_claimed(&claimed)?;
             let job = claimed["job"]["id"].as_str().unwrap_or_default();
             // The page reads what effects came to, so the server does too.
-            let result = if claimed["job"]["data"]["type"] == Work::PostFx.name() {
+            let made = &claimed["job"]["data"]["type"];
+            let result = if made == Work::PostFx.name() {
                 json!({ "fxStackHash": "ab".repeat(32), "lowConfidenceFrames": [1] })
+            } else if made == Work::Audio.name() {
+                json!({ "assetId": Uuid::from_u128(8) })
             } else {
                 json!({})
             };

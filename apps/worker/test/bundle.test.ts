@@ -13,6 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { cutOf } from "../../../engines/test/bench.ts";
+import { findOnPath } from "../../../engines/process.ts";
 import { ownCatalog } from "../../../engines/tools/catalog.ts";
 import { Stage } from "../../../engines/cut/stage.ts";
 import { drawStill } from "../../../engines/cut/still.ts";
@@ -62,7 +63,7 @@ async function hasGpu(): Promise<boolean> {
 describe("the worker's bundle", () => {
   it("has everything it needs and none of its source", async () => {
     const files = (await readdir(bundle, { recursive: true, withFileTypes: true })).filter((one) => one.isFile() && !one.parentPath.includes("node_modules")).map((one) => join(one.parentPath, one.name));
-    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "postfx-child.js", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "licenses/vgpu.txt", "licenses/vgpu-core.txt", "licenses/vgpu-adapter-node.txt", "licenses/vgpu-wgsl.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
+    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "postfx-child.js", "adapter-kokoro.js", "adapter-piper-onnx.js", "adapter-os-voice.js", "adapter-mlx-audio.js", "adapter-ace-step.js", "adapter-moss-sfx.js", "adapter-musetalk.js", "runners/alm_protocol.py", "runners/alm_mlx_audio.py", "runners/alm_ace_step.py", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "licenses/vgpu.txt", "licenses/vgpu-core.txt", "licenses/vgpu-adapter-node.txt", "licenses/vgpu-wgsl.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
       assert(files.includes(join(bundle, name)), name);
     }
     assert.deepEqual(files.filter((file) => /\.(ts|tsx|map)$/.test(file)), []);
@@ -113,6 +114,8 @@ describe("the worker's bundle", () => {
     assert.equal(found.phonemes, "x ONE TWO");
     // They got as far as reading the model, with the packages next to the bundle.
     assert.match(found.voice, /model\.onnx.*protobuf/is);
+    // A model with a pack finds its adapter and ALM's side of it here too. This Python has no mlx-audio in it, and says so.
+    assert.match(found.packed, findOnPath("python3") ? /mlx_audio/ : /can't start/);
     assert.match(found.ear, /whisper context/);
     // The page in 3D is there too, with three.js in it.
     assert.deepEqual(await readdir(join(folder, "previs")), ["color.mp4"]);
@@ -237,8 +240,8 @@ describe("the worker under the app", () => {
   it("takes a voice along when the app is gone, with what the voice started", { skip: notOnWindows }, async (test) => {
     const [voiced, file] = [join(root, "voiced"), join(root, "voice-pids")];
     await cp(bundle, voiced, { recursive: true, verbatimSymlinks: true });
-    const license = { name: "None", url: "https://example.com" };
-    const entry = { id: "fake", version: "1", kind: "tts", adapter: "os-voice", name: "Fake", description: "Fake.", recommended: true, license, outputRights: "temp", platforms: { any: { files: [] } } };
+    const license = { spdx: "MIT", url: "https://example.com" };
+    const entry = { id: "fake", version: "1", kind: "tts", adapter: "os-voice", name: "Fake", description: "Fake.", recommended: true, codeLicense: license, weightLicense: license, outputRights: "cleared", runtime: "os", hardware: { tiers: ["cpu"] }, platforms: { any: { files: [] } } };
     await writeFile(join(voiced, "tools/catalog.json"), JSON.stringify({ version: 1, entries: [entry] }));
     // Neither ends by itself: not when it is asked, and not when the worker is gone.
     await writeFile(join(voiced, "tts-child.js"), `

@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
+import type { AudioResult, Provenance, VoiceDirection } from "./audio";
 import type { EngineInputs, InspectResult, PostFxResult, PrevisDiagnostic } from "./engine";
 import type { DataOf, Kind } from "./entity";
 import { author, type Moderation, recipe } from "./kinds";
@@ -136,8 +137,8 @@ export type JobSettings = Omit<Settings, "talkKey" | "onboarding" | "updateChann
  */
 export type JobInputs = EngineInputs & {
   derive: { assetId: string };
-  /** Without a beat it says up to 2,000 characters in a project, or 300 with a null `projectId`. */
-  voice: { beatId?: string; text: string; voice: NonNullable<DataOf<"character">["voice"]> };
+  /** Without a beat it says up to 2,000 characters in a project, or 300 with a null `projectId`. A `referenceAudio` takes `consentVerified: true`. */
+  voice: { beatId?: string; text: string; voice: NonNullable<DataOf<"character">["voice"]> } & VoiceDirection;
   /** `ideaMark` says which idea the round is written from. See `writers/idea-mark.ts`. */
   pitch: { round: number; writers: DataOf<"pitch">["writer"][]; run?: string; ideaMark?: string };
   /**
@@ -210,7 +211,7 @@ export const LONGEST_BRIEF = 24_000;
 /** What `job.result` holds once these jobs succeed. */
 export type JobResults = {
   /** `skipped` says why a line has no new voice. A sample always has an `assetId`. */
-  voice: { assetId?: string; skipped?: string };
+  voice: { assetId?: string; skipped?: string; /** Which model said it. */ provenance?: Provenance };
   /** In the order of the scenes. A scene that is only words on screen has no shot. `pitchId` is the script the scenes were made from, and `wroteBy` the vendor of its editor. */
   write: { sceneIds: string[]; shotIds: string[]; replaced: number; pitchId?: string; wroteBy?: string };
   /** In the order they were drawn. */
@@ -233,6 +234,8 @@ export type JobResults = {
   postfx: PostFxResult;
   /** What to see to before the shoot, and a fix for the page to do when the director presses it. */
   inspect: InspectResult;
+  /** The file that a model or a change of tempo made, or the beats of some music. */
+  audio: AudioResult;
 };
 
 /** `POST /api/quotes` */

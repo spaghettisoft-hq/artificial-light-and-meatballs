@@ -6,7 +6,7 @@
 // `--entry` adds a script of your own, which a test uses to look at the bundle from the inside.
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildStage } from "../../../engines/cut/build-stage.ts";
@@ -44,6 +44,9 @@ const forTheBundle = {
   },
 };
 
+/** Each adapter for a model is a script of its own, found by its name. `engines/audio/adapters.ts` loads the one that a model names. */
+const adapters = (await readdir(join(engines, "audio/adapters"))).filter((name) => name.endsWith(".ts")).map((name) => [`adapter-${basename(name, ".ts")}`, join(engines, "audio/adapters", name)]);
+
 await clear(out);
 for (const page of ["stage", "previs"]) await mkdir(join(out, page), { recursive: true });
 // Before the rest, so a build that breaks off can be done again.
@@ -55,6 +58,7 @@ const { metafile } = await build({
     "stt-child": join(engines, "voice/listener-child.ts"),
     "phonemes-child": join(engines, "voice/phonemizer-child.ts"),
     "postfx-child": join(engines, "postfx/child.ts"),
+    ...Object.fromEntries(adapters),
     ...more,
   },
   outdir: out,
@@ -74,6 +78,8 @@ for (const [name, contents] of await buildStage()) await writeFile(join(out, "st
 for (const [name, contents] of await buildPrevis()) await writeFile(join(out, "previs", name), contents);
 for (const [name, from] of Object.entries(INSIDE)) await cp(join(engines, "node_modules", from, "LICENSE"), join(out, "licenses", `${name}.txt`));
 await cp(join(engines, "fonts"), join(out, "fonts"), { recursive: true });
+// ALM's side of the models that run in the director's own Python. Python may have left its own copies beside them.
+await cp(join(engines, "audio/runners"), join(out, "runners"), { recursive: true, filter: (path) => !path.includes("__pycache__") });
 await mkdir(join(out, "tools"));
 await cp(join(engines, "tools/catalog.json"), join(out, "tools/catalog.json"));
 await cp(join(repo, "agents"), join(out, "agents"), { recursive: true, filter: (path) => !/[\\/]\.[^\\/]*$/.test(path) });

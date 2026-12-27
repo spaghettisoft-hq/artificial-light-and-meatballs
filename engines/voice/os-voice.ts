@@ -38,6 +38,9 @@ export class OsVoice implements TtsAdapter {
     this.installed = macVoices((await runProgram("/usr/bin/say", ["-v", "?"])).toString("utf8"));
   }
 
+  /** They never get faster. */
+  async warm(): Promise<void> {}
+
   async speak(line: Line): Promise<Sound> {
     const folder = await mkdtemp(join(tmpdir(), "alm-voice-"));
     const file = join(folder, "line.wav");

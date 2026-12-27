@@ -10,6 +10,9 @@ export function spokenWords(line: string): string {
     .trim();
 }
 
+/** Whether there is anything in it to say. */
+export const isSpoken = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
+
 /** Whole sentences, gathered into parts the model can hold. */
 export function sentences(text: string): string[] {
   const parts: string[] = [];
@@ -20,7 +23,7 @@ export function sentences(text: string): string[] {
       else parts.push(piece);
     }
   }
-  return parts.map((part) => part.trim()).filter((part) => /[\p{L}\p{N}]/u.test(part));
+  return parts.map((part) => part.trim()).filter(isSpoken);
 }
 
 function cutLong(sentence: string): string[] {

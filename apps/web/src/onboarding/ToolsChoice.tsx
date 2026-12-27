@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { sizeText } from "../media/formats";
-import type { ToolsState } from "../protocol/tools";
+import { isDefault, type ToolsState } from "../protocol/tools";
 import { useStore } from "../store";
 import { Button } from "../ui";
 import { does } from "../ui/is";
@@ -14,7 +14,7 @@ export function ToolsChoice({ state }: { state: ToolsState }) {
   const { entries, wanted } = state;
   const [isWithEar, setWithEar] = useState(false);
   const ear = entries.find(({ kind, recommended }) => kind === "stt" && recommended);
-  const picked = entries.filter(({ recommended, kind }) => recommended && (kind !== "stt" || isWithEar));
+  const picked = entries.filter((entry) => isDefault(entry, isWithEar));
   const all = entries.filter((entry) => picked.includes(entry) || picked.some(({ requires }) => requires.includes(entry.id)));
   const bytes = all.reduce((sum, { installed, sizeBytes }) => sum + (installed ? 0 : sizeBytes), 0);
   const accept = async (): Promise<void> => {

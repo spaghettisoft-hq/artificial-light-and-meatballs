@@ -267,8 +267,8 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | Type | Input | Result |
 | --- | --- | --- |
 | `derive` | `{ assetId }` | fills the asset's facts and `derived` |
-| `voice` | `{ beatId, text, voice }`. Free, so `voice.engine` is `scratch` or a provider on this machine that [the registry](#providers) says can do `tts`. One here that can't gets 422 `invalid_data`, and one outside 422 `needs_approval`. | `{ assetId?, skipped? }`, and patches the beat if its line has not changed. `skipped` says why there is no new voice. A line whose speaker is "On screen" is a title and is never spoken. A newer request, or a voice set since, wins over an older job. `projectId` is required. |
-| `voice` without a beat | `{ text, voice }`, 1 to 2,000 characters with a `projectId` and 1 to 300 without | `{ assetId }`, a sample to hear before picking a voice, or a line for the film to find by its words. Its origin is `scratch`. It changes nothing else. `projectId` may be null, and then the file belongs to the studio. |
+| `voice` | `{ beatId, text, voice }`. Free, so `voice.engine` is `scratch` or a provider on this machine that [the registry](#providers) says can do `tts`. One here that can't gets 422 `invalid_data`, and one outside 422 `needs_approval`. How to say it can come along too, see [Sound on this computer](#sound-on-this-computer). | `{ assetId?, skipped?, provenance? }`, and patches the beat if its line has not changed. `skipped` says why there is no new voice. A line whose speaker is "On screen" is a title and is never spoken. A newer request, or a voice set since, wins over an older job. `projectId` is required. |
+| `voice` without a beat | `{ text, voice }`, 1 to 2,000 characters with a `projectId` and 1 to 300 without | `{ assetId, provenance? }`, a sample to hear before picking a voice, or a line for the film to find by its words. Its origin is `scratch`. It changes nothing else. `projectId` may be null, and then the file belongs to the studio. |
 | `pitch` | `{ round, writers, run? }`. No writers means the studio's own three. | `{ pitchIds, problems }`. The pitches exist at once as `writing` and fill in. Until its writer has started, `why` says what the writer is going for. |
 | `write` | One of four, each with an optional `run`: `{ pitchId, keptLineIds }`, where the lines may come from any pitch. `{ from: "drafts", round }` for one script from all the ready pitches of a round. `{ from: "idea" \| "script" }` for a script the director wrote themselves, in the project's idea or in its unapproved scenes. That one only cuts it into scenes, and their words stay as they are. `{ from: "film", add: 2, writer }` adds exactly two scenes after the ones that are there. `writer` is who the director chose, by the name that `settings.editor` has for them. Any other `add` gets 422 `invalid_data`, and so does another field, no `writer`, or one who can't write. One who isn't the `editor` of the job's `settings` gets 422 `other_writer`. | `{ sceneIds, shotIds, replaced, pitchId?, wroteBy? }`. See "What `write` does". |
 | `crew` | `{ prompt, context: { room?, sceneId?, beatId?, frame?, selectedIds?, ask? } }`. With `ask: "alternates"` it adds other ways to say `beatId`, and `prompt` may be empty. With `ask: "memes"` it writes three options as cuts, about `assetId` or about something from the library, and `prompt` may say what they should be like. In a meme project it edits the options they have, and `cutId` is the one on their screen. With `ask: "card"` somebody listens while they go through their scenes. `step` is `open`, `say` or `close`, and `about` is the id of what they are saying: asked again with more words, the first answer is dropped and that job fails with "They went on." It changes nothing. `reply` has the changes, in the lines that `agents/card.md` describes, and the page writes them. With `ask: "scene"`, `prompt` is their note on `sceneId`. It changes the words, the camera and who is in the picture of that scene, in one change, and asks for a new drawing when the picture should differ. Where they wrote something meanwhile, their words stay. Notes on one scene go one after the other. The look and the people are never changed: `places` says where to do that, with an `href`. With `ask: "splicey"` it is a turn of Splicey's, see "Splicey". | `{ reply, changeIds, places: [{ label, sceneId?, href? }] }`. Undo the changes from the last to the first. |
@@ -290,6 +290,7 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | `previs` | `{ spec, sceneId?, mode?, passes?, keyframeFrames? }`, with a `PrevisSpec`. Free. `mode` is how the scene was shown when somebody asked, as in `ScenePrevis`, and the page always says it. `passes` can have `color`, `clay` and `depth`, each once, and `color` is always made. `keyframeFrames` are up to 100 frames that are kept as pictures too, in order. See "The ALM Engine". | `{ assetId, clayAssetId?, depthAssetId?, keyframeAssetIds?, diagnostics, usedSoftwareGl? }`: the clip, its other passes, a PNG for each of `keyframeFrames`, and what won't look right. With a `sceneId` it is on the scene as well. |
 | `postfx` | `{ stack, range?, preview?, takeId?, shotId?, cutId?, sectionId? }`, with an `FxStack`. Free. `range` is `[from, to]`, the first frame with effects and the first one after them, 1 to 3600 frames. `preview` is `normal`, or `splitWipe` or `slowMo` for a clip that is only there to look at. `cutId` and `sectionId` come together. A field that isn't there is left out and never null. See "Effects on a clip". | `{ assetId?, fxStackHash, usedCpuFallback?, lowConfidenceFrames?, newTakeId?, previewAssetId? }`: the picture or clip with its effects, or the frames in which it lost a logo, and never both |
 | `inspect` | `{ assetIds?, sceneIds?, question?, provider? }`: 1 to 8 pictures, each once, 1 to 500 scenes of the film, each once, or both, and what to look for in up to 2,000 characters. `provider` is a model on this machine that [the registry](#providers) says can look at `images`. Without one nobody is asked, and the pictures are only measured. Free. See "The check before the shoot". | `{ findings: Finding[], marks?, lookedBy? }`, with no findings when nothing is wrong |
+| `audio` | One of five by its `does`, an `AudioInput`. `{ does: "music" \| "sfx_text", prompt, modelId?, controls?, consentVerified? }`, `{ does: "sfx_video", videoAssetId, prompt?, … }`, `{ does: "lipsync", videoAssetId, audioAssetId, … }`, `{ does: "beats", assetId }` and `{ does: "tempo", assetId, tempo }`, with a `tempo` from 0.96 to 1.04. Free. See [Sound on this computer](#sound-on-this-computer). | `{ assetId, provenance? }`, a new file, or `{ bpm, beatsSec, confidence }` for `beats`. Never both, and an answer of another shape gets 422 `invalid_data`. |
 
 **Jobs keep the settings they started with.** A new `pitch`, `write`, `draw`, `mockup` or `develop` gets `input.settings` from ALM: `{ writers, editor, drawingsAtOnce, roughVoices, goAllTheWay }`, as they are at that moment. A step of a run hands them to the next one, so a running film goes on as it began. `settings` that no other of these in the same `run` has are refused, and so are any on a job of another type. A job that is sent again without them is still the same job. For a `private` film they name only the models on this machine that the director chose, if there are any.
 
@@ -462,18 +463,47 @@ type Spot = [number, number]                // shares of the picture, right and 
 - `marks` has a short mark of each scene as it was checked, `sceneMark()` in `apps/web/src/production/scene-mark.ts`. The words and pictures its stills would be drawn from now are in it, and what the solver said. With another one by now, what was said doesn't count any more. `lookedBy` is the model that looked.
 - A `fix` is only an offer. A `rechain` without a `shotId` is for all the stills of its scene. The page does it when the director presses, and never in an approved scene.
 
-**`AudioModelManifest`** is how the next catalog of local audio models lists one. Nothing sends it over HTTP yet, and [the tools](#tools-on-this-computer) go by today's catalog until then.
+### Sound on this computer
+
+Music, sounds, moving lips and voices come from models on this computer, in an `audio` or a `voice` job. The shapes are in `apps/web/src/protocol/audio.ts` and `crates/core/src/audio.rs`, and `fixtures/engine` holds both to them. An `audio` job is one of the ALM Engine, so it is free and stays here: whatever names somebody outside or a price gets 422 `needs_approval`, also deep inside `controls`. A voice from a provider goes through a quote and the director's yes as before.
 
 ```ts
-type AudioModelManifest = { version: 1, id, name, does: "tts"|"stt"|"music"|"effects", adapter: string,
+type AudioTask = "tts" | "stt" | "sfx_text" | "sfx_video" | "music" | "lipsync" | "align"
+type VoiceDirection = {                     // beside `text` and `voice` in a `voice` job
+  emotion?: string, stylePrompt?: string,   // "whispering, out of breath"
+  referenceAudio?: uuid, consentVerified?: boolean,
+  seed?: number, durationTarget?: number, tags?: string[],
+  controls?: Record<string, string | number | boolean | string[]> }   // what else that very model has
+type Provenance = { modelId, modelHash, adapter, seed?, rights: "cleared"|"temp"|"unknown", durationMs }
+```
+
+- **`controls` are the model's own.** Their names and limits are in its catalog entry. The server checks only their shape, and the worker, which has the model, says which of them it doesn't know. A direction in a `voice` job that the model can't follow is left out, because a film may have been directed for another one. A `referenceAudio` never is.
+- **A voice is copied only with a yes.** A job with a `referenceAudio`, in the input or in its `controls`, gets 422 `needs_consent` unless `consentVerified` is `true`, whoever asks. The recording has to be there and have a sound. One that is `blocked` or `silentOnly` gets 422 `bad_reference`, and so does one of the Private workspace for a film that isn't private. What it was made from counts too, and any blocked file with the same bytes. All of that is asked again when a worker takes the job. The worker asks once more, and so does the process that has the model.
+- **Moving a real person's lips** takes the same yes, when the clip or anything it was made from is a `photoOfPerson`. A `silentOnly` clip gets no new sound at all.
+- **What comes out is a new file,** and what went in stays as it was. `madeFrom` has every file that went in, also the recording of a copied voice. Its `rights` are the strictest of the model's `outputRights` and theirs. It is private in a private film. Music and sounds have the origin `generated`, and a moved lip or a changed tempo `render`.
+- **Everything that a model made is at −16 LUFS** over its whole length, with one gain. What is quiet in a line stays quieter than what is loud. A line goes to the model whole, unless its adapter says that it takes a few sentences at a time.
+- **The beats** are found in any music, whoever made it. Under a `confidence` of 0.3 there is no beat that anybody would tap along to, and the page moves nothing. It moves cuts by at most a quarter of a second, through one step on the cut.
+
+**`AudioModelManifest`** is what a model of the [catalog](#tools-on-this-computer) says about itself on one system.
+
+```ts
+type AudioModelManifest = { version: 1, id, name, does: AudioTask, adapter: string,
   recommended: boolean,
   codeLicense: { spdx, url },               // of the program that runs it
   weightLicense: { spdx, url },             // of the model itself, which is often another one
-  outputRights: "cleared"|"temp"|"unknown"|"blocked",   // what its sounds may be used for
+  outputRights: "cleared"|"temp"|"unknown",   // what its sounds may be used for
+  runtime: "onnx"|"ggml"|"os"|"mlx"|"cuda"|"cli",
+  hardware: { tiers: string[] },            // "cpu", "apple-silicon-16gb", "gpu-vram-8gb". Any one is enough
+  controls: Record<string, Control>,
   files: Array<{ path, url, bytes, sha256 }> }
+type Control = { title, description? } & (  // a small part of JSON Schema
+  | { type: "string", enum?, format?: "multiline"|"asset", maxLength?, default? }
+  | { type: "number"|"integer", minimum?, maximum?, multipleOf?, default? }
+  | { type: "boolean", default? }
+  | { type: "array", items: { type: "string", enum?, maxLength? }, maxItems?, default? })
 ```
 
-One is `recommended` only when both licenses are `Apache-2.0` or `MIT` and `outputRights` is `cleared`.
+One is `recommended` only when both licenses are `Apache-2.0`, `MIT`, `BSD-3-Clause`, `BSD-2-Clause` or `ISC` and `outputRights` is `cleared`. The page draws `controls` whatever they are. `referenceAudio` is the only one that is a file, and it always is one. No control is called `provider`, `vendor`, `engine`, `recipe`, `settings`, `costCenticredits` or `consentVerified`.
 
 ## Splicey
 
@@ -595,12 +625,18 @@ The server and the worker have to look in the same folder: `ALM_TOOLS_DIR`, then
 ```ts
 { platform: "win-x64" | "mac-arm64" | "mac-x64" | "linux-x64" | null,
   decided: boolean,                       // false until the director has chosen
-  selection: { tts: string, stt: string },   // an id, "recommended" or "none"
+  selection: { tts: string, stt: string,     // an id, "recommended" or "none"
+    sfx_text?, sfx_video?, music?, lipsync?, align? },   // missing until somebody chooses, and then "recommended"
   entries: Array<{
-    id, kind: "tool" | "phonemes" | "tts" | "stt", version, name, description,
-    recommended: boolean, requires: string[], sizeBytes: number,
-    license: { name, url? }, source?, attribution?,
-    outputRights?: "cleared" | "temp" | "unknown",   // only a voice has it
+    id, kind: "tool" | "phonemes" | AudioTask, version, name, description,
+    recommended: boolean,                 // ALM's pick for this computer, one at the most for each kind of model
+    requires: string[], sizeBytes: number,
+    license: { name, url? }, source?, attribution?,   // of a model, the same as `weightLicense`
+    // Only a model has these. One that somebody added has no `codeLicense` and `weightLicense`.
+    outputRights?: "cleared" | "temp" | "unknown",
+    codeLicense?, weightLicense?, adapter?, runtime?, hardware?, controls?, voices?,   // as in `AudioModelManifest`
+    fits?: boolean,                       // whether this computer is large enough
+    missingPack?: string,                 // where in the tools folder its pack would be, while there is none
     custom: boolean, installed: boolean,
     status: "idle" | "queued" | "downloading" | "installed" | "error",
     doneBytes?, totalBytes?,              // only while downloading, and as far as anybody knows
@@ -610,10 +646,16 @@ The server and the worker have to look in the same folder: `ALM_TOOLS_DIR`, then
 
 `sizeBytes` is what there is to download. An address that somebody added may not say how much that is, and then it counts as 0. `recommended` in the selection follows ALM's own pick through every release.
 
+**ALM's pick depends on the computer.** Of the models that ALM recommends for a task, it is the largest that fits and can run, by `hardware`, the memory, the chip and the largest graphics card by NVIDIA. One that is installed goes before a larger one that isn't, so an update or a new pack changes nobody's voices. A pick from an earlier release goes on where it is installed. When every one that fits still needs a pack, the largest of them is the pick, and `missingPack` says where the pack belongs. `recommendedFor` in `engines/tools/select.ts` and `pick` in `apps/api/src/tools/catalog.rs` go by the same rules.
+
+**A pack** is what a model runs on when that isn't part of ALM: the runtimes `mlx`, `cuda` and `cli`. ALM never installs one and never runs `pip`. The director puts it on this computer and says where it is in `packs/<adapter>/pack.json`, in the tools folder. It is `{ version: 1, python, home? }`, with the whole path of a Python that has the model's own package in it and, for a model whose makers ship only a folder, that folder. Or it is `{ version: 1, command: [program, ...] }` for a program that speaks [ALM's protocol for models](../engines/audio/runners/alm_protocol.py) itself.
+
+**A model of the director's own** is one entry in `custom-models.json`, for any task and any adapter of ALM's but `os-voice`: `{ id, version, kind, adapter, name, files, description?, license?, outputRights?, voices?, requires?, controls?, sentences? }`. `outputRights` is `temp` until they say otherwise. It needs what its adapter needs, such as `espeak-phonemizer` for Kokoro and Piper, unless `requires` says something else. A model that only listens has no `outputRights`, `requires` or `controls`.
+
 | Route | Body | What it does |
 | --- | --- | --- |
-| `POST /api/tools/choice` | `{ preset: "recommended" \| "skip" }` or `{ tts?, stt? }` | Writes `selection.json`. `skip` is `none` for both. What is left out stays as it was. It installs nothing. |
-| `POST /api/tools/install` | `{ ids }` or `{ preset: "recommended", includeDictation? }` | Puts them in line, with what each `requires` ahead of it, and leaves out what is installed or in line already. The preset is every recommended entry, and the one for dictation only with `includeDictation: true`. One that failed is tried again. |
+| `POST /api/tools/choice` | `{ preset: "recommended" \| "skip" }`, or an id for any of `tts`, `stt`, `sfx_text`, `sfx_video`, `music`, `lipsync` and `align` | Writes `selection.json`. A preset is about `tts` and `stt`, and `skip` is `none` for both. What is left out stays as it was. It installs nothing. |
+| `POST /api/tools/install` | `{ ids }` or `{ preset: "recommended", includeDictation? }` | Puts them in line, with what each `requires` ahead of it, and leaves out what is installed or in line already. The preset is FFmpeg and the recommended voice, and dictation only with `includeDictation: true`. Whatever else a model does is large, and comes only by its id. One that failed is tried again. |
 | `POST /api/tools/cancel` | `{ id? }` | Takes one out of the line, or all of them. What has come so far stays on the disk, and the next install carries on from there. |
 | `POST /api/tools/progress` | `{ id, status: "downloading" \| "installed" \| "error" \| "cancelled", doneBytes?, totalBytes?, error? }` | How the worker says how far it is. Answers 204. |
 

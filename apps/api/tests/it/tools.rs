@@ -97,9 +97,17 @@ async fn it_says_what_there_is_and_downloads_nothing_by_itself() {
         "license": { "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0" },
         "source": "https://huggingface.co/hexgrad/Kokoro-82M",
         "attribution": "Kokoro 82M by hexgrad, converted to ONNX by onnx-community.",
-        "outputRights": "cleared", "custom": false, "installed": false, "status": "idle"
+        "outputRights": "cleared", "custom": false, "installed": false, "status": "idle",
+        "codeLicense": { "spdx": "MIT", "url": "https://opensource.org/license/mit" },
+        "weightLicense": { "spdx": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0" },
+        "adapter": "kokoro", "runtime": "onnx", "hardware": { "tiers": ["cpu"] }, "fits": true, "controls": {},
+        "voices": kokoro["voices"]
     });
     assert_eq!(kokoro, wanted);
+    assert_eq!(kokoro["voices"].as_object().unwrap().len(), 14);
+    // Only what a model has is on a model.
+    let phonemizer = entry(&state, "espeak-phonemizer");
+    assert!(phonemizer.get("adapter").is_none() && phonemizer.get("fits").is_none());
     assert!(!folder(&alm).exists(), "Looking makes nothing.");
 
     // The worker reads the same, with the agents' secret.
@@ -148,6 +156,23 @@ async fn a_choice_stays_and_nothing_unknown_gets_in() {
     let saved: Value = serde_json::from_str(&file()).unwrap();
     assert_eq!(saved, json!({ "version": 1, "tts": "none", "stt": "none" }));
 
+    // Everything else that a model does is one more choice, and says nothing until somebody makes it.
+    let quiet = ask(
+        &alm,
+        "choice",
+        json!({ "music": "none", "lipsync": "recommended" }),
+    )
+    .await;
+    let chosen = json!({ "tts": "none", "stt": "none", "music": "none", "lipsync": "recommended" });
+    assert_eq!(quiet["selection"], chosen);
+    let saved: Value = serde_json::from_str(&file()).unwrap();
+    assert_eq!(saved["music"], "none");
+    std::fs::write(
+        folder(&alm).join("selection.json"),
+        r#"{ "version": 1, "tts": "none", "stt": "none" }"#,
+    )
+    .unwrap();
+
     let mine = ask(&alm, "choice", json!({ "stt": "my-ear" })).await;
     assert_eq!(mine["selection"], json!({ "tts": "none", "stt": "my-ear" }));
     assert_eq!(
@@ -161,6 +186,8 @@ async fn a_choice_stays_and_nothing_unknown_gets_in() {
         json!({ "tts": "my-ear" }),
         json!({ "stt": "kokoro-82m" }),
         json!({ "tts": "ffmpeg" }),
+        json!({ "music": "kokoro-82m" }),
+        json!({ "sfx_text": "nobody" }),
         json!({ "tts": "recommended", "stt": "../etc" }),
     ] {
         let answer = alm.post("/api/tools/choice", &bad).await;
@@ -170,6 +197,7 @@ async fn a_choice_stays_and_nothing_unknown_gets_in() {
     for odd in [
         json!({}),
         json!({ "preset": "skip", "tts": "none" }),
+        json!({ "preset": "skip", "music": "none" }),
         json!({ "preset": "cloud" }),
         json!({ "voice": "none" }),
     ] {
@@ -241,7 +269,12 @@ async fn an_install_brings_what_it_needs_and_dictation_only_when_asked() {
     assert_eq!(state["wanted"], with(&["espeak-phonemizer", "kokoro-82m"]));
     let all = json!({ "preset": "recommended", "includeDictation": true });
     let state = ask(&alm, "install", all).await;
-    let everything = ["espeak-phonemizer", "kokoro-82m", "parakeet-tdt-0.6b"];
+    // Which one listens depends on the computer that this runs on.
+    let is_ear = |entry: &&Value| entry["kind"] == "stt" && entry["recommended"] == true;
+    let entries = state["entries"].as_array().unwrap();
+    let ear = entries.iter().find(is_ear).unwrap()["id"].as_str().unwrap();
+    assert!(ear.starts_with("whisper-"), "{ear}");
+    let everything = ["espeak-phonemizer", "kokoro-82m", ear];
     assert_eq!(state["wanted"], with(&everything));
 }
 

@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 import { sizeText } from "../media/formats";
-import type { ToolEntry, ToolsState } from "../protocol/tools";
+import { isDefault, type ToolEntry, type ToolSelection, type ToolsState } from "../protocol/tools";
 import { useSelect, useStore } from "../store";
 import { Button } from "../ui/Button";
 import { does } from "../ui/is";
@@ -24,9 +24,14 @@ export function Tools() {
         <Skip state={state} />
       </div>
       <h3>Choose Models</h3>
+      <p className="settings-line">All of these work right here, for free. What makes music, sounds and moving lips is large, and some of it needs a pack that ALM doesn’t bring along. A model of your own goes into <span className="data">custom-models.json</span>, in the tools folder.</p>
       <div className="credits">
         <Models state={state} kind="tts" title="Voice" none="Rough cuts play without a voice." />
         <Models state={state} kind="stt" title="Dictation" none="You type, because nothing here can write down what you say." />
+        <Models state={state} kind="music" title="Music" none="Films get only the music you bring." empty="No model for music runs on this computer." />
+        <Models state={state} kind="sfx_text" title="Sound Effects" none="Films get only the sounds you bring." empty="No model for sounds runs on this computer." />
+        {state.entries.some(({ kind }) => kind === "sfx_video") && <Models state={state} kind="sfx_video" title="Sound for a Clip" none="Clips keep the sound they have." />}
+        <Models state={state} kind="lipsync" title="Lip-Sync" none="Lips stay as they were filmed." empty="No model that moves lips runs on this computer. The ones there are need a graphics card by NVIDIA." />
         <Group title="Also needed">
           {needed.map((entry) => (
             <li key={entry.id} className="tool">
@@ -48,7 +53,7 @@ function Recommended({ state }: { state: ToolsState }) {
   const [wish, setWish] = useState<boolean>();
   // Without a word from them it stays as it is.
   const isWithEar = wish ?? (ear !== undefined && ear.status !== "idle" && ear.status !== "error");
-  const picked = entries.filter(({ recommended, kind }) => recommended && (kind !== "stt" || isWithEar));
+  const picked = entries.filter((entry) => isDefault(entry, isWithEar));
   const all = entries.filter((entry) => picked.includes(entry) || picked.some(({ requires }) => requires.includes(entry.id)));
   const missing = all.filter(({ installed }) => !installed);
   const accept = async (): Promise<void> => {
@@ -100,17 +105,29 @@ function Skip({ state: { entries, selection, wanted } }: { state: ToolsState }) 
   );
 }
 
-type ModelsProps = { state: ToolsState; kind: "tts" | "stt"; title: string; none: string };
+type ModelsProps = { state: ToolsState; kind: keyof ToolSelection; title: string; none: string; /** For a system that has none. */ empty?: string };
 
 /** The models that do one thing, of which one is chosen. */
-function Models({ state: { entries, selection }, kind, title, none }: ModelsProps) {
+function Models({ state: { entries, selection }, kind, title, none, empty }: ModelsProps) {
   const { tools } = useStore();
   const name = useId();
   const models = entries.filter((entry) => entry.kind === kind);
-  const chosen = selection[kind];
+  const chosen = selection[kind] ?? "recommended";
   const isChosen = ({ id, recommended }: ToolEntry): boolean => (chosen === "recommended" ? recommended : chosen === id);
-  const isGone = chosen !== "none" && !models.some(isChosen);
+  // Until somebody chooses one there may be none that ALM picks for this computer, and that is nothing they did.
+  const isGone = chosen !== "none" && (chosen !== "recommended" || kind === "tts" || kind === "stt") && !models.some(isChosen);
   const choose = (id: string) => void tools.choose({ [kind]: id });
+  if (models.length === 0 && empty) {
+    return (
+      <Group title={title}>
+        <li className="tool">
+          <div className="tool-about">
+            <p>{empty}</p>
+          </div>
+        </li>
+      </Group>
+    );
+  }
   return (
     <Group title={title} isOne note={isGone ? "The model you chose isn’t on this computer any more. Choose another one." : undefined}>
       {models.map((entry) => (
@@ -167,25 +184,70 @@ export function Group({ title, isOne, note, children }: GroupProps) {
 
 /** What it is, how large, and on whose terms. */
 function About({ entry, name, needs = [] }: { entry: ToolEntry; name: ReactNode; needs?: readonly ToolEntry[] }) {
-  const { description, sizeBytes, attribution, source, outputRights } = entry;
+  const { description, sizeBytes, attribution, source, hardware, fits, missingPack } = entry;
   return (
     <div className="tool-about">
       {name}
       <p>{description}</p>
       <p className="tool-terms">
         {sizeBytes > 0 && <span>{sizeText(sizeBytes)}</span>}
-        <License entry={entry} />
+        <Terms entry={entry} />
         {source && (
           <a className="link" href={source} target="_blank" rel="noreferrer" aria-label={`Where ${entry.name} comes from`}>
             Source
           </a>
         )}
         {needs.length > 0 && <span>Brings {needs.map((need) => need.name).join(" and ")} along</span>}
-        {outputRights && outputRights !== "cleared" && <span>Not for a public film</span>}
       </p>
+      {hardware && !entry.custom && (
+        <p className="tool-terms">
+          <span>For {hardware.tiers.map(tierWords).join(", or ")}</span>
+          {fits === false && <strong className="tool-problem">Too large for this computer</strong>}
+        </p>
+      )}
+      {missingPack && (
+        <p className="tool-terms">
+          <span>
+            Needs a pack that ALM doesn’t bring along or install. Say where yours is in <span className="data">{missingPack}</span>, in the tools folder.
+          </span>
+        </p>
+      )}
       {attribution && <p className="tool-terms">{attribution}</p>}
     </div>
   );
+}
+
+/** A model's code is often free while its weights are not, and neither says what its sounds may be used for. So each is said on its own. */
+function Terms({ entry }: { entry: ToolEntry }) {
+  const { name, codeLicense, weightLicense, outputRights } = entry;
+  const link = (what: string, { spdx, url }: { spdx: string; url: string }) => (
+    <a className="link" href={url} target="_blank" rel="noreferrer" aria-label={`${licenseName(spdx)}, the license of ${name}’s ${what}`}>
+      {licenseName(spdx)}
+    </a>
+  );
+  return (
+    <>
+      {codeLicense && weightLicense ? (
+        <>
+          <span>Code {link("code", codeLicense)}</span>
+          <span>Model {link("model", weightLicense)}</span>
+        </>
+      ) : (
+        <License entry={entry} />
+      )}
+      {outputRights && <span data-rights={outputRights}>{SOUNDS[outputRights]}</span>}
+    </>
+  );
+}
+
+const SOUNDS = { cleared: "Cleared for a public film", temp: "Not for a public film", unknown: "Nobody has said whether a public film may use it" } as const;
+const licenseName = (spdx: string): string => (spdx === "LicenseRef-System" ? "Comes with the system" : spdx);
+
+/** `apple-silicon-16gb` as somebody would say it. */
+function tierWords(tier: string): string {
+  const [, chip, size] = /^(apple-silicon|gpu-vram)-(\d+)gb$/.exec(tier) ?? [];
+  if (!chip) return "any computer";
+  return chip === "apple-silicon" ? `a Mac with Apple silicon and ${size} GB` : `a graphics card by NVIDIA with ${size} GB`;
 }
 
 function License({ entry: { name, license } }: { entry: ToolEntry }) {

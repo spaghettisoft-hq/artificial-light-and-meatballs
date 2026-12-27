@@ -12,7 +12,7 @@ import {
 } from "../protocol";
 import { PROVIDERS } from "../protocol/providers";
 import { type Onboarding, type ProviderCap, type SecretsStatus, type Settings, type SettingsResponse, settings } from "../protocol/settings";
-import type { ToolEntry, ToolsChoice, ToolsOrder, ToolsState } from "../protocol/tools";
+import { isDefault, type ToolEntry, type ToolsChoice, type ToolsOrder, type ToolsState } from "../protocol/tools";
 import { same } from "../store/same";
 
 type Fields = Record<string, unknown>;
@@ -217,7 +217,7 @@ export class FakeStudio {
 
   private installTools(order: ToolsOrder): Response {
     const { entries, wanted } = this.tools;
-    const ids = "ids" in order ? order.ids : entries.filter(({ recommended, kind }) => recommended && (kind !== "stt" || order.includeDictation)).map(({ id }) => id);
+    const ids = "ids" in order ? order.ids : entries.filter((entry) => isDefault(entry, order.includeDictation === true)).map(({ id }) => id);
     const all = ids.flatMap((id) => [...(entries.find((entry) => entry.id === id)?.requires ?? []), id]);
     return this.setTools({ wanted: [...new Set([...wanted, ...all])].filter((id) => !entries.some((entry) => entry.id === id && entry.installed)) });
   }

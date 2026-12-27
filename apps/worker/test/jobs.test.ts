@@ -12,6 +12,7 @@ import { appleSound, TILED, TURNED } from "../../../engines/test/apple.ts";
 import { numberedClip } from "../../../engines/test/helpers.ts";
 import { buildFilm } from "../../web/src/film/index.ts";
 import { newId, parseEntities, rankBetween, syncResponse } from "../../web/src/protocol/index.ts";
+import type { Provenance } from "../../web/src/protocol/index.ts";
 import { Stacks } from "../src/crew/stacks.ts";
 import { Splicey } from "../src/splicey/splicey.ts";
 import { askForMissingCopies } from "../src/backfill.ts";
@@ -27,10 +28,10 @@ const { api, at, folder, http, library, files, projectId, patch, create, upload,
 // Everything shared is made before the first test. Node may tidy up as soon as no test is waiting.
 /** Runs a voice job with nothing between it and its input. It fails if a word is spoken. */
 function runHere(input: object, project: string | null): Promise<unknown> {
-  const speaker = { speak: () => assert.fail("It spoke.") } as unknown as Speaker;
+  const speaker = { speak: () => assert.fail("It spoke."), about: async () => ({ voices: [], controls: {} }) } as unknown as Speaker;
   const signal = new AbortController().signal;
   const ctx: JobContext = {
-    http, library, files, speaker, listener: new Listener(), stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(at("sections")), signal, projectId: project, jobId: newId(), attempt: 1, lease: "", folder, providers: new Map(), confirmedProviders: new Set(),
+    http, library, files, speaker, listener: new Listener(), audio: {} as JobContext["audio"], stacks: new Stacks(folder), splicey: new Splicey(folder), sections: new FileCache(at("sections")), signal, projectId: project, jobId: newId(), attempt: 1, lease: "", folder, providers: new Map(), confirmedProviders: new Set(),
     writes: new Writes(library, newId(), { signal }), confirm: async () => undefined, progress: () => undefined, handOver: () => undefined, drawUntil: 80,
   };
   return voice.run(ctx, input as Record<string, unknown>);
@@ -251,7 +252,9 @@ it("says a few words without a line, so a voice can be heard before it is picked
   const heard = await run("voice", { text, voice: heart }, { project: null });
   const asset = await library.find("asset", String(heard.result?.assetId), null);
   assert(asset);
-  assert.deepEqual(heard.result, { assetId: asset.id });
+  const { provenance, ...rest } = heard.result as { assetId: string; provenance: Provenance };
+  assert.deepEqual(rest, { assetId: asset.id });
+  assert.deepEqual([provenance.rights, provenance.durationMs], ["cleared", asset.data.durationMs]);
   assert.equal(asset.projectId, null);
   const { origin, rights, workspace, durationMs } = asset.data;
   assert.deepEqual({ origin, rights, workspace }, { origin: "scratch", rights: "cleared", workspace: "studio" });

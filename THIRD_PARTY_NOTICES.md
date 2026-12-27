@@ -37,15 +37,29 @@ Everything in this repository that is ours is under the [MIT license](LICENSE), 
 
 ## Models, downloaded to the user's machine
 
-They are not in this repository or in an installer. `engines/tools/catalog.json` pins each file by its size and SHA-256, and names its license and where it comes from. Only the ones a person chose are downloaded, or the recommended ones.
+They are not in this repository or in an installer. `engines/tools/catalog.json` pins each file by its size and SHA-256, and names the license of its code, the license of its weights and where it comes from. Only the ones a person chose are downloaded, or the recommended ones.
 
 **Kokoro 82M** makes the recommended scratch voices. [The model](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad and its [ONNX conversion](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) by onnx-community are under Apache-2.0.
 
-**Parakeet TDT 0.6B v3** is the recommended model for dictation. [The model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by **NVIDIA**, under the [Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). ALM uses a [conversion to the GGUF family of formats](https://huggingface.co/ggml-org/parakeet-GGUF) by ggml-org, with its weights quantized to 8 bits. NVIDIA does not endorse ALM.
+**Parakeet TDT 0.6B v3** listens too. It was the recommended model for dictation until Whisper took its place. [The model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by **NVIDIA**, under the [Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). ALM uses a [conversion to the GGUF family of formats](https://huggingface.co/ggml-org/parakeet-GGUF) by ggml-org, with its weights quantized to 8 bits. NVIDIA does not endorse ALM.
 
-**Whisper** by OpenAI also listens. [Whisper base](https://huggingface.co/openai/whisper-base) is under Apache-2.0 and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) under MIT. ALM uses [conversions](https://huggingface.co/ggerganov/whisper.cpp) by ggml-org, with their weights quantized.
+**Whisper** by OpenAI is the recommended model for dictation. [Whisper base](https://huggingface.co/openai/whisper-base) is under Apache-2.0 and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) under MIT. ALM uses [conversions](https://huggingface.co/ggerganov/whisper.cpp) by ggml-org, with their weights quantized.
 
 **Piper** also speaks. Its [VCTK voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium) was made from the CSTR VCTK Corpus by the University of Edinburgh and from Hi-Fi TTS, both under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ALM runs it on ONNX Runtime and uses no code from Piper.
+
+These run in a Python that the user brings, with their makers' own packages in it. ALM has a small program for each and ships none of that code.
+
+| Model | By | Code | Weights | ALM picks it by itself |
+| --- | --- | --- | --- | --- |
+| [Chatterbox Turbo](https://huggingface.co/mlx-community/chatterbox-turbo-8bit) | Resemble AI, converted by mlx-community | MIT | MIT | Yes |
+| [Qwen3-TTS 1.7B CustomVoice](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit) | Qwen, converted by mlx-community | MIT | Apache-2.0 | Yes |
+| [VoxCPM2](https://huggingface.co/mlx-community/VoxCPM2-8bit) | OpenBMB, converted by mlx-community | MIT | Apache-2.0 | Yes |
+| [ACE-Step 1.5](https://huggingface.co/ACE-Music/Ace-Step1.5) | ACE Studio and StepFun | MIT | MIT | Yes |
+| [HeartMuLa](https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B) | The HeartMuLa team | Apache-2.0 | Apache-2.0 | No |
+| [MOSS-SoundEffect v2.0](https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0) | OpenMOSS and MOSS AI | Apache-2.0 | Apache-2.0 | Yes |
+| [MuseTalk 1.5](https://huggingface.co/TMElyralab/MuseTalk) | Tencent Music Entertainment | MIT | MIT | Yes |
+| [LatentSync 1.6](https://huggingface.co/ByteDance/LatentSync-1.6) | ByteDance | Apache-2.0 | CreativeML OpenRAIL++-M | No |
+| [DiffRhythm 2](https://huggingface.co/ASLP-lab/DiffRhythm2) | ASLP Lab and Xiaomi | Apache-2.0 | Apache-2.0, with MuQ-MuLan under CC BY-NC 4.0 beside it | No, and its sounds stay out of a public film |
 
 ## eSpeak NG
 
