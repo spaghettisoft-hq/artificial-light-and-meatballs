@@ -4,11 +4,12 @@ import type { Control, Controls, ControlValue } from "../../../../engines/audio/
 import { REFERENCE } from "../../../../engines/audio/manifest.ts";
 import { Picker } from "../library/Picker";
 import { bareName } from "../media";
-import { useEntity } from "../store";
+import { useEntity, useStore } from "../store";
 import { Button, IconButton, Slider } from "../ui";
 import { BareButton } from "../ui/Button";
 import { X } from "../ui/icons";
 import { does } from "../ui/is";
+import { canLend } from "./recordings";
 import { type Setting, setValue } from "./values";
 
 type ModelControlsProps = { /** From the model's own entry in the catalog. */ controls: Controls; setting: Setting; onChange: (setting: Setting) => void; projectId: string | null };
@@ -142,6 +143,7 @@ function Choices({ control, all, most, chosen, onChoose }: ChoicesProps) {
 function Reference({ control, setting, onChange, projectId }: { control: Control; setting: Setting; onChange: (setting: Setting) => void; projectId: string | null }) {
   const [isOpen, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const store = useStore();
   const id = setting.values[REFERENCE];
   const recording = useEntity("asset", typeof id === "string" ? id : undefined);
   const name = recording ? bareName(recording.data.name) : "a file that is gone";
@@ -157,6 +159,7 @@ function Reference({ control, setting, onChange, projectId }: { control: Control
         label="Pick a recording"
         kinds={["asset"]}
         media="audio"
+        accepts={(asset) => canLend(store, asset, projectId)}
         projectId={projectId}
         chosen={typeof id === "string" ? [id] : []}
         onPick={({ ids: [picked] }) => {

@@ -63,7 +63,7 @@ async function hasGpu(): Promise<boolean> {
 describe("the worker's bundle", () => {
   it("has everything it needs and none of its source", async () => {
     const files = (await readdir(bundle, { recursive: true, withFileTypes: true })).filter((one) => one.isFile() && !one.parentPath.includes("node_modules")).map((one) => join(one.parentPath, one.name));
-    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "postfx-child.js", "adapter-kokoro.js", "adapter-piper-onnx.js", "adapter-os-voice.js", "adapter-mlx-audio.js", "adapter-ace-step.js", "adapter-moss-sfx.js", "adapter-musetalk.js", "runners/alm_protocol.py", "runners/alm_mlx_audio.py", "runners/alm_ace_step.py", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "licenses/vgpu.txt", "licenses/vgpu-core.txt", "licenses/vgpu-adapter-node.txt", "licenses/vgpu-wgsl.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
+    for (const name of ["main.js", "tts-child.js", "stt-child.js", "phonemes-child.js", "postfx-child.js", "adapter-kokoro.js", "adapter-piper-onnx.js", "adapter-os-voice.js", "adapter-mlx-audio.js", "adapter-ace-step.js", "adapter-moss-sfx.js", "adapter-musetalk.js", "runners/alm_protocol.py", "runners/alm_offline.py", "runners/sitecustomize.py", "runners/alm_mlx_audio.py", "runners/alm_ace_step.py", "stage/index.html", "stage/stage.js", "stage/stage.css", "previs/index.html", "previs/previs.js", "licenses/three.txt", "licenses/vgpu.txt", "licenses/vgpu-core.txt", "licenses/vgpu-adapter-node.txt", "licenses/vgpu-wgsl.txt", "tools/catalog.json", "fonts/JetBrainsMono-Regular.ttf", "fonts/JetBrainsMono-OFL.txt"]) {
       assert(files.includes(join(bundle, name)), name);
     }
     assert.deepEqual(files.filter((file) => /\.(ts|tsx|map)$/.test(file)), []);
@@ -115,7 +115,7 @@ describe("the worker's bundle", () => {
     // They got as far as reading the model, with the packages next to the bundle.
     assert.match(found.voice, /model\.onnx.*protobuf/is);
     // A model with a pack finds its adapter and ALM's side of it here too. This Python has no mlx-audio in it, and says so.
-    assert.match(found.packed, findOnPath("python3") ? /mlx_audio/ : /can't start/);
+    assert.match(found.packed, findOnPath("python3") ? /misses something that it needs in its pack/ : /can't start/);
     assert.match(found.ear, /whisper context/);
     // The page in 3D is there too, with three.js in it.
     assert.deepEqual(await readdir(join(folder, "previs")), ["color.mp4"]);

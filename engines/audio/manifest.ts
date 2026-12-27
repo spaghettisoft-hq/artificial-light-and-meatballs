@@ -134,14 +134,14 @@ function whatIsWrongWithValue(control: Control, value: unknown): string | undefi
     case "boolean":
       return typeof value === "boolean" ? undefined : "It is on or off.";
     case "string": {
-      if (typeof value !== "string" || !value.trim()) return "It needs words.";
+      if (typeof value !== "string" || !hasWords(value)) return "It needs words.";
       if (control.enum && !control.enum.includes(value)) return `It is one of ${control.enum.join(", ")}.`;
-      return [...value].length > (control.maxLength ?? LONGEST_TEXT) ? "That is too long." : undefined;
+      return lengthOf(value) > (control.maxLength ?? LONGEST_TEXT) ? "That is too long." : undefined;
     }
     case "array": {
       const { items, maxItems = MOST_CHOICES } = control;
       if (!Array.isArray(value) || value.length > maxItems) return `It is a list of up to ${maxItems}.`;
-      const isFine = (one: unknown): boolean => typeof one === "string" && one.trim() !== "" && [...one].length <= (items.maxLength ?? LONGEST_WORDS) && (items.enum?.includes(one) ?? true);
+      const isFine = (one: unknown): boolean => typeof one === "string" && hasWords(one) && lengthOf(one) <= (items.maxLength ?? LONGEST_WORDS) && (items.enum?.includes(one) ?? true);
       return value.every(isFine) ? undefined : "Something in the list isn't one of its choices.";
     }
     default: {
@@ -154,8 +154,12 @@ function whatIsWrongWithValue(control: Control, value: unknown): string | undefi
   }
 }
 
+/** Whether anything in it can be read. What counts as white space is what Unicode says, as on the server, and not what `trim` does. */
+export const hasWords = (text: string): boolean => /\P{White_Space}/u.test(text);
+/** How long a text is by its characters, as the server counts them. */
+export const lengthOf = (text: string): number => [...text].length;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isWords = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && [...value].length <= LONGEST_WORDS;
+const isWords = (value: unknown): value is string => typeof value === "string" && hasWords(value) && lengthOf(value) <= LONGEST_WORDS;
 const isNumber = (value: unknown, type: unknown): value is number => typeof value === "number" && Number.isFinite(value) && (type !== "integer" || Number.isSafeInteger(value));
 const isCount = (value: unknown, most: number): boolean => value === undefined || (Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most);
 const isChoices = (value: unknown): boolean =>

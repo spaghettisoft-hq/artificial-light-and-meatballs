@@ -1,4 +1,5 @@
 // Runs in its own process. The model stays loaded here, and a crash in it can't take the worker down.
+import { ProgramFailed } from "../audio/program.ts";
 import { endOwnGroup } from "../process.ts";
 import { type Plan, TooLong, type TtsAdapter, ttsAdapter } from "./adapter.ts";
 import type { SpeakReply, SpeakRequest } from "./speaker.ts";
@@ -23,7 +24,7 @@ process.on("message", async ({ id, ...line }: SpeakRequest) => {
     reply({ type: "spoken", id, ...(await (await voice).speak(line)) });
   } catch (error) {
     if (error instanceof TooLong) reply({ type: "tooLong", id });
-    else reply({ type: "failed", id, message: error instanceof Error ? error.message : String(error) });
+    else reply({ type: "failed", id, message: error instanceof Error ? error.message : String(error), ...(error instanceof ProgramFailed && { code: error.code }) });
   }
 });
 

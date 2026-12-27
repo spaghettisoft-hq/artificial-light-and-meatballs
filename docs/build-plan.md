@@ -267,7 +267,7 @@ After M4, two tracks give the studio its final shape. They can run side by side,
 - **Slice 6, which waits:** none of these needs a change to the engine.
   - **A ComfyUI of the director's own** is a pack with a `command`: one small program that speaks `engines/audio/runners/alm_protocol.py` on one side and to their ComfyUI on this machine on the other. It is never bundled.
   - **Vork** has no design yet. Whatever part of it is a model for sound goes in as one adapter in `engines/audio/adapters` and its entries in the catalog.
-  - **Act-It-Out** has the sound half of its way in already: a `voice` job with the director's recording as its `referenceAudio`, and the yes that this takes. The task `align` is there for when each word is said, and nothing does it yet.
+  - **Act-It-Out** has the sound half of its way in already: a `voice` job with the director's recording as its `referenceAudio`, and the yes that this takes, which only the director can give. The task `align` is there for when each word is said, and nothing does it yet.
 
 ### Where the Two Tracks Meet
 

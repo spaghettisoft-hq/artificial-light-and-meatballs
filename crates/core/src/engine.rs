@@ -1369,7 +1369,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::audio::AudioModelManifest;
+    use crate::audio::{AudioModelManifest, check_direction};
 
     const GOOD: &str = include_str!("../../../fixtures/engine/good.json");
     const REFUSED: &str = include_str!("../../../fixtures/engine/refused.json");
@@ -1379,6 +1379,7 @@ mod tests {
         jobs: Vec<Asked>,
         inspected: Vec<Answered>,
         fixed: Vec<Answered>,
+        directed: Vec<Directed>,
         sounded: Vec<Answered>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Value>,
@@ -1388,6 +1389,13 @@ mod tests {
     struct Asked {
         what: String,
         r#type: JobType,
+        input: Fields,
+    }
+
+    /// How a line of a `voice` job should sound.
+    #[derive(Deserialize)]
+    struct Directed {
+        what: String,
         input: Fields,
     }
 
@@ -1402,6 +1410,7 @@ mod tests {
         jobs: Vec<Changed>,
         inspected: Vec<Changed>,
         fixed: Vec<Changed>,
+        directed: Vec<Directed>,
         sounded: Vec<Changed>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Changed>,
@@ -1448,6 +1457,10 @@ mod tests {
             let checked = check_result(JobType::PostFx, one.result.as_object());
             assert!(checked.is_ok(), "{}: {checked:?}", one.what);
         }
+        for one in good.directed {
+            let checked = check_direction(&one.input);
+            assert!(checked.is_ok(), "{}: {checked:?}", one.what);
+        }
         for one in good.sounded {
             let checked = check_result(JobType::Audio, one.result.as_object());
             assert!(checked.is_ok(), "{}: {checked:?}", one.what);
@@ -1489,6 +1502,10 @@ mod tests {
                 let why = check_result(r#type, result.as_object()).expect_err(&what);
                 assert_eq!(why.code, "invalid_data", "{what}");
             }
+        }
+        for one in refused.directed {
+            let why = check_direction(&one.input).expect_err(&one.what);
+            assert_eq!(why.code, "invalid_data", "{}", one.what);
         }
         for changed in refused.audio_models {
             let what = changed.what.clone();

@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
+use std::iter;
 use std::pin::pin;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use alm_core::audio;
+use alm_core::audio::{self, Takes};
 use alm_core::author::AuthorType;
 use alm_core::change::Snapshot;
 use alm_core::data::library::Asset;
@@ -71,6 +72,7 @@ pub(crate) async fn start(
     lease: Option<Uuid>,
 ) -> Result<Entities, ApiError> {
     check_free(&request)?;
+    audio::check_who_says_yes(author.r#type, request.r#type, &request.input)?;
     spending::tidy_prompts(request.r#type, &mut request.input);
     let map = take_map(&mut request)?;
     let mut write = Write::begin(app).await?;
@@ -338,32 +340,28 @@ async fn check_heard(
     } else {
         Workspace::Studio
     };
-    let find = |id: &Value| id.as_str().and_then(|id| id.parse::<Uuid>().ok());
-    if let Some(reference) = audio::reference_in(input) {
-        let gone = || Refusal::new("bad_reference", "That recording isn't in ALM any more.");
-        let id = find(reference).ok_or_else(gone)?;
-        let (recording, behind) = traced(db, id).await?.ok_or_else(gone)?;
-        audio::check_reference(&recording, film)?;
-        for source in &behind {
-            audio::check_behind(source, film)?;
+    let moves_lips =
+        r#type == JobType::Audio && input.get("does").and_then(Value::as_str) == Some("lipsync");
+    let needs_yes = moves_lips && !audio::has_consent(input);
+    for (id, takes) in audio::sources_in(r#type, input) {
+        let gone = || Refusal::new("bad_reference", "A file in this isn't in ALM any more.");
+        let id = id.as_str().and_then(|id| id.parse::<Uuid>().ok());
+        let (source, behind) = traced(db, id.ok_or_else(gone)?).await?.ok_or_else(gone)?;
+        audio::check_source(&source, takes, film)?;
+        for one in &behind {
+            audio::check_behind(one, film)?;
         }
-    }
-    let moves_lips = input.get("does").and_then(Value::as_str) == Some("lipsync");
-    if r#type == JobType::Audio && moves_lips && !audio::has_consent(input) {
-        let clip = input.get("videoAssetId").and_then(find);
-        let clip = match clip {
-            Some(id) => traced(db, id).await?,
-            None => None,
-        };
-        let shows_somebody = |one: &Asset| one.photo_of_person == Some(true);
-        if clip.is_some_and(|(clip, behind)| {
-            shows_somebody(&clip) || behind.iter().any(shows_somebody)
-        }) {
+        if needs_yes && takes == Takes::Picture && shows_somebody(&source, &behind) {
             let why = "Moving a real person's lips takes your word that they agreed to it.";
             return Err(Refusal::new("needs_consent", why).into());
         }
     }
     Ok(())
+}
+
+fn shows_somebody(source: &Asset, behind: &[Asset]) -> bool {
+    let mut all = iter::once(source).chain(behind);
+    all.any(|one| one.photo_of_person == Some(true))
 }
 
 /// A file that is there, with everything it was made from, however far back, and every blocked file with the same bytes.

@@ -1,6 +1,7 @@
 import { shipped } from "../shipped.ts";
 import { checkConsent } from "../audio/consent.ts";
 import type { Controls } from "../audio/manifest.ts";
+import { ProgramFailed } from "../audio/program.ts";
 import type { Maker, Provenance } from "../audio/provenance.ts";
 import type { OutputRights } from "../tools/catalog.ts";
 import type { Line, Spoken as Said } from "./adapter.ts";
@@ -13,7 +14,8 @@ export type SpeakRequest = Line & { id: number };
 type Answer =
   | ({ type: "spoken"; id: number } & Said)
   | { type: "tooLong"; id: number }
-  | { type: "failed"; id: number; message: string };
+  /** With a code, `message` is a sentence for the director. */
+  | { type: "failed"; id: number; message: string; code?: string };
 export type SpeakReply = AboutItself | Answer;
 
 /** A line, with what the model that said it lets anybody do with it. `provenance` is there for a model from the catalog. */
@@ -73,7 +75,7 @@ export class Speaker {
   private async say(line: Line, plan: object, signal: AbortSignal | undefined): Promise<Said[]> {
     const answer = await this.model.ask(line, signal, plan);
     if (answer.type === "spoken") return [{ ...trimSilence(answer), ...(answer.seed !== undefined && { seed: answer.seed }) }];
-    if (answer.type === "failed") throw new Error(answer.message);
+    if (answer.type === "failed") throw answer.code === undefined ? new Error(answer.message) : new ProgramFailed(answer.code, answer.message);
     if (line.text.length < 2) throw new Error("The voice can't hold that line.");
     const [first, second] = halve(line.text);
     return [...(await this.say({ ...line, text: first }, plan, signal)), ...(await this.say({ ...line, text: second }, plan, signal))];

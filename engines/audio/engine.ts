@@ -70,7 +70,9 @@ export class AudioEngine {
       const done = await finish(does, path, folder, hold);
       return { path: done.path, provenance: { ...chosen.maker, ...(seed !== undefined && { seed }), durationMs: done.durationMs } };
     } finally {
-      this.waitThenClose();
+      // One that is gone holds nothing any more, and the next one starts anew.
+      if (program.isGone) await this.close();
+      else this.waitThenClose();
     }
   }
 

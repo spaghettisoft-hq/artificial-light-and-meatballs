@@ -2,7 +2,7 @@
 import os
 import shutil
 
-from alm_protocol import serve
+from alm_protocol import seed_in, serve
 
 
 def load(folder):
@@ -34,8 +34,7 @@ def run(loaded, ask, tell):
         raise RuntimeError(made.error or "It wrote nothing.")
     song = made.audios[0]
     shutil.move(song["path"], ask["out"])
-    used = song.get("params", {}).get("seed", seed)
-    return {"path": ask["out"], **({"seed": int(used)} if used is not None else {})}
+    return {"path": ask["out"], **seed_in(song.get("params", {}).get("seed", seed))}
 
 
 if __name__ == "__main__":

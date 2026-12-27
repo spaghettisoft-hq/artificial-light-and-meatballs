@@ -103,7 +103,7 @@ function soundsOf(jobs: readonly Job[]): Sounds {
 
 /** Whether somebody said how a line should sound, beside who says it. */
 const DIRECTION = ["emotion", "stylePrompt", "referenceAudio", "seed", "durationTarget", "tags", "controls"];
-const isDirected = (input: Record<string, unknown>): boolean => DIRECTION.some((name) => input[name] !== undefined);
+export const isDirected = (input: Record<string, unknown>): boolean => DIRECTION.some((name) => input[name] !== undefined);
 
 /** The voice a paid job made, and the line it was made for. Nothing for any other job. */
 export function recordingOf({ data }: Job): { assetId: string; beatId: string; line: string } | undefined {

@@ -201,6 +201,11 @@ describe("models a person adds", () => {
       [{ adapter: "magic" }, /adapter/],
       [{ kind: "tool" }, /kind/],
       [{ files: [] }, /files/],
+      // The server leaves these out too: `apps/api/src/tools/catalog.rs`.
+      [{ kind: "music", adapter: "ace-step", files: [] }, /files/],
+      [{ kind: "music", adapter: "ace-step", outputRights: "blocked" }, /outputRights/],
+      [{ kind: "music", adapter: "ace-step", requires: ["recommended"] }, /requires/],
+      [{ adapter: "mlx--audio" }, /adapter/],
       [{ files: [{ path: "other.bin", file: join(root, "mine.bin") }] }, /needs a file with the path model\.bin/],
       [{ files: [{ path: "model.bin", file: "mine.bin" }] }, /files\.0\.file: This has to be the whole path/],
       [{ files: [{ path: "../model.bin", file: join(root, "mine.bin") }] }, /files\.0\.path: This has to be a path inside/],

@@ -11,6 +11,7 @@ use serde_json::Value;
 use serde_with::skip_serializing_none;
 use uuid::Uuid;
 
+use crate::author::AuthorType;
 use crate::data::library::{Asset, Media, Rights};
 use crate::data::project::Workspace;
 use crate::job::JobType;
@@ -165,6 +166,8 @@ const MOST_CONTROLS: usize = 24;
 const MOST_CHOICES: usize = 64;
 const LONGEST_TEXT: usize = 4000;
 const LONGEST_WORDS: usize = 200;
+/// JavaScript counts exactly up to here, and the page and the worker read whatever this server does.
+pub const MOST_EXACT: u64 = 9_007_199_254_740_991;
 
 /// What can be set about a model, as a small part of JSON Schema. The page draws these in the order that the model has
 /// them in, and nobody here needs to know what they do.
@@ -328,7 +331,8 @@ impl Control {
     /// Nothing for a fraction where only whole numbers go.
     fn number(&self, number: &serde_json::Number) -> Option<f64> {
         let value = number.as_f64()?;
-        (self.r#type != ControlType::Integer || value.fract() == 0.0).then_some(value)
+        let is_whole = || value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0;
+        (self.r#type != ControlType::Integer || is_whole()).then_some(value)
     }
 
     /// Whether it can be set to this.
@@ -434,7 +438,7 @@ fn is_sha256(hash: &str) -> bool {
 
 impl AudioModelManifest {
     pub fn check(&self) -> Result<(), Refusal> {
-        let is_pinned = |file: &ModelFile| is_sha256(&file.sha256);
+        let is_pinned = |file: &ModelFile| is_sha256(&file.sha256) && file.bytes <= MOST_EXACT;
         hold(
             self.version == 1 && !self.files.is_empty() && self.files.iter().all(is_pinned),
             "This release reads version 1 of an audio model, whose files each have a SHA-256.",
@@ -488,26 +492,70 @@ pub fn check_consent(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Refuses a recording that can't lend its voice to a film of this workspace.
-pub fn check_reference(recording: &Asset, film: Workspace) -> Result<(), Refusal> {
-    let name = &recording.name;
-    let why = if !matches!(recording.media, Media::Audio | Media::Video) {
-        format!("{name} has no voice in it.")
-    } else if recording.silent_only {
-        format!("{name} is a clip without its sound, so nobody copies a voice from it.")
-    } else {
-        return check_behind(recording, film);
+/// Whether a job says that somebody agreed, wherever in its input it does.
+fn claims_consent(input: &Fields) -> bool {
+    let inside = input.get("controls").and_then(|all| all.get(CONSENT));
+    has_consent(input) || inside == Some(&Value::Bool(true))
+}
+
+/// Only the director knows whether somebody agreed, so nobody else says it for them, whatever the job does with it.
+pub fn check_who_says_yes(
+    author: AuthorType,
+    r#type: JobType,
+    input: &Fields,
+) -> Result<(), Refusal> {
+    let is_sound = matches!(r#type, JobType::Voice | JobType::Audio);
+    if is_sound && author != AuthorType::Owner && claims_consent(input) {
+        return Err(Refusal::new(
+            "needs_owner",
+            "Only the director can say that somebody agreed to it. Ask them to start this one.",
+        ));
+    }
+    Ok(())
+}
+
+/// What a job takes from one of its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    Picture,
+    Sound,
+}
+
+/// Every file that a job for sound works on, by whatever its input has as an id, and what it takes from each.
+pub fn sources_in(r#type: JobType, input: &Fields) -> Vec<(&Value, Takes)> {
+    let named = [
+        ("videoAssetId", Takes::Picture),
+        ("audioAssetId", Takes::Sound),
+        ("assetId", Takes::Sound),
+    ];
+    let files = named
+        .into_iter()
+        .filter(|_| r#type == JobType::Audio)
+        .filter_map(|(name, takes)| Some((input.get(name)?, takes)));
+    let copied = reference_in(input).map(|one| (one, Takes::Sound));
+    files.chain(copied).collect()
+}
+
+/// Refuses a file that doesn't have what a job takes from it, or that a film of this workspace can't use for that.
+pub fn check_source(source: &Asset, takes: Takes, film: Workspace) -> Result<(), Refusal> {
+    let name = &source.name;
+    let why = match (takes, source.media) {
+        (_, Media::Video) | (Takes::Sound, Media::Audio) => return check_behind(source, film),
+        (Takes::Picture, _) => format!("{name} isn't a clip."),
+        (Takes::Sound, _) => format!("{name} has no sound in it."),
     };
     Err(Refusal::new("bad_reference", why))
 }
 
-/// The same for what a recording was made from, which has the same person in it.
+/// What holds for a file and for everything it was made from, which has the same people and the same sound in it.
 pub fn check_behind(source: &Asset, film: Workspace) -> Result<(), Refusal> {
     let name = &source.name;
     let why = if source.rights == Rights::Blocked {
-        format!("{name} is blocked, so nobody copies a voice from it.")
+        format!("{name} is blocked, so ALM makes nothing from it.")
+    } else if source.silent_only {
+        format!("{name} may only be used without its sound, so ALM makes no sound with it.")
     } else if source.workspace == Workspace::Private && film != Workspace::Private {
-        format!("{name} is in your Private workspace, so its voice stays in a private film.")
+        format!("{name} is in your Private workspace, so it stays in a private film.")
     } else {
         return Ok(());
     };
@@ -672,6 +720,8 @@ impl AudioResult {
                 && one.rights != Rights::Blocked
                 && !one.model_id.is_empty()
                 && !one.adapter.is_empty()
+                && one.seed.is_none_or(|seed| seed <= MOST_EXACT)
+                && one.duration_ms <= MOST_EXACT
         };
         hold(
             self.provenance.as_ref().is_none_or(is_maker),
@@ -696,6 +746,18 @@ impl AudioResult {
     }
 }
 
+/// What a direction can have beside the words and the voice.
+const DIRECTION: [&str; 8] = [
+    "emotion",
+    "stylePrompt",
+    REFERENCE,
+    CONSENT,
+    "seed",
+    "durationTarget",
+    "tags",
+    "controls",
+];
+
 /// What is said about how a line should sound, beside the voice and its speed.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -712,6 +774,12 @@ struct Direction {
 
 /// Refuses a `voice` job with a direction that nobody can read. What it says about anything else isn't looked at.
 pub fn check_direction(input: &Fields) -> Result<(), Refusal> {
+    hold(
+        !DIRECTION
+            .iter()
+            .any(|name| input.get(*name) == Some(&Value::Null)),
+        "What nobody says about how a line should sound is left out, and never `null`.",
+    )?;
     let said = serde_json::from_value::<Direction>(Value::Object(input.clone()));
     let said = said.map_err(|error| {
         Refusal::invalid(format!(
@@ -729,6 +797,10 @@ pub fn check_direction(input: &Fields) -> Result<(), Refusal> {
             })
             && said.controls.as_ref().is_none_or(are_values),
         "Say how a line should sound in fewer words.",
+    )?;
+    hold(
+        said.controls.is_none_or(|all| !all.contains_key(REFERENCE)),
+        "The recording that a line copies is its own `referenceAudio`, and never one of its `controls`.",
     )
 }
 
@@ -850,6 +922,11 @@ mod tests {
             ("tags", json!([""])),
             ("controls", json!({ "deep": { "er": 1 } })),
             ("controls", json!({ "../x": 1 })),
+            // It has a place of its own, where everybody looks for it.
+            ("controls", json!({ "referenceAudio": id })),
+            ("emotion", Value::Null),
+            ("referenceAudio", Value::Null),
+            ("controls", Value::Null),
         ] {
             let mut input = good.clone();
             input[name] = odd;

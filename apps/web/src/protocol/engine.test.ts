@@ -1,7 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import * as z from "zod/mini";
 import good from "../../../../fixtures/engine/good.json" with { type: "json" };
 import refused from "../../../../fixtures/engine/refused.json" with { type: "json" };
-import { audioModelManifest, audioResult, type AudioResult, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, postFxResult, type PostFxResult, type PrevisSpec } from "./index";
+import { audioModelManifest, audioResult, type AudioResult, type EngineInputs, type EngineJob, engineInputs, inspectResult, type InspectResult, type JobInputs, type JobResults, postFxResult, type PostFxResult, type PrevisSpec, voiceDirection } from "./index";
 
 type Changed = { what: string; at: string; value: unknown };
 
@@ -53,6 +54,17 @@ describe("what a postfx job answers", () => {
 
   it.each(refused.fixed)("never has $what", (one) => {
     expect(postFxResult.safeParse(changed(good.fixed.find(({ what }) => what === one.of)?.result, one)).success).toBe(false);
+  });
+});
+
+describe("how a line should sound", () => {
+  const direction = z.strictObject(voiceDirection);
+  it.each(good.directed)("can be $what, here and on the server", ({ input }) => {
+    expect(direction.parse(input)).toEqual(input);
+  });
+
+  it.each(refused.directed)("is never $what, here or on the server", ({ input }) => {
+    expect(direction.safeParse(input).success).toBe(false);
   });
 });
 

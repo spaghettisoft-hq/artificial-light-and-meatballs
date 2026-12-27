@@ -1,7 +1,7 @@
 import "../audio/audio.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ModelControls } from "../audio/ModelControls";
-import { forLine, NOTHING_SET, type Setting, whatIsMissing } from "../audio/values";
+import { forLine, keepFor, NOTHING_SET, type Setting, whatIsMissing } from "../audio/values";
 import { castingOf } from "../cards/voices";
 import { isGoing, startWork, useWork } from "../crew/jobs";
 import { isOnScreen } from "../film";
@@ -23,6 +23,11 @@ export function SayIt({ projectId, beatIds }: { projectId: string; beatIds: read
   const [setting, setSetting] = useState<Setting>(NOTHING_SET);
   const works = useWork("voice", projectId);
   const controls = model?.controls ?? {};
+  const modelId = model?.id;
+  useEffect(() => {
+    // Another model, chosen in Settings meanwhile, has controls of its own, and a job with one that it doesn't have is refused.
+    setSetting((was) => keepFor(was, controls));
+  }, [modelId]);
   const lines = beats.flatMap((beat) => (beat && beat.data.line.trim() && !isOnScreen(beat.data) ? [beat] : []));
   if (!model?.installed || model.missingPack || Object.keys(controls).length === 0 || lines.length === 0) return null;
   const beat = lines.find(({ id }) => id === beatId) ?? lines[0];

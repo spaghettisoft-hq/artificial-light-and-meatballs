@@ -128,6 +128,55 @@ it("plays the music a little faster so that the film ends on a beat, and keeps t
   expect(store.get("cut", cutId)?.data.mix).toMatchObject({ activeScoreId: "waltz", scores: [{ assetId: song }] });
 });
 
+it("lets go of a wish once the music or the length of the film is another one", async () => {
+  const patch = (fields: Record<string, unknown>) => act(() => studio.write({ label: "From another window", ops: [{ op: "patch", id: cutId, baseRev: studio.entities.get(cutId)?.rev ?? 0, patch: fields }] }).then(() => undefined));
+  const now = () => store.get("cut", cutId)!.data;
+  const isBusy = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cut on the beat" }).disabled;
+  const other = studio.addMedia("Polka.wav", "audio/wav", "polka", { sha256: "polka", projectId: PROJECT, rights: "cleared" });
+  const polka = { id: "polka", name: "Polka", assetId: other, rights: "cleared" as const };
+  const waltz = now().mix.scores[0]!;
+  await listen();
+
+  // Another file under the same score, while ALM listens to the one before.
+  await userEvent.click(screen.getByRole("button", { name: "Cut on the beat" }));
+  const listening = await asked("beats");
+  expect(isBusy()).toBe(true);
+  await patch({ mix: { ...now().mix, scores: [{ ...waltz, assetId: other }] } });
+  await waitFor(() => expect(store.notice?.text).toMatch(/changed meanwhile/));
+  expect(isBusy()).toBe(false);
+  await act(() => answer(listening.id, steady));
+  expect(cutsAt()).toEqual([50, 98, 146]);
+
+  // The beats are known by now. The music gets fitted, and the film gets shorter meanwhile.
+  await patch({ mix: { ...now().mix, scores: [waltz, polka] } });
+  act(() => film.player.setScore("waltz"));
+  await userEvent.click(screen.getByRole("button", { name: "End on the beat" }));
+  const first = await asked("tempo");
+  const { sections } = now();
+  await patch({ sections: sections.slice(0, 2) });
+  await waitFor(() => expect(isBusy()).toBe(false));
+  const faster = studio.addMedia("Waltz (+1%).wav", "audio/wav", "faster", { sha256: "faster", projectId: PROJECT, rights: "cleared" });
+  await act(() => answer(first.id, { assetId: faster }));
+  expect(now().mix.scores.map(({ id }) => id)).toEqual(["waltz", "polka"]);
+
+  // He listens to the other one while it is fitted. The answer comes, and it isn't about that one.
+  await patch({ sections });
+  await userEvent.click(screen.getByRole("button", { name: "End on the beat" }));
+  const second = await asked("tempo");
+  act(() => film.player.setScore("polka"));
+  await act(() => answer(second.id, { assetId: faster }));
+  expect(now().mix.scores.map(({ id }) => id)).toEqual(["waltz", "polka"]);
+  expect(store.notice?.text).toMatch(/changed meanwhile/);
+
+  // Taken off the cut.
+  act(() => film.player.setScore("waltz"));
+  await userEvent.click(screen.getByRole("button", { name: "End on the beat" }));
+  const third = await asked("tempo");
+  await patch({ mix: { ...now().mix, scores: [polka], activeScoreId: "polka" } });
+  await act(() => answer(third.id, { assetId: faster }));
+  expect(now().mix.scores.map(({ id }) => id)).toEqual(["polka"]);
+});
+
 it("makes music and sounds only where a model for them is, with whatever that model can be told", async () => {
   await listen();
   expect(screen.queryByRole("button", { name: "Make music or a sound" })).toBeNull();

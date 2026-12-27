@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ModelControls } from "../audio/ModelControls";
 import { forLine, keepFor, NOTHING_SET, type Setting, whatIsMissing } from "../audio/values";
-import { startWork } from "../crew/jobs";
+import { isGoing, startWork, useWork } from "../crew/jobs";
 import type { ScratchVoice } from "../film";
 import type { EntityOf } from "../protocol";
 import { modelFor } from "../protocol/tools";
@@ -63,10 +63,12 @@ function Directed({ character: { projectId, data }, line, voice, controls }: Dir
   const store = useStore();
   const [setting, setSetting] = useState<Setting>(NOTHING_SET);
   const [jobId, setJobId] = useState<string>();
-  const job = useSelect((each) => each.get("job", jobId));
-  const asset = useSelect((each) => each.get("asset", String(job?.data.result?.assetId)));
+  // From the moment he asks, also while it is still on this device. One that the studio refused is on neither list, so he can ask again.
+  const work = useWork("voice", projectId).find(({ id }) => id === jobId);
+  const asset = useSelect((each) => each.get("asset", String(work?.result?.assetId)));
   const missing = whatIsMissing(setting, controls);
-  const isMaking = jobId !== undefined && job?.data.status !== "succeeded" && job?.data.status !== "failed";
+  // The answer can be here a moment before its file.
+  const isMaking = isGoing(work) || (work?.status === "succeeded" && !asset);
   const make = () => setJobId(startWork(store, "voice", projectId, { text: line, voice, ...forLine(setting) }));
   return (
     <details>
@@ -76,7 +78,7 @@ function Directed({ character: { projectId, data }, line, voice, controls }: Dir
         {asset ? <SampleButton label={`Hear ${data.name || "them"} with direction`} sample={asset} /> : <Button disabled={missing !== undefined || isMaking} onClick={make}>{isMaking ? "Making it now" : "Say it this way"}</Button>}
       </div>
       {missing && <p>{missing}</p>}
-      {job?.data.status === "failed" && <p role="status">{job.data.error}</p>}
+      {work?.status === "failed" && <p role="status">{work.error}</p>}
     </details>
   );
 }

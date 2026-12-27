@@ -3,7 +3,7 @@ import { isAbsolute, join } from "node:path";
 import * as z from "zod/mini";
 import curated from "./catalog.json" with { type: "json" };
 import { AUDIO_TASKS, type AudioTask, type Controls, type Hardware, isTier, type License, type Machine, mayRecommend, type Runtime, RUNTIMES, whatIsWrongWithControls } from "../audio/manifest.ts";
-import { PACKS } from "../audio/packs.ts";
+import { isAdapterName, PACKS } from "../audio/packs.ts";
 import { type Platform, PLATFORMS, thisPlatform, toolsFolder } from "./folder.ts";
 
 /** Models a person added themselves. It sits in the tools folder, and ALM only reads it. */
@@ -96,7 +96,7 @@ const common = {
   platforms: z.partialRecord(z.enum([...PLATFORMS, "any"]), build),
 };
 
-const adapterName = z.string().check(z.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "An adapter has small letters, digits and dashes."), z.maxLength(40));
+const adapterName = z.string().check(z.refine(isAdapterName, "An adapter has small letters, digits and dashes."));
 /** How a model runs, and what it can do. */
 const model = z
   .strictObject({

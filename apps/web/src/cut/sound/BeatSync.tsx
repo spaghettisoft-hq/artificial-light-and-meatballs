@@ -9,11 +9,18 @@ import { Button } from "../../ui";
 import type { Desk } from "../desk";
 import { cutOnBeats, movedCuts, tempoForEnd } from "../edit/beats";
 import { addScore } from "../edit/mix";
+import { type Edit, lengthOf } from "../edit/shots";
 
 /** Closer than this the end is on the beat already. */
 const THERE = 0.0005;
 
-type Wish = { what: "cuts" | "end"; assetId: string; cutId: string; /** The job that it waits for now. */ jobId?: string };
+/** What he wished for, about the music that played and the film as long as it was then. */
+type Wish = { what: "cuts" | "end"; scoreId: string; assetId: string; cutId: string; frames: number; /** The job that it waits for now. */ jobId?: string };
+
+/** Whether the film still has that music in it, and the same length. Otherwise the answer is about something else by now. */
+const isStill = (desk: Desk, edit: Edit | undefined, { scoreId, assetId, frames }: Wish): boolean =>
+  edit !== undefined && lengthOf(edit) === frames && edit.mix.scores.some((one) => one.id === scoreId && one.assetId === assetId) && desk.player.getState().scoreId === scoreId;
+const CHANGED = "The music or the length of the film changed meanwhile, so ALM left everything as it is. Press it once more for the film as it is now.";
 
 const inputOf = ({ input }: Work): AudioInput => input as AudioInput;
 const beatsOf = (work: Work): Beats | undefined => {
@@ -44,7 +51,9 @@ export function BeatSync({ desk, mix, projectId }: { desk: Desk; mix: Mix; proje
       if (!now || desk.cut?.id !== now.cutId) return;
       // Off the table first, because everybody hears of a change at once, and this too. Otherwise it would do it again and again.
       has.current = undefined;
-      const next = step(store, desk, projectId, now);
+      const isOver = !isStill(desk, desk.cut.data, now);
+      if (isOver) store.say(CHANGED);
+      const next = isOver ? undefined : step(store, desk, projectId, now);
       has.current = next;
       if (next !== now) setWish(next);
     };
@@ -56,7 +65,7 @@ export function BeatSync({ desk, mix, projectId }: { desk: Desk; mix: Mix; proje
   if (!score) return null;
   const ask = (what: Wish["what"]) => {
     const { cut } = desk;
-    if (cut) want({ what, assetId: score.assetId, cutId: cut.id });
+    if (cut) want({ what, scoreId: score.id, assetId: score.assetId, cutId: cut.id, frames: lengthOf(cut.data) });
   };
   const isBusy = wish !== undefined && wish.cutId === desk.cut?.id;
   return (
@@ -97,7 +106,10 @@ function step(store: Store, desk: Desk, projectId: string, wish: Wish): Wish | u
     return undefined;
   }
   const { edit, fps } = desk;
-  if (!edit) return undefined;
+  if (!edit || !isStill(desk, edit, wish)) {
+    store.say(CHANGED);
+    return undefined;
+  }
   if (wish.what === "cuts") {
     const moved = movedCuts(edit, cutOnBeats(edit, beats, fps, desk.assetOf));
     if (moved > 0) desk.change("Cut on the beat", (now) => cutOnBeats(now, beats, fps, desk.assetOf));
@@ -119,6 +131,10 @@ function land(store: Store, desk: Desk, work: Work, wish: Wish): Wish | undefine
   const made = "assetId" in result ? store.get("asset", result.assetId) : undefined;
   // Its file is on its way here.
   if (!made) return wish;
+  if (!isStill(desk, desk.edit, wish)) {
+    store.say(CHANGED);
+    return undefined;
+  }
   desk.change("End on the beat", (edit) => addScore(edit, made.id, made.data));
   const added = desk.edit?.mix.scores.find(({ assetId }) => assetId === made.id);
   if (added) desk.player.setScore(added.id);

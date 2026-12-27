@@ -27,8 +27,12 @@ export type Pack = z.infer<typeof file>;
 /** Whether a model only runs with a pack. The other runtimes are part of ALM or of the system. */
 export const needsPack = ({ runtime }: { runtime: Runtime }): boolean => runtime === "mlx" || runtime === "cuda" || runtime === "cli";
 
+export const isAdapterName = (name: string): boolean => name.length <= 40 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+
 /** The pack for an adapter, or nothing when there is none that could start. It only looks. */
 export function findPack(adapter: string, folder: string): Pack | undefined {
+  // Its name is the name of a folder, and it never leads out of this one.
+  if (!isAdapterName(adapter)) return undefined;
   try {
     const pack = file.parse(JSON.parse(readFileSync(join(folder, PACKS, adapter, FILE), "utf8")));
     const program = "python" in pack ? pack.python : pack.command[0];

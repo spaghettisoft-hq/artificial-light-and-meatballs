@@ -113,6 +113,15 @@ describe("a gentle change of tempo", () => {
     assert.equal(tempoToLandOn(10, [10]), 1);
     assert.equal(tempoToLandOn(10, [9, 11]), undefined);
     assert.equal(tempoToLandOn(0, [0, 1]), undefined);
+    // Rounding never makes it more than the server takes.
+    assert.equal(tempoToLandOn(1, [1.04 + 5e-10]), 1.04);
+    assert.equal(tempoToLandOn(1, [0.96 - 5e-10]), 0.96);
+    for (let moment = 0.1; moment < 60; moment += 0.37) {
+      for (const edge of [0.96, 1.04]) {
+        const tempo = tempoToLandOn(moment, [moment * edge]);
+        assert(tempo !== undefined && tempo >= 0.96 && tempo <= 1.04, `${moment} at ${edge}: ${tempo}`);
+      }
+    }
   });
 
   it("moves every beat by as much, at the same pitch", async () => {

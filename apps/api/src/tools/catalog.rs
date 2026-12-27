@@ -6,10 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use alm_core::audio::{AudioTask, Controls, Hardware, License as Spdx, Machine, Runtime};
+use alm_core::audio::{
+    AudioTask, Controls, Hardware, License as Spdx, MOST_EXACT, Machine, Runtime,
+};
 use alm_core::data::library::Rights;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The list that the worker installs from, as it was when this server was built.
 const CURATED: &str = include_str!("../../../../engines/tools/catalog.json");
@@ -326,14 +328,21 @@ struct CustomModel {
     id: String,
     version: String,
     name: String,
+    #[serde(default, deserialize_with = "never_null")]
     description: Option<String>,
+    #[serde(default, deserialize_with = "never_null")]
     license: Option<String>,
+    #[serde(default, deserialize_with = "never_null")]
     output_rights: Option<Rights>,
+    #[serde(default, deserialize_with = "never_null")]
     voices: Option<BTreeMap<String, String>>,
     /// Instead of what its adapter asks for.
+    #[serde(default, deserialize_with = "never_null")]
     requires: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "never_null")]
     controls: Option<Controls>,
     /// Whether it says a few sentences at a time. Only the worker needs to know.
+    #[serde(default, deserialize_with = "never_null")]
     sentences: Option<bool>,
     files: Vec<CustomFile>,
 }
@@ -343,10 +352,21 @@ struct CustomModel {
 #[serde(deny_unknown_fields)]
 struct CustomFile {
     path: String,
+    #[serde(default, deserialize_with = "never_null")]
     file: Option<PathBuf>,
+    #[serde(default, deserialize_with = "never_null")]
     url: Option<String>,
+    #[serde(default, deserialize_with = "never_null")]
     sha256: Option<String>,
+    #[serde(default, deserialize_with = "never_null")]
     bytes: Option<u64>,
+}
+
+/// Something that may be left out, and that the worker refuses when it is `null`.
+fn never_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 impl CustomFile {
@@ -358,7 +378,8 @@ impl CustomFile {
         let is_from_somewhere = match (&self.file, &self.url) {
             (Some(file), None) => file.is_absolute() && self.bytes.is_none(),
             (None, Some(url)) => {
-                is_safe_address(url) && self.sha256.is_some() && self.bytes != Some(0)
+                let is_size = |bytes| (1..=MOST_EXACT).contains(&bytes);
+                is_safe_address(url) && self.sha256.is_some() && self.bytes.is_none_or(is_size)
             }
             _ => false,
         };
@@ -380,8 +401,6 @@ impl CustomFile {
 impl CustomModel {
     /// Whether the worker would take it too. It says what is wrong with one, and this only leaves it out.
     fn is_fine(&self, adapters: &BTreeMap<String, Adapter>) -> bool {
-        let is_reserved =
-            [RECOMMENDED, NONE, SELECTION, CUSTOM_MODELS, PACKS].contains(&self.id.as_str());
         let is_version = is_word(&self.version, ".+-", |b| b.is_ascii_alphanumeric());
         let has_words = [
             Some(&self.name),
@@ -396,9 +415,10 @@ impl CustomModel {
             .get(&self.adapter)
             .filter(|adapter| adapter.kind == self.kind && adapter.custom.unwrap_or(true));
         is_id(&self.id)
-            && !is_reserved
             && is_version
             && has_words
+            && self.output_rights != Some(Rights::Blocked)
+            && !self.files.is_empty()
             && self.files.iter().all(CustomFile::is_fine)
             && self.controls.as_ref().is_none_or(Controls::are_fine)
             && self.requires.iter().flatten().all(|id| is_id(id))
@@ -499,7 +519,14 @@ impl CustomModel {
 
 /// The id of an entry, which also names a folder.
 fn is_id(id: &str) -> bool {
-    is_word(id, ".-", |b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    // These mean something else in a selection, or lie next to the folders of the models.
+    let is_reserved = [RECOMMENDED, NONE, SELECTION, CUSTOM_MODELS, PACKS].contains(&id);
+    !is_reserved && is_word(id, ".-", |b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// It names a folder too, so nothing in it leads anywhere else.
+fn is_adapter_name(name: &str) -> bool {
+    name.len() <= 40 && is_word(name, "-", |b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 /// Letters that `is_letter` takes, with one of `joints` between them at a time.
@@ -661,6 +688,9 @@ fn has_pack(folder: &Path, adapter: &str) -> bool {
         version: u8,
         command: Vec<String>,
     }
+    if !is_adapter_name(adapter) {
+        return false;
+    }
     let text = fs::read_to_string(folder.join(PACKS).join(adapter).join(PACK)).ok();
     let pack = text.and_then(|text| serde_json::from_str::<Pack>(&text).ok());
     let program = match pack {
@@ -677,7 +707,19 @@ fn has_pack(folder: &Path, adapter: &str) -> bool {
         })) => command.first().map(PathBuf::from),
         _ => None,
     };
-    program.is_some_and(|program| program.is_absolute() && program.is_file())
+    program.is_some_and(|program| program.is_absolute() && can_start(&program))
+}
+
+/// Whether there is a program that somebody may start.
+fn can_start(program: &Path) -> bool {
+    #[cfg(unix)]
+    let may_start = |found: &fs::Metadata| {
+        use std::os::unix::fs::PermissionsExt;
+        found.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let may_start = |_: &fs::Metadata| true;
+    fs::metadata(program).is_ok_and(|found| found.is_file() && may_start(&found))
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -971,6 +1013,39 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_is_a_program_that_may_start_in_a_folder_of_its_own() {
+        let tools = Tools::new();
+        let folder = tools.folder.path();
+        let program = std::env::current_exe().unwrap();
+        let pack = json!({ "version": 1, "python": program }).to_string();
+        tools.write("packs/mlx-audio/pack.json", &pack);
+        tools.write("outside/pack.json", &pack);
+        tools.write("packs/pack.json", &pack);
+        assert!(has_pack(folder, "mlx-audio"));
+        for odd in [
+            "",
+            ".",
+            "../outside",
+            "mlx-audio/",
+            "MLX-audio",
+            "mlx--audio",
+            "mlx_audio",
+        ] {
+            assert!(!has_pack(folder, odd), "{odd}");
+        }
+        let long = "a".repeat(41);
+        tools.write(&format!("packs/{long}/pack.json"), &pack);
+        assert!(!has_pack(folder, &long));
+        #[cfg(unix)]
+        {
+            tools.write("notes", "This is no program.");
+            let notes = json!({ "version": 1, "python": folder.join("notes") });
+            tools.write("packs/mlx-audio/pack.json", &notes.to_string());
+            assert!(!has_pack(folder, "mlx-audio"));
+        }
+    }
+
+    #[test]
     fn a_pick_from_before_goes_on_working_where_it_is() {
         let tools = Tools::new();
         let ear = |machine| tools.pick(AudioTask::Stt, machine).unwrap();
@@ -1068,6 +1143,13 @@ mod tests {
             json!({ "outputRights": "cleared" }),
             json!({ "controls": {} }),
             json!({ "id": "packs" }),
+            json!({ "description": null }),
+            file(
+                json!({ "path": "model.bin", "url": "https://example.com/m", "sha256": sum, "bytes": 0 }),
+            ),
+            file(
+                json!({ "path": "model.bin", "url": "https://example.com/m", "sha256": sum, "bytes": MOST_EXACT + 1 }),
+            ),
             json!({ "kind": "music", "adapter": "whisper" }),
             json!({ "kind": "tts", "adapter": "os-voice" }),
             json!({ "files": [] }),
@@ -1131,6 +1213,11 @@ mod tests {
             json!({ "controls": { "provider": { "type": "string", "title": "Who" } } }),
             json!({ "controls": { "x": { "type": "string" } } }),
             json!({ "requires": ["../up"] }),
+            json!({ "requires": ["recommended"] }),
+            // It asks for no files by name, and there still has to be one.
+            json!({ "files": [] }),
+            json!({ "outputRights": "blocked" }),
+            json!({ "outputRights": null }),
         ] {
             assert!(model(bad.clone()).is_none(), "{bad}");
         }
@@ -1179,11 +1266,15 @@ mod tests {
 
     #[test]
     fn sizes_too_large_to_add_up_stay_at_the_most() {
-        let file = |path: &str| json!({ "path": path, "url": "https://example.com/m", "sha256": "0".repeat(64), "bytes": u64::MAX });
+        let file = |path: &str| json!({ "path": path, "url": "https://example.com/m", "sha256": "0".repeat(64), "bytes": MOST_EXACT });
         let model = json!({ "kind": "tts", "adapter": "piper-onnx", "id": "mine", "version": "1",
             "name": "Mine", "files": [file("model.onnx"), file("model.onnx.json")] });
-        let model: CustomModel = serde_json::from_value(model).unwrap();
+        let mut model: CustomModel = serde_json::from_value(model).unwrap();
         assert!(model.is_fine(&adapters()));
+        // Nobody has so many files, but whoever typed the list can have made anything of it.
+        for file in &mut model.files {
+            file.bytes = Some(u64::MAX);
+        }
         assert_eq!(model.entry(&adapters()["piper-onnx"]).size_bytes, u64::MAX);
     }
 

@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { probe } from "../../../engines/media/probe.ts";
 import { ffmpeg } from "../../../engines/tool.ts";
@@ -13,6 +14,9 @@ import { install } from "../../../engines/tools/install.ts";
 import { choose } from "../../../engines/tools/select.ts";
 import { type AudioResult, type EntityOf, newId, type Provenance } from "../../web/src/protocol/index.ts";
 import { Refused } from "../src/http.ts";
+import type { JobContext } from "../src/job.ts";
+import { sourceOf } from "../src/jobs/sources.ts";
+import { Library } from "../src/library.ts";
 import { openStudio } from "./studio.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "alm-sound-"));
@@ -22,7 +26,7 @@ const log = join(folder, "log");
 const seed = { type: "integer", title: "Seed", minimum: 0 };
 const reference = { type: "string", title: "Sounds like", format: "asset" };
 const MODELS = [
-  { kind: "tts", adapter: "mlx-audio", voices: { ann: "Ann" }, controls: { emotion: { type: "string", title: "Emotion", enum: ["sad"] }, seed, referenceAudio: reference, swing: { type: "number", title: "Swing" } }, outputRights: "cleared" },
+  { kind: "tts", adapter: "mlx-audio", voices: { ann: "Ann" }, controls: { emotion: { type: "string", title: "Emotion", enum: ["sad"] }, seed, referenceAudio: reference, swing: { type: "number", title: "Swing" }, pace: { type: "number", title: "Pace", default: 2 }, tags: { type: "array", title: "Sounds", items: { type: "string" }, default: ["breath"] } }, outputRights: "cleared" },
   { kind: "music", adapter: "ace-step", controls: { bpm: { type: "integer", title: "Beats a minute", minimum: 40, maximum: 220 }, durationTarget: { type: "number", title: "Length", minimum: 1, maximum: 30 }, seed }, outputRights: "cleared" },
   { kind: "sfx_text", adapter: "moss-sfx", controls: { referenceAudio: reference }, outputRights: "temp" },
   { kind: "lipsync", adapter: "musetalk", outputRights: "cleared" },
@@ -41,7 +45,7 @@ for (const { id, kind, adapter } of MODELS) {
   await writeFile(join(folder, "packs", adapter, "pack.json"), JSON.stringify({ version: 1, command: [process.execPath, RUNNER, "--log", log] }));
 }
 
-const { at, http, library, files, projectId, create, upload, derived, ask, run } = await openStudio(undefined, "produce=0");
+const { at, http, library, files, projectId, create, upload, derived, ask, asOwner, run, patch, change } = await openStudio(undefined, "produce=0");
 const secret = newId();
 await create("project", { type: "commercial", title: "Ours", stage: "board", workspace: "private", fps: 24, aspect: "16:9", archived: false }, secret);
 
@@ -101,8 +105,8 @@ it("says a line with all of its direction, in a voice that only this model has",
   const { assetId, provenance } = said.result as Made;
   assert.deepEqual([provenance?.modelId, provenance?.seed, provenance?.rights], ["my-tts", 3, "cleared"]);
   assert.equal((await library.find("beat", beat.id, projectId))?.data.voiceAssetId, assetId);
-  // This model knows no `stylePrompt`, and that is no reason to leave the line silent.
-  assert.deepEqual((await requests()).at(-1), { text: "You came back.", voice: "Ann", speed: 1, emotion: "sad", seed: 3, controls: { swing: 0.5 } });
+  // This model knows no `stylePrompt`, and that is no reason to leave the line silent. What nobody touched is what the model starts with.
+  assert.deepEqual((await requests()).at(-1), { text: "You came back.", voice: "Ann", speed: 1, emotion: "sad", seed: 3, tags: ["breath"], controls: { pace: 2, swing: 0.5 } });
 
   const wrong = await run("voice", { text: "Hm.", voice: heart, emotion: "furious" });
   assert.match(wrong.error ?? "", /Emotion: It is one of sad/);
@@ -117,21 +121,23 @@ it("copies a voice with a yes, remembers whose it was, and is no freer than that
   for (const input of [line, { ...line, consentVerified: false }]) {
     await assert.rejects(run("voice", input), (error) => error instanceof Refused && JSON.stringify(error.body).includes("needs_consent"));
   }
-  const { status, result, error } = await run("voice", { ...line, consentVerified: true });
+  // Whoever starts this isn't the director, so their yes is worth nothing.
+  await assert.rejects(run("voice", { ...line, consentVerified: true }), (error) => error instanceof Refused && JSON.stringify(error.body).includes("needs_owner"));
+  const { status, result, error } = await asOwner("voice", { ...line, consentVerified: true }, projectId);
   assert.equal(status, "succeeded", error);
   const { data } = await assetOf((result as Made).assetId);
   assert.deepEqual([data.madeFrom, data.rights], [[ann], "temp"]);
   const { referenceAudio, ...rest } = (await requests()).at(-1) ?? {};
   assert.match(String(referenceAudio), /reference\.wav$/);
-  assert.deepEqual(rest, { text: "It is me.", speed: 1, voice: "Ann" });
+  assert.deepEqual(rest, { text: "It is me.", speed: 1, voice: "Ann", tags: ["breath"], controls: { pace: 2 } });
 
   const own = await recording("own", { workspace: "private", projectId: secret });
-  const inside = await run("voice", { ...line, referenceAudio: own, consentVerified: true }, { project: secret });
+  const inside = await asOwner("voice", { ...line, referenceAudio: own, consentVerified: true }, secret);
   assert.equal((await assetOf((inside.result as Made).assetId)).data.workspace, "private");
   // Another film's, and a sound that somebody blocked.
   for (const id of [own, await recording("blocked", { rights: "blocked" })]) {
-    await assert.rejects(run("voice", { ...line, referenceAudio: id, consentVerified: true }), Refused);
-    await assert.rejects(run("audio", { does: "sfx_text", prompt: "Hum", controls: { referenceAudio: id }, consentVerified: true }), Refused);
+    await assert.rejects(asOwner("voice", { ...line, referenceAudio: id, consentVerified: true }, projectId), /bad_reference/);
+    await assert.rejects(asOwner("audio", { does: "sfx_text", prompt: "Hum", controls: { referenceAudio: id }, consentVerified: true }, projectId), /bad_reference/);
   }
 });
 
@@ -145,8 +151,65 @@ it("moves lips in a new clip, and never in one that lost its sound", async () =>
   assert((await probe(await files.download(data.sha256, data.mime))).picture);
   assert.deepEqual((await assetOf(film)).data, before.data, "The clip stays as it was.");
   const silent = await clip("holiday", { silentOnly: true });
-  const refused = await run("audio", { does: "lipsync", videoAssetId: silent, audioAssetId: words, consentVerified: true });
-  assert.match(refused.error ?? "", /without its sound/);
+  await assert.rejects(asOwner("audio", { does: "lipsync", videoAssetId: silent, audioAssetId: words, consentVerified: true }, projectId), /without its sound/);
+});
+
+it("hands on what holds for anything that a sound was made from, and whoever is in it", async () => {
+  const photo = await clip("somebody", { rights: "temp" });
+  await patch(await assetOf(photo), { photoOfPerson: true });
+  const cutOut = await recording("cut out", { rights: "cleared", madeFrom: [photo] });
+  const said = await asOwner("voice", { text: "It is still me.", voice: heart, referenceAudio: cutOut, consentVerified: true }, projectId);
+  assert.equal(said.status, "succeeded", said.error);
+  const copy = await assetOf((said.result as Made).assetId);
+  // The stand-in sounds the same for everybody, so this file is made from the ones before as well.
+  assert.deepEqual([copy.data.rights, copy.data.photoOfPerson, copy.data.madeFrom?.includes(cutOut), copy.data.workspace], ["temp", true, true, "studio"]);
+  const { data: quick } = await assetOf((await make({ does: "tempo", assetId: cutOut, tempo: 1.01 })).assetId);
+  assert.deepEqual([quick.rights, quick.photoOfPerson, quick.madeFrom], ["temp", true, [cutOut]]);
+});
+
+it("asks the server's questions again by itself, however far back the answer is", async () => {
+  const ctx = (project: string) => ({ library, projectId: project, signal: AbortSignal.timeout(60_000) }) as unknown as JobContext;
+  const film = async (project: string) => library.find("project", project, null);
+  const usable = async (id: string, project = projectId) => sourceOf(ctx(project), id, "sound", await film(project));
+  const twiceRemoved = async (name: string, from: string) => recording(`${name} of it`, { madeFrom: [await recording(name, { madeFrom: [from] })] });
+
+  const silent = await clip("quiet holiday", { silentOnly: true });
+  await assert.rejects(usable(await twiceRemoved("hum", silent)), { name: "JobError", message: /quiet holiday.* may only be used without its sound/ });
+
+  const taken = await recording("taken");
+  const fromTaken = await twiceRemoved("sample", taken);
+  assert.equal((await usable(fromTaken)).behind.length, 2);
+  await patch(await assetOf(taken), { rights: "blocked" });
+  await assert.rejects(usable(fromTaken), /taken.* is blocked/);
+  // Deleting it doesn't take it out of what was made from it, also for a worker that starts only now.
+  const gone = await assetOf(taken);
+  await change("Deleted a file", [{ op: "delete", id: taken, baseRev: gone.rev }]);
+  await assert.rejects(usable(fromTaken), /taken.* is blocked/);
+  const fresh = { ...ctx(projectId), library: new Library(http) };
+  await assert.rejects(sourceOf(fresh, fromTaken, "sound", await film(projectId)), /taken.* is blocked/);
+
+  const own = await recording("mine alone", { workspace: "private", projectId: secret });
+  await assert.rejects(usable(own), /isn't in this film/);
+  assert.equal((await usable(own, secret)).asset.workspace, "private");
+  // One that the whole studio has, and a film that isn't private.
+  const everywhere = await recording("mine everywhere", { workspace: "private", projectId: null });
+  await assert.rejects(usable(everywhere), /Private workspace/);
+  for (const input of [{ does: "beats", assetId: everywhere }, { does: "tempo", assetId: everywhere, tempo: 1.01 }]) await assert.rejects(run("audio", input), /Private workspace/);
+  assert.equal((await run("audio", { does: "beats", assetId: everywhere }, { project: secret })).status, "succeeded");
+  assert.equal((await assetOf((await make({ does: "tempo", assetId: everywhere, tempo: 1.01 }, secret)).assetId)).data.workspace, "private");
+});
+
+it("saves nothing once somebody blocks what is behind it while the model is at it", async () => {
+  const first = await recording("first");
+  const second = await recording("second", { madeFrom: [first] });
+  const going = asOwner("audio", { does: "sfx_text", prompt: "linger", controls: { referenceAudio: second }, consentVerified: true }, projectId);
+  for (const end = performance.now() + 20_000; !(await requests()).some(({ prompt }) => prompt === "linger"); await sleep(20)) assert(performance.now() < end);
+  await patch(await assetOf(first), { rights: "blocked" });
+  const { status, error } = await going;
+  assert.equal(status, "failed");
+  assert.match(error ?? "", /first.* is blocked/);
+  const made = (await library.studio()).concat(await library.project(projectId)).filter((one) => one.kind === "asset" && one.data.madeFrom?.includes(second));
+  assert.deepEqual(made, []);
 });
 
 it("fails with a sentence when a model does, and the next one works", async () => {

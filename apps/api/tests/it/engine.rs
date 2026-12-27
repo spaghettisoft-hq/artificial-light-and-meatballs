@@ -173,8 +173,11 @@ async fn a_waiting_job_that_names_somebody_outside_never_goes_out() {
 async fn a_waiting_engine_job_with_payment_state_is_never_claimed() {
     let alm = Alm::start().await;
     let project = alm.project_in("studio").await;
-    for state in ["reserved", "submitted"] {
-        let asked = job("previs", project, &whole("previs"));
+    let cases = TYPES
+        .into_iter()
+        .flat_map(|one| ["reserved", "submitted"].map(|state| (one, state)));
+    for (r#type, state) in cases {
+        let asked = job(r#type, project, &whole(r#type));
         let made: Entities = ok(alm.post("/api/jobs", &asked).await).await;
         let id = made.entities[0].id;
         let paid = json!({
@@ -191,15 +194,18 @@ async fn a_waiting_engine_job_with_payment_state_is_never_claimed() {
             .execute(&alm.db.writer)
             .await
             .unwrap();
-        assert!(claim(&alm, "mini", &["previs"]).await.is_none(), "{state}");
+        assert!(
+            claim(&alm, "mini", &[r#type]).await.is_none(),
+            "{type}, {state}"
+        );
         let stored: String = sqlx::query_scalar("select data from entities where id = $1")
             .bind(Id(id))
             .fetch_one(&alm.db.reader)
             .await
             .unwrap();
         let stored: Value = serde_json::from_str(&stored).unwrap();
-        assert_eq!(stored["status"], json!("queued"), "{state}");
-        assert_eq!(stored["paid"]["state"], json!(state), "{state}");
+        assert_eq!(stored["status"], json!("queued"), "{type}, {state}");
+        assert_eq!(stored["paid"]["state"], json!(state), "{type}, {state}");
     }
 }
 
@@ -426,6 +432,8 @@ async fn nobody_is_copied_without_a_yes_and_never_from_what_is_blocked_silent_or
     let picture = file("picture.png", json!({ "media": "image" })).await;
     let cut_out = file("cut-out.wav", json!({ "madeFrom": [blocked] })).await;
     let of_own = file("of-own.wav", json!({ "madeFrom": [own] })).await;
+    let of_silent = file("of-silent.wav", json!({ "madeFrom": [silent] })).await;
+    let far_from_silent = file("far.wav", json!({ "madeFrom": [picture, of_silent] })).await;
     let gone = Uuid::now_v7();
     let says = |id: Uuid, yes: Value| {
         let voice = json!({ "engine": "scratch", "voiceId": "af_heart", "speed": 1.0 });
@@ -458,6 +466,8 @@ async fn nobody_is_copied_without_a_yes_and_never_from_what_is_blocked_silent_or
         ("a picture", picture),
         ("made from a blocked one", cut_out),
         ("made from a private one", of_own),
+        ("made from a silent one", of_silent),
+        ("made from a silent one long ago", far_from_silent),
         ("not there", gone),
     ] {
         for (r#type, input) in says(id, json!(true)) {
@@ -529,6 +539,151 @@ async fn a_real_persons_lips_move_only_with_a_yes() {
     ok::<Entities>(alm.post("/api/jobs", &job("audio", film, &input)).await).await;
     let drawn = json!({ "does": "lipsync", "videoAssetId": ids[3], "audioAssetId": ids[2] });
     ok::<Entities>(alm.post("/api/jobs", &job("audio", film, &drawn)).await).await;
+}
+
+/// An agent can ask for a voice and for a sound, but never say for the director that somebody agreed.
+#[sqlx::test]
+async fn only_the_director_says_that_somebody_agreed() {
+    let alm = Alm::start().await;
+    let film = alm.project().await;
+    let mut ids = Vec::new();
+    for (name, media) in [("voice.wav", "audio"), ("clip.mp4", "video")] {
+        let mut data = asset(&alm, name).await;
+        data["media"] = json!(media);
+        let id = Uuid::now_v7();
+        put(&alm, id, &data).await;
+        ids.push(id);
+    }
+    let voice = json!({ "engine": "scratch", "voiceId": "af_heart", "speed": 1.0 });
+    let inside = json!({ "consentVerified": true });
+    for (what, r#type, input) in [
+        (
+            "a voice to copy",
+            "voice",
+            json!({ "text": "Hello.", "voice": voice, "referenceAudio": ids[0], "consentVerified": true }),
+        ),
+        (
+            "a yes about nobody",
+            "voice",
+            json!({ "text": "Hello.", "voice": voice, "consentVerified": true }),
+        ),
+        (
+            "a yes in another place",
+            "voice",
+            json!({ "text": "Hello.", "voice": voice, "controls": inside }),
+        ),
+        (
+            "a sound like somebody",
+            "audio",
+            json!({ "does": "sfx_text", "prompt": "Hum", "controls": { "referenceAudio": ids[0] }, "consentVerified": true }),
+        ),
+        (
+            "lips",
+            "audio",
+            json!({ "does": "lipsync", "videoAssetId": ids[1], "audioAssetId": ids[0], "consentVerified": true }),
+        ),
+        (
+            "music",
+            "audio",
+            json!({ "does": "music", "prompt": "A waltz", "consentVerified": true }),
+        ),
+    ] {
+        let asked = job(r#type, film, &input);
+        let answer = alm.post_as("scout", "/api/jobs", &asked).await;
+        assert_eq!(answer.status(), 422, "{what}");
+        assert_eq!(refusal(answer).await.0, "needs_owner", "{what}");
+        if input.get("controls") != Some(&inside) {
+            ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
+            // The same job again is still no agent's to ask for.
+            let again = alm.post_as("scout", "/api/jobs", &asked).await;
+            assert_eq!(refusal(again).await.0, "needs_owner", "{what}");
+        }
+    }
+    // Without that word an agent asks for whatever it could before.
+    let line = json!({ "text": "Hello.", "voice": voice });
+    ok::<Entities>(
+        alm.post_as("scout", "/api/jobs", &job("voice", film, &line))
+            .await,
+    )
+    .await;
+}
+
+/// Every file that a job for sound works on is held to the same rules, whether or not somebody is copied.
+#[sqlx::test]
+async fn a_sound_job_works_only_on_files_that_are_free_for_it_however_far_back() {
+    let alm = Alm::start().await;
+    let studio = alm.project_in("studio").await;
+    let private = alm.project_in("private").await;
+    let file = async |name: &str, media: &str, more: Value| {
+        let mut data = asset(&alm, name).await;
+        data["media"] = json!(media);
+        let fields = data.as_object_mut().unwrap();
+        fields.extend(more.as_object().unwrap().clone());
+        let id = Uuid::now_v7();
+        put(&alm, id, &data).await;
+        id
+    };
+    let music = file("music.wav", "audio", json!({})).await;
+    let clip = file("clip.mp4", "video", json!({})).await;
+    let picture = file("still.png", "image", json!({})).await;
+    let mut odd = vec![
+        ("a picture", picture, picture),
+        ("not there", Uuid::now_v7(), Uuid::now_v7()),
+    ];
+    for (what, facts) in [
+        ("blocked", json!({ "rights": "blocked" })),
+        ("silent", json!({ "silentOnly": true })),
+        ("private", json!({ "workspace": "private" })),
+    ] {
+        let first = file(&format!("{what}-first.mp4"), "video", facts).await;
+        let second = file(
+            &format!("{what}-second.png"),
+            "image",
+            json!({ "madeFrom": [first] }),
+        )
+        .await;
+        let behind = json!({ "madeFrom": [music, second] });
+        let sound = file(&format!("{what}-behind.wav"), "audio", behind.clone()).await;
+        let seen = file(&format!("{what}-behind.mp4"), "video", behind).await;
+        odd.push((what, first, first));
+        odd.push((what, sound, seen));
+    }
+    let asked_of = |sound: Uuid, seen: Uuid| {
+        [
+            json!({ "does": "beats", "assetId": sound }),
+            json!({ "does": "tempo", "assetId": sound, "tempo": 1.02 }),
+            json!({ "does": "sfx_video", "videoAssetId": seen }),
+            json!({ "does": "lipsync", "videoAssetId": seen, "audioAssetId": music }),
+            json!({ "does": "lipsync", "videoAssetId": clip, "audioAssetId": sound }),
+        ]
+    };
+    for (what, sound, seen) in odd {
+        for input in asked_of(sound, seen) {
+            let (code, why) =
+                refusal(alm.post("/api/jobs", &job("audio", studio, &input)).await).await;
+            assert_eq!(code, "bad_reference", "{what}, {input}: {why}");
+            if what == "private" {
+                ok::<Entities>(alm.post("/api/jobs", &job("audio", private, &input)).await).await;
+                assert!(claim(&alm, "mini", &["audio"]).await.is_some(), "{input}");
+            }
+        }
+    }
+    let first = file("first.wav", "audio", json!({})).await;
+    let from_it = json!({ "madeFrom": [first] });
+    let sound = file("sound.wav", "audio", from_it.clone()).await;
+    let seen = file("seen.mp4", "video", from_it).await;
+    // Somebody blocks what they were made from while they wait, and nobody gets them.
+    for input in asked_of(sound, seen) {
+        ok::<Entities>(alm.post("/api/jobs", &job("audio", studio, &input)).await).await;
+    }
+    sqlx::query("update entities set data = json_set(data, '$.rights', 'blocked') where id = $1")
+        .bind(Id(first))
+        .execute(&alm.db.writer)
+        .await
+        .unwrap();
+    assert!(claim(&alm, "mini", &["audio"]).await.is_none());
+    let failed = "select count(*) from entities where kind = 'job' and data ->> 'type' = 'audio' and data ->> 'status' = 'failed'";
+    assert_eq!(count(&alm, failed).await, 5);
 }
 
 /// A file as the server stores one, for a test that is only about what it says.

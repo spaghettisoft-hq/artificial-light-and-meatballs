@@ -3,7 +3,7 @@ import inspect
 import json
 import os
 
-from alm_protocol import serve, write_wav
+from alm_protocol import Known, serve, write_wav
 
 # Models that make up a voice from words. For any other one the name of a voice is a name.
 DESCRIBED = {"voxcpm2"}
@@ -27,6 +27,9 @@ def arguments_for(request, kind, known):
     wanted = {"text": "".join(f"[{tag}] " for tag in request.get("tags") or []) + request["text"], "speed": request.get("speed", 1.0)}
     reference = request.get("referenceAudio")
     if reference:
+        # Anybody else's voice would be the wrong one, so it says so and doesn't just speak.
+        if "ref_audio" not in known:
+            raise Known("noCloning")
         wanted["ref_audio"] = reference
     elif voice and kind in DESCRIBED:
         style.insert(0, voice)

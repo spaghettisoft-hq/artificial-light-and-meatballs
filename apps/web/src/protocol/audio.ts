@@ -1,15 +1,18 @@
 // Sound on this computer, as docs/protocol.md has it: what is asked of the models, what comes of it, and what each says about itself.
 // `crates/core/src/audio.rs` has the same shapes, and `fixtures/engine` holds both to them.
 import * as z from "zod/mini";
-import { AUDIO_TASKS, type Controls, isTier, mayRecommend, RUNTIMES, whatIsWrongWithControls } from "../../../../engines/audio/manifest.ts";
+import { AUDIO_TASKS, type Controls, hasWords, isTier, lengthOf, mayRecommend, REFERENCE, RUNTIMES, whatIsWrongWithControls } from "../../../../engines/audio/manifest.ts";
 
 const text = z.string();
 const uuid = z.guid();
 const whole = z.int().check(z.nonnegative());
 const maybe = z.optional;
+const upTo = (most: number) => z.refine<string>((words) => lengthOf(words) <= most, `That has up to ${most} characters.`);
+/** Something to read, counted the way the server does. */
+const words = (most: number) => text.check(z.refine(hasWords, "It needs words."), upTo(most));
 
 /** What is set about a model, by the names in its `controls`. Which of them it has is the worker's to say, because only that has the model. */
-const controlValue = z.union([text.check(z.maxLength(4000)), z.number(), z.boolean(), z.array(text.check(z.maxLength(200))).check(z.maxLength(64))]);
+const controlValue = z.union([text.check(upTo(4000)), z.number(), z.boolean(), z.array(text.check(upTo(200))).check(z.maxLength(64))]);
 const controlValues = z
   .record(text.check(z.regex(/^[a-z][A-Za-z0-9]{0,39}$/)), controlValue)
   .check(z.refine((all) => Object.keys(all).length <= 24, "A model has up to 24 controls."), z.refine(({ referenceAudio }) => referenceAudio === undefined || uuid.safeParse(referenceAudio).success, "`referenceAudio` is a file in ALM."));
@@ -19,22 +22,22 @@ const hasYes = ({ controls, consentVerified }: { controls?: Record<string, unkno
 
 /** How to say a line, beside the voice and its speed. A model that can't do some of it says the line without that. */
 export const voiceDirection = {
-  emotion: maybe(text.check(z.minLength(1), z.maxLength(200))),
+  emotion: maybe(words(200)),
   /** In plain words, such as "whispering, out of breath". */
-  stylePrompt: maybe(text.check(z.minLength(1), z.maxLength(1000))),
+  stylePrompt: maybe(words(1000)),
   /** A recording in ALM whose voice is copied. Refused without `consentVerified: true`. */
   referenceAudio: maybe(uuid),
   consentVerified: maybe(z.boolean()),
   seed: maybe(whole.check(z.lte(4_294_967_295))),
   /** In seconds. */
   durationTarget: maybe(z.number().check(z.gt(0), z.lte(600))),
-  tags: maybe(z.array(text.check(z.minLength(1), z.maxLength(200))).check(z.maxLength(16))),
-  /** What else the model can be told, by the names in its catalog entry. */
-  controls: maybe(controlValues),
+  tags: maybe(z.array(words(200)).check(z.maxLength(16))),
+  /** What else the model can be told, by the names in its catalog entry. The recording to copy has its own place above and is never in here. */
+  controls: maybe(controlValues.check(z.refine((all) => !Object.hasOwn(all, REFERENCE), "The recording that a line copies is its own `referenceAudio`, and never one of its `controls`."))),
 };
 export type VoiceDirection = z.infer<z.ZodMiniObject<typeof voiceDirection>>;
 
-const prompt = text.check(z.refine((words) => words.trim() !== "" && [...words].length <= 2000, "Say what to make in 1 to 2000 characters."));
+const prompt = text.check(z.refine((said) => hasWords(said) && lengthOf(said) <= 2000, "Say what to make in 1 to 2000 characters."));
 const byModel = {
   /** A model of the catalog. Without one it is the one that is chosen for this. */
   modelId: maybe(text.check(z.regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/), z.maxLength(80))),

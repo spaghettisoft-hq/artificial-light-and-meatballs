@@ -1,4 +1,4 @@
-import { recordingOf, speaks } from "../film";
+import { isDirected, recordingOf, speaks } from "../film";
 import type { DataOf, EntityOf } from "../protocol";
 import type { Store } from "../store";
 import { filmVoiceOf } from "./film-voices";
@@ -42,9 +42,9 @@ export const filmSample = (store: Store, character: Character, line: string): As
 
 export type Sample = { asset?: Asset; state: "ready" | "making" | "none" | "failed" };
 
-/** The rough-cut voice saying this line, as this Mac made it. */
+/** The rough-cut voice saying this line, as this Mac made it. One that somebody directed or that copies another voice isn't how it sounds in the film. */
 export function roughSample(store: Store, voice: Voice, line: string): Sample {
-  const job = store.list("job").findLast(({ data: { type, input } }) => type === "voice" && input.text === line && isVoice(input.voice, voice));
+  const job = store.list("job").findLast(({ data: { type, input } }) => type === "voice" && !isDirected(input) && input.text === line && isVoice(input.voice, voice));
   if (!job) return { state: "none" };
   const asset = store.get("asset", String(job.data.result?.assetId));
   if (asset) return { asset, state: "ready" };

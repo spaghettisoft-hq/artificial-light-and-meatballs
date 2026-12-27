@@ -213,5 +213,7 @@ export function tempoToLandOn(momentSec: number, beatsSec: readonly number[]): n
   if (momentSec <= 0) return undefined;
   const tempos = beatsSec.map((beat) => beat / momentSec).filter(isGentle);
   if (tempos.length === 0) return undefined;
-  return tempos.reduce((best, tempo) => (Math.abs(tempo - 1) < Math.abs(best - 1) ? tempo : best));
+  const nearest = tempos.reduce((best, tempo) => (Math.abs(tempo - 1) < Math.abs(best - 1) ? tempo : best));
+  // The server takes not a hair more than this.
+  return Math.min(1 + GENTLE, Math.max(1 - GENTLE, nearest));
 }
