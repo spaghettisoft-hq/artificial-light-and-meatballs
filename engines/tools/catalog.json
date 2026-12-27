@@ -1,5 +1,81 @@
 {
   "version": 1,
+  "adapters": {
+    "kokoro": {
+      "kind": "tts",
+      "runtime": "onnx",
+      "files": [
+        "tokenizer.json",
+        "onnx/model.onnx"
+      ],
+      "requires": [
+        "espeak-phonemizer"
+      ],
+      "sentences": true
+    },
+    "piper-onnx": {
+      "kind": "tts",
+      "runtime": "onnx",
+      "files": [
+        "model.onnx",
+        "model.onnx.json"
+      ],
+      "requires": [
+        "espeak-phonemizer"
+      ],
+      "sentences": true
+    },
+    "os-voice": {
+      "kind": "tts",
+      "runtime": "os",
+      "custom": false
+    },
+    "parakeet": {
+      "kind": "stt",
+      "runtime": "ggml",
+      "files": [
+        "model.bin"
+      ]
+    },
+    "whisper": {
+      "kind": "stt",
+      "runtime": "ggml",
+      "files": [
+        "model.bin"
+      ]
+    },
+    "mlx-audio": {
+      "kind": "tts",
+      "runtime": "mlx",
+      "files": [
+        "config.json"
+      ]
+    },
+    "ace-step": {
+      "kind": "music",
+      "runtime": "cuda"
+    },
+    "heartmula": {
+      "kind": "music",
+      "runtime": "cuda"
+    },
+    "diffrhythm": {
+      "kind": "music",
+      "runtime": "cuda"
+    },
+    "moss-sfx": {
+      "kind": "sfx_text",
+      "runtime": "cuda"
+    },
+    "musetalk": {
+      "kind": "lipsync",
+      "runtime": "cuda"
+    },
+    "latentsync": {
+      "kind": "lipsync",
+      "runtime": "cuda"
+    }
+  },
   "entries": [
     {
       "id": "ffmpeg",
@@ -107,13 +183,23 @@
       "requires": [
         "espeak-phonemizer"
       ],
-      "license": {
-        "name": "Apache-2.0",
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
         "url": "https://www.apache.org/licenses/LICENSE-2.0"
       },
+      "outputRights": "cleared",
       "source": "https://huggingface.co/hexgrad/Kokoro-82M",
       "attribution": "Kokoro 82M by hexgrad, converted to ONNX by onnx-community.",
-      "outputRights": "cleared",
+      "runtime": "onnx",
+      "hardware": {
+        "tiers": [
+          "cpu"
+        ]
+      },
       "voices": {
         "af_heart": "af_heart",
         "af_bella": "af_bella",
@@ -270,18 +356,32 @@
       "adapter": "os-voice",
       "name": "This computer's own voices",
       "description": "Nothing to download. They sound plainer, and a finished film can't use them.",
-      "license": {
-        "name": "Comes with the system",
+      "codeLicense": {
+        "spdx": "LicenseRef-System",
+        "url": "https://www.apple.com/legal/sla/"
+      },
+      "weightLicense": {
+        "spdx": "LicenseRef-System",
         "url": "https://www.apple.com/legal/sla/"
       },
       "outputRights": "temp",
+      "runtime": "os",
+      "hardware": {
+        "tiers": [
+          "cpu"
+        ]
+      },
       "platforms": {
         "win-x64": {
-          "license": {
-            "name": "Comes with the system",
+          "files": [],
+          "codeLicense": {
+            "spdx": "LicenseRef-System",
             "url": "https://www.microsoft.com/useterms"
           },
-          "files": []
+          "weightLicense": {
+            "spdx": "LicenseRef-System",
+            "url": "https://www.microsoft.com/useterms"
+          }
         },
         "mac-arm64": {
           "files": []
@@ -301,13 +401,23 @@
       "requires": [
         "espeak-phonemizer"
       ],
-      "license": {
-        "name": "CC BY 4.0",
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "CC-BY-4.0",
         "url": "https://creativecommons.org/licenses/by/4.0/"
       },
+      "outputRights": "cleared",
       "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium",
       "attribution": "Piper voice made from the CSTR VCTK Corpus by the University of Edinburgh and from Hi-Fi TTS, both under CC BY 4.0.",
-      "outputRights": "cleared",
+      "runtime": "onnx",
+      "hardware": {
+        "tiers": [
+          "cpu"
+        ]
+      },
       "voices": {
         "af_heart": "p299",
         "af_bella": "p300",
@@ -350,13 +460,24 @@
       "adapter": "parakeet",
       "name": "Parakeet",
       "description": "Writes down what you say, in 25 European languages.",
-      "recommended": true,
-      "license": {
-        "name": "CC BY 4.0",
+      "wasRecommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "CC-BY-4.0",
         "url": "https://creativecommons.org/licenses/by/4.0/"
       },
+      "outputRights": "cleared",
       "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
       "attribution": "Parakeet TDT 0.6B v3 by NVIDIA, under CC BY 4.0. Converted by ggml-org, with its weights quantized to 8 bits. NVIDIA does not endorse ALM.",
+      "runtime": "ggml",
+      "hardware": {
+        "tiers": [
+          "cpu"
+        ]
+      },
       "platforms": {
         "any": {
           "files": [
@@ -377,12 +498,24 @@
       "adapter": "whisper",
       "name": "Whisper, small",
       "description": "Writes down what you say in 99 languages. A small download that makes more mistakes.",
-      "license": {
-        "name": "Apache-2.0",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
         "url": "https://www.apache.org/licenses/LICENSE-2.0"
       },
+      "outputRights": "cleared",
       "source": "https://huggingface.co/openai/whisper-base",
       "attribution": "Whisper by OpenAI, converted by ggml-org.",
+      "runtime": "ggml",
+      "hardware": {
+        "tiers": [
+          "cpu"
+        ]
+      },
       "platforms": {
         "any": {
           "files": [
@@ -403,12 +536,25 @@
       "adapter": "whisper",
       "name": "Whisper, large",
       "description": "Writes down what you say in 99 languages. It wants a computer with a good graphics chip.",
-      "license": {
-        "name": "MIT",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
         "url": "https://opensource.org/license/mit"
       },
+      "weightLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "outputRights": "cleared",
       "source": "https://huggingface.co/openai/whisper-large-v3-turbo",
       "attribution": "Whisper large-v3-turbo by OpenAI, converted by ggml-org.",
+      "runtime": "ggml",
+      "hardware": {
+        "tiers": [
+          "apple-silicon-8gb",
+          "gpu-vram-4gb"
+        ]
+      },
       "platforms": {
         "any": {
           "files": [
@@ -417,6 +563,1700 @@
               "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
               "bytes": 574041195,
               "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "chatterbox-turbo",
+      "version": "8bit-2f2e21a0",
+      "kind": "tts",
+      "adapter": "mlx-audio",
+      "name": "Chatterbox Turbo",
+      "description": "Laughs, sighs and gasps where the line says so, and can copy a voice from a recording. It has one voice of its own.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit",
+      "attribution": "Chatterbox Turbo by Resemble AI, converted to MLX by mlx-community. Each sound carries its inaudible watermark.",
+      "runtime": "mlx",
+      "hardware": {
+        "tiers": [
+          "apple-silicon-16gb"
+        ]
+      },
+      "controls": {
+        "tags": {
+          "type": "array",
+          "title": "Sounds",
+          "description": "What is heard before the line.",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "enum": [
+              "laugh",
+              "chuckle",
+              "sigh",
+              "gasp",
+              "groan",
+              "cough",
+              "sniff",
+              "shush",
+              "clear throat"
+            ]
+          }
+        },
+        "referenceAudio": {
+          "type": "string",
+          "format": "asset",
+          "title": "Sounds like",
+          "description": "A recording of the voice to copy. It takes that person's yes."
+        },
+        "temperature": {
+          "type": "number",
+          "title": "Freedom",
+          "description": "Higher is livelier and less sure.",
+          "minimum": 0.1,
+          "maximum": 1.5,
+          "multipleOf": 0.1,
+          "default": 0.8
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "platforms": {
+        "mac-arm64": {
+          "files": [
+            {
+              "path": "added_tokens.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/added_tokens.json",
+              "bytes": 418,
+              "sha256": "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193"
+            },
+            {
+              "path": "conds.safetensors",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/conds.safetensors",
+              "bytes": 164884,
+              "sha256": "df9ad2c54848027d94cf01f9fc0ed22bc5d3165df6e6a85c903c1124b8a78a4a"
+            },
+            {
+              "path": "config.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/config.json",
+              "bytes": 2565,
+              "sha256": "cb2d9e9bcc2db2c3204220b7443b7132df7678a48238551c159715a51c68fa4f"
+            },
+            {
+              "path": "merges.txt",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/merges.txt",
+              "bytes": 456318,
+              "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+            },
+            {
+              "path": "model.safetensors",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/model.safetensors",
+              "bytes": 706233417,
+              "sha256": "cbfe447b04d11bb2d877f1305c37945ca109ffcf74a982a533e4baa40f273ba2"
+            },
+            {
+              "path": "model.safetensors.index.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/model.safetensors.index.json",
+              "bytes": 252012,
+              "sha256": "12aa0e85bc93c0ab8aa2d9e2a4d8ddd7e9dcf9b7cfcd1a94eb35bb96ccdb1549"
+            },
+            {
+              "path": "special_tokens_map.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/special_tokens_map.json",
+              "bytes": 470,
+              "sha256": "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640"
+            },
+            {
+              "path": "tokenizer_config.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/tokenizer_config.json",
+              "bytes": 3878,
+              "sha256": "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6"
+            },
+            {
+              "path": "vocab.json",
+              "url": "https://huggingface.co/mlx-community/chatterbox-turbo-8bit/resolve/2f2e21a03863f86a1274d1060dcc188e7cde77e1/vocab.json",
+              "bytes": 999186,
+              "sha256": "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "qwen3-tts-custom-voice",
+      "version": "1.7b-8bit-41d3337e",
+      "kind": "tts",
+      "adapter": "mlx-audio",
+      "name": "Qwen3-TTS",
+      "description": "Nine people who take direction: say how a line should sound, and they act it.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
+      "attribution": "Qwen3-TTS 1.7B CustomVoice by the Qwen team, converted to MLX by mlx-community.",
+      "runtime": "mlx",
+      "hardware": {
+        "tiers": [
+          "apple-silicon-24gb"
+        ]
+      },
+      "controls": {
+        "emotion": {
+          "type": "string",
+          "title": "Emotion",
+          "enum": [
+            "calm",
+            "happy",
+            "sad",
+            "angry",
+            "afraid",
+            "excited",
+            "tender",
+            "sarcastic"
+          ]
+        },
+        "stylePrompt": {
+          "type": "string",
+          "title": "How to say it",
+          "description": "In plain words, such as “whispering, out of breath”.",
+          "format": "multiline",
+          "maxLength": 300
+        },
+        "temperature": {
+          "type": "number",
+          "title": "Freedom",
+          "description": "Higher is livelier and less sure.",
+          "minimum": 0.1,
+          "maximum": 1.5,
+          "multipleOf": 0.1,
+          "default": 0.9
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "voices": {
+        "af_heart": "serena",
+        "af_bella": "vivian",
+        "af_aoede": "sohee",
+        "af_kore": "serena",
+        "af_nicole": "ono_anna",
+        "bf_emma": "vivian",
+        "bf_isabella": "sohee",
+        "am_michael": "ryan",
+        "am_puck": "aiden",
+        "am_fenrir": "dylan",
+        "am_onyx": "eric",
+        "bm_george": "uncle_fu",
+        "bm_fable": "ryan",
+        "bm_lewis": "uncle_fu",
+        "ryan": "ryan",
+        "aiden": "aiden",
+        "vivian": "vivian",
+        "serena": "serena",
+        "sohee": "sohee",
+        "ono_anna": "ono_anna",
+        "dylan": "dylan",
+        "eric": "eric",
+        "uncle_fu": "uncle_fu"
+      },
+      "platforms": {
+        "mac-arm64": {
+          "files": [
+            {
+              "path": "config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/config.json",
+              "bytes": 6058,
+              "sha256": "43f29f9ab55cf387bd2ce1d07e9d95a5ca8974fa2fda4e2b45c13ae64aad3bfa"
+            },
+            {
+              "path": "generation_config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/generation_config.json",
+              "bytes": 245,
+              "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"
+            },
+            {
+              "path": "merges.txt",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/merges.txt",
+              "bytes": 1671839,
+              "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+            },
+            {
+              "path": "model.safetensors",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/model.safetensors",
+              "bytes": 2393308931,
+              "sha256": "b696f4bf45f54497b6de758981e76f1410bd68af05a657477dee466b0202df1a"
+            },
+            {
+              "path": "model.safetensors.index.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/model.safetensors.index.json",
+              "bytes": 71786,
+              "sha256": "2551ed02dc288b90cd6b7ec98652433f08ef2ae98fb3eda5248a4b9e5b47d08b"
+            },
+            {
+              "path": "preprocessor_config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/preprocessor_config.json",
+              "bytes": 127,
+              "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"
+            },
+            {
+              "path": "speech_tokenizer/config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/speech_tokenizer/config.json",
+              "bytes": 2336,
+              "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"
+            },
+            {
+              "path": "speech_tokenizer/configuration.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/speech_tokenizer/configuration.json",
+              "bytes": 76,
+              "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"
+            },
+            {
+              "path": "speech_tokenizer/model.safetensors",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/speech_tokenizer/model.safetensors",
+              "bytes": 682293092,
+              "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+            },
+            {
+              "path": "speech_tokenizer/preprocessor_config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/speech_tokenizer/preprocessor_config.json",
+              "bytes": 234,
+              "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb"
+            },
+            {
+              "path": "tokenizer_config.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/tokenizer_config.json",
+              "bytes": 7344,
+              "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"
+            },
+            {
+              "path": "vocab.json",
+              "url": "https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/resolve/41d3337e8b7f2843a75841595fc14e4b9a7a4b96/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "voxcpm2",
+      "version": "8bit-d5272589",
+      "kind": "tts",
+      "adapter": "mlx-audio",
+      "name": "VoxCPM2",
+      "description": "Makes up a voice from a description, or copies one from a recording. In 30 languages.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/mlx-community/VoxCPM2-8bit",
+      "attribution": "VoxCPM2 by OpenBMB, converted to MLX by mlx-community.",
+      "runtime": "mlx",
+      "hardware": {
+        "tiers": [
+          "apple-silicon-24gb"
+        ]
+      },
+      "controls": {
+        "emotion": {
+          "type": "string",
+          "title": "Emotion",
+          "enum": [
+            "calm",
+            "happy",
+            "sad",
+            "angry",
+            "afraid",
+            "excited",
+            "tender",
+            "sarcastic"
+          ]
+        },
+        "stylePrompt": {
+          "type": "string",
+          "title": "How to say it",
+          "description": "In plain words, such as “whispering, out of breath”.",
+          "format": "multiline",
+          "maxLength": 300
+        },
+        "referenceAudio": {
+          "type": "string",
+          "format": "asset",
+          "title": "Sounds like",
+          "description": "A recording of the voice to copy. It takes that person's yes."
+        },
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "How closely it keeps to the voice.",
+          "minimum": 2,
+          "maximum": 5,
+          "multipleOf": 0.5,
+          "default": 2
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "voices": {
+        "af_heart": "a warm, natural American woman in her thirties",
+        "af_bella": "a bright, lively young American woman",
+        "af_aoede": "a relaxed American woman with a slightly low voice",
+        "af_kore": "a steady American woman with a low voice",
+        "af_nicole": "a slow, soft-spoken American woman, close to a whisper",
+        "bf_emma": "a calm, measured British woman",
+        "bf_isabella": "a crisp British woman with a higher voice",
+        "am_michael": "an easygoing, natural American man in his thirties",
+        "am_puck": "a quick, upbeat young American man",
+        "am_fenrir": "an energetic American man with a higher voice",
+        "am_onyx": "an American man with a very deep trailer voice",
+        "bm_george": "a mature, proper British gentleman",
+        "bm_fable": "a British storyteller, a man with a warm voice",
+        "bm_lewis": "a dry British man with a deep voice"
+      },
+      "platforms": {
+        "mac-arm64": {
+          "files": [
+            {
+              "path": "config.json",
+              "url": "https://huggingface.co/mlx-community/VoxCPM2-8bit/resolve/d52725898a0675703f7f9ddc5a4d1a3cdbb99032/config.json",
+              "bytes": 5332,
+              "sha256": "005406ee534a26bc1821055f8c38ffa46fa6c3d3362bd04af5673a44689d92b8"
+            },
+            {
+              "path": "model.safetensors",
+              "url": "https://huggingface.co/mlx-community/VoxCPM2-8bit/resolve/d52725898a0675703f7f9ddc5a4d1a3cdbb99032/model.safetensors",
+              "bytes": 3221772935,
+              "sha256": "c07c59aca742fe8f53384a3da4d8a3b3fd98ddc77066dd4bd35b51e08c34a72f"
+            },
+            {
+              "path": "special_tokens_map.json",
+              "url": "https://huggingface.co/mlx-community/VoxCPM2-8bit/resolve/d52725898a0675703f7f9ddc5a4d1a3cdbb99032/special_tokens_map.json",
+              "bytes": 1632,
+              "sha256": "068594063e37662c02b21acf42ebb334ef6a74fb810e68a2368f88f08351de76"
+            },
+            {
+              "path": "tokenizer.json",
+              "url": "https://huggingface.co/mlx-community/VoxCPM2-8bit/resolve/d52725898a0675703f7f9ddc5a4d1a3cdbb99032/tokenizer.json",
+              "bytes": 3676772,
+              "sha256": "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20"
+            },
+            {
+              "path": "tokenizer_config.json",
+              "url": "https://huggingface.co/mlx-community/VoxCPM2-8bit/resolve/d52725898a0675703f7f9ddc5a4d1a3cdbb99032/tokenizer_config.json",
+              "bytes": 4952,
+              "sha256": "466575c55f0cf49530666c2e46ed14f26237dbd227ba7f4bb3bbec93df90edfc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ace-step",
+      "version": "1.5-turbo-19671f40",
+      "kind": "music",
+      "adapter": "ace-step",
+      "name": "ACE-Step",
+      "description": "Writes a score or a song from a description, up to four minutes long, at a tempo you choose.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/ACE-Music/Ace-Step1.5",
+      "attribution": "ACE-Step 1.5 by ACE Studio and StepFun.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-8gb"
+        ]
+      },
+      "controls": {
+        "durationTarget": {
+          "type": "number",
+          "title": "Length",
+          "description": "In seconds.",
+          "minimum": 10,
+          "maximum": 240,
+          "default": 30
+        },
+        "bpm": {
+          "type": "integer",
+          "title": "Beats a minute",
+          "minimum": 40,
+          "maximum": 220
+        },
+        "lyrics": {
+          "type": "string",
+          "title": "Lyrics",
+          "description": "Without any it is an instrumental.",
+          "format": "multiline",
+          "maxLength": 4000
+        },
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "How closely it keeps to the words.",
+          "minimum": 1,
+          "maximum": 15,
+          "multipleOf": 0.5,
+          "default": 7
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "platforms": {
+        "mac-arm64": {
+          "runtime": "mlx",
+          "hardware": {
+            "tiers": [
+              "apple-silicon-16gb"
+            ]
+          },
+          "files": [
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/added_tokens.json",
+              "bytes": 707,
+              "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "bytes": 4116,
+              "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/config.json",
+              "bytes": 1359,
+              "sha256": "bb23c1607cfe059a58d8f0196cf1cebb52082b1056b8e358a579da80a5759420"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/model.safetensors",
+              "bytes": 1191586416,
+              "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "bytes": 613,
+              "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer.json",
+              "bytes": 11423705,
+              "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "bytes": 5404,
+              "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "bytes": 2217787,
+              "sha256": "db08b66a515fb5d6acca0b3492d25bb44e0deda6241fc1113ac0679d40558c48"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "bytes": 4168,
+              "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/config.json",
+              "bytes": 1385,
+              "sha256": "73515ca4bfd86a5b56f28bf680311d1911e159c85d7f7ceb2188e310007c9010"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/model.safetensors",
+              "bytes": 3708521528,
+              "sha256": "f161689da73e5ecefa28ff780d51c2d92a00f056d021d7933c779ed5c6cd7db8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "bytes": 1824199,
+              "sha256": "76e233bfc357b0b03d7b6e6ba8e799244f358552575a7cdadb78d3d19106b298"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "bytes": 24321939,
+              "sha256": "35af56c3f5cb3ea2cc578aa28a8937770981d504f183ac5c8c38baf4bbd4af4d"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "bytes": 14072925,
+              "sha256": "6cd70cdd89425971794f5235562edcc608b0629a6c4686ae51a8b8c8b8ba5e95"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/config.json",
+              "bytes": 1968,
+              "sha256": "74745ff704ea49164c3d2d1c99fc0670f3fc635a869f0aec2d1311e6a52d400a"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/model.safetensors",
+              "bytes": 4787825604,
+              "sha256": "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/silence_latent.pt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/silence_latent.pt",
+              "bytes": 3841215,
+              "sha256": "a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b"
+            },
+            {
+              "path": "checkpoints/vae/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/config.json",
+              "bytes": 425,
+              "sha256": "14e019904df567f26df750317a70e2bd08f9f8f3c40ff4a24c97d1cd3f20ccd2"
+            },
+            {
+              "path": "checkpoints/vae/diffusion_pytorch_model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/diffusion_pytorch_model.safetensors",
+              "bytes": 337431388,
+              "sha256": "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"
+            }
+          ]
+        },
+        "win-x64": {
+          "files": [
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/added_tokens.json",
+              "bytes": 707,
+              "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "bytes": 4116,
+              "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/config.json",
+              "bytes": 1359,
+              "sha256": "bb23c1607cfe059a58d8f0196cf1cebb52082b1056b8e358a579da80a5759420"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/model.safetensors",
+              "bytes": 1191586416,
+              "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "bytes": 613,
+              "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer.json",
+              "bytes": 11423705,
+              "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "bytes": 5404,
+              "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "bytes": 2217787,
+              "sha256": "db08b66a515fb5d6acca0b3492d25bb44e0deda6241fc1113ac0679d40558c48"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "bytes": 4168,
+              "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/config.json",
+              "bytes": 1385,
+              "sha256": "73515ca4bfd86a5b56f28bf680311d1911e159c85d7f7ceb2188e310007c9010"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/model.safetensors",
+              "bytes": 3708521528,
+              "sha256": "f161689da73e5ecefa28ff780d51c2d92a00f056d021d7933c779ed5c6cd7db8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "bytes": 1824199,
+              "sha256": "76e233bfc357b0b03d7b6e6ba8e799244f358552575a7cdadb78d3d19106b298"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "bytes": 24321939,
+              "sha256": "35af56c3f5cb3ea2cc578aa28a8937770981d504f183ac5c8c38baf4bbd4af4d"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "bytes": 14072925,
+              "sha256": "6cd70cdd89425971794f5235562edcc608b0629a6c4686ae51a8b8c8b8ba5e95"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/config.json",
+              "bytes": 1968,
+              "sha256": "74745ff704ea49164c3d2d1c99fc0670f3fc635a869f0aec2d1311e6a52d400a"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/model.safetensors",
+              "bytes": 4787825604,
+              "sha256": "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/silence_latent.pt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/silence_latent.pt",
+              "bytes": 3841215,
+              "sha256": "a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b"
+            },
+            {
+              "path": "checkpoints/vae/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/config.json",
+              "bytes": 425,
+              "sha256": "14e019904df567f26df750317a70e2bd08f9f8f3c40ff4a24c97d1cd3f20ccd2"
+            },
+            {
+              "path": "checkpoints/vae/diffusion_pytorch_model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/diffusion_pytorch_model.safetensors",
+              "bytes": 337431388,
+              "sha256": "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"
+            }
+          ]
+        },
+        "linux-x64": {
+          "files": [
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/added_tokens.json",
+              "bytes": 707,
+              "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/chat_template.jinja",
+              "bytes": 4116,
+              "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/config.json",
+              "bytes": 1359,
+              "sha256": "bb23c1607cfe059a58d8f0196cf1cebb52082b1056b8e358a579da80a5759420"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/model.safetensors",
+              "bytes": 1191586416,
+              "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/special_tokens_map.json",
+              "bytes": 613,
+              "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer.json",
+              "bytes": 11423705,
+              "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/tokenizer_config.json",
+              "bytes": 5404,
+              "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0"
+            },
+            {
+              "path": "checkpoints/Qwen3-Embedding-0.6B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/Qwen3-Embedding-0.6B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/added_tokens.json",
+              "bytes": 2217787,
+              "sha256": "db08b66a515fb5d6acca0b3492d25bb44e0deda6241fc1113ac0679d40558c48"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/chat_template.jinja",
+              "bytes": 4168,
+              "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/config.json",
+              "bytes": 1385,
+              "sha256": "73515ca4bfd86a5b56f28bf680311d1911e159c85d7f7ceb2188e310007c9010"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/merges.txt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/model.safetensors",
+              "bytes": 3708521528,
+              "sha256": "f161689da73e5ecefa28ff780d51c2d92a00f056d021d7933c779ed5c6cd7db8"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/special_tokens_map.json",
+              "bytes": 1824199,
+              "sha256": "76e233bfc357b0b03d7b6e6ba8e799244f358552575a7cdadb78d3d19106b298"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer.json",
+              "bytes": 24321939,
+              "sha256": "35af56c3f5cb3ea2cc578aa28a8937770981d504f183ac5c8c38baf4bbd4af4d"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/tokenizer_config.json",
+              "bytes": 14072925,
+              "sha256": "6cd70cdd89425971794f5235562edcc608b0629a6c4686ae51a8b8c8b8ba5e95"
+            },
+            {
+              "path": "checkpoints/acestep-5Hz-lm-1.7B/vocab.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-5Hz-lm-1.7B/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/config.json",
+              "bytes": 1968,
+              "sha256": "74745ff704ea49164c3d2d1c99fc0670f3fc635a869f0aec2d1311e6a52d400a"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/model.safetensors",
+              "bytes": 4787825604,
+              "sha256": "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+            },
+            {
+              "path": "checkpoints/acestep-v15-turbo/silence_latent.pt",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/acestep-v15-turbo/silence_latent.pt",
+              "bytes": 3841215,
+              "sha256": "a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b"
+            },
+            {
+              "path": "checkpoints/vae/config.json",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/config.json",
+              "bytes": 425,
+              "sha256": "14e019904df567f26df750317a70e2bd08f9f8f3c40ff4a24c97d1cd3f20ccd2"
+            },
+            {
+              "path": "checkpoints/vae/diffusion_pytorch_model.safetensors",
+              "url": "https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/19671f406d603126926c1b7e2adc169acbcade22/vae/diffusion_pytorch_model.safetensors",
+              "bytes": 337431388,
+              "sha256": "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "heartmula",
+      "version": "oss-3b-19b91086",
+      "kind": "music",
+      "adapter": "heartmula",
+      "name": "HeartMuLa",
+      "description": "Sings the lyrics you write, in a style you name with a few words. Best with lyrics.",
+      "codeLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B",
+      "attribution": "HeartMuLa and HeartCodec by the HeartMuLa team.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-16gb"
+        ]
+      },
+      "controls": {
+        "durationTarget": {
+          "type": "number",
+          "title": "Length",
+          "description": "In seconds.",
+          "minimum": 10,
+          "maximum": 240,
+          "default": 60
+        },
+        "lyrics": {
+          "type": "string",
+          "title": "Lyrics",
+          "description": "With a mark such as [verse] over each part.",
+          "format": "multiline",
+          "maxLength": 4000
+        },
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "How closely it keeps to the words.",
+          "minimum": 1,
+          "maximum": 5,
+          "multipleOf": 0.5,
+          "default": 1.5
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "platforms": {
+        "win-x64": {
+          "files": [
+            {
+              "path": "HeartMuLa-oss-3B/config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/config.json",
+              "bytes": 308,
+              "sha256": "a05bf0650f560d235fb3a0c109173d44eb3a9b6231fe599968e12706cd20edf4"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00001-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00001-of-00004.safetensors",
+              "bytes": 4933188000,
+              "sha256": "211968cbe5178c7c7c0e26c79d41a49e53b906a7416b0a94e00ba20f8eaf5b26"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00002-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00002-of-00004.safetensors",
+              "bytes": 4932808592,
+              "sha256": "f7035a3f488acdcbdb95cad247c37c3acb7d0066c7458a6c58dc341ce186c359"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00003-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00003-of-00004.safetensors",
+              "bytes": 4935901576,
+              "sha256": "4ac4b0bc001498f267e077392d813bcd63ece2d9d230d1e1e5e4cc6f38d3636a"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00004-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00004-of-00004.safetensors",
+              "bytes": 950588000,
+              "sha256": "7b934da1102acca846cdcbc7abd38a33be80a44891a9d84e03eff786738c4df6"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model.safetensors.index.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model.safetensors.index.json",
+              "bytes": 22579,
+              "sha256": "a96e28d71e3f767c94a7d25723f7ab77ce2abd06d5495315d9770be0e87e00ca"
+            },
+            {
+              "path": "HeartCodec-oss/config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/config.json",
+              "bytes": 981,
+              "sha256": "b55a505b4cf5cd22bba40aac0d9d5082d560c1c942fe17583aaa95f28e3c08cf"
+            },
+            {
+              "path": "HeartCodec-oss/model-00001-of-00002.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model-00001-of-00002.safetensors",
+              "bytes": 4930472472,
+              "sha256": "50d2c022468a0e127992d99e02117d2efbad2b10fddc8ceaf09550f154e185d4"
+            },
+            {
+              "path": "HeartCodec-oss/model-00002-of-00002.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model-00002-of-00002.safetensors",
+              "bytes": 1707911436,
+              "sha256": "6f319d0f5b31858dfe98bd8fc89d3083cbfff74ac75a0531f1a7b86949197917"
+            },
+            {
+              "path": "HeartCodec-oss/model.safetensors.index.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model.safetensors.index.json",
+              "bytes": 83875,
+              "sha256": "d19153a142865e4a90508294f36c7ec5ab07d33bf0e8b01a0717c75b80ce6a63"
+            },
+            {
+              "path": "gen_config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLaGen/resolve/1f9ce19c1b55ccbee30eb6f964ed799c299837ba/gen_config.json",
+              "bytes": 101,
+              "sha256": "2fc578fc8d8445fa9d73d1925146d53d25b2e5f5d74b8a19aa5c000e37094f41"
+            },
+            {
+              "path": "tokenizer.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLaGen/resolve/1f9ce19c1b55ccbee30eb6f964ed799c299837ba/tokenizer.json",
+              "bytes": 9085657,
+              "sha256": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4"
+            }
+          ]
+        },
+        "linux-x64": {
+          "files": [
+            {
+              "path": "HeartMuLa-oss-3B/config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/config.json",
+              "bytes": 308,
+              "sha256": "a05bf0650f560d235fb3a0c109173d44eb3a9b6231fe599968e12706cd20edf4"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00001-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00001-of-00004.safetensors",
+              "bytes": 4933188000,
+              "sha256": "211968cbe5178c7c7c0e26c79d41a49e53b906a7416b0a94e00ba20f8eaf5b26"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00002-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00002-of-00004.safetensors",
+              "bytes": 4932808592,
+              "sha256": "f7035a3f488acdcbdb95cad247c37c3acb7d0066c7458a6c58dc341ce186c359"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00003-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00003-of-00004.safetensors",
+              "bytes": 4935901576,
+              "sha256": "4ac4b0bc001498f267e077392d813bcd63ece2d9d230d1e1e5e4cc6f38d3636a"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model-00004-of-00004.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model-00004-of-00004.safetensors",
+              "bytes": 950588000,
+              "sha256": "7b934da1102acca846cdcbc7abd38a33be80a44891a9d84e03eff786738c4df6"
+            },
+            {
+              "path": "HeartMuLa-oss-3B/model.safetensors.index.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLa-oss-3B/resolve/19b91086458da4b6d863ef0c79eac033f10eb165/model.safetensors.index.json",
+              "bytes": 22579,
+              "sha256": "a96e28d71e3f767c94a7d25723f7ab77ce2abd06d5495315d9770be0e87e00ca"
+            },
+            {
+              "path": "HeartCodec-oss/config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/config.json",
+              "bytes": 981,
+              "sha256": "b55a505b4cf5cd22bba40aac0d9d5082d560c1c942fe17583aaa95f28e3c08cf"
+            },
+            {
+              "path": "HeartCodec-oss/model-00001-of-00002.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model-00001-of-00002.safetensors",
+              "bytes": 4930472472,
+              "sha256": "50d2c022468a0e127992d99e02117d2efbad2b10fddc8ceaf09550f154e185d4"
+            },
+            {
+              "path": "HeartCodec-oss/model-00002-of-00002.safetensors",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model-00002-of-00002.safetensors",
+              "bytes": 1707911436,
+              "sha256": "6f319d0f5b31858dfe98bd8fc89d3083cbfff74ac75a0531f1a7b86949197917"
+            },
+            {
+              "path": "HeartCodec-oss/model.safetensors.index.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartCodec-oss-20260123/resolve/58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f/model.safetensors.index.json",
+              "bytes": 83875,
+              "sha256": "d19153a142865e4a90508294f36c7ec5ab07d33bf0e8b01a0717c75b80ce6a63"
+            },
+            {
+              "path": "gen_config.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLaGen/resolve/1f9ce19c1b55ccbee30eb6f964ed799c299837ba/gen_config.json",
+              "bytes": 101,
+              "sha256": "2fc578fc8d8445fa9d73d1925146d53d25b2e5f5d74b8a19aa5c000e37094f41"
+            },
+            {
+              "path": "tokenizer.json",
+              "url": "https://huggingface.co/HeartMuLa/HeartMuLaGen/resolve/1f9ce19c1b55ccbee30eb6f964ed799c299837ba/tokenizer.json",
+              "bytes": 9085657,
+              "sha256": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "diffrhythm",
+      "version": "2-9aa15742",
+      "kind": "music",
+      "adapter": "diffrhythm",
+      "name": "DiffRhythm 2",
+      "description": "Whole songs with lyrics, quickly. It needs MuQ-MuLan beside it, which is not for commercial films.",
+      "codeLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0 AND CC-BY-NC-4.0",
+        "url": "https://huggingface.co/OpenMuQ/MuQ-MuLan-large"
+      },
+      "outputRights": "temp",
+      "source": "https://huggingface.co/ASLP-lab/DiffRhythm2",
+      "attribution": "DiffRhythm 2 by ASLP Lab and Xiaomi. MuQ-MuLan by Tencent AI Lab, under CC BY-NC 4.0.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-8gb"
+        ]
+      },
+      "controls": {
+        "durationTarget": {
+          "type": "number",
+          "title": "Length",
+          "description": "In seconds.",
+          "minimum": 10,
+          "maximum": 210,
+          "default": 60
+        },
+        "lyrics": {
+          "type": "string",
+          "title": "Lyrics",
+          "description": "With a mark such as [verse] over each part.",
+          "format": "multiline",
+          "maxLength": 4000
+        },
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "How closely it keeps to the words.",
+          "minimum": 1,
+          "maximum": 5,
+          "multipleOf": 0.5,
+          "default": 2
+        }
+      },
+      "platforms": {
+        "linux-x64": {
+          "files": [
+            {
+              "path": "ckpt/config.json",
+              "url": "https://huggingface.co/ASLP-lab/DiffRhythm2/resolve/9aa15742e4889c0eb2e198db6fdab1facf1b6761/config.json",
+              "bytes": 262,
+              "sha256": "606d6392fdd00398d36373574b4990199580ec7dcc0bd82903a1ff00de82c249"
+            },
+            {
+              "path": "ckpt/decoder.bin",
+              "url": "https://huggingface.co/ASLP-lab/DiffRhythm2/resolve/9aa15742e4889c0eb2e198db6fdab1facf1b6761/decoder.bin",
+              "bytes": 523071584,
+              "sha256": "9ec403c3e8b9ef59f4adbb6d4e4a930f2a1c2d88ff488329fed74e04f15d1cfb"
+            },
+            {
+              "path": "ckpt/decoder.json",
+              "url": "https://huggingface.co/ASLP-lab/DiffRhythm2/resolve/9aa15742e4889c0eb2e198db6fdab1facf1b6761/decoder.json",
+              "bytes": 544,
+              "sha256": "3d96454939a75879b2a8911826ab7371f91e7245d01de858250e92c90520a3b5"
+            },
+            {
+              "path": "ckpt/model.json",
+              "url": "https://huggingface.co/ASLP-lab/DiffRhythm2/resolve/9aa15742e4889c0eb2e198db6fdab1facf1b6761/model.json",
+              "bytes": 263,
+              "sha256": "0f103d317d2d619ca1109c7cf51bb58edd36f49df3fb767057193375743d73dd"
+            },
+            {
+              "path": "ckpt/model.safetensors",
+              "url": "https://huggingface.co/ASLP-lab/DiffRhythm2/resolve/9aa15742e4889c0eb2e198db6fdab1facf1b6761/model.safetensors",
+              "bytes": 4545024856,
+              "sha256": "a3745f77199eef0615e3ec21288663f9c6b3234078b62c9be8ad040061fc921e"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "moss-soundeffect",
+      "version": "2.0-517659da",
+      "kind": "sfx_text",
+      "adapter": "moss-sfx",
+      "name": "MOSS-SoundEffect",
+      "description": "Doors, weather, animals and crowds from a few words, up to 30 seconds.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "weightLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0",
+      "attribution": "MOSS-SoundEffect v2.0 by OpenMOSS and MOSS AI.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-16gb"
+        ]
+      },
+      "controls": {
+        "durationTarget": {
+          "type": "number",
+          "title": "Length",
+          "description": "In seconds.",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 5
+        },
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "How closely it keeps to the words.",
+          "minimum": 1,
+          "maximum": 10,
+          "multipleOf": 0.5,
+          "default": 4
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "platforms": {
+        "mac-arm64": {
+          "version": "2.0-mlx-71a08a42",
+          "source": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16",
+          "runtime": "mlx",
+          "hardware": {
+            "tiers": [
+              "apple-silicon-24gb"
+            ]
+          },
+          "files": [
+            {
+              "path": "mlx/dit.safetensors",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/mlx/dit.safetensors",
+              "bytes": 2832180062,
+              "sha256": "b6e61199ff665c862611c706b1347a2ffe967318a813643e375b221a7c6342b6"
+            },
+            {
+              "path": "mlx/vae.safetensors",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/mlx/vae.safetensors",
+              "bytes": 1486185128,
+              "sha256": "158ab5fd08134598aec356e914bc147ccb6fac369f95042ca0560675a1b0ebdb"
+            },
+            {
+              "path": "model_index.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/model_index.json",
+              "bytes": 567,
+              "sha256": "218aa3a28f75726279b34ee438500652c615e8d77c13fed2cad5c44a2d1588cb"
+            },
+            {
+              "path": "scheduler/scheduler_config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/scheduler/scheduler_config.json",
+              "bytes": 134,
+              "sha256": "060d9ee9ea73310ff1a47e589a5e37d3e03d99711a6277646b3f679030606977"
+            },
+            {
+              "path": "text_encoder/config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/text_encoder/config.json",
+              "bytes": 726,
+              "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+            },
+            {
+              "path": "text_encoder/generation_config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/text_encoder/generation_config.json",
+              "bytes": 239,
+              "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+            },
+            {
+              "path": "text_encoder/model-00001-of-00002.safetensors",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/text_encoder/model-00001-of-00002.safetensors",
+              "bytes": 3441185608,
+              "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
+            },
+            {
+              "path": "text_encoder/model-00002-of-00002.safetensors",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/text_encoder/model-00002-of-00002.safetensors",
+              "bytes": 622329984,
+              "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
+            },
+            {
+              "path": "text_encoder/model.safetensors.index.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/text_encoder/model.safetensors.index.json",
+              "bytes": 25605,
+              "sha256": "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d"
+            },
+            {
+              "path": "tokenizer/merges.txt",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/tokenizer/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "tokenizer/tokenizer.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/tokenizer/tokenizer.json",
+              "bytes": 11422654,
+              "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+            },
+            {
+              "path": "tokenizer/tokenizer_config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/tokenizer/tokenizer_config.json",
+              "bytes": 9732,
+              "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+            },
+            {
+              "path": "tokenizer/vocab.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/tokenizer/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "transformer/config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/transformer/config.json",
+              "bytes": 311,
+              "sha256": "168ed701ba50c85d15a4a052a29038b81a8dbde0590cda3c5672b3cb1a263906"
+            },
+            {
+              "path": "vae/config.json",
+              "url": "https://huggingface.co/mlx-community/MOSS-SoundEffect-v2.0-bf16/resolve/71a08a420dcac61b73fc1f721d56ac41078973bf/vae/config.json",
+              "bytes": 169,
+              "sha256": "92cdfc4c26b7f88efc15316e70faa6c53695f933ebaf1300c636b040d8e69d04"
+            }
+          ]
+        },
+        "win-x64": {
+          "files": [
+            {
+              "path": "model_index.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/model_index.json",
+              "bytes": 504,
+              "sha256": "28ed3d19217bf774394bd5992d1a6dfd1ffab2863117423c3fe4945dadabb3be"
+            },
+            {
+              "path": "scheduler/scheduler_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/scheduler/scheduler_config.json",
+              "bytes": 134,
+              "sha256": "060d9ee9ea73310ff1a47e589a5e37d3e03d99711a6277646b3f679030606977"
+            },
+            {
+              "path": "text_encoder/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/config.json",
+              "bytes": 726,
+              "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+            },
+            {
+              "path": "text_encoder/generation_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/generation_config.json",
+              "bytes": 239,
+              "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+            },
+            {
+              "path": "text_encoder/model-00001-of-00002.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model-00001-of-00002.safetensors",
+              "bytes": 3441185608,
+              "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
+            },
+            {
+              "path": "text_encoder/model-00002-of-00002.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model-00002-of-00002.safetensors",
+              "bytes": 622329984,
+              "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
+            },
+            {
+              "path": "text_encoder/model.safetensors.index.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model.safetensors.index.json",
+              "bytes": 25605,
+              "sha256": "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d"
+            },
+            {
+              "path": "tokenizer/merges.txt",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "tokenizer/tokenizer.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/tokenizer.json",
+              "bytes": 11422654,
+              "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+            },
+            {
+              "path": "tokenizer/tokenizer_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/tokenizer_config.json",
+              "bytes": 9732,
+              "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+            },
+            {
+              "path": "tokenizer/vocab.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "transformer/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/transformer/config.json",
+              "bytes": 311,
+              "sha256": "168ed701ba50c85d15a4a052a29038b81a8dbde0590cda3c5672b3cb1a263906"
+            },
+            {
+              "path": "transformer/diffusion_pytorch_model.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/transformer/diffusion_pytorch_model.safetensors",
+              "bytes": 5664274560,
+              "sha256": "bda86e4d6730ff47cea47851d219880191e9d21d4d264b21a6ffe7cb2db9dfb0"
+            },
+            {
+              "path": "vae/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/vae/config.json",
+              "bytes": 169,
+              "sha256": "92cdfc4c26b7f88efc15316e70faa6c53695f933ebaf1300c636b040d8e69d04"
+            },
+            {
+              "path": "vae/vae_128d_48k.pth",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/vae/vae_128d_48k.pth",
+              "bytes": 1486465965,
+              "sha256": "07e6139ff33bd21ba8a7a7f40ed24aab13ac0d100cd686f8a9f3e03dc5251cb1"
+            }
+          ]
+        },
+        "linux-x64": {
+          "files": [
+            {
+              "path": "model_index.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/model_index.json",
+              "bytes": 504,
+              "sha256": "28ed3d19217bf774394bd5992d1a6dfd1ffab2863117423c3fe4945dadabb3be"
+            },
+            {
+              "path": "scheduler/scheduler_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/scheduler/scheduler_config.json",
+              "bytes": 134,
+              "sha256": "060d9ee9ea73310ff1a47e589a5e37d3e03d99711a6277646b3f679030606977"
+            },
+            {
+              "path": "text_encoder/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/config.json",
+              "bytes": 726,
+              "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+            },
+            {
+              "path": "text_encoder/generation_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/generation_config.json",
+              "bytes": 239,
+              "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+            },
+            {
+              "path": "text_encoder/model-00001-of-00002.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model-00001-of-00002.safetensors",
+              "bytes": 3441185608,
+              "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
+            },
+            {
+              "path": "text_encoder/model-00002-of-00002.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model-00002-of-00002.safetensors",
+              "bytes": 622329984,
+              "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
+            },
+            {
+              "path": "text_encoder/model.safetensors.index.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/text_encoder/model.safetensors.index.json",
+              "bytes": 25605,
+              "sha256": "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d"
+            },
+            {
+              "path": "tokenizer/merges.txt",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/merges.txt",
+              "bytes": 1671853,
+              "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+            },
+            {
+              "path": "tokenizer/tokenizer.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/tokenizer.json",
+              "bytes": 11422654,
+              "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+            },
+            {
+              "path": "tokenizer/tokenizer_config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/tokenizer_config.json",
+              "bytes": 9732,
+              "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+            },
+            {
+              "path": "tokenizer/vocab.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/tokenizer/vocab.json",
+              "bytes": 2776833,
+              "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+            },
+            {
+              "path": "transformer/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/transformer/config.json",
+              "bytes": 311,
+              "sha256": "168ed701ba50c85d15a4a052a29038b81a8dbde0590cda3c5672b3cb1a263906"
+            },
+            {
+              "path": "transformer/diffusion_pytorch_model.safetensors",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/transformer/diffusion_pytorch_model.safetensors",
+              "bytes": 5664274560,
+              "sha256": "bda86e4d6730ff47cea47851d219880191e9d21d4d264b21a6ffe7cb2db9dfb0"
+            },
+            {
+              "path": "vae/config.json",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/vae/config.json",
+              "bytes": 169,
+              "sha256": "92cdfc4c26b7f88efc15316e70faa6c53695f933ebaf1300c636b040d8e69d04"
+            },
+            {
+              "path": "vae/vae_128d_48k.pth",
+              "url": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/517659da401f2702565ddafda9379efc7ccfc6ab/vae/vae_128d_48k.pth",
+              "bytes": 1486465965,
+              "sha256": "07e6139ff33bd21ba8a7a7f40ed24aab13ac0d100cd686f8a9f3e03dc5251cb1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "musetalk",
+      "version": "1.5-b32b9e5e",
+      "kind": "lipsync",
+      "adapter": "musetalk",
+      "name": "MuseTalk",
+      "description": "Moves the lips in a clip to go with a line. Quick, and best for one face from the front.",
+      "recommended": true,
+      "codeLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "weightLicense": {
+        "spdx": "MIT",
+        "url": "https://opensource.org/license/mit"
+      },
+      "outputRights": "cleared",
+      "source": "https://huggingface.co/TMElyralab/MuseTalk",
+      "attribution": "MuseTalk 1.5 by Tencent Music Entertainment's Lyra Lab.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-8gb"
+        ]
+      },
+      "controls": {
+        "margin": {
+          "type": "integer",
+          "title": "Room under the chin",
+          "description": "More lets the mouth open further.",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 10
+        }
+      },
+      "platforms": {
+        "win-x64": {
+          "files": [
+            {
+              "path": "models/musetalkV15/musetalk.json",
+              "url": "https://huggingface.co/TMElyralab/MuseTalk/resolve/b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975/musetalkV15/musetalk.json",
+              "bytes": 748,
+              "sha256": "5b6923aee04d71692e0e9846c471e0a4ea07a4f686d39545e472bd4ba17e1b47"
+            },
+            {
+              "path": "models/musetalkV15/unet.pth",
+              "url": "https://huggingface.co/TMElyralab/MuseTalk/resolve/b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975/musetalkV15/unet.pth",
+              "bytes": 3400074924,
+              "sha256": "7ebf6c98c181e20838e4c0054e96e944ac60d5d692cc01db42839fe11b787007"
+            }
+          ]
+        },
+        "linux-x64": {
+          "files": [
+            {
+              "path": "models/musetalkV15/musetalk.json",
+              "url": "https://huggingface.co/TMElyralab/MuseTalk/resolve/b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975/musetalkV15/musetalk.json",
+              "bytes": 748,
+              "sha256": "5b6923aee04d71692e0e9846c471e0a4ea07a4f686d39545e472bd4ba17e1b47"
+            },
+            {
+              "path": "models/musetalkV15/unet.pth",
+              "url": "https://huggingface.co/TMElyralab/MuseTalk/resolve/b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975/musetalkV15/unet.pth",
+              "bytes": 3400074924,
+              "sha256": "7ebf6c98c181e20838e4c0054e96e944ac60d5d692cc01db42839fe11b787007"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "latentsync",
+      "version": "1.6-c42c7e6c",
+      "kind": "lipsync",
+      "adapter": "latentsync",
+      "name": "LatentSync",
+      "description": "Sharper lips than MuseTalk, and slower. It wants a large graphics card.",
+      "codeLicense": {
+        "spdx": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "weightLicense": {
+        "spdx": "CreativeML-OpenRAIL++-M",
+        "url": "https://huggingface.co/ByteDance/LatentSync-1.6"
+      },
+      "outputRights": "unknown",
+      "source": "https://huggingface.co/ByteDance/LatentSync-1.6",
+      "attribution": "LatentSync 1.6 by ByteDance.",
+      "runtime": "cuda",
+      "hardware": {
+        "tiers": [
+          "gpu-vram-24gb"
+        ]
+      },
+      "controls": {
+        "guidance": {
+          "type": "number",
+          "title": "Closeness",
+          "description": "Higher keeps closer to the sound, and may shake.",
+          "minimum": 1,
+          "maximum": 3,
+          "multipleOf": 0.1,
+          "default": 1.5
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "The same number gives the same sound again.",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "platforms": {
+        "linux-x64": {
+          "files": [
+            {
+              "path": "checkpoints/latentsync_unet.pt",
+              "url": "https://huggingface.co/ByteDance/LatentSync-1.6/resolve/c42c7e6c8e9c213626389fa7d9a3c444b8536353/latentsync_unet.pt",
+              "bytes": 5072222488,
+              "sha256": "0a478e89eb660f82da4c35dbdde8a5adfb27f99d1b4e50edd03729e1e98316d3"
+            },
+            {
+              "path": "checkpoints/whisper/tiny.pt",
+              "url": "https://huggingface.co/ByteDance/LatentSync-1.6/resolve/c42c7e6c8e9c213626389fa7d9a3c444b8536353/whisper/tiny.pt",
+              "bytes": 75572083,
+              "sha256": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9"
             }
           ]
         }

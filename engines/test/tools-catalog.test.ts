@@ -5,19 +5,20 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import type { JobContext } from "../../apps/worker/src/job.ts";
 import { transcribe } from "../../apps/worker/src/jobs/transcribe.ts";
 import { voice } from "../../apps/worker/src/jobs/voice.ts";
 import { programName } from "../process.ts";
 import { run, tool } from "../tool.ts";
-import { type CatalogEntry, CUSTOM_MODELS, loadCatalog, ownCatalog, readCurated, type ToolFile } from "../tools/catalog.ts";
+import { fitOf, type Machine, mayRecommend } from "../audio/manifest.ts";
+import { type CatalogEntry, CUSTOM_MODELS, isModel, loadCatalog, type ModelEntry, ownCatalog, readCurated, type ToolFile } from "../tools/catalog.ts";
 import { PLATFORMS } from "../tools/folder.ts";
 import { findInstalled, install, type InstallOptions, type Progress, withNeeds } from "../tools/install.ts";
-import { acceptRecommended, choose, isLocalSttEnabled, isLocalTtsEnabled, readSelection, resolveSelectedStt, resolveSelectedTts, skipLocalModels } from "../tools/select.ts";
+import { acceptRecommended, choose, isLocalSttEnabled, isLocalTtsEnabled, readSelection, recommendedFor, resolveSelected, resolveSelectedStt, resolveSelectedTts, skipLocalModels } from "../tools/select.ts";
 import { Listener } from "../voice/listener.ts";
-import { RECOMMENDED_FILES } from "../voice/model.ts";
+import { chosenEar, RECOMMENDED_FILES } from "../voice/model.ts";
 import { Speaker } from "../voice/speaker.ts";
 import { SCRATCH_VOICES } from "../voice/voices.ts";
 import { scratch } from "./helpers.ts";
@@ -36,7 +37,9 @@ const idsOf = (entries: readonly CatalogEntry[]): string[] => entries.map(({ id 
 describe("the catalog ALM ships", () => {
   it("has the recommended models that CI keeps", () => {
     const entries = ownCatalog("mac-arm64");
-    const models = entries.filter(({ kind, recommended }) => recommended && (kind === "tts" || kind === "stt")).flatMap((one) => withNeeds(one, entries));
+    // What a plain computer gets, because that is what CI has.
+    const plain = { fit: ({ hardware }: ModelEntry) => fitOf(hardware, { isApple: false }), isInstalled: () => false, hasPack: () => false };
+    const models = (["tts", "stt"] as const).flatMap((kind) => recommendedFor(entries, kind, plain) ?? []).flatMap((one) => withNeeds(one, entries));
     const now = sha(Buffer.from(models.flatMap(({ files }) => files.map((file) => file.sha256)).join()));
     assert.equal(RECOMMENDED_FILES, now, "Put the new checksum in engines/voice/model.ts, so CI downloads the new models.");
   });
@@ -46,9 +49,16 @@ describe("the catalog ALM ships", () => {
       const { entries, problems } = await loadCatalog({ folder, platform });
       assert.deepEqual(problems, []);
       const everywhere = ["ffmpeg", "kokoro-82m", "espeak-phonemizer", "piper-onnx", "parakeet-tdt-0.6b", "whisper-base", "whisper-large-v3-turbo"];
-      assert.deepEqual(idsOf(entries).toSorted(), [...everywhere, ...(platform === "linux-x64" ? [] : ["os-voice"])].toSorted());
+      const more = {
+        "mac-arm64": ["os-voice", "chatterbox-turbo", "qwen3-tts-custom-voice", "voxcpm2", "ace-step", "moss-soundeffect"],
+        "mac-x64": ["os-voice"],
+        "win-x64": ["os-voice", "ace-step", "heartmula", "moss-soundeffect", "musetalk"],
+        "linux-x64": ["ace-step", "heartmula", "diffrhythm", "moss-soundeffect", "musetalk", "latentsync"],
+      }[platform];
+      assert.deepEqual(idsOf(entries).toSorted(), [...everywhere, ...more].toSorted());
       assert.equal(new Set(idsOf(entries)).size, entries.length);
-      for (const kind of ["tool", "tts", "stt"] as const) assert.equal(entries.filter((one) => one.kind === kind && one.recommended).length, 1);
+      assert.equal(entries.filter((one) => one.kind === "tool" && one.recommended).length, 1);
+      for (const one of entries) if (isModel(one) && one.recommended) assert(mayRecommend({ codeLicense: one.codeLicense!, weightLicense: one.weightLicense!, outputRights: one.outputRights }), one.id);
       for (const entry of entries) {
         assert.doesNotThrow(() => withNeeds(entry, entries));
         for (const file of entry.files) assert("url" in file && file.url.startsWith("https://") && file.bytes && file.sha256);
@@ -65,7 +75,7 @@ describe("the catalog ALM ships", () => {
     const { entries } = await loadCatalog({ folder, platform: "mac-arm64" });
     const get = (id: string) => entries.find((one) => one.id === id);
     const kokoro = get("kokoro-82m");
-    assert(kokoro?.kind === "tts" && kokoro.outputRights === "cleared" && kokoro.license.name === "Apache-2.0");
+    assert(kokoro?.kind === "tts" && kokoro.outputRights === "cleared" && kokoro.license.name === "Apache-2.0" && kokoro.codeLicense?.spdx === "MIT");
     assert.deepEqual(kokoro.requires, ["espeak-phonemizer"]);
     const system = get("os-voice");
     assert(system?.kind === "tts" && system.outputRights === "temp" && system.size === 0);
@@ -74,18 +84,25 @@ describe("the catalog ALM ships", () => {
   });
 
   it("gives every scratch voice a voice in each model that has several, and none that isn't downloaded", async () => {
-    for (const entry of (await loadCatalog({ folder, platform: "linux-x64" })).entries) {
-      if (entry.kind !== "tts") continue;
-      assert.deepEqual(Object.keys(entry.voices).toSorted(), SCRATCH_VOICES.map(({ id }) => id).toSorted());
+    const { entries } = await loadCatalog({ folder, platform: "mac-arm64" });
+    for (const entry of entries) {
+      if (entry.kind !== "tts" || Object.keys(entry.voices).length === 0) continue;
+      const ids = SCRATCH_VOICES.map(({ id }) => id);
+      // ALM's own come first. One with people of its own has those as well.
+      assert.deepEqual(Object.keys(entry.voices).slice(0, ids.length).toSorted(), ids.toSorted(), entry.id);
+      if (entry.adapter === "mlx-audio") continue;
       const files = entry.files.flatMap((file) => ("path" in file ? [file.path] : []));
       if (entry.adapter === "kokoro") for (const own of Object.values(entry.voices)) assert(files.includes(`voices/${own}.bin`));
       else assert.equal(new Set(Object.values(entry.voices)).size, SCRATCH_VOICES.length);
     }
+    const qwen = entries.find(({ id }) => id === "qwen3-tts-custom-voice");
+    assert(qwen?.kind === "tts" && qwen.voices.ryan === "ryan" && qwen.voices.am_michael === "ryan");
   });
 
   it("refuses a mistake in its own list", () => {
     const good = { id: "a", version: "1", kind: "tool", name: "A", description: "A.", license: { name: "MIT", url: "https://example.com" }, platforms: {} };
-    const read = (change: object) => readCurated({ version: 1, entries: [{ ...good, ...change }] }, "mac-arm64");
+    // JSON has no `undefined`, so a field that is one isn't there.
+    const read = (change: object) => readCurated(JSON.parse(JSON.stringify({ version: 1, entries: [{ ...good, ...change }] })), "mac-arm64");
     assert.deepEqual(read({}), []);
     const file = { path: "a", url: "https://example.com/a", bytes: 1, sha256: "0".repeat(64) };
     assert.equal(read({ platforms: { any: { files: [file] } } }).length, 1);
@@ -96,13 +113,28 @@ describe("the catalog ALM ships", () => {
     for (const member of ["-x", "--use-compress-program=touch x", "../a", "a/../../b", "a/..", "/a", "a//b", "a\\b", "C:a", "*", "a?", "[a]", "a\nb", ""]) {
       assert.throws(() => read({ platforms: { any: { files: [box(member)] } } }), JSON.stringify(member));
     }
-    const kokoro = { kind: "tts", adapter: "kokoro", outputRights: "temp" };
+    const terms = (spdx: string) => ({ spdx, url: "https://example.com" });
+    const kokoro = { kind: "tts", adapter: "kokoro", outputRights: "temp", license: undefined, codeLicense: terms("MIT"), weightLicense: terms("MIT"), runtime: "onnx", hardware: { tiers: ["cpu"] } };
     assert.doesNotThrow(() => read({ ...kokoro, voices: { af_heart: "af_heart" } }));
     assert.throws(() => read({ ...kokoro, voices: { af_heart: "../../escape" } }));
     for (const id of ["selection.json", "custom-models.json"]) assert.throws(() => read({ id }), id);
     assert.throws(() => read({ surprise: true }));
     assert.throws(() => read({ platforms: { "mac-ppc": { files: [] } } }));
-    assert.throws(() => read({ kind: "tts", adapter: "kokoro" }), "A voice has to say what its sounds may be used for.");
+    assert.throws(() => read({ ...kokoro, outputRights: undefined }), "A voice has to say what its sounds may be used for.");
+    assert.throws(() => read({ ...kokoro, license: good.license }), "One license for all of it hides which part is free.");
+    // ALM recommends only what is free for a commercial: its code, its weights and its sounds, each by itself and on every system.
+    const clean = { ...kokoro, outputRights: "cleared", recommended: true };
+    for (const spdx of ["Apache-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause", "ISC"]) assert.doesNotThrow(() => read({ ...clean, codeLicense: terms(spdx), weightLicense: terms(spdx) }), spdx);
+    for (const spdx of ["CC-BY-NC-4.0", "CC-BY-4.0", "GPL-3.0-or-later", "CreativeML-OpenRAIL++-M", "Apache-2.0 AND CC-BY-NC-4.0", "mit", "Other"]) {
+      for (const part of ["codeLicense", "weightLicense"]) {
+        assert.throws(() => read({ ...clean, [part]: terms(spdx) }), /free for commercial use/, `${part} ${spdx}`);
+        assert.throws(() => read({ ...clean, platforms: { "mac-arm64": { files: [file], [part]: terms(spdx) } } }), /free for commercial use/, `${part} ${spdx} on one system`);
+        assert.doesNotThrow(() => read({ ...clean, recommended: false, [part]: terms(spdx) }));
+      }
+    }
+    for (const outputRights of ["temp", "unknown"]) assert.throws(() => read({ ...clean, outputRights }), /free for commercial use/);
+    for (const odd of [{ hardware: { tiers: ["quantum"] } }, { runtime: "docker" }, { controls: { provider: { type: "string", title: "Who" } } }, { kind: "music", voices: { af_heart: "x" } }]) assert.throws(() => read({ ...kokoro, ...odd }), JSON.stringify(odd));
+    for (const id of ["packs"]) assert.throws(() => read({ id }), id);
   });
 });
 
@@ -124,6 +156,32 @@ describe("models a person adds", () => {
     assert.equal((await resolveSelectedStt({ folder }))?.id, "my-whisper");
   });
 
+  it("need no more than their entry, whatever they do and whatever can be set about them", async () => {
+    const from = (path: string) => [{ path, file: join(root, "mine.bin") }];
+    const swing = { type: "number", title: "Swing", minimum: 0, maximum: 1 };
+    await add(
+      { id: "my-band", version: "1", kind: "music", adapter: "ace-step", name: "Mine", files: from("weights.bin"), controls: { swing } },
+      { id: "my-actor", version: "1", kind: "tts", adapter: "mlx-audio", name: "Mine", files: from("config.json"), voices: { ann: "Ann" }, outputRights: "cleared" },
+      { id: "my-piper", version: "1", kind: "tts", adapter: "piper-onnx", name: "Mine", files: ["model.onnx", "model.onnx.json"].flatMap(from), requires: [] },
+      { id: "odd-1", version: "1", kind: "music", adapter: "kokoro", name: "Mine", files: from("x") },
+      { id: "odd-2", version: "1", kind: "music", adapter: "ace-step", name: "Mine", files: from("x"), controls: { swing: { ...swing, minimum: 2 } } },
+      { id: "odd-3", version: "1", kind: "tts", adapter: "os-voice", name: "Mine", files: from("x") },
+    );
+    const { entries, problems } = await loadCatalog({ folder, platform: "linux-x64" });
+    const mine = entries.filter((one) => one.custom && isModel(one)) as ModelEntry[];
+    assert.deepEqual(mine.map(({ id, kind, requires, outputRights, runtime }) => [id, kind, requires, outputRights, runtime]), [
+      ["my-band", "music", [], "temp", "cuda"],
+      // Only what asks for the phonemizer brings it along, and a model can say that it needs none.
+      ["my-actor", "tts", [], "cleared", "mlx"],
+      ["my-piper", "tts", [], "temp", "onnx"],
+    ]);
+    assert.deepEqual(mine[0]?.controls, { swing });
+    assert.equal(problems.length, 3);
+    for (const [index, wanted] of [/adapter: ALM has no adapter of that name/, /controls: swing: Its minimum/, /adapter: ALM has no adapter/].entries()) assert.match(problems[index] ?? "", wanted);
+    await choose({ music: "my-band" }, { folder });
+    assert.equal((await resolveSelected("music", { folder }))?.id, "my-band");
+  });
+
   it("can't have an id that ALM uses, not even on another system", async () => {
     await add(whisper({ id: "os-voice" }), whisper(), whisper());
     const { entries, problems } = await loadCatalog({ folder, platform: "linux-x64" });
@@ -143,6 +201,11 @@ describe("models a person adds", () => {
       [{ adapter: "magic" }, /adapter/],
       [{ kind: "tool" }, /kind/],
       [{ files: [] }, /files/],
+      // The server leaves these out too: `apps/api/src/tools/catalog.rs`.
+      [{ kind: "music", adapter: "ace-step", files: [] }, /files/],
+      [{ kind: "music", adapter: "ace-step", outputRights: "blocked" }, /outputRights/],
+      [{ kind: "music", adapter: "ace-step", requires: ["recommended"] }, /requires/],
+      [{ adapter: "mlx--audio" }, /adapter/],
       [{ files: [{ path: "other.bin", file: join(root, "mine.bin") }] }, /needs a file with the path model\.bin/],
       [{ files: [{ path: "model.bin", file: "mine.bin" }] }, /files\.0\.file: This has to be the whole path/],
       [{ files: [{ path: "../model.bin", file: join(root, "mine.bin") }] }, /files\.0\.path: This has to be a path inside/],
@@ -193,10 +256,55 @@ describe("what a person chose", () => {
     for (const accept of [false, true]) {
       if (accept) await acceptRecommended({ folder });
       assert.equal((await resolveSelectedTts({ folder }))?.id, "kokoro-82m");
-      assert.equal((await resolveSelectedStt({ folder }))?.id, "parakeet-tdt-0.6b");
+      assert.equal((await resolveSelectedStt({ folder, machine: { isApple: false } }))?.id, "whisper-base");
       assert.equal((await readSelection(folder)).decided, accept);
     }
     assert(!existsSync(join(folder, "kokoro-82m")), "Choosing installs nothing.");
+  });
+
+  it("is the largest that fits this computer and can run, and one that is here goes first", async () => {
+    const [mac, small, card, plain] = [{ isApple: true, ramGb: 48 }, { isApple: true, ramGb: 16 }, { isApple: false, ramGb: 64, vramGb: 24 }, { isApple: false }];
+    const on = (platform: "mac-arm64" | "linux-x64") => async (kind: "tts" | "stt" | "music" | "sfx_text" | "lipsync" | "sfx_video", machine: Machine) => (await resolveSelected(kind, { folder, platform, machine }))?.id;
+    const [onMac, onLinux] = [on("mac-arm64"), on("linux-x64")];
+    assert.equal(await onMac("tts", mac), "kokoro-82m", "The others need a pack.");
+    // Every one that fits needs a pack, so it names the one to get it for.
+    assert.deepEqual([await onMac("music", small), await onMac("sfx_text", mac), await onLinux("lipsync", card), await onLinux("sfx_text", card)], ["ace-step", "moss-soundeffect", "musetalk", "moss-soundeffect"]);
+    assert.deepEqual([await onMac("sfx_text", small), await onLinux("music", plain), await onMac("lipsync", mac), await onLinux("sfx_video", card)], [undefined, undefined, undefined, undefined]);
+    assert.deepEqual([await onMac("stt", mac), await onLinux("stt", card), await onLinux("stt", plain)], ["whisper-large-v3-turbo", "whisper-large-v3-turbo", "whisper-base"]);
+
+    const pack = (text: object) => mkdir(join(folder, "packs/mlx-audio"), { recursive: true }).then(() => writeFile(join(folder, "packs/mlx-audio/pack.json"), JSON.stringify(text)));
+    for (const odd of [{ version: 1, python: "python3" }, { version: 1, python: join(folder, "gone") }, { version: 1, python: folder }, { version: 2, python: process.execPath }, { version: 1, python: process.execPath, install: "x" }, { version: 1, command: [] }]) {
+      await pack(odd);
+      assert.equal(await onMac("tts", mac), "kokoro-82m", JSON.stringify(odd));
+    }
+    await pack({ version: 1, python: process.execPath });
+    assert.deepEqual([await onMac("tts", mac), await onMac("tts", small), await onMac("tts", plain)], ["qwen3-tts-custom-voice", "chatterbox-turbo", "kokoro-82m"]);
+
+    const put = async (id: string) => {
+      const entry = ownCatalog("mac-arm64").find((one) => one.id === id)!;
+      const home = join(folder, id, entry.version);
+      const files = entry.files.flatMap((file) => ("path" in file ? [{ path: file.path, bytes: 0 }] : []));
+      for (const { path } of files) await mkdir(dirname(join(home, path)), { recursive: true }).then(() => writeFile(join(home, path), ""));
+      await writeFile(join(home, "receipt.json"), JSON.stringify({ version: 1, from: entry.files.map(({ sha256 }) => sha256), files, installedAt: "" }));
+    };
+    await put("kokoro-82m");
+    assert.equal(await onMac("tts", mac), "kokoro-82m", "A new pack changes nobody's voices.");
+    await put("voxcpm2");
+    assert.deepEqual([await onMac("tts", mac), await onMac("tts", small)], ["voxcpm2", "kokoro-82m"]);
+    await put("parakeet-tdt-0.6b");
+    assert.equal(await onMac("stt", mac), "parakeet-tdt-0.6b", "ALM's pick from before goes on working where it is.");
+    await put("whisper-base");
+    assert.equal(await onMac("stt", mac), "whisper-base");
+  });
+
+  it("is read from a file that has only a voice and dictation, and keeps what else was chosen", async () => {
+    await writeFile(join(folder, "selection.json"), JSON.stringify({ version: 1, tts: "none", stt: "none" }));
+    assert.deepEqual(await readSelection(folder), { tts: "none", stt: "none", decided: true });
+    await choose({ music: "none" }, { folder });
+    await choose({ tts: "recommended" }, { folder });
+    assert.deepEqual(await readSelection(folder), { tts: "recommended", stt: "none", music: "none", decided: true });
+    assert.equal(await resolveSelected("music", { folder }), undefined);
+    await assert.rejects(choose({ music: "kokoro-82m" }, { folder }), /no music model called kokoro-82m/);
   });
 
   it("is kept, one kind at a time", async () => {
@@ -263,7 +371,7 @@ describe("installing", () => {
   });
 
   const entryOf = (files: ToolFile[], extra: object = {}): CatalogEntry =>
-    ({ id: "thing", version: "1", kind: "stt", adapter: "whisper", name: "Thing", description: "", recommended: false, requires: [], license: { name: "MIT" }, custom: false, files, size: files.reduce((sum, file) => sum + ("url" in file ? (file.bytes ?? 0) : 0), 0), ...extra });
+    ({ id: "thing", version: "1", kind: "stt", adapter: "whisper", runtime: "ggml", hardware: { tiers: ["cpu"] }, controls: {}, wasRecommended: false, name: "Thing", description: "", recommended: false, requires: [], license: { name: "MIT" }, custom: false, files, size: files.reduce((sum, file) => sum + ("url" in file ? (file.bytes ?? 0) : 0), 0), ...extra });
   const one = (extra: object = {}): ToolFile => ({ path: "deep/model.bin", url: address("model.bin"), bytes: model.length, sha256: sha(model), ...extra });
   const start = (entry: CatalogEntry, options: InstallOptions = {}): Promise<string> => install(entry, { folder, freeBytes: async () => 1e12, ...options });
   const partOf = (data: Uint8Array, id = "thing"): string => join(folder, ".downloads", `${id}@1-${sha(data)}.part`);
@@ -544,11 +652,12 @@ describe("the voice that is chosen", () => {
   it("is never downloaded by getting ready, and says that it isn't there", async () => {
     process.env.ALM_TOOLS_DIR = folder;
     globalThis.fetch = () => assert.fail("It went to the network.");
-    const [speaker, listener] = [new Speaker(), new Listener()];
+    // On a computer with nothing to speak of. What a larger one gets is tested above.
+    const [speaker, listener] = [new Speaker(), new Listener(undefined, () => chosenEar({ machine: { isApple: false } }))];
     await speaker.warm();
     await listener.warm();
     assert.deepEqual(await speaker.status(), { state: "missing", message: "eSpeak NG phonemizer isn't installed on this computer yet. Install it in Settings and try again." });
-    assert.deepEqual(await listener.status(), { state: "missing", message: "Parakeet isn't installed on this computer yet. Install it in Settings and try again." });
+    assert.deepEqual(await listener.status(), { state: "missing", message: "Whisper, small isn't installed on this computer yet. Install it in Settings and try again." });
     await assert.rejects(speaker.speak({ text: "Hello.", voice: "af_heart", speed: 1 }), { name: "ModelMissing" });
     await assert.rejects(listener.hear(new Uint8Array(2)), { name: "ModelMissing" });
     assert.deepEqual(await readdir(folder), []);

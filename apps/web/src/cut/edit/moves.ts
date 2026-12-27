@@ -15,7 +15,7 @@ export type AssetOf = (id: string) => AssetData | undefined;
 export type Side = "head" | "tail";
 
 /** A quarter of a second. Shorter than that and nobody sees it. */
-const SHORTEST = 6;
+export const SHORTEST = 6;
 
 /** How far an edge may go: the most it can lose, and the most it can gain, as a negative number. */
 export function trimRange({ sections }: Edit, id: string, side: Side, fps: number, assetOf: AssetOf): [gain: number, loss: number] {
@@ -48,6 +48,30 @@ export function trim(edit: Edit, id: string, side: Side, frames: number): Edit {
       return { ...shot, head: frames, section: runsFrom(shorter, frames) };
     }),
   );
+}
+
+/** How far the cut in front of a shot may move, back and on, so that neither side gets too short or runs out of file. */
+export function rollRange(edit: Edit, id: string, fps: number, assetOf: AssetOf): [earliest: number, latest: number] {
+  const before = edit.sections[edit.sections.findIndex((section) => section.id === id) - 1];
+  if (!before) return [0, 0];
+  const [moreBefore, lessBefore] = trimRange(edit, before.id, "tail", fps, assetOf);
+  const [moreAfter, lessAfter] = trimRange(edit, id, "head", fps, assetOf);
+  return [Math.max(-lessBefore, moreAfter), Math.min(-moreBefore, lessAfter)];
+}
+
+/**
+ * Moves the cut in front of a shot: one side gets the frames that the other one loses. The film stays as long as it is and everything that
+ * is heard stays where it is, so a line, a take's own sound and the music go on as they were.
+ */
+export function roll(edit: Edit, id: string, frames: number): Edit {
+  const index = edit.sections.findIndex((section) => section.id === id);
+  if (index < 1 || frames === 0) return edit;
+  const whole = (section: Section): Section => (section.type === "still" ? partOf(section) : section);
+  const sections = edit.sections.map((section, at) => {
+    if (at === index - 1) return { ...whole(section), frames: section.frames + frames };
+    return at === index ? runsFrom({ ...whole(section), frames: section.frames - frames }, frames) : section;
+  });
+  return { ...edit, sections };
 }
 
 /** Makes the shot on this frame begin or end here. */

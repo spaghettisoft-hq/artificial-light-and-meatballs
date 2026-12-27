@@ -10,7 +10,7 @@ use serde_json::Value;
 use serde_with::skip_serializing_none;
 use uuid::Uuid;
 
-use crate::data::library::Rights;
+use crate::audio::{AudioInput, AudioResult};
 use crate::job::JobType;
 use crate::newer::read_strictly;
 use crate::providers::{self, Capability, Locality};
@@ -692,54 +692,6 @@ pub enum FixKind {
     Redraw,
 }
 
-/// A local model for voices, dictation, music or effects, as the next audio catalog lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioModelManifest {
-    pub version: u32,
-    pub id: String,
-    pub name: String,
-    pub does: AudioTask,
-    /// Who runs it.
-    pub adapter: String,
-    /// Whether it is one of ALM's own picks.
-    pub recommended: bool,
-    /// What the program that runs it is under.
-    pub code_license: License,
-    /// What the model itself is under, which is often something else.
-    pub weight_license: License,
-    /// What a sound that it made may be used for.
-    pub output_rights: Rights,
-    pub files: Vec<ModelFile>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AudioTask {
-    Tts,
-    Stt,
-    Music,
-    Effects,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct License {
-    /// By its SPDX name, such as `Apache-2.0`.
-    pub spdx: String,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ModelFile {
-    pub path: String,
-    pub url: String,
-    pub bytes: u64,
-    pub sha256: String,
-}
-
-/// What ALM recommends by itself has to be free to use in a commercial, code and model alike.
-const CLEAN: [&str; 2] = ["Apache-2.0", "MIT"];
-
 /// Refuses a job of the ALM Engine that asks for something it can't be. Any other job passes.
 pub fn check(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
     if r#type == JobType::Previs {
@@ -753,21 +705,32 @@ pub fn check(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
         read::<PostFxInput>("postfx", input)?.check()?;
     } else if r#type == JobType::Inspect {
         read::<InspectInput>("inspect", input)?.check()?;
+    } else if r#type == JobType::Audio {
+        hold(
+            !input.values().any(has_null),
+            "Leave a field of `audio` out instead of sending null.",
+        )?;
+        read::<AudioInput>("audio", input)?.check()?;
     }
     Ok(())
 }
 
 /// Refuses what the worker says that a job of the ALM Engine came to, when the page couldn't read it. Any other passes.
 pub fn check_result(r#type: JobType, result: Option<&Fields>) -> Result<(), Refusal> {
-    if r#type != JobType::PostFx {
+    if !matches!(r#type, JobType::PostFx | JobType::Audio) {
         return Ok(());
     }
     let result = result.cloned().unwrap_or_default();
-    hold(
-        !result.values().any(has_null),
-        "Leave a field of what `postfx` came to out instead of sending null.",
-    )?;
-    read::<PostFxResult>("result", &result)?.check()
+    if result.values().any(has_null) {
+        let name = r#type.name();
+        let why = format!("Leave a field of what `{name}` came to out instead of sending null.");
+        return Err(Refusal::invalid(why));
+    }
+    if r#type == JobType::Audio {
+        read::<AudioResult>("result", &result)?.check()
+    } else {
+        read::<PostFxResult>("result", &result)?.check()
+    }
 }
 
 /// Whether there is a null in here, however deep.
@@ -1401,29 +1364,12 @@ impl InspectResult {
     }
 }
 
-impl AudioModelManifest {
-    pub fn check(&self) -> Result<(), Refusal> {
-        let is_pinned = |file: &ModelFile| is_sha256(&file.sha256);
-        hold(
-            self.version == VERSION && !self.files.is_empty() && self.files.iter().all(is_pinned),
-            "This release reads version 1 of an audio model, whose files each have a SHA-256.",
-        )?;
-        let is_clean = |license: &License| CLEAN.contains(&&*license.spdx);
-        let may_be_used = is_clean(&self.code_license)
-            && is_clean(&self.weight_license)
-            && self.output_rights == Rights::Cleared;
-        hold(
-            !self.recommended || may_be_used,
-            "ALM recommends only a model whose code and weights are Apache-2.0 or MIT, and whose sounds are cleared.",
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::audio::{AudioModelManifest, check_direction};
 
     const GOOD: &str = include_str!("../../../fixtures/engine/good.json");
     const REFUSED: &str = include_str!("../../../fixtures/engine/refused.json");
@@ -1433,6 +1379,8 @@ mod tests {
         jobs: Vec<Asked>,
         inspected: Vec<Answered>,
         fixed: Vec<Answered>,
+        directed: Vec<Directed>,
+        sounded: Vec<Answered>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Value>,
     }
@@ -1441,6 +1389,13 @@ mod tests {
     struct Asked {
         what: String,
         r#type: JobType,
+        input: Fields,
+    }
+
+    /// How a line of a `voice` job should sound.
+    #[derive(Deserialize)]
+    struct Directed {
+        what: String,
         input: Fields,
     }
 
@@ -1455,6 +1410,8 @@ mod tests {
         jobs: Vec<Changed>,
         inspected: Vec<Changed>,
         fixed: Vec<Changed>,
+        directed: Vec<Directed>,
+        sounded: Vec<Changed>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Changed>,
     }
@@ -1500,6 +1457,14 @@ mod tests {
             let checked = check_result(JobType::PostFx, one.result.as_object());
             assert!(checked.is_ok(), "{}: {checked:?}", one.what);
         }
+        for one in good.directed {
+            let checked = check_direction(&one.input);
+            assert!(checked.is_ok(), "{}: {checked:?}", one.what);
+        }
+        for one in good.sounded {
+            let checked = check_result(JobType::Audio, one.result.as_object());
+            assert!(checked.is_ok(), "{}: {checked:?}", one.what);
+        }
         for model in good.audio_models {
             let read = read_strictly::<AudioModelManifest>(&model).unwrap();
             assert!(read.check().is_ok(), "{}", read.id);
@@ -1525,12 +1490,22 @@ mod tests {
             let read = read_strictly::<InspectResult>(&result);
             assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
         }
-        for changed in refused.fixed {
-            let what = changed.what.clone();
-            let of = good.fixed.iter().find(|one| one.what == changed.of);
-            let result = changed.made_from(&of.expect(&what).result);
-            let why = check_result(JobType::PostFx, result.as_object()).expect_err(&what);
-            assert_eq!(why.code, "invalid_data", "{what}");
+        let answers = [
+            (JobType::PostFx, refused.fixed, &good.fixed),
+            (JobType::Audio, refused.sounded, &good.sounded),
+        ];
+        for (r#type, all, good) in answers {
+            for changed in all {
+                let what = changed.what.clone();
+                let of = good.iter().find(|one| one.what == changed.of);
+                let result = changed.made_from(&of.expect(&what).result);
+                let why = check_result(r#type, result.as_object()).expect_err(&what);
+                assert_eq!(why.code, "invalid_data", "{what}");
+            }
+        }
+        for one in refused.directed {
+            let why = check_direction(&one.input).expect_err(&one.what);
+            assert_eq!(why.code, "invalid_data", "{}", one.what);
         }
         for changed in refused.audio_models {
             let what = changed.what.clone();

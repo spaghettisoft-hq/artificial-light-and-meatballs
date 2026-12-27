@@ -5,8 +5,9 @@ import type { DataOf, Mix, Section } from "../../protocol";
 import { cutRoomFilm } from "./film";
 import { freeze } from "./freeze";
 import { linesOf } from "./lines";
-import { addScore, addStop, chooseScore, setLevel, setStops } from "./mix";
-import { insert, insertFile, move, moveBehind, remove, replaceFile, setPause, split, swap, trim, trimRange, trimTo } from "./moves";
+import { cutOnBeats, movedCuts, tempoForEnd } from "./beats";
+import { addEffect, addScore, addStop, chooseScore, setLevel, setStops } from "./mix";
+import { insert, insertFile, move, moveBehind, remove, replaceFile, roll, rollRange, setPause, split, swap, trim, trimRange, trimTo } from "./moves";
 import { type Cut, type Edit, lengthOf, type SoundPiece } from "./shots";
 
 const FPS = 24;
@@ -323,5 +324,44 @@ describe("making a cut", () => {
     const next = replaceFile(splitFilm, "second", "fx-take", { media: "video", silentOnly: false });
     expect(next.sections[1]).toMatchObject({ id: "second", assetId: "fx-take", fit: "cover", muted: false });
     expect(next.mix.tracks[0]?.clips).toEqual(splitFilm.mix.tracks[0]?.clips);
+  });
+});
+
+describe("cutting on the beat", () => {
+  const every = (seconds: number) => ({ beatsSec: Array.from({ length: 40 }, (_, n) => n * seconds) });
+  const long = () => asset({ frames: 1000 });
+  const starts = (edit: Edit) => edit.sections.reduce<number[]>((all, { frames }) => [...all, (all.at(-1) ?? 0) + frames], [0]);
+
+  it("moves the picture alone, and the film stays as long as it was", () => {
+    const next = cutOnBeats(film, every(0.55), FPS, long);
+    // Beats are at 1.65 and 2.2 seconds, then 3.85 and 4.4.
+    expect(starts(next)).toEqual([0, 53, 92, 144]);
+    expect(next.mix).toBe(film.mix);
+    // The take goes on from the same moment, so its lips are where its sound is.
+    expect(next.sections[2]).toMatchObject({ in: 6, frames: 52 });
+    expect(movedCuts(film, next)).toBe(2);
+    expect(cutOnBeats(next, every(0.55), FPS, long).sections).toEqual(next.sections);
+  });
+
+  it("shows nothing that isn't in the file, and makes nothing too short to see", () => {
+    const tight = cut([still("a", 48), clip("c", "take", 2, 48)]);
+    expect(rollRange(tight, "c", FPS, long)).toEqual([-2, 42]);
+    // The beat is five frames before the cut, and the take has only two more.
+    expect(cutOnBeats(tight, { beatsSec: [43 / FPS] }, FPS, long)).toBe(tight);
+    const short = cut([still("a", 48), still("b", 8), still("c", 48)]);
+    expect(starts(cutOnBeats(short, { beatsSec: [52 / FPS] }, FPS, long))).toEqual([0, 48, 56, 104]);
+    expect(roll(film, "a", 5)).toBe(film);
+  });
+
+  it("knows how much faster the music has to play to end with the film", () => {
+    expect(tempoForEnd(film, every(0.61), FPS)).toBeCloseTo(6.1 / 6, 6);
+    expect(tempoForEnd(film, { beatsSec: [1, 2] }, FPS)).toBeUndefined();
+  });
+
+  it("puts a sound in from a frame on, never past the end", () => {
+    const next = addEffect(film, "slam", 130, 48);
+    expect(at(next, "bed")).toEqual([[0, 0, 144], [130, 0, 14]]);
+    expect(addEffect(film, "slam", 144, 10)).toBe(film);
+    expect(addEffect(cut([still("a", 48)]), "slam", 0, 10).mix.tracks).toMatchObject([{ role: "effects", clips: [{ assetId: "slam", frames: 10 }] }]);
   });
 });

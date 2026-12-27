@@ -165,7 +165,7 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
         JobType::Derive | JobType::Render | JobType::Icon | JobType::Transcribe => {
             Destination::Inside
         }
-        JobType::Previs | JobType::PostFx | JobType::Inspect => engine_asks(input),
+        JobType::Previs | JobType::PostFx | JobType::Inspect | JobType::Audio => engine_asks(input),
         JobType::Export => match read(input, "audience") {
             Some(Audience::Private) => Destination::Inside,
             Some(Audience::Public) | None => Destination::Public,
@@ -610,7 +610,12 @@ mod tests {
     fn the_engine_stays_here_until_somebody_outside_is_named() {
         let to = |r#type, input| destination(r#type, &fields(input));
         let local = json!({ "writers": ["ollama"], "editor": "ollama" });
-        for r#type in [JobType::Previs, JobType::PostFx, JobType::Inspect] {
+        for r#type in [
+            JobType::Previs,
+            JobType::PostFx,
+            JobType::Inspect,
+            JobType::Audio,
+        ] {
             for here in [
                 json!({}),
                 json!({ "provider": "ollama" }),

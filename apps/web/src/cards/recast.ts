@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { actTogether } from "../crew/ask";
-import type { ScratchVoice } from "../film";
+import { isDirected, type ScratchVoice } from "../film";
 import type { Store } from "../store";
 import { keepLocal, keysLocal, readLocal } from "../store/local";
 import { type Beat, beatsOf, isLocked, recordingOn, type Scene, timesOf } from "../story/read";
@@ -55,7 +55,7 @@ function soundOf(store: Store, beat: Beat, voice: ScratchVoice): { assetId?: str
   const text = beat.data.line.trim();
   const jobs = store.list("job", beat.projectId).filter(({ data: { type, input } }) => {
     const asked = input.voice as Partial<ScratchVoice> | undefined;
-    return type === "voice" && input.text === text && asked?.voiceId === voice.voiceId && (asked.speed ?? 1) === voice.speed;
+    return type === "voice" && !isDirected(input) && input.text === text && asked?.voiceId === voice.voiceId && (asked.speed ?? 1) === voice.speed;
   });
   const assetId = jobs.map(({ data }) => data.result?.assetId).find((id): id is string => typeof id === "string" && store.get("asset", id) !== undefined);
   return { ...(assetId && { assetId }), failures: jobs.filter(({ data }) => data.status === "failed").length, isComing: jobs.some(({ data }) => data.status === "queued" || data.status === "running") };

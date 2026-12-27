@@ -17,6 +17,7 @@ import { History } from "./History";
 import { isIn3d } from "./previs";
 import { PreShootQa } from "./PreShootQa";
 import { PrevisPanel } from "./PrevisPanel";
+import { SayIt } from "./SayIt";
 import { SafeZoneButton } from "./SafeZoneOverlay";
 import { is } from "../ui/is";
 
@@ -86,6 +87,7 @@ export function ScenePanel({ scene, ids, what }: ScenePanelProps) {
             {beatIds.map((beatId) => (
               <BeatRow key={beatId} id={beatId} locked={locked} />
             ))}
+            {!locked && <SayIt key={`${id}/say`} projectId={projectId} beatIds={beatIds} />}
           </>
         )}
       </div>

@@ -68,6 +68,28 @@ describe("what still has to be said", () => {
     expect([...voicesOf([beat("b1", "WE REGRET ASKING.", "On screen"), beat("b2", "(He waits.)"), beat("b3", ""), beat("b4", "Now.")]).keys()]).toEqual(["b4"]);
   });
 
+  it("plays a line as somebody directed it, for as long as it says those words in that voice", () => {
+    const line = { ...beat("b1", "Hello.", "Gail"), data: { ...beat("b1", "Hello.", "Gail").data, voiceAssetId: "vsad" } } as Entity;
+    const [voice] = voicesOf([line]).values();
+    const sad = said("sad", "Hello.", voice ?? "");
+    const directed = { ...sad, data: { ...sad.data, input: { ...(sad.data as DataOf<"job">).input, beatId: "b1", emotion: "sad" } } } as Entity;
+    const heard = (...entities: Entity[]) => buildFilm([project, scene(), ...entities]).sounds.map(({ assetId }) => assetId);
+    const plain = [said("plain", "Hello.", voice ?? ""), sound("vplain")];
+    // The plain one is older and says the same, and would otherwise go first.
+    expect(heard(line, ...plain, directed, sound("vsad"))).toEqual(["vsad"]);
+    expect(unsaidLines([project, scene(), line, directed, sound("vsad")])).toEqual([]);
+    // Nobody put it on this other line, so that one is said plainly, also with the same words.
+    const other = beat("b2", "Hello.", "Gail");
+    expect(heard(other, directed, sound("vsad"))).toEqual([]);
+    expect(heard(other, ...plain, directed, sound("vsad"))).toEqual(["vplain"]);
+    // Other words, or another voice for her, and it is only an old sound.
+    const changed = { ...line, data: { ...line.data, line: "Goodbye." } } as Entity;
+    expect(unsaidLines([project, scene(), changed, directed, sound("vsad")]).map(({ text }) => text)).toEqual(["Goodbye."]);
+    const another = voice === "bf_emma" ? "af_kore" : "bf_emma";
+    const gail = entity("character", "gail", { name: "Gail", description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "fictional", voice: { engine: "scratch", voiceId: another, speed: 1 } });
+    expect(unsaidLines([project, scene(), gail, line, directed, sound("vsad")]).map(({ voice: next }) => next.voiceId)).toEqual([another]);
+  });
+
   it("leaves an approved scene with the voice it has, and gives one to a line without any", () => {
     const lines = unsaidLines([project, scene("approved"), beat("b1", "Old.", "Gail"), beat("b2", "Bare.", "Gail"), said("1", "Old.", "am_onyx"), sound("v1")]);
     expect(lines.map(({ beatId }) => beatId)).toEqual(["b2"]);

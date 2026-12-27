@@ -529,7 +529,7 @@ describe("the downloads", () => {
     await start();
     const line = await tools();
     for (const name of ["Accept Recommended Defaults", "Skip local models"]) expect(line.getByRole("button", { name }).dataset).toHaveProperty("final");
-    expect(line.getByRole("checkbox", { name: /Parakeet dictation/ }).dataset).toHaveProperty("final");
+    expect(line.getByRole("checkbox", { name: /Whisper, small dictation/ }).dataset).toHaveProperty("final");
     await userEvent.click(line.getByRole("button", { name: "Accept Recommended Defaults" }));
     for (const button of await line.findAllByRole("button", { name: /^Pause/ })) expect(button.dataset).toHaveProperty("final");
   });

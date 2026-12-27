@@ -1,11 +1,14 @@
 use std::collections::BTreeSet;
+use std::iter;
 use std::pin::pin;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use alm_core::audio::{self, Takes};
 use alm_core::author::AuthorType;
 use alm_core::change::Snapshot;
-use alm_core::data::project::PitchStatus;
+use alm_core::data::library::Asset;
+use alm_core::data::project::{PitchStatus, Workspace};
 use alm_core::data::spending::PaidState;
 use alm_core::data::{Data, Kind};
 use alm_core::engine;
@@ -69,6 +72,7 @@ pub(crate) async fn start(
     lease: Option<Uuid>,
 ) -> Result<Entities, ApiError> {
     check_free(&request)?;
+    audio::check_who_says_yes(author.r#type, request.r#type, &request.input)?;
     spending::tidy_prompts(request.r#type, &mut request.input);
     let map = take_map(&mut request)?;
     let mut write = Write::begin(app).await?;
@@ -171,6 +175,7 @@ fn check_free(request: &JobRequest) -> Result<(), Refusal> {
         return drawing::read_new(&request.input)?.check_free();
     }
     check_engine(request.r#type, &request.input)?;
+    audio::check_consent(request.r#type, &request.input)?;
     engine::check(request.r#type, &request.input)?;
     if MoreScenesInput::is_for(request.r#type, &request.input) {
         MoreScenesInput::read(&request.input)?;
@@ -313,7 +318,101 @@ async fn check(
     }
     making::check(db, author, request).await?;
     check_run(db, &request.input).await?;
-    policy::check(db, request.project_id, request.r#type, &request.input).await
+    policy::check(db, request.project_id, request.r#type, &request.input).await?;
+    check_heard(db, request.project_id, request.r#type, &request.input).await
+}
+
+/// Whether the recordings and the clips that a job for sound works on may be used for that, whoever asks. Like every rule
+/// it holds when the job is made and again when a worker takes it, because somebody may have changed their mind since.
+async fn check_heard(
+    db: &mut SqliteConnection,
+    project: Option<Uuid>,
+    r#type: JobType,
+    input: &Fields,
+) -> Result<(), ApiError> {
+    if !matches!(r#type, JobType::Voice | JobType::Audio) {
+        return Ok(());
+    }
+    audio::check_consent(r#type, input)?;
+    let is_private = policy::is_private(db, project).await?;
+    let film = if is_private {
+        Workspace::Private
+    } else {
+        Workspace::Studio
+    };
+    let moves_lips =
+        r#type == JobType::Audio && input.get("does").and_then(Value::as_str) == Some("lipsync");
+    let needs_yes = moves_lips && !audio::has_consent(input);
+    for (id, takes) in audio::sources_in(r#type, input) {
+        let gone = || Refusal::new("bad_reference", "A file in this isn't in ALM any more.");
+        let id = id.as_str().and_then(|id| id.parse::<Uuid>().ok());
+        let (source, behind) = traced(db, id.ok_or_else(gone)?).await?.ok_or_else(gone)?;
+        audio::check_source(&source, takes, film)?;
+        for one in &behind {
+            audio::check_behind(one, film)?;
+        }
+        if needs_yes && takes == Takes::Picture && shows_somebody(&source, &behind) {
+            let why = "Moving a real person's lips takes your word that they agreed to it.";
+            return Err(Refusal::new("needs_consent", why).into());
+        }
+    }
+    Ok(())
+}
+
+fn shows_somebody(source: &Asset, behind: &[Asset]) -> bool {
+    let mut all = iter::once(source).chain(behind);
+    all.any(|one| one.photo_of_person == Some(true))
+}
+
+/// A file that is there, with everything it was made from, however far back, and every blocked file with the same bytes.
+async fn traced(
+    db: &mut SqliteConnection,
+    id: Uuid,
+) -> Result<Option<(Asset, Vec<Asset>)>, ApiError> {
+    let as_file = |entity: Entity| -> Result<Option<Asset>, ApiError> {
+        if entity.deleted {
+            return Ok(None);
+        }
+        let Data::Asset(file) = Data::parse(entity.kind, entity.data)? else {
+            return Ok(None);
+        };
+        Ok(Some(*file))
+    };
+    let Some(file) = store::load_one(db, id).await? else {
+        return Ok(None);
+    };
+    let Some(file) = as_file(file)? else {
+        return Ok(None);
+    };
+    let behind: Vec<Id> = sqlx::query_scalar(
+        "with recursive back (id) as (
+             select $1
+             union
+             select made.value from back
+                 join entities as file on file.id = back.id
+                 join json_each(file.data, '$.madeFrom') as made
+         )
+         select id from back where id <> $1
+         union
+         select copy.id from back
+             join entities as file on file.id = back.id
+             join entities as copy on copy.kind = 'asset'
+                 and copy.data ->> 'sha256' = file.data ->> 'sha256'
+         where copy.id <> $1 and copy.data ->> 'rights' = 'blocked'",
+    )
+    .bind(Id(id))
+    .fetch_all(&mut *db)
+    .await?;
+    let mut all = Vec::new();
+    for mut entity in store::load(db, &uuids::<Vec<_>>(behind))
+        .await?
+        .into_values()
+    {
+        // One that was deleted since still has the same person in it.
+        entity.deleted = false;
+        all.extend(as_file(entity)?);
+    }
+    Ok(Some((file, all)))
 }
 
 /// Takes the map of the screen out of what he says to Splicey, which is about the whole studio.
@@ -565,6 +664,7 @@ async fn may_go(
         return Ok(());
     }
     policy::check(db, project, job.r#type, &job.input).await?;
+    check_heard(db, project, job.r#type, &job.input).await?;
     if job.r#type != JobType::Draw {
         return Ok(());
     }
@@ -588,7 +688,7 @@ async fn next_job(
              and data ->> 'type' in (select value from json_each($1))
              and coalesce(unixepoch(data ->> 'notBefore', 'subsec') * 1e6 <= $2, true)
              and (data -> 'paid' is null
-                 or data ->> 'type' not in ('previs', 'postfx', 'inspect')
+                 or data ->> 'type' not in ('previs', 'postfx', 'inspect', 'audio')
                      and (data ->> '$.paid.state' = 'submitted'
                          or data ->> '$.paid.state' = 'reserved' and not exists (
                              select 1 from entities as other

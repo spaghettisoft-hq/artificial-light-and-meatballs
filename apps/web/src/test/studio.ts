@@ -12,7 +12,7 @@ import {
 } from "../protocol";
 import { PROVIDERS } from "../protocol/providers";
 import { type Onboarding, type ProviderCap, type SecretsStatus, type Settings, type SettingsResponse, settings } from "../protocol/settings";
-import type { ToolEntry, ToolsChoice, ToolsOrder, ToolsState } from "../protocol/tools";
+import { isDefault, type ToolEntry, type ToolsChoice, type ToolsOrder, type ToolsState } from "../protocol/tools";
 import { same } from "../store/same";
 
 type Fields = Record<string, unknown>;
@@ -217,7 +217,7 @@ export class FakeStudio {
 
   private installTools(order: ToolsOrder): Response {
     const { entries, wanted } = this.tools;
-    const ids = "ids" in order ? order.ids : entries.filter(({ recommended, kind }) => recommended && (kind !== "stt" || order.includeDictation)).map(({ id }) => id);
+    const ids = "ids" in order ? order.ids : entries.filter((entry) => isDefault(entry, order.includeDictation === true)).map(({ id }) => id);
     const all = ids.flatMap((id) => [...(entries.find((entry) => entry.id === id)?.requires ?? []), id]);
     return this.setTools({ wanted: [...new Set([...wanted, ...all])].filter((id) => !entries.some((entry) => entry.id === id && entry.installed)) });
   }
@@ -465,7 +465,7 @@ export class FakeStudio {
     name: string,
     mime: string,
     body: Uint8Array<ArrayBuffer> | string,
-    info: { sha256: string; projectId: string | null; workspace?: string; rights?: string; width?: number; height?: number; id?: string },
+    info: { sha256: string; projectId: string | null; workspace?: string; rights?: string; width?: number; height?: number; id?: string; silentOnly?: boolean; madeFrom?: string[] },
   ): string {
     this.media.set(info.sha256, { mime, body });
     const id = info.id ?? newId();
@@ -480,7 +480,8 @@ export class FakeStudio {
       media,
       rights: info.rights ?? "unknown",
       origin: "upload",
-      silentOnly: false,
+      silentOnly: info.silentOnly ?? false,
+      ...(info.madeFrom && { madeFrom: info.madeFrom }),
       workspace: info.workspace ?? "studio",
       tags: [],
       derived: media === "image" ? { poster: info.sha256 } : {},
@@ -507,7 +508,8 @@ const TOOLS: ToolEntry[] = [
   tool("kokoro-82m", "tts", "Kokoro", 333_000_000, "Apache-2.0", { recommended: true, requires: ["espeak-phonemizer"] }),
   tool("espeak-phonemizer", "phonemes", "eSpeak NG phonemizer", 1_400_000, "GPL-3.0-or-later"),
   tool("piper-onnx", "tts", "Piper", 77_000_000, "CC BY 4.0", { requires: ["espeak-phonemizer"], attribution: "Piper voice by the University of Edinburgh." }),
-  tool("parakeet-tdt-0.6b", "stt", "Parakeet", 669_000_000, "CC BY 4.0", { recommended: true }),
+  tool("whisper-base", "stt", "Whisper, small", 82_000_000, "Apache-2.0", { recommended: true }),
+  tool("parakeet-tdt-0.6b", "stt", "Parakeet", 669_000_000, "CC BY 4.0"),
   tool("my-ear", "stt", "My own ear", 0, "Unknown", { custom: true, license: { name: "Unknown" } }),
 ];
 

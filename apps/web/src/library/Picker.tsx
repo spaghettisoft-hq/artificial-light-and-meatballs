@@ -26,6 +26,8 @@ export type PickerProps = Placement & {
   media?: Media;
   /** Only this kind of set, such as props. */
   category?: DataOf<"set">["category"];
+  /** Which of the files can be used here. The others aren't shown. */
+  accepts?: (asset: EntityOf<"asset">) => boolean;
   /** Where a new file goes. Without a project it is the studio's, such as for a kit. */
   projectId: string | null;
   /** Already chosen, so they are marked. */
@@ -53,12 +55,12 @@ export function Picker(props: PickerProps) {
   );
 }
 
-function PickerBody({ label, kinds, media, category, projectId, chosen = [], onPick, goal }: PickerProps) {
+function PickerBody({ label, kinds, media, category, accepts, projectId, chosen = [], onPick, goal }: PickerProps) {
   const store = useStore();
   const [kind, setKind] = useState<PickerKind>(kinds[0] ?? "asset");
   const [query, setQuery] = useState("");
   const searched = useDeferredValue(query.trim());
-  const choices = useChoices(kind, searched, media, category, projectId);
+  const choices = useChoices(kind, searched, { media, category, accepts }, projectId);
   const takesFiles = kinds.includes("asset");
   const grid = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -156,13 +158,15 @@ function PickerBody({ label, kinds, media, category, projectId, chosen = [], onP
 
 type Choice = { id: string; name: string; picture: React.ReactNode };
 
-function useChoices(kind: PickerKind, query: string, media: Media | undefined, category: string | undefined, projectId: string | null): Choice[] {
+type Wanted = { media: Media | undefined; category: string | undefined; accepts: PickerProps["accepts"] };
+
+function useChoices(kind: PickerKind, query: string, { media, category, accepts = () => true }: Wanted, projectId: string | null): Choice[] {
   const filter = useMemo(() => ({ ...NO_FILTER, query, media: media ?? null }), [query, media]);
   const { found } = useFiles(filter);
   const people = useSelect((store) => (kind === "asset" ? [] : (kind === "character" ? onTheList(store) : store.list(kind)).filter((each) => !each.projectId || each.projectId === projectId)));
   const store = useStore();
   const isWanted = (each: (typeof people)[number]) => !category || ("category" in each.data && each.data.category === category);
-  if (kind === "asset") return found.slice(0, MOST).map((asset) => ({ id: asset.id, name: asset.data.name, picture: <AssetPicture asset={asset} /> }));
+  if (kind === "asset") return found.filter(accepts).slice(0, MOST).map((asset) => ({ id: asset.id, name: asset.data.name, picture: <AssetPicture asset={asset} /> }));
   return people
     .filter(isWanted)
     .map((each) => ({ each, rank: query ? score(query, each.data.name) : 1 }))

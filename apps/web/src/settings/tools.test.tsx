@@ -39,7 +39,7 @@ afterEach(() => {
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 const group = (name: string) => within(screen.getByRole("radiogroup", { name }));
 const chosen = (name: string) => group(name).getAllByRole<HTMLInputElement>("radio").find((each) => each.checked)?.closest("label")?.textContent;
-const ear = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Parakeet dictation/ });
+const ear = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Whisper, small dictation/ });
 const posts = () => studio.requests.filter((each) => each.startsWith("POST /api/tools"));
 /** What the worker says about an entry. */
 const say = (id: string, now: Partial<ToolEntry>) =>
@@ -51,7 +51,7 @@ it("says what everything weighs and on whose terms, and downloads nothing by its
   expect(screen.getAllByRole<HTMLAnchorElement>("link", { name: "Apache-2.0, the license of Kokoro" })[0]?.href).toBe("https://example.com/kokoro-82m");
   expect(screen.getByText("Piper voice by the University of Edinburgh.")).toBeTruthy();
   expect(group("Dictation").getByRole("radio", { name: /My own ear.*Added by you/ })).toBeTruthy();
-  expect([chosen("Voice"), chosen("Dictation")]).toEqual(["KokoroRecommended", "ParakeetRecommended"]);
+  expect([chosen("Voice"), chosen("Dictation")]).toEqual(["KokoroRecommended", "Whisper, smallRecommended"]);
   expect(screen.queryByText(/cloud/i)).toBeNull();
   expect(posts()).toEqual([]);
 });
@@ -63,7 +63,18 @@ it("takes the recommended ones with one press, and dictation only when asked", a
 
   await userEvent.click(ear());
   await press("Accept Recommended Defaults");
-  await waitFor(() => expect(studio.tools.wanted).toContain("parakeet-tdt-0.6b"));
+  await waitFor(() => expect(studio.tools.wanted).toContain("whisper-base"));
+  expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "recommended" });
+});
+
+it("goes on with Parakeet where that was here before Whisper took its place", async () => {
+  // Where it is installed, the server still says that it is the one, and Whisper isn't.
+  say("parakeet-tdt-0.6b", { recommended: true, installed: true, status: "installed" });
+  say("whisper-base", { recommended: false });
+  await waitFor(() => expect(chosen("Dictation")).toBe("ParakeetRecommended"));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Parakeet dictation/ }).checked).toBe(true);
+  await press("Accept Recommended Defaults");
+  await waitFor(() => expect(studio.tools.wanted).toEqual(["ffmpeg", "espeak-phonemizer", "kokoro-82m"]));
   expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "recommended" });
 });
 
@@ -73,6 +84,36 @@ it("leaves a model of their own alone when they accept the rest", async () => {
   await press("Accept Recommended Defaults");
   await waitFor(() => expect(studio.tools.wanted).toContain("kokoro-82m"));
   expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "my-ear" });
+});
+
+it("says for every kind of model what its code, its weights and its sounds are under, and which computer it is for", async () => {
+  const license = (spdx: string) => ({ spdx, url: `https://example.com/${spdx}` });
+  const model = (id: string, kind: ToolEntry["kind"], name: string, more: Partial<ToolEntry>) =>
+    ({ id, kind, version: "1", name, description: "", recommended: false, requires: [], sizeBytes: 1_000_000, license: { name: "MIT" }, codeLicense: license("MIT"), weightLicense: license("MIT"), outputRights: "cleared", hardware: { tiers: ["cpu"] }, fits: true, custom: false, installed: false, status: "idle", ...more }) as ToolEntry;
+  act(() => void studio.setTools({
+    entries: [
+      ...studio.tools.entries,
+      model("band", "music", "Band", { recommended: true, hardware: { tiers: ["apple-silicon-16gb", "gpu-vram-8gb"] }, missingPack: "packs/band/pack.json" }),
+      model("choir", "music", "Choir", { weightLicense: license("CC-BY-NC-4.0"), outputRights: "temp", fits: false, hardware: { tiers: ["gpu-vram-24gb"] } }),
+      model("foley", "sfx_text", "Foley", {}),
+    ],
+  }));
+  const music = await screen.findByRole("radiogroup", { name: "Music" });
+  expect(within(music).getByRole<HTMLInputElement>("radio", { name: /Band/ }).checked).toBe(true);
+  expect(within(music).getByRole("link", { name: "MIT, the license of Choir’s code" })).toBeTruthy();
+  expect(within(music).getByRole("link", { name: "CC-BY-NC-4.0, the license of Choir’s model" })).toBeTruthy();
+  expect(within(music).getByText("Not for a public film")).toBeTruthy();
+  expect(within(music).getByText("Too large for this computer")).toBeTruthy();
+  expect(within(music).getByText("For a Mac with Apple silicon and 16 GB, or a graphics card by NVIDIA with 8 GB")).toBeTruthy();
+  expect(within(music).getByText("packs/band/pack.json")).toBeTruthy();
+  expect(group("Sound Effects").getByText("Cleared for a public film")).toBeTruthy();
+  expect(within(screen.getByRole("group", { name: "Lip-Sync" })).getByText(/^No model that moves lips/)).toBeTruthy();
+
+  // The recommended ones are FFmpeg and a voice. Music is large, and comes only when he asks for it.
+  await press("Accept Recommended Defaults");
+  await waitFor(() => expect(studio.tools.wanted).toEqual(["ffmpeg", "espeak-phonemizer", "kokoro-82m"]));
+  await userEvent.click(within(music).getByRole("radio", { name: /Choir/ }));
+  await waitFor(() => expect(studio.tools.selection).toEqual({ tts: "recommended", stt: "none", music: "choir" }));
 });
 
 it("skips local models, and stops the ones that were still coming", async () => {
@@ -127,7 +168,7 @@ it("goes back to what holds when a choice doesn't arrive", async () => {
 it("leaves all of it to the director, whichever way Splicey tries", async () => {
   // There is no layout here, so everything is on the screen.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 50));
-  act(() => void studio.setTools({ wanted: ["kokoro-82m", "parakeet-tdt-0.6b"] }));
+  act(() => void studio.setTools({ wanted: ["kokoro-82m", "whisper-base"] }));
   say("kokoro-82m", { status: "downloading", doneBytes: 1, totalBytes: 2 });
   say("piper-onnx", { status: "error", error: "It stopped." } as Partial<ToolEntry>);
   await screen.findByRole("button", { name: "Try again to download Piper" });
@@ -136,7 +177,7 @@ it("leaves all of it to the director, whichever way Splicey tries", async () => 
   const inputs = [...within(region).getAllByRole<HTMLInputElement>("radio"), ear()];
   const stood = inputs.map(({ checked }) => checked);
   const names = buttons.map((each) => each.getAttribute("aria-label") ?? each.textContent ?? "");
-  expect(names).toEqual(expect.arrayContaining(["Accept Recommended Defaults", "Skip local models", "Cancel Kokoro", "Cancel Parakeet", "Try again to download Piper", "Download FFmpeg"]));
+  expect(names).toEqual(expect.arrayContaining(["Accept Recommended Defaults", "Skip local models", "Cancel Kokoro", "Cancel Whisper, small", "Try again to download Piper", "Download FFmpeg"]));
 
   // Through the UI SDK, by `snapshot` and `act`.
   const { controls } = controlsNow();
@@ -176,7 +217,7 @@ it("leaves all of it to the director, whichever way Splicey tries", async () => 
   expect(posts()).toEqual([]);
 
   // The director's own finger still does all of it.
-  // Parakeet is on its way, so its box was ticked.
+  // Whisper is on its way, so its box was ticked.
   await userEvent.click(ear());
   expect(ear().checked).toBe(false);
   await userEvent.click(piper);

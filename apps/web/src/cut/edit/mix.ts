@@ -55,6 +55,19 @@ export function dropScore(edit: Edit, id: string): Edit {
   return edit.mix.activeScoreId === id ? chooseScore(next, null) : next;
 }
 
+/** Puts a sound under the film, from this frame on. */
+export function addEffect(edit: Edit, assetId: string, at: number, frames: number): Edit {
+  const left = Math.min(frames, lengthOf(edit) - at);
+  if (left <= 0) return edit;
+  const clip = { assetId, at, in: 0, frames: left, gainDb: 0, fadeIn: 0, fadeOut: 0 };
+  const { tracks } = edit.mix;
+  const known = tracks.find(({ role }) => role === "effects");
+  const all: Track[] = known
+    ? tracks.map((track) => (track === known ? { ...track, clips: [...track.clips, clip].sort((a, b) => a.at - b.at) } : track))
+    : [...tracks, { id: newId(), role: "effects", name: "Effects", clips: [clip], ...FLAT }];
+  return withMix(edit, { tracks: all });
+}
+
 // Where the music stops dead
 
 /**

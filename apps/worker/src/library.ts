@@ -1,7 +1,7 @@
 import {
-  changeResponse, type Entity, type EntityOf, history, type HistoryEntry, type Kind, type Op, parseEntities, type PatchOf, syncResponse,
+  changeResponse, type DataOf, type Entity, type EntityOf, history, type HistoryEntry, type Kind, type Op, parseEntities, parseEntity, type PatchOf, syncResponse,
 } from "../../web/src/protocol/index.ts";
-import type { Hold, Http } from "./http.ts";
+import { type Hold, type Http, Refused } from "./http.ts";
 import { heldTo } from "./providers/local.ts";
 
 /** A change that can be sent: what to patch, and the version the decision was made on. */
@@ -50,6 +50,42 @@ export class Library {
     if (kind !== "asset" && found.projectId !== projectId) return undefined;
     // `kind` was compared, which is the pairing the union describes.
     return found as EntityOf<K>;
+  }
+
+  /**
+   * Everything a file was made from, however far back, and every blocked file with the same bytes as any of it. One that was deleted since
+   * is there too, because it is still in what was made from it. A scene or a cut has rules of its own and isn't.
+   */
+  async behind({ id, data }: EntityOf<"asset">, projectId: string | null, signal?: AbortSignal): Promise<DataOf<"asset">[]> {
+    if (projectId) await this.refresh(projectId, signal);
+    const found = new Map<string, DataOf<"asset"> | undefined>([[id, data]]);
+    const next = [...(data.madeFrom ?? [])];
+    for (let one = next.pop(); one !== undefined; one = next.pop()) {
+      if (found.has(one)) continue;
+      const file = await this.lastFile(one, signal);
+      found.set(one, file);
+      next.push(...(file?.madeFrom ?? []));
+    }
+    const bytes = new Set([...found.values()].map((file) => file?.sha256));
+    for (const one of this.entities.values()) {
+      if (one.kind === "asset" && one.data.rights === "blocked" && bytes.has(one.data.sha256)) found.set(one.id, one.data);
+    }
+    found.delete(id);
+    return [...found.values()].filter((file) => file !== undefined);
+  }
+
+  /** What a file last was, also when it was deleted before anything here was read. Nothing for whatever isn't a file. */
+  private async lastFile(id: string, signal?: AbortSignal): Promise<DataOf<"asset"> | undefined> {
+    const known = this.entities.get(id);
+    if (known) return known.kind === "asset" ? known.data : undefined;
+    const [last] = await this.historyPage(id, signal).catch((error: unknown) => {
+      if (error instanceof Refused && error.status === 404) return [];
+      throw error;
+    });
+    if (!last) return undefined;
+    const { after, before, at, author } = last;
+    const read = parseEntity({ id, kind: "asset", projectId: null, rev: 0, data: after ?? before, deleted: true, updatedAt: at, updatedBy: author });
+    return read?.kind === "asset" ? read.data : undefined;
   }
 
   /**

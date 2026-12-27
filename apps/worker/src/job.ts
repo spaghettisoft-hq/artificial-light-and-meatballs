@@ -1,5 +1,6 @@
 import type * as z from "zod/mini";
 import type { FileCache } from "../../../engines/cache.ts";
+import type { AudioEngine } from "../../../engines/audio/engine.ts";
 import type { Listener } from "../../../engines/voice/listener.ts";
 import type { Speaker } from "../../../engines/voice/speaker.ts";
 import type { Stacks } from "./crew/stacks.ts";
@@ -35,6 +36,8 @@ export type Tools = {
   files: Files;
   speaker: Speaker;
   listener: Listener;
+  /** Music, sounds and moving lips. */
+  audio: AudioEngine;
   /** Finished pieces of film, by everything that decides how they look. */
   sections: FileCache;
   /** Who can be paid to make something. */

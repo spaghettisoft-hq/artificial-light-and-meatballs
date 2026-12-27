@@ -17,4 +17,4 @@ export * from "./talk";
 export { clipFrames, cueOf, isOnScreen, isTitleCard } from "./timing";
 export type * from "./types";
 
-export { isSameSaid, recordingOf, type Unsaid, Voices } from "./voice";
+export { isDirected, isSameSaid, recordingOf, type Unsaid, Voices } from "./voice";

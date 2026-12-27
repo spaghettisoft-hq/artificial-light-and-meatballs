@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import { FileCache } from "../../../engines/cache.ts";
+import { AudioEngine } from "../../../engines/audio/engine.ts";
+import { clearScratch } from "../../../engines/audio/scratch.ts";
 import { Listener } from "../../../engines/voice/listener.ts";
 import { Speaker } from "../../../engines/voice/speaker.ts";
 import { askForMissingCopies } from "./backfill.ts";
@@ -29,11 +31,13 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
   const uncounted = useMeter(meterAt(http));
   const downloads = new FileCache(join(config.workDir, "downloads"));
   const sections = new FileCache(join(config.workDir, "sections"));
+  void clearScratch();
   const speaker = new Speaker();
   const listener = new Listener();
+  const audio = new AudioEngine();
   const stacks = new Stacks(config.workDir);
   const splicey = new Splicey(config.workDir);
-  const tools = { http, library: new Library(http), files: new Files(http, downloads), speaker, listener, stacks, splicey, sections, providers, confirmedProviders: config.confirmedProviders, drawUntil: config.drawUntil };
+  const tools = { http, library: new Library(http), files: new Files(http, downloads), speaker, listener, audio, stacks, splicey, sections, providers, confirmedProviders: config.confirmedProviders, drawUntil: config.drawUntil };
   const runner = new Runner(http, tools, config);
   const trim = (): void => void Promise.all([downloads, sections].map((cache) => cache.trim(config.cacheBytes / 2)));
   trim();
@@ -50,7 +54,7 @@ export async function startWorker(config: Config, types: readonly JobType[] = jo
       stopping.abort();
       await runner.stop();
       clearInterval(trimming);
-      await Promise.all([speaker.close(), listener.close(), stacks.closeAll(), splicey.close()]);
+      await Promise.all([speaker.close(), listener.close(), audio.close(), stacks.closeAll(), splicey.close()]);
       uncounted();
     },
   };

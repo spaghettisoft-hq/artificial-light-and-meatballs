@@ -2,6 +2,7 @@
 //! of it. The worker does the installing. It reads here what is wanted, and says here how far it is.
 
 mod catalog;
+mod machine;
 
 use std::collections::BTreeSet;
 use std::io;
@@ -20,7 +21,7 @@ use tokio::task::spawn_blocking;
 use crate::access::ByHand;
 use crate::error::{ApiError, Body};
 use crate::{App, Shared};
-use catalog::{Entry, Kind, NONE, Own, RECOMMENDED, Selection};
+use catalog::{Entry, Found, Kind, More, NONE, Own, RECOMMENDED, Selection};
 
 /// The longest sentence the worker may say about a failure, in characters.
 const MOST_WORDS: usize = 500;
@@ -112,20 +113,17 @@ impl ToolsManager {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn entries(&self) -> Vec<Entry> {
-        catalog::load(&self.folder, &self.own)
+    /// Reads the disk, so nobody asks while they hold a lock.
+    fn found(&self) -> Vec<Found> {
+        catalog::load(&self.folder, &self.own, machine::this_one())
     }
 
     pub(crate) fn state(&self) -> ToolsState {
         let chosen = catalog::read_selection(&self.folder);
-        let entries = self.entries().into_iter().map(|entry| {
-            let installed = entry.is_installed(&self.folder);
-            (entry, installed)
-        });
         // The disk is read by now, so nobody waits for it at the lock.
-        let entries: Vec<_> = entries.collect();
+        let entries = self.found();
         let asked = self.asked();
-        let show = |(entry, installed): (Entry, bool)| {
+        let show = |(entry, installed): Found| {
             let now = asked.iter().find(|one| one.id == entry.id);
             let now = now.map_or(Now::Idle, |one| one.now.clone());
             Shown {
@@ -146,36 +144,38 @@ impl ToolsManager {
 
     /// Keeps what the director picked. What is left out stays as it was. It installs nothing.
     fn choose(&self, choice: Choice) -> Result<ToolsState, ApiError> {
-        let (tts, stt) = match choice {
-            Choice {
-                preset: Some(preset),
-                tts: None,
-                stt: None,
-            } => {
+        let Choice {
+            preset,
+            tts,
+            stt,
+            more,
+        } = choice;
+        let names_one = tts.is_some() || stt.is_some() || more != More::default();
+        let (tts, stt) = match preset {
+            None if names_one => (tts, stt),
+            // The rest does nothing until somebody asks for it, so there is nothing to skip.
+            Some(preset) if !names_one => {
                 let both = match preset {
                     Preset::Recommended => RECOMMENDED,
                     Preset::Skip => NONE,
                 };
                 (Some(both.to_owned()), Some(both.to_owned()))
             }
-            Choice {
-                preset: None,
-                tts,
-                stt,
-            } if tts.is_some() || stt.is_some() => (tts, stt),
-            Choice { .. } => {
-                let why = "Choose a `preset`, or a model for `tts`, `stt` or both.";
+            _ => {
+                let why = "Choose a `preset`, or a model for `tts`, `stt` or anything else that one does.";
                 return Err(Refusal::invalid(why).into());
             }
         };
-        let entries = self.entries();
+        let entries = self.found();
         // Only what is new is checked, so someone can leave a model that is gone.
-        for (kind, id) in [(Kind::Tts, &tts), (Kind::Stt, &stt)] {
+        let two = [(Kind::TTS, tts.as_ref()), (Kind::STT, stt.as_ref())];
+        let others = more.all().map(|(task, id)| (Kind::Model(task), id));
+        for (kind, id) in two.into_iter().chain(others) {
             let is_known = |id: &str| {
-                [RECOMMENDED, NONE].contains(&id)
-                    || entries.iter().any(|one| one.kind == kind && one.id == id)
+                let is_it = |(one, _): &Found| one.kind == kind && one.id == id;
+                [RECOMMENDED, NONE].contains(&id) || entries.iter().any(is_it)
             };
-            if let Some(id) = id.as_ref().filter(|id| !is_known(id)) {
+            if let Some(id) = id.filter(|id| !is_known(id)) {
                 return Err(unknown(id));
             }
         }
@@ -185,6 +185,7 @@ impl ToolsManager {
         let chosen = Selection {
             tts: tts.unwrap_or(before.tts),
             stt: stt.unwrap_or(before.stt),
+            more: more.over(before.more),
         };
         if was.as_ref() != Some(&chosen) {
             catalog::write_selection(&self.folder, &chosen)?;
@@ -196,7 +197,11 @@ impl ToolsManager {
 
     /// Puts what isn't here yet in line, with whatever it needs ahead of it.
     fn install(&self, order: Order) -> Result<ToolsState, ApiError> {
-        let entries = self.entries();
+        let found = self.found();
+        let (here, entries): (Vec<bool>, Vec<Entry>) = found
+            .into_iter()
+            .map(|(entry, is_here)| (is_here, entry))
+            .unzip();
         let ids = match order {
             Order {
                 ids: Some(ids),
@@ -208,9 +213,11 @@ impl ToolsManager {
                 preset: Some(Defaults::Recommended),
                 include_dictation,
             } => {
+                // Whatever else a model does is large, and comes only when somebody names it.
                 let is_in = |entry: &&Entry| {
+                    let is_wanted = entry.kind == Kind::STT && include_dictation == Some(true);
                     entry.recommended
-                        && (entry.kind != Kind::Stt || include_dictation == Some(true))
+                        && ([Kind::TOOL, Kind::TTS].contains(&entry.kind) || is_wanted)
                 };
                 entries
                     .iter()
@@ -227,7 +234,11 @@ impl ToolsManager {
         for id in &ids {
             add_with_needs(id, &entries, &mut BTreeSet::new(), &mut all)?;
         }
-        all.retain(|entry| !entry.is_installed(&self.folder));
+        let is_here = |id: &str| {
+            let mut both = entries.iter().zip(&here);
+            both.any(|(entry, is_here)| entry.id == id && *is_here)
+        };
+        all.retain(|entry| !is_here(&entry.id));
         let mut asked = self.asked();
         let mut is_news = false;
         for Entry { id, .. } in all {
@@ -249,7 +260,7 @@ impl ToolsManager {
 
     /// Takes one entry out of the line, or all of them. The worker stops when it sees that.
     fn cancel(&self, id: Option<&str>) -> Result<ToolsState, ApiError> {
-        let is_known = |id: &str| self.entries().iter().any(|entry| entry.id == id);
+        let is_known = |id: &str| self.found().iter().any(|(entry, _)| entry.id == id);
         let mut asked = self.asked();
         let before = asked.len();
         asked.retain(|one| id.is_some_and(|id| one.id != id));
@@ -270,9 +281,9 @@ impl ToolsManager {
         // The disk is read before the lock, so nobody waits for it there.
         let is_here = matches!(said.status, Step::Installed)
             && self
-                .entries()
+                .found()
                 .iter()
-                .any(|entry| entry.id == said.id && entry.is_installed(&self.folder));
+                .any(|(entry, is_here)| entry.id == said.id && *is_here);
         let mut asked = self.asked();
         let place = asked
             .iter()
@@ -317,6 +328,7 @@ fn usual() -> Selection {
     Selection {
         tts: RECOMMENDED.to_owned(),
         stt: RECOMMENDED.to_owned(),
+        more: More::default(),
     }
 }
 
@@ -363,12 +375,14 @@ enum Preset {
     Skip,
 }
 
-/// `{ preset }`, or `{ tts?, stt? }`
+/// `{ preset }`, or a model for anything that one does
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Choice {
     preset: Option<Preset>,
     tts: Option<String>,
     stt: Option<String>,
+    #[serde(flatten)]
+    more: More,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

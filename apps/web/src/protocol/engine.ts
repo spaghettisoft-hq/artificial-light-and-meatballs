@@ -1,6 +1,7 @@
 // What the ALM Engine is asked for, as docs/protocol.md has it. `crates/core/src/engine.rs` has the same shapes, and
 // `fixtures/engine` holds both to them.
 import * as z from "zod/mini";
+import { audioInput } from "./audio";
 import { PROVIDERS } from "./providers";
 
 const text = z.string();
@@ -424,6 +425,7 @@ export const engineInputs = {
     /** A model on this machine that looks at them. Without one they are only measured. */
     provider: maybe(text.check(z.refine((id) => PROVIDERS.get(id)?.isLocal === true && PROVIDERS.get(id)?.capabilities.includes("images") === true, "Pick a local model that can look at pictures."))),
   }).check(z.refine(({ assetIds, sceneIds }) => assetIds !== undefined || sceneIds !== undefined, "Say which pictures or scenes.")),
+  audio: audioInput,
 } as const;
 export type EngineJob = keyof typeof engineInputs;
 export type EngineInputs = { [T in EngineJob]: z.infer<(typeof engineInputs)[T]> };
@@ -481,34 +483,3 @@ export const inspectResult = z.strictObject({
   lookedBy: maybe(text),
 });
 export type InspectResult = z.infer<typeof inspectResult>;
-
-const license = z.strictObject({ /** By its SPDX name, such as `Apache-2.0`. */ spdx: text, url: text });
-/** What ALM recommends by itself has to be free to use in a commercial, code and model alike. */
-const CLEAN: readonly string[] = ["Apache-2.0", "MIT"];
-
-/** A local model for voices, dictation, music or effects, as the next audio catalog lists it. */
-export const audioModelManifest = z
-  .strictObject({
-    version,
-    id: text,
-    name: text,
-    does: z.enum(["tts", "stt", "music", "effects"]),
-    /** Who runs it. */
-    adapter: text,
-    /** Whether it is one of ALM's own picks. */
-    recommended: z.boolean(),
-    /** What the program that runs it is under. */
-    codeLicense: license,
-    /** What the model itself is under, which is often something else. */
-    weightLicense: license,
-    /** What a sound that it made may be used for. */
-    outputRights: z.enum(["cleared", "temp", "unknown", "blocked"]),
-    files: z.array(z.strictObject({ path: text, url: text, bytes: whole, sha256: text.check(z.regex(/^[0-9a-f]{64}$/)) })).check(z.minLength(1)),
-  })
-  .check(
-    z.refine(
-      ({ recommended, codeLicense, weightLicense, outputRights }) => !recommended || (CLEAN.includes(codeLicense.spdx) && CLEAN.includes(weightLicense.spdx) && outputRights === "cleared"),
-      "ALM recommends only a model whose code and weights are Apache-2.0 or MIT, and whose sounds are cleared.",
-    ),
-  );
-export type AudioModelManifest = z.infer<typeof audioModelManifest>;

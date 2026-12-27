@@ -7,6 +7,7 @@ use serde_with::skip_serializing_none;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::audio::check_direction;
 use crate::data::library::{Feeling, View, Voice, VoiceEngine};
 use crate::data::spending::Paid;
 use crate::newer::read_strictly;
@@ -88,6 +89,8 @@ job_types! {
     PostFx = "postfx",
     /// Looks at pictures, and says what is wrong with them.
     Inspect = "inspect",
+    /// Makes music, sounds and moving lips, and finds the beat in any music.
+    Audio = "audio",
 }
 
 impl JobType {
@@ -98,7 +101,10 @@ impl JobType {
 
     /// The work of the ALM Engine. It is done on this machine for nothing, or not at all.
     pub const fn is_engine(self) -> bool {
-        matches!(self, Self::Previs | Self::PostFx | Self::Inspect)
+        matches!(
+            self,
+            Self::Previs | Self::PostFx | Self::Inspect | Self::Audio
+        )
     }
 }
 
@@ -159,6 +165,7 @@ pub fn check_voice(input: &Fields, in_project: bool) -> Result<(), Refusal> {
         let why = format!("{who} can't speak. Pick a voice from somebody who can.");
         return Err(Refusal::invalid(why));
     }
+    check_direction(input)?;
     if input.contains_key("beatId") {
         return Ok(());
     }
@@ -593,7 +600,7 @@ mod tests {
         }
         let engine = JobType::ALL.iter().filter(|one| one.is_engine());
         let names: Vec<&str> = engine.map(|one| one.name()).collect();
-        assert_eq!(names, ["previs", "postfx", "inspect"]);
+        assert_eq!(names, ["previs", "postfx", "inspect", "audio"]);
     }
 
     #[test]

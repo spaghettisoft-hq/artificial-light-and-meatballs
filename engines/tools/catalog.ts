@@ -2,35 +2,34 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import * as z from "zod/mini";
 import curated from "./catalog.json" with { type: "json" };
+import { AUDIO_TASKS, type AudioTask, type Controls, type Hardware, isTier, type License, type Machine, mayRecommend, type Runtime, RUNTIMES, whatIsWrongWithControls } from "../audio/manifest.ts";
+import { isAdapterName, PACKS } from "../audio/packs.ts";
 import { type Platform, PLATFORMS, thisPlatform, toolsFolder } from "./folder.ts";
 
 /** Models a person added themselves. It sits in the tools folder, and ALM only reads it. */
 export const CUSTOM_MODELS = "custom-models.json";
 
-const TTS_ADAPTERS = ["kokoro", "piper-onnx", "os-voice"] as const;
-const STT_ADAPTERS = ["parakeet", "whisper"] as const;
-export type TtsAdapterName = (typeof TTS_ADAPTERS)[number];
-export type SttAdapterName = (typeof STT_ADAPTERS)[number];
-
-/** What a model's files are called here, so that its adapter finds them. */
-const NEEDED_FILES: Readonly<Record<TtsAdapterName | SttAdapterName, readonly string[]>> = {
-  kokoro: ["tokenizer.json", "onnx/model.onnx"],
-  "piper-onnx": ["model.onnx", "model.onnx.json"],
-  "os-voice": [],
-  parakeet: ["model.bin"],
-  whisper: ["model.bin"],
+/** What an adapter asks of the models it runs. It is data like the models, so a model for a known one takes one more entry and no code. */
+export type AdapterRow = {
+  kind: AudioTask;
+  runtime: Runtime;
+  /** What a model's files are called here, so that the adapter finds them. */
+  files: readonly string[];
+  /** Other entries that its models need, unless a model says so itself. */
+  requires: readonly string[];
+  /** It says a few sentences at a time. Any other one gets the whole line, because it acts better when it knows how a line goes on. */
+  sentences: boolean;
+  /** Whether a person can add a model for it. */
+  custom: boolean;
 };
-
-/** What every model needs that is told how words sound. */
-const PHONEMIZER = "espeak-phonemizer";
 
 // ---------------------------------------------------------------------------------------------
 // The parts of an entry
 // ---------------------------------------------------------------------------------------------
 
 const words = z.string().check(z.trim(), z.minLength(1));
-/** What an id can't be: two words that mean something else in a selection, and the files next to the models' folders. */
-const RESERVED_IDS = ["recommended", "none", "selection.json", CUSTOM_MODELS];
+/** What an id can't be: two words that mean something else in a selection, and what lies next to the models' folders. */
+const RESERVED_IDS = ["recommended", "none", "selection.json", CUSTOM_MODELS, PACKS];
 /** It also names a folder. */
 const id = z.string().check(
   z.regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/, "An id has small letters, digits, dots and dashes."),
@@ -47,14 +46,22 @@ const url = z.string().check(z.refine(isSafeAddress, "This has to be an https ad
 const sha256 = z.string().check(z.regex(/^[0-9a-f]{64}$/, "A SHA-256 is 64 hexadecimal digits, in small letters."));
 const bytes = z.int().check(z.positive());
 const rights = z.enum(["cleared", "temp", "unknown"]);
-/** ALM's own voice ids, each with this model's name for one of its voices. */
-const voices = z.record(z.string().check(z.regex(/^[a-z]{2}_[a-z]+$/, "A voice id looks like af_heart.")), words);
+/** The model's name for each of its voices. The ids of ALM's own rough voices come first in every model, and one with people of its own can add them. */
+const voices = z.record(z.string().check(z.regex(/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/, "A voice id looks like af_heart."), z.maxLength(40)), words);
 /** Kokoro has a file for each voice, so there the model's name for one is also the name of a file. */
 const hasFileNames = z.refine<{ adapter: string; voices: Record<string, string> }>(
   ({ adapter, voices: own }) => adapter !== "kokoro" || Object.values(own).every((one) => /^\w+(?:[.+-]\w+)*$/.test(one)),
   { path: ["voices"], error: "For kokoro a voice has to be the name of its file, such as af_heart." },
 );
 const license = z.strictObject({ name: words, url });
+/** By its SPDX name. A model's code is often free while its weights are not, so each has one of its own. */
+const spdx = z.strictObject({ spdx: words, url });
+const controls = z.custom<Controls>().check((context) => {
+  const problem = whatIsWrongWithControls(context.value);
+  if (problem) context.issues.push({ code: "custom", input: context.value, message: problem });
+});
+const hardware = z.strictObject({ tiers: z.array(z.string().check(z.refine(isTier, "A tier looks like cpu, apple-silicon-16gb or gpu-vram-8gb."))).check(z.minLength(1)) });
+const runtime = z.enum(RUNTIMES);
 
 const single = z.strictObject({ path, url, bytes, sha256 });
 /** The name of a file in an archive. `tar` must not take it for an option or a pattern, and it must not lead out of the folder. */
@@ -67,7 +74,11 @@ const build = z.strictObject({
   /** Only where they differ on this system. */
   version: z.optional(version),
   license: z.optional(license),
+  codeLicense: z.optional(spdx),
+  weightLicense: z.optional(spdx),
   source: z.optional(url),
+  runtime: z.optional(runtime),
+  hardware: z.optional(hardware),
 });
 
 const common = {
@@ -78,7 +89,6 @@ const common = {
   recommended: z._default(z.boolean(), false),
   /** Other entries that have to be here too. */
   requires: z._default(z.array(id), []),
-  license,
   /** The page it comes from, which leads to its source code when the license asks for that. */
   source: z.optional(url),
   /** To say wherever a person sees what they have. */
@@ -86,17 +96,52 @@ const common = {
   platforms: z.partialRecord(z.enum([...PLATFORMS, "any"]), build),
 };
 
+const adapterName = z.string().check(z.refine(isAdapterName, "An adapter has small letters, digits and dashes."));
+/** How a model runs, and what it can do. */
+const model = z
+  .strictObject({
+    ...common,
+    kind: z.enum(AUDIO_TASKS),
+    adapter: adapterName,
+    /** ALM's pick from before. Where it is installed it goes on working under `recommended`, and nobody else gets it that way. */
+    wasRecommended: z._default(z.boolean(), false),
+    /** What the program that runs it is under, and what the model itself is under. */
+    codeLicense: spdx,
+    weightLicense: spdx,
+    outputRights: rights,
+    runtime,
+    hardware,
+    controls: z._default(controls, {}),
+    voices: z._default(voices, {}),
+    sentences: z.optional(z.boolean()),
+  })
+  .check(
+    hasFileNames,
+    z.refine((one) => !one.recommended || mayRecommend(one), "ALM recommends only a model whose code and weights are each free for commercial use, and whose sounds are cleared."),
+    z.refine(({ kind, voices: own, sentences }) => kind === "tts" || (Object.keys(own).length === 0 && sentences === undefined), "Only a model that speaks has voices and sentences."),
+  );
+
 const catalogFile = z.strictObject({
   version: z.literal(1),
+  /** An adapter without a row asks for nothing. */
+  adapters: z._default(
+    z.record(
+      adapterName,
+      z.strictObject({ kind: z.enum(AUDIO_TASKS), runtime, files: z._default(z.array(path), []), requires: z._default(z.array(id), []), sentences: z._default(z.boolean(), false), custom: z._default(z.boolean(), true) }),
+    ),
+    {},
+  ),
   entries: z.array(
     z.discriminatedUnion("kind", [
-      z.strictObject({ ...common, kind: z.literal("tool") }),
-      z.strictObject({ ...common, kind: z.literal("phonemes"), adapter: z.literal("espeak") }),
-      z.strictObject({ ...common, kind: z.literal("tts"), adapter: z.enum(TTS_ADAPTERS), outputRights: rights, voices: z._default(voices, {}) }).check(hasFileNames),
-      z.strictObject({ ...common, kind: z.literal("stt"), adapter: z.enum(STT_ADAPTERS) }),
+      z.strictObject({ ...common, license, kind: z.literal("tool") }),
+      z.strictObject({ ...common, license, kind: z.literal("phonemes"), adapter: z.literal("espeak") }),
+      model,
     ]),
   ),
 });
+
+const ADAPTERS: Readonly<Record<string, AdapterRow>> = catalogFile.parse(curated).adapters;
+const isFor = z.refine<{ kind: AudioTask; adapter: string }>(({ kind, adapter }) => ADAPTERS[adapter]?.kind === kind && ADAPTERS[adapter].custom, { path: ["adapter"], error: "ALM has no adapter of that name for this kind of model." });
 
 const customFile = z.union([
   z.strictObject({ path, file: z.string().check(z.refine((one) => isAbsolute(one), "This has to be the whole path of the file.")), sha256: z.optional(sha256) }),
@@ -109,12 +154,21 @@ const custom = {
   name: words,
   description: z._default(words, "Added on this computer."),
   license: z._default(words, "Unknown"),
+  adapter: adapterName,
   files: z.array(customFile).check(z.minLength(1)),
 };
-const customModel = z.discriminatedUnion("kind", [
+const customMaker = {
+  ...custom,
   // Nobody but the person who added it knows what its sounds may be used for. Until they say, not for a public film.
-  z.strictObject({ ...custom, kind: z.literal("tts"), adapter: z.enum(["kokoro", "piper-onnx"]), outputRights: z._default(rights, "temp"), voices: z._default(voices, {}) }).check(hasFileNames),
-  z.strictObject({ ...custom, kind: z.literal("stt"), adapter: z.enum(STT_ADAPTERS) }),
+  outputRights: z._default(rights, "temp"),
+  /** Instead of what its adapter asks for. */
+  requires: z.optional(z.array(id)),
+  controls: z._default(controls, {}),
+};
+const customModel = z.discriminatedUnion("kind", [
+  z.strictObject({ ...customMaker, kind: z.literal("tts"), voices: z._default(voices, {}), sentences: z.optional(z.boolean()) }).check(isFor, hasFileNames),
+  z.strictObject({ ...custom, kind: z.literal("stt") }).check(isFor),
+  z.strictObject({ ...customMaker, kind: z.enum(["sfx_text", "sfx_video", "music", "lipsync", "align"]) }).check(isFor),
 ]);
 const customFileList = z.strictObject({ version: z.literal(1), models: z.array(z.unknown()) });
 
@@ -144,16 +198,24 @@ type Shared = {
   /** How many bytes there are to download, as far as anybody knows. */
   size: number;
 };
-export type TtsEntry = Shared & {
-  kind: "tts";
-  adapter: TtsAdapterName;
-  /** Goes on every sound it makes. `temp` keeps that sound out of a public film. */
-  outputRights: OutputRights;
-  voices: Readonly<Record<string, string>>;
+/** What every audio model says about itself. */
+type Model = Shared & {
+  adapter: string;
+  runtime: Runtime;
+  hardware: Hardware;
+  controls: Controls;
+  /** Goes on everything it makes. `temp` keeps that out of a public film. Missing for a listener that somebody added. */
+  outputRights?: OutputRights;
+  codeLicense?: License;
+  weightLicense?: License;
+  wasRecommended: boolean;
 };
-export type SttEntry = Shared & { kind: "stt"; adapter: SttAdapterName };
+export type TtsEntry = Model & { kind: "tts"; outputRights: OutputRights; voices: Readonly<Record<string, string>>; sentences: boolean };
+export type SttEntry = Model & { kind: "stt" };
+export type ModelEntry = TtsEntry | SttEntry | (Model & { kind: Exclude<AudioTask, "tts" | "stt"> });
 /** Something ALM can use, as it is on one system. */
-export type CatalogEntry = (Shared & { kind: "tool" }) | (Shared & { kind: "phonemes"; adapter: "espeak" }) | TtsEntry | SttEntry;
+export type CatalogEntry = (Shared & { kind: "tool" }) | (Shared & { kind: "phonemes"; adapter: "espeak" }) | ModelEntry;
+export const isModel = (entry: CatalogEntry): entry is ModelEntry => entry.kind !== "tool" && entry.kind !== "phonemes";
 
 export type Catalog = {
   entries: readonly CatalogEntry[];
@@ -161,12 +223,12 @@ export type Catalog = {
   problems: readonly string[];
 };
 
-export type Where = { folder?: string | undefined; platform?: Platform | undefined };
+export type Where = { folder?: string | undefined; platform?: Platform | undefined; /** Another computer than this one, and another list than ALM's own, for a test. */ machine?: Machine | undefined; own?: readonly CatalogEntry[] | undefined };
 
 /** Everything this computer can use: what ALM knows, and what a person added. */
-export async function loadCatalog({ folder = toolsFolder(), platform = thisPlatform() }: Where = {}): Promise<Catalog> {
+export async function loadCatalog({ folder = toolsFolder(), platform = thisPlatform(), own = ownCatalog(platform) }: Where = {}): Promise<Catalog> {
   const { entries, problems } = await readCustom(join(folder, CUSTOM_MODELS));
-  return { entries: [...ownCatalog(platform), ...entries], problems };
+  return { entries: [...own, ...entries], problems };
 }
 
 /** What ALM knows itself, without what a person added. */
@@ -174,11 +236,18 @@ export const ownCatalog = (platform = thisPlatform()): CatalogEntry[] => readCur
 
 /** ALM's own list, as it is on one system. It comes with the app, so a mistake in it is a bug, and this throws. */
 export function readCurated(list: unknown, platform: Platform | undefined): CatalogEntry[] {
-  return catalogFile.parse(list).entries.flatMap(({ platforms, ...entry }) => {
+  const { adapters, entries } = catalogFile.parse(list);
+  return entries.flatMap(({ platforms, ...entry }): CatalogEntry[] => {
     const here = (platform && platforms[platform]) ?? platforms.any;
     if (!here) return [];
-    const { files, version: number = entry.version, license: terms = entry.license, source = entry.source } = here;
-    return [{ ...entry, version: number, license: terms, source, files, custom: false, size: sizeOf(files) }];
+    const { files, version: number = entry.version, source = entry.source } = here;
+    const own = { version: number, source, files, custom: false, size: sizeOf(files) };
+    if (entry.kind === "tool" || entry.kind === "phonemes") return [{ ...entry, ...own, license: here.license ?? entry.license }];
+    const { codeLicense = entry.codeLicense, weightLicense = entry.weightLicense, runtime: runs = entry.runtime, hardware: needs = entry.hardware } = here;
+    if (entry.recommended && !mayRecommend({ codeLicense, weightLicense, outputRights: entry.outputRights })) throw new Error(`${entry.id} can't be recommended on ${platform}: it isn't free for commercial use there.`);
+    const { voices: says, sentences = adapters[entry.adapter]?.sentences ?? false, kind, ...rest } = entry;
+    const shared = { ...rest, ...own, codeLicense, weightLicense, runtime: runs, hardware: needs, license: { name: weightLicense.spdx, url: weightLicense.url } };
+    return [kind === "tts" ? { ...shared, kind, voices: says, sentences } : { ...shared, kind }];
   });
 }
 
@@ -195,22 +264,33 @@ async function readCustom(path: string): Promise<Catalog> {
     const read = customModel.safeParse(model, inWords);
     const problem = read.success ? whatIsWrong(read.data, taken) : explain(read.error.issues);
     if (read.success && !problem) {
-      const { license: terms, ...entry } = read.data;
-      taken.add(entry.id);
-      const requires = entry.kind === "tts" ? [PHONEMIZER] : [];
-      entries.push({ ...entry, license: { name: terms }, requires, recommended: false, custom: true, size: sizeOf(entry.files) });
+      taken.add(read.data.id);
+      entries.push(customEntry(read.data));
     } else problems.push(`Model ${index + 1} in ${CUSTOM_MODELS} can't be used. ${problem}`);
   }
   return { entries, problems };
 }
 
-function whatIsWrong(model: z.infer<typeof customModel>, taken: ReadonlySet<string>): string | undefined {
+type CustomModel = z.infer<typeof customModel>;
+
+/** Somebody's own model, with what its adapter asks for where it doesn't say. */
+function customEntry(added: CustomModel): ModelEntry {
+  const { runtime: runs, requires, sentences } = ADAPTERS[added.adapter] ?? { runtime: "cli", requires: [], sentences: false };
+  const { license: terms, ...entry } = added;
+  // Whoever added it knows whether their computer can run it.
+  const own = { license: { name: terms }, recommended: false, wasRecommended: false, custom: true, size: sizeOf(entry.files), runtime: runs, hardware: { tiers: ["cpu"] } };
+  if (entry.kind === "stt") return { ...entry, ...own, requires, controls: {} };
+  const needs = { requires: entry.requires ?? requires };
+  return entry.kind === "tts" ? { ...entry, ...own, ...needs, sentences: entry.sentences ?? sentences } : { ...entry, ...own, ...needs };
+}
+
+function whatIsWrong(model: CustomModel, taken: ReadonlySet<string>): string | undefined {
   if (taken.has(model.id)) return `There already is one called ${model.id}.`;
   const paths = model.files.map((file) => file.path);
   if (new Set(paths.map((one) => one.toLowerCase())).size < paths.length) return "Two of its files have the same path.";
-  const missing = NEEDED_FILES[model.adapter].filter((one) => !paths.includes(one));
+  const missing = (ADAPTERS[model.adapter]?.files ?? []).filter((one) => !paths.includes(one));
   if (missing.length > 0) return `For ${model.adapter} it needs a file with the path ${missing.join(" and one with ")}.`;
-  if (model.adapter === "kokoro") {
+  if (model.adapter === "kokoro" && "voices" in model) {
     const own = Object.values(model.voices);
     const silent = (own.length > 0 ? own : ["af_heart"]).map((one) => `voices/${one}.bin`).find((one) => !paths.includes(one));
     if (silent) return `For kokoro it needs a file for each voice, and there is none with the path ${silent}.`;

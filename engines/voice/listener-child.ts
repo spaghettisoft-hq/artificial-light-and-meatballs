@@ -1,6 +1,5 @@
 // Runs in its own process. The model stays loaded here, and a crash in it can't take the worker down.
 import { endOwnGroup } from "../process.ts";
-import type { SttAdapterName } from "../tools/catalog.ts";
 import { type Plan, type SttAdapter, sttAdapter } from "./adapter.ts";
 import type { HearReply, HearRequest } from "./listener.ts";
 
@@ -28,7 +27,7 @@ process.on("message", async ({ id, sound }: HearRequest) => {
 });
 
 async function load(): Promise<SttAdapter> {
-  const plan = JSON.parse(process.argv[2] ?? "") as Plan<SttAdapterName>;
+  const plan = JSON.parse(process.argv[2] ?? "") as Plan;
   const adapter = await sttAdapter(plan);
   await adapter.load(plan.folder);
   // The first phrase is slower than the rest, so spend it on a second of nothing.

@@ -1,3 +1,4 @@
+export * from "./audio";
 export * from "./engine";
 export * from "./entity";
 export { CREDIT, credits, priceAt } from "./credits";
