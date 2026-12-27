@@ -47,16 +47,17 @@ function targetOf({ desk, projectId, section, shot }: Clip): FixTarget {
 /** The effects for a clip of the cut, and what puts a finished one there. It is in the room and not in the panel, so the film can play on to another shot. */
 export function FixClip({ desk, projectId }: { desk: Desk; projectId: string }) {
   const now = useSyncExternalStore(subscribe, () => opened);
+  const cutId = useSyncExternalStore((on) => desk.subscribe(on), () => desk.cut?.id);
   const isOurs = now?.target.projectId === projectId;
   useLanding(desk, projectId);
   useEffect(() => () => show(undefined), []);
-  // Once the cut shows something else there, this has nothing to be about any more.
-  const isThere = useSelect((store) => store.get("cut", desk.cut?.id)?.data.sections.some((one) => one.id === now?.target.sectionId && one.type !== "card" && one.assetId === now.target.assetId) ?? false);
+  // Once another cut is on the table or the cut shows something else there, this has nothing to be about any more.
+  const isThere = useSelect((store) => cutId === now?.target.cutId && (store.get("cut", cutId)?.data.sections.some((one) => one.id === now?.target.sectionId && one.type !== "card" && one.assetId === now.target.assetId) ?? false));
   useEffect(() => {
     if (isOurs && !isThere) show(undefined);
   }, [isOurs, isThere]);
   if (!now || !isOurs || !isThere) return null;
-  return <Open key={`${now.target.sectionId}/${now.target.assetId}`} desk={desk} opened={now} />;
+  return <Open key={`${now.target.cutId ?? ""}/${now.target.sectionId}/${now.target.assetId}`} desk={desk} opened={now} />;
 }
 
 function Open({ opened: { target, shot } }: { desk: Desk; opened: Opened }) {

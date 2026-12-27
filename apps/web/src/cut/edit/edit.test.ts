@@ -306,4 +306,22 @@ describe("making a cut", () => {
   it("puts every line on the strip", () => {
     expect(cutRoomFilm(made, entities).beats).toMatchObject([{ at: 0, frames: 24, gap: 0, sceneId: "s1" }]);
   });
+
+  it("keeps a shared sound clip unsplit when a fade crosses the replacement boundary", () => {
+    const splitFilm: Edit = {
+      sections: [
+        { id: "first", type: "clip", assetId: "take", in: 0, frames: 12, fit: "cover", muted: false },
+        { id: "second", type: "clip", assetId: "take", in: 12, frames: 36, fit: "cover", muted: false },
+      ],
+      mix: {
+        ...film.mix,
+        tracks: [{ id: "t1", role: "dialogue", name: "Dialogue", gainDb: 0, muted: false, solo: false, clips: [{ assetId: "take", at: 0, in: 0, frames: 48, gainDb: 0, fadeIn: 24, fadeOut: 0 }] }],
+        stops: [],
+      },
+      signs: [],
+    };
+    const next = replaceFile(splitFilm, "second", "fx-take", { media: "video", silentOnly: false });
+    expect(next.sections[1]).toMatchObject({ id: "second", assetId: "fx-take", fit: "cover", muted: false });
+    expect(next.mix.tracks[0]?.clips).toEqual(splitFilm.mix.tracks[0]?.clips);
+  });
 });

@@ -223,8 +223,10 @@ export function replaceFile(edit: Edit, id: string, assetId: string, asset: Pick
     ...track,
     clips: track.clips.flatMap((clip) => {
       if (!isOwn(clip)) return [clip];
-      // Two shots cut from one take share one piece of sound. Only the part under this shot is of the new one.
+      // Two shots cut from one take share one piece of sound. Only the part under this shot is of the new one,
+      // unless a fade crosses the split boundary — effects keep identical audio, so leaving it unsplit preserves the mix.
       const [from, to, last] = [Math.max(clip.at, start), Math.min(clip.at + clip.frames, end), clip.at + clip.frames];
+      if ((from > clip.at && clip.fadeIn > from - clip.at) || (to < last && clip.fadeOut > last - to)) return [clip];
       return [
         ...(from > clip.at ? [{ ...clip, frames: from - clip.at, fadeOut: 0 }] : []),
         { ...clip, assetId, at: from, in: clip.in + from - clip.at, frames: to - from, fadeIn: from > clip.at ? 0 : clip.fadeIn, fadeOut: to < last ? 0 : clip.fadeOut },

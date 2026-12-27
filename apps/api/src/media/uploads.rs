@@ -334,18 +334,24 @@ async fn rights_for(
     Ok(known.iter().fold(asked, |most, known| most.max(known.0)))
 }
 
-/// What these bytes are made from: what the uploader says, and what is known about them anywhere.
+/// What these bytes are made from: what the uploader says, and what is known about them in compatible scope.
+/// Private provenance never leaks into a Studio asset or across unrelated projects.
 async fn sources_of(
     db: &mut SqliteConnection,
     request: &UploadRequest,
+    is_private: bool,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let mut sources = request.made_from.clone().unwrap_or_default();
     let known: Vec<Jsonb<Vec<Uuid>>> = sqlx::query_scalar(
         "select data -> 'madeFrom' from entities
          where kind = 'asset' and data ->> 'sha256' = $1 and data -> 'madeFrom' is not null
+           and (data ->> 'workspace' <> 'private' or $2)
+           and (project_id is null or project_id = $3)
          order by id",
     )
     .bind(request.sha256.as_str())
+    .bind(is_private)
+    .bind(request.project_id.map(Id))
     .fetch_all(db)
     .await?;
     for source in known.into_iter().flat_map(|Jsonb(known)| known) {
@@ -438,7 +444,7 @@ async fn settle(
     let is_private = request.workspace == Workspace::Private
         || policy::is_private(&mut write.tx, request.project_id).await?;
     let existing = stands_in(&mut write.tx, &request, is_private).await?;
-    let sources = sources_of(&mut write.tx, &request).await?;
+    let sources = sources_of(&mut write.tx, &request, is_private).await?;
     if let Some(asset_id) = existing {
         add_sources(write, author, asset_id, sources).await?;
         return Ok(UploadState::Asset { asset_id });

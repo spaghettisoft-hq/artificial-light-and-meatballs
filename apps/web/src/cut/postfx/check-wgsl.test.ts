@@ -119,4 +119,73 @@ describe("a shader that somebody brought along", () => {
   it("says in which line it is", () => {
     expect(checkWgsl("// one\n/* two\nthree */\nfn a() { while (true) {} }\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }")).toEqual([{ line: 4, message: expect.stringMatching(/while/) }]);
   });
+
+  it("blocks shadowed var<function> constants, aliased u32 countdowns, 0 * Infinity NaN step bypasses, exponential structs, and @size", () => {
+    // var<function> shadowing a top-level const
+    const shadowed = `
+      struct Fx { glow: f32 }
+      @group(0) @binding(0) var source: texture_2d<f32>;
+      @group(0) @binding(1) var samp: sampler;
+      @group(0) @binding(2) var<uniform> fx: Fx;
+      const STEP = 1;
+      @fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+        var<function> STEP = 0;
+        var sum = vec4f(0.0);
+        for (var i = 0; i < 4; i += STEP) { sum += textureSampleLevel(source, samp, uv, 0.0); }
+        return sum * fx.glow;
+      }
+    `;
+    expect(problems(shadowed, { glow: 1 }).length).toBeGreaterThan(0);
+
+    // Aliased u32 constant countdown wrapping at 0
+    const aliased = `
+      alias U = u32;
+      const ZERO: U = 0;
+      @fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+        for (var i = ZERO; i >= 0; i--) {}
+        return vec4f(uv, 0.0, 1.0);
+      }
+    `;
+    expect(problems(aliased).length).toBeGreaterThan(0);
+
+    // 0 * Infinity -> NaN step budget bypass
+    const helpers = Array.from({ length: 36 }, (_, k) =>
+      k === 0
+        ? "fn h0() -> f32 { var s = 0.0; for (var i = 0; i < 100000; i++) { s += 1.0; } return s; }"
+        : `fn h${k}() -> f32 { var s = 0.0; for (var i = 0; i < 100000; i++) { s += h${k - 1}(); } return s; }`,
+    ).join("\n");
+    const nanBypass = `
+      ${helpers}
+      @fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+        var s = 0.0;
+        for (var z = 1; z < 0; z++) { s += h35(); }
+        return vec4f(s, uv.x, uv.y, 1.0);
+      }
+    `;
+    expect(problems(nanBypass).join()).toMatch(/steps for each pixel/);
+
+    // Exponential nested structs without `array`
+    const bigStructs = `
+      struct S0 { a: mat4x4f, b: mat4x4f, c: mat4x4f, d: mat4x4f }
+      struct S1 { a: S0, b: S0, c: S0, d: S0 }
+      struct S2 { a: S1, b: S1, c: S1, d: S1 }
+      struct S3 { a: S2, b: S2, c: S2, d: S2 }
+      struct S4 { a: S3, b: S3, c: S3, d: S3 }
+      @fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+        var x: S4;
+        return vec4f(uv, 0.0, 1.0);
+      }
+    `;
+    expect(problems(bigStructs).join()).toMatch(/4,096 numbers/);
+
+    // @size padding attribute
+    const padded = `
+      struct Big { @size(1048576) x: f32 }
+      @fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+        var b: Big;
+        return vec4f(b.x, uv.x, uv.y, 1.0);
+      }
+    `;
+    expect(problems(padded).join()).toMatch(/@size/);
+  });
 });

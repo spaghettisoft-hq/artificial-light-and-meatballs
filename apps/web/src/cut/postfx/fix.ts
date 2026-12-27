@@ -121,6 +121,7 @@ const MOST_PINS = 32;
 export function whyNot({ settings, range }: Draft, frames: number): string | undefined {
   if (settings.length === 0) return "Turn on an effect first.";
   const [from, to] = range ?? [0, frames];
+  if (from < 0 || to <= from || to > frames) return "Choose a valid frame range inside this clip.";
   if (to - from > MOST_FX_FRAMES) return `Effects go on up to ${MOST_FX_FRAMES} frames at once. Choose a part of this.`;
   for (const setting of settings) {
     if (setting.type === "blend" && !setting.over) return "Choose the take that a part of this comes from.";

@@ -88,6 +88,10 @@ export function checkWgsl(source: string, uniforms: Readonly<Record<string, numb
     if (why) say(line, why);
     if (text.startsWith("texture_storage")) say(line, "A shader can only read its picture and its numbers.");
   }
+  for (let index = 0; index < tokens.length; index++) {
+    const { text, line } = tokens[index] ?? { text: "", line: 1 };
+    if (at(index - 1) === "@" && (text === "size" || text === "align")) say(line, "A shader doesn't set `@size` or `@align` padding.");
+  }
 
   // A name in another script is one word to the compiler, and here it would come apart. Then nobody would know what is called.
   for (const { text, line } of tokens) if (/[^\x20-\x7e]/.test(text)) say(line, "Outside of comments, a shader has only plain letters, digits and signs.");
@@ -103,7 +107,7 @@ export function checkWgsl(source: string, uniforms: Readonly<Record<string, numb
   if (entries !== 1) say(1, "A shader needs one `@fragment` function that returns the color of a pixel.");
   checkBindings(tokens, uniforms, say);
   const steps = new Steps(tokens, say).most();
-  if (steps > MOST_STEPS) say(1, `This does ${steps.toLocaleString("en-US")} steps for each pixel, and ${MOST_STEPS.toLocaleString("en-US")} is the most. Use fewer or shorter loops.`);
+  if (!(steps <= MOST_STEPS)) say(1, `This does more than ${MOST_STEPS.toLocaleString("en-US")} steps for each pixel, and ${MOST_STEPS.toLocaleString("en-US")} is the most. Use fewer or shorter loops.`);
   return problems.sort((one, other) => one.line - other.line);
 
   function checkBindings(all: readonly Token[], given: Readonly<Record<string, number>>, tell: typeof say): void {
@@ -153,20 +157,59 @@ const wholeNumber = (text: string): number | undefined => (/^(?:0[xX][0-9a-fA-F]
 type Whole = { value: number; /** It is a `u32`, and has no numbers below 0. */ isUnsigned: boolean };
 const isUnsigned = (text: string): boolean => /^(?:0[xX][0-9a-fA-F]+|\d+)u$/.test(text);
 
-/** `const COUNT = 8;`, in any form that says a whole number outright. One name in two places counts as none. */
+/** `alias A = u32;`, resolved to the underlying scalar name. Cycles return undefined. */
+function scalarAliasesIn(tokens: readonly Token[]): Map<string, string> {
+  const direct = new Map<string, string>();
+  for (const [index, { text }] of tokens.entries()) {
+    if (text === "alias" && tokens[index + 2]?.text === "=" && tokens[index + 4]?.text === ";") {
+      direct.set(tokens[index + 1]?.text ?? "", tokens[index + 3]?.text ?? "");
+    }
+  }
+  const resolved = new Map<string, string>();
+  for (const name of direct.keys()) {
+    const seen = new Set<string>();
+    let now: string | undefined = name;
+    while (now !== undefined && direct.has(now) && !seen.has(now)) {
+      seen.add(now);
+      now = direct.get(now);
+    }
+    if (now !== undefined && !direct.has(now)) resolved.set(name, now);
+  }
+  return resolved;
+}
+
+/** `const COUNT = 8;`, in any form that says a whole number outright. Top-level only; shadowed or aliased non-i32/u32 names count as none. */
 function constantsIn(tokens: readonly Token[]): Map<string, Whole> {
+  const aliases = scalarAliasesIn(tokens);
   const found = new Map<string, Whole>();
   const twice = new Set<string>();
+  const declaredAt = new Set<number>();
+  let depth = 0;
   for (const [index, { text }] of tokens.entries()) {
+    if (text === "{") { depth++; continue; }
+    if (text === "}") { depth--; continue; }
     if (text !== "const") continue;
     const name = tokens[index + 1]?.text ?? "";
-    const equals = tokens[index + 2]?.text === "=" ? index + 2 : tokens[index + 2]?.text === ":" && tokens[index + 4]?.text === "=" ? index + 4 : -1;
+    if (depth !== 0) { twice.add(name); continue; }
+    const hasType = tokens[index + 2]?.text === ":" && tokens[index + 4]?.text === "=";
+    const equals = tokens[index + 2]?.text === "=" ? index + 2 : hasType ? index + 4 : -1;
     const value = equals !== -1 && tokens[equals + 2]?.text === ";" ? wholeNumber(tokens[equals + 1]?.text ?? "") : undefined;
-    if (value === undefined || found.has(name)) twice.add(name);
-    else found.set(name, { value, isUnsigned: isUnsigned(tokens[equals + 1]?.text ?? "") || tokens[index + 3]?.text === "u32" });
+    const rawType = hasType ? (tokens[index + 3]?.text ?? "") : undefined;
+    const resolvedType = rawType === undefined ? undefined : (aliases.get(rawType) ?? rawType);
+    const badType = resolvedType !== undefined && resolvedType !== "i32" && resolvedType !== "u32";
+    if (value === undefined || badType || found.has(name)) twice.add(name);
+    else {
+      declaredAt.add(index + 1);
+      found.set(name, { value, isUnsigned: isUnsigned(tokens[equals + 1]?.text ?? "") || resolvedType === "u32" });
+    }
   }
-  // Something else with that name, such as a `let` or a parameter, could be what a loop goes by.
-  for (const [index, { text }] of tokens.entries()) if (found.has(text) && tokens[index - 1]?.text !== "const" && (["let", "var"].includes(tokens[index - 1]?.text ?? "") || tokens[index + 1]?.text === ":")) twice.add(text);
+  // Any other declaration (including `var<function> STEP = 0;` or parameter `STEP: i32`) or assignment invalidates the constant.
+  for (const [index, { text }] of tokens.entries()) {
+    if (!found.has(text) || declaredAt.has(index)) continue;
+    const prev = tokens[index - 1]?.text ?? "";
+    const next = tokens[index + 1]?.text ?? "";
+    if (["let", "var", "const", "fn", ">"].includes(prev) || next === ":" || SETS.has(next)) twice.add(text);
+  }
   for (const name of twice) found.delete(name);
   return found;
 }
@@ -212,8 +255,8 @@ class Steps {
     const body = this.bodies.get(name);
     if (!body) return 0;
     // The compiler refuses one that calls itself, and this must come to an end before that.
-    if (inside.has(name)) return Number.POSITIVE_INFINITY;
-    const steps = this.count(body.from + 1, body.to, new Set([...inside, name]));
+    if (inside.has(name)) return MOST_STEPS + 1;
+    const steps = Math.min(MOST_STEPS + 1, this.count(body.from + 1, body.to, new Set([...inside, name])));
     this.known.set(name, steps);
     return steps;
   }
@@ -225,9 +268,16 @@ class Steps {
       if (text === "for") {
         const head = this.endOf(index + 1, "(", ")");
         const end = this.endOf(head + 1, "{", "}");
-        steps += this.turns(index, head, end) * this.count(head + 1, end, inside);
+        const loopTurns = this.turns(index, head, end);
+        const bodySteps = this.count(head + 1, end, inside);
+        // Never multiply 0 * Infinity -> NaN, and cap intermediate totals so overflow can't hide budget breaches.
+        const added = loopTurns === 0 ? 0 : Math.min(MOST_STEPS + 1, loopTurns * bodySteps);
+        steps = Math.min(MOST_STEPS + 1, steps + added);
         index = end;
-      } else if (this.at(index + 1) === "(") steps += !this.bodies.has(text) && text.startsWith("texture") ? 1 : this.stepsOf(text, inside);
+      } else if (this.at(index + 1) === "(") {
+        const call = !this.bodies.has(text) && text.startsWith("texture") ? 1 : this.stepsOf(text, inside);
+        steps = Math.min(MOST_STEPS + 1, steps + call);
+      }
     }
     return steps;
   }
@@ -305,8 +355,8 @@ class Lists {
     for (let index = 0; index < this.tokens.length; index++) {
       const { text, line } = this.tokens[index] ?? { text: "", line: 1 };
       const isList = text === "array";
-      // Every mention may be one more of them.
-      if (!isList && !(this.named.has(text) && !["alias", "struct"].includes(this.at(index - 1)) && this.hasList(text, new Set()))) continue;
+      // Every mention of a list, struct, or alias may allocate another copy per pixel.
+      if (!isList && !(this.named.has(text) && !["alias", "struct"].includes(this.at(index - 1)))) continue;
       const { size, end } = this.sizeOf(index, new Set());
       if (!Number.isFinite(size)) return this.say(line, "A list says outright how many values it has, such as `array<f32, 4>`.");
       sum += size;
@@ -317,14 +367,6 @@ class Lists {
 
   private at(index: number): string {
     return this.tokens[index]?.text ?? "";
-  }
-
-  private hasList(name: string, inside: ReadonlySet<string>): boolean {
-    const known = this.named.get(name);
-    if (!known || inside.has(name)) return false;
-    const closes = known.type === "alias" ? ";" : "}";
-    for (let index = known.from; index < this.tokens.length && this.at(index) !== closes; index++) if (this.at(index) === "array" || this.hasList(this.at(index), new Set([...inside, name]))) return true;
-    return false;
   }
 
   /** How many numbers a type has, and the place after it. One that nobody can count is endless. */
