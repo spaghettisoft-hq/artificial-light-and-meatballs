@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import type { Wish } from "../cards/note";
-import type { EngineInputs, InspectResult, PrevisDiagnostic } from "./engine";
+import type { EngineInputs, InspectResult, PostFxResult, PrevisDiagnostic } from "./engine";
 import type { DataOf, Kind } from "./entity";
 import { author, type Moderation, recipe } from "./kinds";
 import type { Settings, Vendor } from "./settings";
@@ -229,8 +229,8 @@ export type JobResults = {
   transcribe: { text: string };
   /** The clip, its other passes as they were asked for, and a picture for each of `keyframeFrames`. `usedSoftwareGl` says that this machine drew it without its graphics card. */
   previs: { assetId: string; clayAssetId?: string; depthAssetId?: string; keyframeAssetIds?: string[]; diagnostics: PrevisDiagnostic[]; usedSoftwareGl?: boolean };
-  /** The picture or clip with its effects. */
-  postfx: { assetId: string };
+  /** The picture or clip with its effects, or the frames in which it lost the logo. */
+  postfx: PostFxResult;
   /** What to see to before the shoot, and a fix for the page to do when the director presses it. */
   inspect: InspectResult;
 };

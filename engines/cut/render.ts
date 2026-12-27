@@ -155,6 +155,7 @@ async function sectionKey(
   const { type: _type, ...rest } = picture;
   const assetId = picture.type === "card" ? picture.background : picture.assetId;
   const drawn = picture.type !== "video" || overlays.length > 0;
+  const effects = assetId && film.media[assetId]?.fxStackHash;
   return keyOf([
     ENGINE,
     await ffmpegVersion(),
@@ -172,6 +173,8 @@ async function sectionKey(
     overlays,
     // The faces are named after what is in their files.
     ...(drawn && words ? [words] : []),
+    // Other effects are another section, and only that one is made again.
+    ...(effects ? [{ effects }] : []),
   ]);
 }
 

@@ -158,6 +158,8 @@ export type Media = {
   peaks?: string;
   /** A video's sound in a file of its own. */
   sound?: string;
+  /** Which effects were put on it, when ALM did that. */
+  fxStackHash?: string;
 };
 
 /** Track ids the live film makes for itself. */

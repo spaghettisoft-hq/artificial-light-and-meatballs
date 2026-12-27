@@ -12,9 +12,10 @@ import { Listener } from "../../../engines/voice/listener.ts";
 import { Phonemizer } from "../../../engines/voice/phonemes.ts";
 import { Speaker } from "../../../engines/voice/speaker.ts";
 import { readRole } from "../src/agents/prompts.ts";
+import { onePicture } from "./one-picture.ts";
 
 export type Asked = { folder: string; models: string; cut: EntityOf<"cut"> };
-export type Found = { catalog: string[]; font: string; role: string; phonemes: string; voice: string; ear: string; page: string };
+export type Found = { catalog: string[]; font: string; role: string; phonemes: string; voice: string; ear: string; page: string; effects: { path: string; isGpu: boolean } };
 
 const { folder, models, cut } = JSON.parse(process.argv[2] ?? "") as Asked;
 const why = (work: Promise<unknown>): Promise<string> => work.then(() => "", (error: Error) => error.message);
@@ -30,6 +31,8 @@ await drawStill(filmFromCut(cut, [cut]), { width: 640, height: 360, file: "png" 
 const filmed = join(folder, "previs");
 await mkdir(filmed, { recursive: true });
 await renderPrevis({ spec: { version: 1, shot: { width: 320, height: 180, fps: 24, frames: 2, framing: { size: "MS" } }, assets: [{ id: "a", name: "A", source: { type: "mannequin" }, position: [0, 0, 0] }] } }, { folder: filmed });
+const drawn = join(folder, "effects");
+await mkdir(drawn, { recursive: true });
 const found: Found = {
   catalog: ownCatalog().map(({ id }) => id),
   font: await bringLabelFont(folder),
@@ -38,6 +41,7 @@ const found: Found = {
   voice: await why(speaker.speak(line)),
   ear: await why(listener.hear(new Uint8Array(32_000))),
   page: await stage.version(),
+  effects: await onePicture(drawn),
 };
 await phonemizer.close();
 console.log(JSON.stringify(found));

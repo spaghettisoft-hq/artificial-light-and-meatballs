@@ -1,4 +1,4 @@
-import { compareRank, type Kind } from "../protocol";
+import { compareRank, fxHashIn, type Kind } from "../protocol";
 import type { Media } from "./film";
 import { newestOf } from "./takes";
 import type { AssetData, Entity, EntityOf, FilmKind } from "./types";
@@ -126,6 +126,7 @@ export class MediaTable {
 function toMedia(asset: AssetData): Media {
   const { sha256, mime, media, frames, fps, width, height } = asset;
   const { poster, proxy, peaks, sound } = asset.derived;
+  const fxStackHash = fxHashIn(asset.tags);
   return {
     sha256,
     mime,
@@ -138,5 +139,6 @@ function toMedia(asset: AssetData): Media {
     ...(proxy !== undefined && { proxy }),
     ...(peaks !== undefined && { peaks }),
     ...(sound !== undefined && { sound }),
+    ...(fxStackHash !== undefined && { fxStackHash }),
   };
 }

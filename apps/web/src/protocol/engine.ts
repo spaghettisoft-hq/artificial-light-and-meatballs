@@ -242,23 +242,86 @@ export const scenePrevis = z
   .check(z.refine(({ keyframeAssetIds = [], keyframeFrames = [] }) => keyframeAssetIds.length === keyframeFrames.length && areInOrder(keyframeFrames), "There is one picture for each frame."));
 export type ScenePrevis = z.infer<typeof scenePrevis>;
 
+/** A number that Rust keeps in 32 bits. */
+const u32 = whole.check(z.lt(2 ** 32));
+const share = number.check(z.gte(0), z.lte(1));
+const color = text.check(z.regex(/^#[0-9a-fA-F]{6}$/, "A color is a # and six digits."));
+
+/** A part of the picture, as shares of it. */
+const region = z
+  .strictObject({ x: share, y: share, w: number.check(z.positive()), h: number.check(z.positive()) })
+  .check(z.refine(({ x, y, w, h }) => x + w <= 1 && y + h <= 1, "It is inside the picture."));
+export type FxRegion = z.infer<typeof region>;
+
+type Spot = [number, number];
+const turns = ([ax, ay]: Spot, [bx, by]: Spot, [cx, cy]: Spot): number => (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+/** Whether corners go around something that somebody could see from its front. */
+export function isFlat([a, b, c, d]: readonly [Spot, Spot, Spot, Spot]): boolean {
+  return turns(a, b, c) > 0 && turns(b, c, d) > 0 && turns(c, d, a) > 0 && turns(d, a, b) > 0 && (turns(a, b, c) + turns(c, d, a)) / 2 >= 0.0001;
+}
+const spot = z.tuple([number.check(z.gte(-0.5), z.lte(1.5)), number.check(z.gte(-0.5), z.lte(1.5))]);
+/** Where something flat is in one frame of the clip. `corners` are shares of the picture, right and down: top left, top right, bottom right, bottom left. */
+const pin = z.strictObject({ frame: u32, corners: z.tuple([spot, spot, spot, spot]).check(z.refine(isFlat, "Four corners go around it.")) });
+export type FxPin = z.infer<typeof pin>;
+const areFramesInOrder = (all: readonly { frame: number }[]): boolean => areInOrder(all.map(({ frame }) => frame));
+
+/** The nodes of an effect stack, and the files it reads. */
+const MOST_NODES = 32;
+const MOST_FX_FILES = 8;
+/** The most frames that one job puts effects on. */
+export const MOST_FX_FRAMES = 3600;
+
+/** The numbers that a shader of its own gets, by the names it has for them. */
+const uniforms = z.record(text.check(z.regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/)), number).check(z.refine((all) => Object.keys(all).length <= 32, "A shader gets up to 32 numbers."));
+
 const from = { id: text, input: text };
-/** `input` and `over` are the ids of nodes. */
+/** `input` and `over` are the ids of nodes, and so is a `mask`: the effect is where that one is bright. */
 export const fxNode = z.discriminatedUnion("type", [
   z.strictObject({ id: text, type: z.literal("source"), assetId: uuid }),
   /** `exposure` is in stops. */
   z.strictObject({ ...from, type: z.literal("grade"), exposure: number, contrast: number, saturation: number }),
-  z.strictObject({ ...from, type: z.literal("bloom"), threshold: number, amount: number }),
+  /** `halation` is the red ring that film has around bright things, and `radius` how far the light spreads, as a share of the height. */
+  z.strictObject({ ...from, type: z.literal("bloom"), threshold: number, amount: number, halation: maybe(share), radius: maybe(share) }),
   /** The same seed gives the same grain. */
-  z.strictObject({ ...from, type: z.literal("grain"), amount: number, seed: whole.check(z.lt(2 ** 32)) }),
+  z.strictObject({ ...from, type: z.literal("grain"), amount: number, seed: u32 }),
   z.strictObject({ ...from, type: z.literal("vignette"), amount: number }),
-  z.strictObject({ ...from, type: z.literal("blend"), over: text, mode: z.enum(["normal", "add", "multiply", "screen"]), amount: number }),
+  /** `over` goes on top of `input`, where the `mask` is bright and inside of the `region`. */
+  z.strictObject({ ...from, type: z.literal("blend"), over: text, mode: z.enum(["normal", "add", "multiply", "screen"]), amount: number, mask: maybe(text), region: maybe(region) }),
+  /** Gives everything of one color another one. What is light stays light and what is dark stays dark. */
+  z.strictObject({ ...from, type: z.literal("colorSwap"), from: color, to: color, tolerance: share, softness: share, mask: maybe(text) }),
+  /** Turns hard steam or smoke into soft steam that drifts. `scale` is how large its clouds are, as a share of the height. */
+  z.strictObject({ ...from, type: z.literal("steamSoften"), amount: share, scale: share.check(z.positive()), seed: u32, mask: maybe(text), region: maybe(region) }),
+  /** Sparks, embers or magic that fly up from the bottom of the `region` and fall again. */
+  z.strictObject({ ...from, type: z.literal("sparks"), count: z.int().check(z.gte(1), z.lte(2000)), speed: number.check(z.gte(0), z.lte(4)), color, glow: share, seed: u32, region: maybe(region) }),
+  /**
+   * Puts a picture on something flat that moves, in place of what is on it now. ALM follows it from the `pins`. `shading`, `blur` and
+   * `grain` are how much of the clip's own it takes on, and `confidence` how sure ALM has to be of where it is, in every frame.
+   */
+  z.strictObject({
+    ...from, type: z.literal("logoRepair"), assetId: uuid,
+    pins: z.array(pin).check(z.minLength(1), z.maxLength(32), z.refine(areFramesInOrder, "Each pin has a frame of its own, in order.")),
+    shading: share, blur: share, grain: share,
+    /** Whether what passes in front of it stays in front. It does, without this. */
+    occlusion: maybe(z.boolean()),
+    confidence: maybe(share),
+  }),
   /** A shader of its own, in a sandbox. There is one in a stack at most. */
-  z.strictObject({ ...from, type: z.literal("wgsl"), source: code, uniforms: maybe(z.record(text, number)) }),
+  z.strictObject({ ...from, type: z.literal("wgsl"), source: code, uniforms: maybe(uniforms) }),
 ]);
 export type FxNode = z.infer<typeof fxNode>;
+export type FxNodeOf<T extends FxNode["type"]> = Extract<FxNode, { type: T }>;
 
-const takes = (node: FxNode): string[] => (node.type === "source" ? [] : node.type === "blend" ? [node.input, node.over] : [node.input]);
+/** The nodes whose pictures one takes. */
+export function fxInputs(node: FxNode): string[] {
+  if (node.type === "source") return [];
+  return [node.input, ...(node.type === "blend" ? [node.over] : []), ...("mask" in node && node.mask !== undefined ? [node.mask] : [])];
+}
+
+/** The files that a stack reads, each once. The first is the picture or the clip that it is about. */
+export const fxFiles = (nodes: readonly FxNode[]): string[] => {
+  const files = nodes.flatMap((node) => (node.type === "source" || node.type === "logoRepair" ? [node] : []));
+  return [...new Set([...files.filter(({ type }) => type === "source"), ...files].map(({ assetId }) => assetId))];
+};
 
 /** Effects over a picture or a clip. A stack that was used is never changed. The next one is a new version of it. */
 export const fxStack = z
@@ -267,16 +330,69 @@ export const fxStack = z
     /** Which version of which stack this is. */
     ref: z.strictObject({ id: uuid, number: z.int().check(z.gte(1), z.lt(2 ** 32)), /** The one it was made from. */ previousId: maybe(uuid) }),
     /** In the order they are worked out. Each takes only what comes before it, so nothing goes in a circle. */
-    nodes: z.array(fxNode).check(z.maxLength(MOST_THINGS), z.refine(areIds, OWN_IDS)),
+    nodes: z.array(fxNode).check(z.maxLength(MOST_NODES), z.refine(areIds, OWN_IDS), z.refine((nodes) => fxFiles(nodes).length <= MOST_FX_FILES, "A stack reads up to 8 files.")),
     /** The node whose picture is the result. */
     output: text,
   })
   .check(
-    z.refine(({ nodes }) => nodes.every((node, index) => takes(node).every((id) => nodes.slice(0, index).some((one) => one.id === id))), "An effect takes only the pictures of nodes that come before it."),
+    z.refine(({ nodes }) => nodes.every((node, index) => fxInputs(node).every((id) => nodes.slice(0, index).some((one) => one.id === id))), "An effect takes only the pictures of nodes that come before it."),
     z.refine(({ nodes, output }) => nodes.some(({ id }) => id === output), "The output is one of the nodes."),
     z.refine(({ nodes }) => nodes.filter(({ type }) => type === "wgsl").length <= 1, "A stack has one shader of its own at most."),
   );
 export type FxStack = z.infer<typeof fxStack>;
+
+/** `splitWipe` is before and after in one picture, and `slowMo` only the frames with effects, at half their speed. */
+export const FX_PREVIEWS = ["normal", "splitWipe", "slowMo"] as const;
+export type FxPreview = (typeof FX_PREVIEWS)[number];
+
+const postFxInput = z
+  .strictObject({
+    /** Its first `source` is the picture or the clip that it is about, and what comes out is as large and as long as that. */
+    stack: fxStack,
+    /** Where the effects are: the first frame, and the first one after them. Without it, all of the clip. Every other frame stays as it was. */
+    range: maybe(z.tuple([u32, u32]).check(z.refine(([first, end]) => first < end && end - first <= MOST_FX_FRAMES, "Effects are over 1 to 3600 frames."))),
+    /** `normal` when it isn't there. The others make a clip to look at, and nothing in the film gets it. */
+    preview: maybe(z.enum(FX_PREVIEWS)),
+    /** The take that is put right. It stays as it is, and its shot gets another one. */
+    takeId: maybe(uuid),
+    /** The shot that gets a new take. */
+    shotId: maybe(uuid),
+    /** The cut and the section whose picture it is. The worker changes neither. */
+    cutId: maybe(uuid),
+    sectionId: maybe(sentence),
+  })
+  .check(
+    z.refine(({ cutId, sectionId }) => (cutId === undefined) === (sectionId === undefined), "A cut and a section come together."),
+    z.refine(
+      ({ stack, range }) => range === undefined || stack.nodes.every((node) => node.type !== "logoRepair" || node.pins.every(({ frame }) => frame >= range[0] && frame < range[1])),
+      "The pins of a logo are on frames that have the effects.",
+    ),
+  );
+
+/** What a `postfx` job answers with. Without an `assetId` nothing was made, and `lowConfidenceFrames` says where the director has to show ALM the logo. */
+export const postFxResult = z
+  .strictObject({
+    assetId: maybe(uuid),
+    /** Which effects these are, over which frames. See `fxStackHash` in `engines/postfx/hash.ts`. */
+    fxStackHash: text.check(z.regex(/^[0-9a-f]{64}$/)),
+    /** It was worked out without the graphics card. */
+    usedCpuFallback: maybe(z.boolean()),
+    /** Frames in which a logo was lost, in order. */
+    lowConfidenceFrames: maybe(z.array(u32).check(z.minLength(1), z.refine((all) => areInOrder(all), "Each frame once, and in order."))),
+    /** The take that was made for it. */
+    newTakeId: maybe(uuid),
+    /** The same as `assetId`, when that is only something to look at. */
+    previewAssetId: maybe(uuid),
+  })
+  .check(
+    z.refine(({ assetId, lowConfidenceFrames }) => (assetId === undefined) !== (lowConfidenceFrames === undefined), "There is a file, or frames in which the logo was lost. Never both."),
+    z.refine(({ assetId, newTakeId, previewAssetId }) => (newTakeId === undefined || (assetId !== undefined && previewAssetId === undefined)) && (previewAssetId === undefined || previewAssetId === assetId), "Something to look at is no take."),
+  );
+export type PostFxResult = z.infer<typeof postFxResult>;
+
+/** What a file that effects were put on has among its tags, so that a cut knows by which ones. */
+export const fxTag = (hash: string): string => `fx:${hash}`;
+export const fxHashIn = (tags: readonly string[]): string | undefined => tags.find((tag) => /^fx:[0-9a-f]{64}$/.test(tag))?.slice(3);
 
 /** The most scenes that one `inspect` job checks. */
 export const MOST_CHECKED = 500;
@@ -298,7 +414,7 @@ export const engineInputs = {
       keyframeFrames: maybe(keyframes),
     })
     .check(z.refine(({ spec, keyframeFrames = [] }) => (keyframeFrames.at(-1) ?? 0) < spec.shot.frames, "It keeps frames of its own.")),
-  postfx: z.strictObject({ stack: fxStack }),
+  postfx: postFxInput,
   inspect: z.strictObject({
     assetIds: maybe(z.array(uuid).check(z.minLength(1), z.maxLength(8), z.refine((all) => new Set(all).size === all.length, "Each picture once."))),
     /** The scenes that are checked before anybody shoots them: their stills, and whether those still go together. */

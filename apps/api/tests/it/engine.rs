@@ -5,7 +5,7 @@ use alm_protocol::Entities;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::harness::{Alm, create, delete, ok, patch, refusal, scene_data};
+use crate::harness::{Alm, create, delete, ok, patch, refusal, scene_data, shot_data};
 use crate::jobs::wait_for;
 use crate::media::upload_as;
 use crate::provider::claim;
@@ -303,6 +303,45 @@ async fn a_scene_of_another_film_is_not_filmed() {
     assert_eq!(code, "bad_reference");
     let asked = job("previs", story.project, &input);
     ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
+}
+
+/// Effects are for a take of their own film, and nothing in them is a way to somebody outside, however it is called.
+#[sqlx::test]
+async fn effects_stay_with_their_film_and_name_nobody() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let other = alm.project().await;
+    let good: Value = serde_json::from_str(GOOD).unwrap();
+    let find = |what: &str| {
+        let jobs = good["jobs"].as_array().unwrap();
+        let job = jobs.iter().find(|job| job["what"] == what);
+        job.unwrap()["input"].clone()
+    };
+    let mut input = find("one effect");
+    let shot = Uuid::now_v7();
+    let data = shot_data(story);
+    alm.change(json!([create("shot", shot, Some(story.project), data)]))
+        .await;
+    input["shotId"] = json!(shot);
+    let asked = job("postfx", other, &input);
+    let (code, _) = refusal(alm.post("/api/jobs", &asked).await).await;
+    assert_eq!(code, "bad_reference");
+    let asked = job("postfx", story.project, &input);
+    ok::<Entities>(alm.post("/api/jobs", &asked).await).await;
+
+    // A number that a shader gets can have any name but one that says who does it.
+    let mut shader = find("an effect stack with everything");
+    for name in ["provider", "vendor", "engine", "costCenticredits"] {
+        shader["stack"]["nodes"][5]["uniforms"] = json!({ name: 1 });
+        let asked = job("postfx", story.project, &shader);
+        let (code, _) = refusal(alm.post("/api/jobs", &asked).await).await;
+        assert_eq!(code, "needs_approval", "{name}");
+    }
+    shader["stack"]["nodes"][5]["uniforms"] = json!({ "speed": 1 });
+    shader["range"] = Value::Null;
+    let asked = job("postfx", story.project, &shader);
+    let (code, why) = refusal(alm.post("/api/jobs", &asked).await).await;
+    assert_eq!(code, "invalid_data", "{why}");
 }
 
 /// Before the shoot, every scene of a film is looked at here, by nobody or by a model on this machine.

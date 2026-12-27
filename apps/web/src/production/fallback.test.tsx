@@ -196,10 +196,14 @@ describe("what the critic found", () => {
     const row = within(await waitFor(() => document.querySelector<HTMLElement>(".take-critic") ?? expect.fail("Nothing was said.")));
     expect(row.getByText("Black bars at the top and the bottom.").textContent).toBe("Black bars at the top and the bottom. 1.0 to 1.5 s");
     await userEvent.click(row.getByRole("button", { name: "Fix locally with GPU Post-FX ($0)" }));
-    expect(within(screen.getByRole("region", { name: "Fix take 1 here" })).getByText(/The take stays as it is, and nothing was spent\./)).toBeTruthy();
+    const drawer = within(await screen.findByRole("complementary", { name: "Fix take 1 here" }));
+    // It begins with what the critic said, and with the frames where that is.
+    expect(drawer.getByText("Black bars at the top and the bottom.")).toBeTruthy();
+    expect(drawer.getByRole("button", { name: "Your own shader" }).getAttribute("aria-pressed")).toBe("true");
+    expect([drawer.getByRole("slider", { name: "Effects from" }), drawer.getByRole("slider", { name: "Effects until" })].map((one) => (one as HTMLInputElement).value)).toEqual(["24", "35"]);
     expect(asked).toEqual([]);
     const before = JSON.stringify(store.get("take", "t1")?.data);
-    await userEvent.click(row.getByRole("button", { name: "Regenerate take" }));
+    await userEvent.click(drawer.getByRole("button", { name: "Ask Paid AI with Matte" }));
     await screen.findByRole("button", { name: "Approve 18.75 credits" });
     expect([more.mock.calls, decide.mock.calls, asked.length]).toEqual([[], [], 1]);
     expect(JSON.stringify(store.get("take", "t1")?.data)).toBe(before);

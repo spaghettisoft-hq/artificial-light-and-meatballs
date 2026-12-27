@@ -380,6 +380,28 @@
       }
     },
     {
+      "what": "a wipe to look at",
+      "type": "postfx",
+      "input": {
+        "stack": {
+          "version": 1,
+          "ref": {
+            "id": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "number": 1
+          },
+          "nodes": [
+            {
+              "id": "take",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            }
+          ],
+          "output": "take"
+        },
+        "preview": "splitWipe"
+      }
+    },
+    {
       "what": "an effect stack with everything",
       "type": "postfx",
       "input": {
@@ -444,6 +466,193 @@
           ],
           "output": "grain"
         }
+      }
+    },
+    {
+      "what": "a repaired clip",
+      "type": "postfx",
+      "input": {
+        "stack": {
+          "version": 1,
+          "ref": {
+            "id": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "number": 1
+          },
+          "nodes": [
+            {
+              "id": "take",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            },
+            {
+              "id": "wall",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc1"
+            },
+            {
+              "id": "jacket",
+              "type": "colorSwap",
+              "input": "take",
+              "from": "#D0342c",
+              "to": "#1f6feb",
+              "tolerance": 0.12,
+              "softness": 0.08,
+              "mask": "wall"
+            },
+            {
+              "id": "steam",
+              "type": "steamSoften",
+              "input": "jacket",
+              "amount": 0.6,
+              "scale": 0.25,
+              "seed": 4294967295,
+              "mask": "wall",
+              "region": {
+                "x": 0.25,
+                "y": 0,
+                "w": 0.5,
+                "h": 0.5
+              }
+            },
+            {
+              "id": "fire",
+              "type": "sparks",
+              "input": "steam",
+              "count": 120,
+              "speed": 1.5,
+              "color": "#ffb347",
+              "glow": 0.5,
+              "seed": 0,
+              "region": {
+                "x": 0,
+                "y": 0.5,
+                "w": 1,
+                "h": 0.5
+              }
+            },
+            {
+              "id": "glow",
+              "type": "bloom",
+              "input": "fire",
+              "threshold": 0.8,
+              "amount": 0.4,
+              "halation": 0.3,
+              "radius": 0.05
+            },
+            {
+              "id": "logo",
+              "type": "logoRepair",
+              "input": "glow",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc1",
+              "pins": [
+                {
+                  "frame": 24,
+                  "corners": [
+                    [
+                      0.25,
+                      0.25
+                    ],
+                    [
+                      0.75,
+                      0.25
+                    ],
+                    [
+                      0.75,
+                      0.5
+                    ],
+                    [
+                      0.25,
+                      0.5
+                    ]
+                  ]
+                },
+                {
+                  "frame": 47,
+                  "corners": [
+                    [
+                      -0.25,
+                      0.25
+                    ],
+                    [
+                      0.25,
+                      0.25
+                    ],
+                    [
+                      0.25,
+                      0.5
+                    ],
+                    [
+                      -0.25,
+                      0.5
+                    ]
+                  ]
+                }
+              ],
+              "shading": 1,
+              "blur": 0.5,
+              "grain": 1,
+              "occlusion": true,
+              "confidence": 0.7
+            }
+          ],
+          "output": "logo"
+        },
+        "range": [
+          24,
+          48
+        ],
+        "preview": "normal",
+        "takeId": "01a29cb8-190a-7405-b935-652e28049bbf",
+        "shotId": "01a29cb8-190a-7405-b935-652e28049bc0",
+        "cutId": "01a29cb8-190a-7405-b935-652e28049bc1",
+        "sectionId": "s1"
+      }
+    },
+    {
+      "what": "a part of another take over this one",
+      "type": "postfx",
+      "input": {
+        "stack": {
+          "version": 1,
+          "ref": {
+            "id": "01a29cb8-190a-7405-b935-652e28049bbf",
+            "number": 1
+          },
+          "nodes": [
+            {
+              "id": "take",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc0"
+            },
+            {
+              "id": "paid",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc2"
+            },
+            {
+              "id": "matte",
+              "type": "source",
+              "assetId": "01a29cb8-190a-7405-b935-652e28049bc3"
+            },
+            {
+              "id": "both",
+              "type": "blend",
+              "input": "take",
+              "over": "paid",
+              "mode": "normal",
+              "amount": 1,
+              "mask": "matte",
+              "region": {
+                "x": 0,
+                "y": 0,
+                "w": 0.5,
+                "h": 1
+              }
+            }
+          ],
+          "output": "both"
+        },
+        "takeId": "01a29cb8-190a-7405-b935-652e28049bc0"
       }
     },
     {
@@ -551,6 +760,36 @@
           "01a29cb8-190a-7405-b935-652e28049bbf": "1a2b3c-4d5e6f"
         },
         "lookedBy": "llava:13b"
+      }
+    }
+  ],
+  "fixed": [
+    {
+      "what": "a take was put right",
+      "result": {
+        "assetId": "01a29cb8-190a-7405-b935-652e28049bbf",
+        "fxStackHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "usedCpuFallback": true,
+        "newTakeId": "01a29cb8-190a-7405-b935-652e28049bc0"
+      }
+    },
+    {
+      "what": "there is a wipe to look at",
+      "result": {
+        "assetId": "01a29cb8-190a-7405-b935-652e28049bbf",
+        "fxStackHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "previewAssetId": "01a29cb8-190a-7405-b935-652e28049bbf"
+      }
+    },
+    {
+      "what": "a logo was lost",
+      "result": {
+        "fxStackHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "lowConfidenceFrames": [
+          31,
+          32,
+          40
+        ]
       }
     }
   ],

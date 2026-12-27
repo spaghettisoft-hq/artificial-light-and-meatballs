@@ -30,7 +30,7 @@ type Stored = { sha256: string; assetId?: string | undefined };
 const nameOf = (sha256: string, mime: string): string => sha256 + (EXTENSIONS[mime] ?? ".bin");
 
 type Common = { mime: string; workspace: AssetData["workspace"]; projectId: string | null };
-export type NewAsset = Common & Partial<Pick<AssetData, "rights" | "origin" | "madeFrom">> & { name: string };
+export type NewAsset = Common & Partial<Pick<AssetData, "rights" | "origin" | "madeFrom" | "silentOnly">> & { name: string };
 
 /** Moves files between here and the API's media store. */
 export class Files {

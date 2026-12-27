@@ -84,7 +84,7 @@ function Verdict({ take: { id, data }, onRegenerate }: { take: Pick<Take, "id" |
           )}
         </span>
       )}
-      {target && <PostFx target={target} onClose={() => setTarget(undefined)} />}
+      {target && <PostFx target={target} onClose={() => setTarget(undefined)} onAskPaid={isPrivate ? undefined : onRegenerate} />}
     </div>
   );
 }

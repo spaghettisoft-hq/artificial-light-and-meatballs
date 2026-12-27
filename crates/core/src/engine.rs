@@ -38,6 +38,20 @@ const MOST_OPENINGS: usize = 20;
 /// The farthest two things that stand next to each other are apart, in meters.
 const WIDEST_GAP: f64 = 50.0;
 const MOST_KEYFRAMES: usize = 100;
+/// The nodes of an effect stack. Each is one or more passes over every frame.
+const MOST_NODES: usize = 32;
+/// The files an effect stack reads. Each is decoded beside the others.
+const MOST_FX_FILES: usize = 8;
+/// The numbers that a shader of its own gets, and how long their names are.
+const MOST_UNIFORMS: usize = 32;
+const LONGEST_UNIFORM: usize = 40;
+const MOST_SPARKS: u32 = 2000;
+const FASTEST_SPARKS: f64 = 4.0;
+const MOST_PINS: usize = 32;
+/// How far out of the picture a corner of a pin may be, as a share of it.
+const PIN_PLACES: std::ops::RangeInclusive<f64> = -0.5..=1.5;
+/// The smallest thing a pin can be on, as a share of the picture.
+const SMALLEST_PIN: f64 = 0.0001;
 /// What a thing that faces the camera has in `facing`.
 const CAMERA: &str = "camera";
 
@@ -363,10 +377,54 @@ pub enum ControlKind {
     Choice { options: Vec<String>, value: String },
 }
 
-/// The input of a `postfx` job.
+/// The input of a `postfx` job. The first `source` of the stack is the picture or the clip that it is about, and what
+/// comes out is as large and as long as that.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PostFxInput {
     pub stack: FxStack,
+    /// Where the effects are: the first frame, and the first one after them. Without it, all of the clip. Every other
+    /// frame stays as it was.
+    pub range: Option<[u32; 2]>,
+    /// `normal` when it isn't there. The others make a clip to look at, and nothing in the film gets it.
+    pub preview: Option<FxPreview>,
+    /// The take that is put right. It stays as it is, and its shot gets another one.
+    pub take_id: Option<Uuid>,
+    /// The shot that gets a new take.
+    pub shot_id: Option<Uuid>,
+    /// The cut and the section whose picture it is. The worker changes neither.
+    pub cut_id: Option<Uuid>,
+    pub section_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FxPreview {
+    Normal,
+    /// Before and after in one picture, with a line that goes from side to side.
+    SplitWipe,
+    /// Only the frames with effects, at half their speed.
+    SlowMo,
+}
+
+/// What a `postfx` job answers with. Without an `asset_id` nothing was made, and `low_confidence_frames` says where the
+/// director has to show ALM the logo.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostFxResult {
+    pub asset_id: Option<Uuid>,
+    /// Which effects these are, over which frames, by `fxStackHash()` in `engines/postfx/hash.ts`.
+    pub fx_stack_hash: String,
+    /// It was worked out without the graphics card.
+    pub used_cpu_fallback: Option<bool>,
+    /// Frames in which a logo was lost, in order.
+    pub low_confidence_frames: Option<Vec<u32>>,
+    /// The take that was made for it.
+    pub new_take_id: Option<Uuid>,
+    /// The same as `asset_id`, when that is only something to look at.
+    pub preview_asset_id: Option<Uuid>,
 }
 
 /// Effects over a picture or a clip. A stack that was used is never changed. The next one is a new version of it.
@@ -398,7 +456,7 @@ pub struct FxNode {
     pub effect: Effect,
 }
 
-/// `input` is the id of a node.
+/// `input` is the id of a node, and so is a `mask`: the effect is where that one is bright.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -421,6 +479,10 @@ pub enum Effect {
         input: String,
         threshold: f64,
         amount: f64,
+        /// The red ring that film has around bright things.
+        halation: Option<f64>,
+        /// How far the light spreads, as a share of the height.
+        radius: Option<f64>,
     },
     Grain {
         input: String,
@@ -437,6 +499,56 @@ pub enum Effect {
         over: String,
         mode: BlendMode,
         amount: f64,
+        mask: Option<String>,
+        /// It is only in here.
+        region: Option<Region>,
+    },
+    /// Gives everything of one color another one. What is light stays light and what is dark stays dark.
+    ColorSwap {
+        input: String,
+        from: String,
+        to: String,
+        /// How far from `from` a color may be, around the circle of colors.
+        tolerance: f64,
+        /// How gently it ends after that.
+        softness: f64,
+        mask: Option<String>,
+    },
+    /// Turns hard steam or smoke into soft steam that drifts.
+    SteamSoften {
+        input: String,
+        amount: f64,
+        /// How large its clouds are, as a share of the height.
+        scale: f64,
+        seed: u32,
+        mask: Option<String>,
+        region: Option<Region>,
+    },
+    /// Sparks, embers or magic that fly up from the bottom of the `region` and fall again.
+    Sparks {
+        input: String,
+        count: u32,
+        speed: f64,
+        color: String,
+        glow: f64,
+        seed: u32,
+        region: Option<Region>,
+    },
+    /// Puts a picture on something flat that moves, in place of what is on it now.
+    LogoRepair {
+        input: String,
+        /// The picture. Where it is clear, the thing under it shows without its old words.
+        asset_id: Uuid,
+        /// Where it is at some frames, in order. ALM follows it in between.
+        pins: Vec<Pin>,
+        /// How much of the light, the blur and the grain of the clip it takes on.
+        shading: f64,
+        blur: f64,
+        grain: f64,
+        /// Whether what passes in front of it stays in front. It does, without this.
+        occlusion: Option<bool>,
+        /// How sure ALM has to be of where it is, in every frame.
+        confidence: Option<f64>,
     },
     /// A shader of its own, in a sandbox. There is one in a stack at most.
     Wgsl {
@@ -453,6 +565,23 @@ pub enum BlendMode {
     Add,
     Multiply,
     Screen,
+}
+
+/// A part of the picture, as shares of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Where something flat is in one frame of the clip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub frame: u32,
+    /// Its corners as shares of the picture, right and down: top left, top right, bottom right, bottom left.
+    pub corners: [[f64; 2]; 4],
 }
 
 /// The input of an `inspect` job: pictures, scenes of the job's film, or both.
@@ -616,11 +745,26 @@ pub fn check(r#type: JobType, input: &Fields) -> Result<(), Refusal> {
     if r#type == JobType::Previs {
         read::<PrevisInput>("previs", input)?.check()?;
     } else if r#type == JobType::PostFx {
-        read::<PostFxInput>("postfx", input)?.stack.check()?;
+        // The worker takes nothing for a field that isn't there, and would only find that out later.
+        hold(
+            !input.values().any(has_null),
+            "Leave a field of `postfx` out instead of sending null.",
+        )?;
+        read::<PostFxInput>("postfx", input)?.check()?;
     } else if r#type == JobType::Inspect {
         read::<InspectInput>("inspect", input)?.check()?;
     }
     Ok(())
+}
+
+/// Whether there is a null in here, however deep.
+fn has_null(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(all) => all.iter().any(has_null),
+        Value::Object(all) => all.values().any(has_null),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+    }
 }
 
 /// Whether anything in here says that it costs something, however deep it is. What can't be read as nothing does.
@@ -922,10 +1066,229 @@ impl Effect {
             | Self::Bloom { input, .. }
             | Self::Grain { input, .. }
             | Self::Vignette { input, .. }
+            | Self::Sparks { input, .. }
+            | Self::LogoRepair { input, .. }
             | Self::Wgsl { input, .. } => vec![input],
-            Self::Blend { input, over, .. } => vec![input, over],
+            Self::Blend {
+                input, over, mask, ..
+            } => [Some(input), Some(over), mask.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|id| &**id)
+                .collect(),
+            Self::ColorSwap { input, mask, .. } | Self::SteamSoften { input, mask, .. } => {
+                std::iter::once(&**input).chain(mask.as_deref()).collect()
+            }
         }
     }
+
+    /// The file it reads.
+    const fn file(&self) -> Option<Uuid> {
+        match self {
+            Self::Source { asset_id } | Self::LogoRepair { asset_id, .. } => Some(*asset_id),
+            Self::Grade { .. }
+            | Self::Bloom { .. }
+            | Self::Grain { .. }
+            | Self::Vignette { .. }
+            | Self::Blend { .. }
+            | Self::ColorSwap { .. }
+            | Self::SteamSoften { .. }
+            | Self::Sparks { .. }
+            | Self::Wgsl { .. } => None,
+        }
+    }
+
+    fn pins(&self) -> Option<&[Pin]> {
+        if let Self::LogoRepair { pins, .. } = self {
+            Some(pins)
+        } else {
+            None
+        }
+    }
+
+    fn check(&self) -> Result<(), Refusal> {
+        match self {
+            Self::Bloom {
+                halation, radius, ..
+            } => hold(
+                are_shares(&[halation.unwrap_or_default(), radius.unwrap_or_default()]),
+                "The `halation` and the `radius` of a bloom are 0 to 1.",
+            ),
+            Self::ColorSwap {
+                from,
+                to,
+                tolerance,
+                softness,
+                ..
+            } => hold(
+                is_color(from) && is_color(to) && are_shares(&[*tolerance, *softness]),
+                "A color swap has two colors such as `#d0342c`, and a tolerance and a softness of 0 to 1.",
+            ),
+            Self::SteamSoften {
+                amount,
+                scale,
+                region,
+                ..
+            } => hold(
+                are_shares(&[*amount, *scale]) && *scale > 0.0 && is_inside(region.as_ref()),
+                "Steam has an amount of 0 to 1 and a scale of up to 1, inside the picture.",
+            ),
+            Self::Sparks {
+                count,
+                speed,
+                color,
+                glow,
+                region,
+                ..
+            } => hold(
+                (1..=MOST_SPARKS).contains(count)
+                    && (0.0..=FASTEST_SPARKS).contains(speed)
+                    && is_color(color)
+                    && are_shares(&[*glow])
+                    && is_inside(region.as_ref()),
+                "There are 1 to 2000 sparks, at a speed of 0 to 4, inside the picture.",
+            ),
+            Self::LogoRepair {
+                pins,
+                shading,
+                blur,
+                grain,
+                confidence,
+                ..
+            } => {
+                hold(
+                    are_shares(&[*shading, *blur, *grain, confidence.unwrap_or_default()]),
+                    "The shading, blur, grain and confidence of a logo are 0 to 1.",
+                )?;
+                hold(
+                    (1..=MOST_PINS).contains(&pins.len())
+                        && pins.is_sorted_by(|one, next| one.frame < next.frame)
+                        && pins.iter().all(Pin::is_flat),
+                    "A logo has 1 to 32 pins in order, each on a frame of its own, with four corners around it.",
+                )
+            }
+            Self::Wgsl {
+                uniforms: Some(uniforms),
+                ..
+            } => hold(
+                uniforms.len() <= MOST_UNIFORMS && uniforms.keys().all(|name| is_name(name)),
+                "A shader gets up to 32 numbers, each by a name of letters, digits and `_`.",
+            ),
+            Self::Source { .. }
+            | Self::Grade { .. }
+            | Self::Grain { .. }
+            | Self::Vignette { .. }
+            | Self::Wgsl { uniforms: None, .. } => Ok(()),
+            Self::Blend { region, .. } => hold(
+                is_inside(region.as_ref()),
+                "One picture goes over another inside of it.",
+            ),
+        }
+    }
+}
+
+fn is_name(name: &str) -> bool {
+    name.len() <= LONGEST_UNIFORM
+        && name.starts_with(|first: char| first.is_ascii_alphabetic())
+        && name
+            .bytes()
+            .all(|one| one.is_ascii_alphanumeric() || one == b'_')
+}
+
+fn are_shares(all: &[f64]) -> bool {
+    all.iter().all(|one| (0.0..=1.0).contains(one))
+}
+
+/// Such as `#d0342c`.
+fn is_color(color: &str) -> bool {
+    let digits = color.strip_prefix('#');
+    digits.is_some_and(|digits| {
+        digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+    })
+}
+
+fn is_inside(region: Option<&Region>) -> bool {
+    region.is_none_or(|&Region { x, y, w, h }| {
+        are_shares(&[x, y]) && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0
+    })
+}
+
+impl Pin {
+    /// Whether its corners go around something that somebody could see from its front.
+    fn is_flat(&self) -> bool {
+        let [a, b, c, d] = self.corners;
+        let turns = |[one, next, last]: [[f64; 2]; 3]| {
+            (next[0] - one[0]) * (last[1] - next[1]) - (next[1] - one[1]) * (last[0] - next[0])
+        };
+        let area = f64::midpoint(turns([a, b, c]), turns([c, d, a]));
+        self.corners
+            .iter()
+            .flatten()
+            .all(|at| PIN_PLACES.contains(at))
+            && [[a, b, c], [b, c, d], [c, d, a], [d, a, b]]
+                .into_iter()
+                .all(|three| turns(three) > 0.0)
+            && area >= SMALLEST_PIN
+    }
+}
+
+impl PostFxInput {
+    fn check(&self) -> Result<(), Refusal> {
+        self.stack.check()?;
+        let is_range = |[from, to]: [u32; 2]| from < to && to - from <= MOST_FRAMES;
+        hold(
+            self.range.is_none_or(is_range),
+            "Effects are over 1 to 3600 frames, and the second number is the first frame after them.",
+        )?;
+        let is_in_range = |frame| {
+            let is_in = |[from, to]: [u32; 2]| (from..to).contains(&frame);
+            self.range.is_none_or(is_in)
+        };
+        let pins = self
+            .stack
+            .nodes
+            .iter()
+            .filter_map(|node| node.effect.pins());
+        hold(
+            pins.flatten().all(|pin| is_in_range(pin.frame)),
+            "The pins of a logo are on frames that have the effects.",
+        )?;
+        hold(
+            self.cut_id.is_some() == self.section_id.is_some()
+                && self
+                    .section_id
+                    .as_ref()
+                    .is_none_or(|id| !id.trim().is_empty()),
+            "A `cutId` and a `sectionId` come together.",
+        )
+    }
+}
+
+impl PostFxResult {
+    pub fn check(&self) -> Result<(), Refusal> {
+        let lost = self.low_confidence_frames.as_deref();
+        hold(
+            is_sha256(&self.fx_stack_hash),
+            "The `fxStackHash` of effects is a SHA-256.",
+        )?;
+        hold(
+            self.asset_id.is_some() == lost.is_none()
+                && lost
+                    .is_none_or(|all| !all.is_empty() && all.is_sorted_by(|one, next| one < next)),
+            "Effects have a file, or the frames in which the logo was lost. Never both.",
+        )?;
+        let is_shown = self.preview_asset_id.is_some();
+        hold(
+            (self.new_take_id.is_none() || self.asset_id.is_some() && !is_shown)
+                && (!is_shown || self.preview_asset_id == self.asset_id),
+            "Something to look at is no take.",
+        )
+    }
+}
+
+fn is_sha256(hash: &str) -> bool {
+    let is_digit = |digit: u8| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
+    hash.len() == 64 && hash.bytes().all(is_digit)
 }
 
 impl FxStack {
@@ -935,8 +1298,17 @@ impl FxStack {
             "This release makes version 1 of an effect stack, and counts its versions from 1.",
         )?;
         hold(
-            self.nodes.len() <= MOST_THINGS && are_ids(self.nodes.iter().map(|node| &*node.id)),
-            "An effect stack has up to 200 nodes, each with an `id` of its own.",
+            self.nodes.len() <= MOST_NODES && are_ids(self.nodes.iter().map(|node| &*node.id)),
+            "An effect stack has up to 32 nodes, each with an `id` of its own.",
+        )?;
+        let files: BTreeSet<_> = self
+            .nodes
+            .iter()
+            .filter_map(|node| node.effect.file())
+            .collect();
+        hold(
+            files.len() <= MOST_FX_FILES,
+            "An effect stack reads up to 8 files.",
         )?;
         let mut before = BTreeSet::new();
         for node in &self.nodes {
@@ -945,6 +1317,7 @@ impl FxStack {
                 is_there,
                 "An effect takes only the pictures of nodes that come before it.",
             )?;
+            node.effect.check()?;
             before.insert(&*node.id);
         }
         hold(
@@ -1017,9 +1390,7 @@ impl InspectResult {
 
 impl AudioModelManifest {
     pub fn check(&self) -> Result<(), Refusal> {
-        let is_digit = |digit: u8| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
-        let is_pinned =
-            |file: &ModelFile| file.sha256.len() == 64 && file.sha256.bytes().all(is_digit);
+        let is_pinned = |file: &ModelFile| is_sha256(&file.sha256);
         hold(
             self.version == VERSION && !self.files.is_empty() && self.files.iter().all(is_pinned),
             "This release reads version 1 of an audio model, whose files each have a SHA-256.",
@@ -1048,6 +1419,7 @@ mod tests {
     struct Good {
         jobs: Vec<Asked>,
         inspected: Vec<Answered>,
+        fixed: Vec<Answered>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Value>,
     }
@@ -1069,6 +1441,7 @@ mod tests {
     struct Refused {
         jobs: Vec<Changed>,
         inspected: Vec<Changed>,
+        fixed: Vec<Changed>,
         #[serde(rename = "audioModels")]
         audio_models: Vec<Changed>,
     }
@@ -1110,6 +1483,10 @@ mod tests {
             let read = read_strictly::<InspectResult>(&one.result).unwrap();
             assert!(read.check().is_ok(), "{}", one.what);
         }
+        for one in good.fixed {
+            let read = read_strictly::<PostFxResult>(&one.result).unwrap();
+            assert!(read.check().is_ok(), "{}", one.what);
+        }
         for model in good.audio_models {
             let read = read_strictly::<AudioModelManifest>(&model).unwrap();
             assert!(read.check().is_ok(), "{}", read.id);
@@ -1133,6 +1510,13 @@ mod tests {
             let of = good.inspected.iter().find(|one| one.what == changed.of);
             let result = changed.made_from(&of.expect(&what).result);
             let read = read_strictly::<InspectResult>(&result);
+            assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
+        }
+        for changed in refused.fixed {
+            let what = changed.what.clone();
+            let of = good.fixed.iter().find(|one| one.what == changed.of);
+            let result = changed.made_from(&of.expect(&what).result);
+            let read = read_strictly::<PostFxResult>(&result);
             assert!(read.is_err() || read.unwrap().check().is_err(), "{what}");
         }
         for changed in refused.audio_models {

@@ -39,7 +39,8 @@ export default defineConfig({
   plugins: [react(), hoverNeedsAPointer(), preloadFonts()],
   // Only a worker uses these. Finding them at the first upload would reload the page under it.
   optimizeDeps: { include: ["@noble/hashes/sha2.js", "@noble/hashes/utils.js"] },
-  // The list of providers is outside this folder, and everybody reads the same one.
-  server: { proxy: { "/api": api, "/media": api }, fs: { allow: [".", "../../providers"] } },
+  // The list of providers is outside this folder, and everybody reads the same one. So are the steps of effects, which the page
+  // draws its preview with and the worker the clip.
+  server: { proxy: { "/api": api, "/media": api }, fs: { allow: [".", "../../providers", "../../engines/postfx"] } },
   test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"], setupFiles: ["./src/test/setup.ts"], testTimeout: 60_000 },
 });

@@ -288,7 +288,7 @@ type Job = { type: string, input: object, status: "queued"|"running"|"succeeded"
 | `icon` | `{ brandId, url }`, with a whole `http` or `https` address. `projectId` is the kit's own, so null for one in the studio. | `{ assetId }`. Free. Only the director starts it, and an agent gets 422 `owner_decides`. The file gets the address as `sourceUrl`, the kit's `workspace` and `rights: "unknown"`. It becomes `iconAssetId`, unless the director asked for another address since or put a picture there themselves. A kit has the icon of the address they asked for last. |
 | `transcribe` | `{ memoId, from, to }`, a phrase of a memo in samples, up to a minute long and all of it here. `projectId` is null. | `{ text }`, empty when nobody spoke. Free, and made on the worker's own machine. The names of products, of the studio's cast, and Splicey, ALM and Higgsfield are spelled as they are in ALM. Only the director starts one, and an agent gets 422 `owner_decides`. |
 | `previs` | `{ spec, sceneId?, mode?, passes?, keyframeFrames? }`, with a `PrevisSpec`. Free. `mode` is how the scene was shown when somebody asked, as in `ScenePrevis`, and the page always says it. `passes` can have `color`, `clay` and `depth`, each once, and `color` is always made. `keyframeFrames` are up to 100 frames that are kept as pictures too, in order. See "The ALM Engine". | `{ assetId, clayAssetId?, depthAssetId?, keyframeAssetIds?, diagnostics, usedSoftwareGl? }`: the clip, its other passes, a PNG for each of `keyframeFrames`, and what won't look right. With a `sceneId` it is on the scene as well. |
-| `postfx` | `{ stack }`, an `FxStack`. Free. | `{ assetId }`, the picture or clip with its effects |
+| `postfx` | `{ stack, range?, preview?, takeId?, shotId?, cutId?, sectionId? }`, with an `FxStack`. Free. `range` is `[from, to]`, the first frame with effects and the first one after them, 1 to 3600 frames. `preview` is `normal`, or `splitWipe` or `slowMo` for a clip that is only there to look at. `cutId` and `sectionId` come together. A field that isn't there is left out and never null. See "Effects on a clip". | `{ assetId?, fxStackHash, usedCpuFallback?, lowConfidenceFrames?, newTakeId?, previewAssetId? }`: the picture or clip with its effects, or the frames in which it lost a logo, and never both |
 | `inspect` | `{ assetIds?, sceneIds?, question?, provider? }`: 1 to 8 pictures, each once, 1 to 500 scenes of the film, each once, or both, and what to look for in up to 2,000 characters. `provider` is a model on this machine that [the registry](#providers) says can look at `images`. Without one nobody is asked, and the pictures are only measured. Free. See "The check before the shoot". | `{ findings: Finding[], marks?, lookedBy? }`, with no findings when nothing is wrong |
 
 **Jobs keep the settings they started with.** A new `pitch`, `write`, `draw`, `mockup` or `develop` gets `input.settings` from ALM: `{ writers, editor, drawingsAtOnce, roughVoices, goAllTheWay }`, as they are at that moment. A step of a run hands them to the next one, so a running film goes on as it began. `settings` that no other of these in the same `run` has are refused, and so are any on a job of another type. A job that is sent again without them is still the same job. For a `private` film they name only the models on this machine that the director chose, if there are any.
@@ -338,7 +338,7 @@ The worker calls out only. `POST /api/worker/claim` `{ worker, types }` waits up
 
 ### The ALM Engine
 
-`previs`, `postfx` and `inspect` are done on this machine for nothing, or not at all. A worker films a `previs` and does an `inspect`. The types and the check of a `postfx` are there, and no worker takes one yet, so such a job waits.
+`previs`, `postfx` and `inspect` are done on this machine for nothing, or not at all. A worker films a `previs`, puts the effects of a `postfx` on a clip, and does an `inspect`.
 
 - **Nothing outside and nothing paid starts as one of them.** The server looks through the whole input, however deep. A `provider`, `vendor` or `engine` who isn't on this machine, a `recipe` that doesn't say who, `settings` that lead to anybody outside, or a `costCenticredits` that isn't 0 gets 422 `needs_approval`. So does one of those that can't be read, such as a `provider` that is null.
 - **It is checked again when a worker claims the job,** and one that names somebody outside by then fails and isn't given out.
@@ -391,13 +391,23 @@ type Finding = { id: string,                 // the same for the same thing each
   fix?: { kind: "rechain"|"addKeyframe"|"rerenderPrevis"|"redraw", label: string, sceneId?, beatId?, shotId? } }
 type FxStack = { version: 1,
   ref: { id: string, number: number, previousId?: string },   // which version of which stack, and the one before it
-  nodes: FxNode[],                          // each takes only what comes before it
+  nodes: FxNode[],                          // up to 32, over up to 8 files. Each takes only what comes before it
   output: string }                          // the id of a node
-type FxNode = { id } & ({ type: "source", assetId } |
-  { type: "grade", input, exposure, contrast, saturation } | { type: "bloom", input, threshold, amount } |
+type FxNode = { id } & ({ type: "source", assetId } |     // the first one is what the job is about
+  { type: "grade", input, exposure, contrast, saturation } |
+  { type: "bloom", input, threshold, amount, halation?, radius? } |
   { type: "grain", input, amount, seed } | { type: "vignette", input, amount } |
-  { type: "blend", input, over, mode: "normal"|"add"|"multiply"|"screen", amount } |
-  { type: "wgsl", input, source, uniforms? })   // one at most, up to 64 KB, in a sandbox
+  { type: "blend", input, over, mode: "normal"|"add"|"multiply"|"screen", amount, mask?, region? } |
+  { type: "colorSwap", input, from: Color, to: Color, tolerance, softness, mask? } |
+  { type: "steamSoften", input, amount, scale, seed, mask?, region? } |
+  { type: "sparks", input, count, speed, color: Color, glow, seed, region? } |    // 1 to 2000 of them, at a speed of 0 to 4
+  { type: "logoRepair", input, assetId, pins: Pin[], shading, blur, grain, occlusion?: boolean, confidence? } |
+  { type: "wgsl", input, source, uniforms?: { [name]: number } })   // one at most, up to 64 KB, with up to 32 numbers
+type Color = string                         // such as "#d0342c"
+type Region = { x, y, w, h }                // a part of the picture, as shares of it
+type Pin = { frame: number,                 // counted from the start of the clip. 1 to 32 pins, in order
+  corners: [Spot, Spot, Spot, Spot] }       // top left, top right, bottom right, bottom left
+type Spot = [number, number]                // shares of the picture, right and down, -0.5 to 1.5
 ```
 
 **Where things are in a previs.**
@@ -419,7 +429,19 @@ type FxNode = { id } & ({ type: "source", assetId } |
 - An edit to the `spec` leaves the clip where it is. It plays on, and it is an old one while `mark` isn't that of the `spec`. A clip that lands meanwhile and the edit both stay. An undo takes back the edit and leaves the clip, and the undo that takes the scene out of 3D takes the clip along.
 - In a scene with the `mode` `previs-3d` the film plays the clip from the start of the scene to its end, over drawings and over takes that nobody picked. Footage that the director picked goes before it, line by line. Without a clip it plays as with `keyframe`.
 
-A stack that was used is never changed. An edit makes the next `number`, with the one before as its `previousId`.
+**Effects on a clip.** The first `source` of a `postfx` is the clip or the picture that it is about. What comes out is as large and as long as that, and every other `source` plays along with it frame by frame and holds its last one.
+
+- **A stack that was used is never changed.** An edit makes the next `number`, with the one before as its `previousId`.
+- `input`, `over` and `mask` are ids of nodes. An effect with a `mask` is where that picture is bright, and one with a `region` only in there. `seed`, `frame` and both ends of `range` fit into 32 bits. `halation`, `radius`, `tolerance`, `softness`, `scale`, `glow`, `shading`, `blur`, `confidence`, and the `amount` of steam are shares, 0 to 1. `radius` and `scale` are shares of the height. The `exposure` is in stops, and `contrast` and `saturation` of 1 change nothing.
+- **What comes out.** A clip is H.264 High, `yuv420p`, BT.709, with its index at the front. Only the frames of the `range` are taken apart. All others go straight into the new clip, and the sound is copied byte for byte, when an MP4 can hold it. A picture becomes a PNG. A side is up to 3840 pixels.
+- **On the graphics card or without.** `usedCpuFallback` says that the processor drew it. It does the same sums, slower. A `wgsl` needs a graphics card, and without one the job fails and says so.
+- **A `wgsl` can't get at anything.** It is one `@fragment` function that gets `source`, `samp` and a uniform `fx` with `time`, `frame`, `progress`, `size` and its `uniforms`, all in group 0. It has no memory to write to, no extensions, and only `for` loops that say outright how often they go around. `apps/web/src/cut/postfx/check-wgsl.ts` has these rules for the page and the worker. The process that runs it is killed at a limit, and when nothing happens for a minute.
+- **`logoRepair` follows something flat from its `pins`** through all frames of the `range`, and the pins are on frames of it. It takes away what is written there, puts the picture on, and gives it the light, the blur and the grain of the clip. Whatever passes in front stays in front, unless `occlusion` is false. **ALM never guesses where a logo is.** When it is less sure than `confidence` in any frame, 0.6 without one, it makes nothing at all. The job succeeds with `lowConfidenceFrames`, counted from the start of the clip, and the director pins the logo there or leaves those frames out.
+- **A part of another clip,** such as a take that was paid for, goes over this one with a `blend` of the mode `normal`, an `amount` of 1, and a `mask` or a `region`. When that is all of the stack, every sample outside of the mask goes into the encoder exactly as it came out of the clip. The paid take itself comes from `generate`, with a quote and a yes of its own, and never from here.
+- `fxStackHash` names what the effects look like: the nodes, the `output` and the `range`, and not the `ref`. The file has it as a tag, `fx:<hash>`, beside the tag `post-fx`. A render counts it among what decides a section, so other effects make only those sections again.
+- **Nothing changes in place.** With a `takeId` or a `shotId` the shot gets one more take, `newTakeId`. It has the recipe of the take it was made from, with `costCenticredits: 0` and `params.postfx: { from?, stack, hash, usedCpuFallback? }`. A pick stays, and in an approved scene the film goes on with what it plays until the director picks the new one. With a `cutId` the worker only makes sure that the section still shows this file. The page puts the new one there, as one step that undo takes back, and an approved cut goes on in a new version.
+- A clip to look at has `previewAssetId`, the same as `assetId`. It is no take, and nothing plays it.
+- **The rules of its files go on to it.** The new file has them as `madeFrom`, no more rights than the strictest of them, and is `private`, `silentOnly` or a `photoOfPerson` when one of them is. A film of the Private workspace makes only `private` ones. A file that is `blocked` is refused.
 
 **Stills of a set.** A still that is drawn from a frame in 3D keeps the room, the light and the people of the others. `apps/web/src/production/chain.ts` plans that for the page and the worker alike.
 
@@ -865,7 +887,7 @@ The still where a shot ends is the first one of the next shot of its scene, when
 After the takes are here, `produce` looks at them on this machine first, for nothing: whether the file plays to its end, is as long and has as many frames a second as it should, whether it is black, has black bars or is cut into several pictures, whether the camera stands still while it moves in the 3D clip that this take was given, and whether what a local model hears is the line. Then a model looks at frames of it beside the drawings of the shot, its frames in 3D and the people in it. For something `private` that is only the model on this machine. What was measured counts over what the model says, and is written down also when nobody could look. A take that can't be opened, or a program that takes too long over one, holds up neither the others nor the cut. A model outside sees no drawing and no frame in 3D that has somebody's photo behind it.
 
 - After `untilMs` nothing happens in it any more. `isWrong` is a take that can't be used as it is.
-- `fix: "regenerate"` means another take. `fix: "postfx"` means that the rest is good and effects on this machine can put it right.
+- `fix: "regenerate"` means another take. `fix: "postfx"` means that the rest is good and effects on this machine can put it right. The page opens them for this take, with the note and the frames.
 - `fixNote` says what there is to fix, and `frames` where: the first frame of it and the first one after it, counted like the asset's own `frames`. The first is always the smaller one, or the change gets 422 `invalid_data`, and both fit into 32 bits. Without `frames` it is all of the take.
 - It is only an offer. Nothing starts by itself, and the take is never changed. Another take asks for a new quote and a yes.
 
