@@ -11,6 +11,19 @@
 
 <p align="center"><sub>One sentence, three writers, one editor, seven scenes. This is the app, with the demo film "Are You Eating?" in it, which we prepared beforehand.</sub></p>
 
+## Download and install (Nightly)
+
+> [!NOTE]
+> **No stable release until version 1.0.** ALM is under active development and ships on the **Nightly** channel for now.
+
+### **[Download the latest Nightly installer →](https://github.com/spaghettisoft-hq/artificial-light-and-meatballs/releases)**
+
+- **macOS (Apple silicon, macOS 14+):** download the `.dmg`, drag **Artificial Light and Meatballs** into Applications, and open it.
+- **Windows (x64):** download the `-setup.exe` installer.
+- **Linux (x64):** download the `.AppImage` (auto-updates) or `.deb` (updates through your package manager).
+
+**Turn on Nightly auto-updates:** after installing, open **Settings → Updates** and select **Nightly** (the app defaults to Stable, which has no published release until 1.0). You can also check manually anytime from the menu bar via **ALM → Check for Updates…**.
+
 ## Watch it before you pay for it
 
 With most AI video you write a prompt, pull the lever and pay for whatever comes out. The joke is too slow, so you pull it again. Artificial Light and Meatballs (ALM) moves those tries into a rough cut that code makes on your machine. You find the story, the framing and the timing there, for nothing, and then buy the clips you already know you want.
@@ -50,15 +63,15 @@ Your projects and media stay on your computer, and only what you ask a provider 
 
 ## Where it is today
 
-**Early. There is no installer yet,** and running it takes a terminal. This is M0 of [the build plan](docs/build-plan.md):
+**Early. Nightly installers are available above, and there is no stable release until version 1.0.** See [the build plan](docs/build-plan.md) for what comes next:
 
 | | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | **Core and web app** | Built and tested | Built and tested | Built and tested |
-| **Server** (with its own SQLite database) | Works, and is part of the desktop app | Built and tested | M2 |
-| **Worker** (voices, drawings, renders) | Works, and is part of the desktop app | Built and tested | M2 finishes it |
-| **Desktop app** | Apple silicon, from source | M2 | M2 |
-| **One app with nothing else to install** | M1 to M2 | M1 to M2 | M1 to M2 |
+| **Server** (with its own SQLite database) | Works, and is part of the desktop app | Built and tested | Nightly build |
+| **Worker** (voices, drawings, renders) | Works, and is part of the desktop app | Built and tested | Nightly build |
+| **Desktop app** | Apple silicon (signed Nightly `.dmg`) | Nightly `.AppImage` and `.deb` | Nightly installer |
+| **One app with nothing else to install** | Nightly available | Nightly available | Nightly available |
 
 "Built and tested" means that CI does it for every change that touches it: on Linux and Windows before it is merged, and on a Mac once it is on `main`. The worker's own tests run on Linux, and CI tries the packaged one on all three. Outside macOS, iPhone photos (HEIC) need FFmpeg 8. The desktop app has the server in it, and the server makes its own SQLite file, so there is neither a server nor a database to install. M2 brings the desktop app to Windows and Linux.
 
