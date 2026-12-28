@@ -56,10 +56,10 @@ Your projects and media stay on your computer, and only what you ask a provider 
 | **Your computer** | Rough cuts, voices, dictation and export | ALM's own tools |
 | | Writing | Ollama and LM Studio |
 | **Your API keys** | Writing, billed by use. ALM checks the estimate of every call against the monthly cap you set for that key | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
-| **Your credits** | Takes and pictures, after a quote. For now, Production picks from Higgsfield | Higgsfield and fal.ai |
+| **Your credits** | Takes and pictures, after a quote | Higgsfield and fal.ai |
 | | Finished voices, after a quote | Higgsfield and ElevenLabs |
 
-**Bring your own engine.** A provider of video, pictures or voices is an entry in [`providers/registry.json`](providers/registry.json), with its adapter's name in the list at the top, an adapter, and the line in [`registry.ts`](apps/worker/src/providers/registry.ts) that loads it. The adapter has a `probe`, which says for nothing whether it is ready, and five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The approvals and the settings read the same list. Production still picks its models from Higgsfield, so for now another engine needs [its models there](apps/web/src/production/models/models.ts), too. [The worker's README](apps/worker/README.md#providers) has the rest.
+**Bring your own engine.** A provider of video, pictures or voices is an entry in [`providers/registry.json`](providers/registry.json), with its adapter's name in the list at the top, an adapter, and the line in [`registry.ts`](apps/worker/src/providers/registry.ts) that loads it. The adapter has a `probe`, which says for nothing whether it is ready, and five functions: `quote`, `submit`, `poll`, `fetch` and `cancel`. The approvals and the settings read the same list. One for video also lists its models there, with their settings, and [Produce offers them](apps/web/src/production/models/models.ts). [The worker's README](apps/worker/README.md#providers) has the rest.
 
 ## Where it is today
 
