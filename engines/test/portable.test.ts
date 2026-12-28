@@ -267,8 +267,8 @@ describe("browsers", () => {
 
     const stop = new AbortController();
     let captured = 0;
+    let abortedAt = 0;
     let openedBrowser: Awaited<ReturnType<typeof launchBrowser>>["browser"] | undefined;
-    const started = performance.now();
     {
       await using stage = new Stage(async () => {
         const result = await launchBrowser();
@@ -280,17 +280,31 @@ describe("browsers", () => {
           await easel.show({ overlays: [], fps: 24 });
           assert((await easel.snap(0, "png", false)).length > 0, "Captured at least one frame before abort.");
           captured += 1;
-          setTimeout(() => stop.abort(new Error("stopped")), 50);
+          setTimeout(() => {
+            abortedAt = performance.now();
+            stop.abort(new Error("stopped"));
+          }, 50);
           for (let frame = 1; frame < 500; frame++) {
             await easel.snap(frame, "png", false);
             captured += 1;
           }
         }),
       );
+      const settledMs = performance.now() - abortedAt;
+      assert(captured >= 1 && captured < 500, `Expected abort mid-capture, got ${captured} captures.`);
+      assert(abortedAt > 0 && stop.signal.aborted, "Stage aborted after signal fired.");
+      assert(settledMs < 10_000, `Aborted stage settled promptly (${Math.round(settledMs)} ms after abort).`);
+      assert(openedBrowser !== undefined, "Browser was launched.");
+      if (openedBrowser.isConnected()) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("Browser stayed connected after abort.")), 5_000);
+          openedBrowser!.once("disconnected", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
+      assert.equal(openedBrowser.isConnected(), false, "Browser disconnected on abort before stage disposal.");
     }
-    assert(captured >= 1 && captured < 500, `Expected abort mid-capture, got ${captured} captures.`);
-    assert.equal(stop.signal.aborted, true, "Stage aborted after signal fired.");
-    assert.equal(openedBrowser?.isConnected(), false, "Browser disconnected on abort.");
-    assert(performance.now() - started < 10_000, "Aborted stage settled promptly.");
   });
 });

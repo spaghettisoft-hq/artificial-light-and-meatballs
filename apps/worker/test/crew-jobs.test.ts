@@ -1036,7 +1036,8 @@ it("draws for free while the subscription has room, and says when it goes on", a
     const job = await run(projectId, "draw", { shotId: shot.id, takeId, recipe });
     return { job, take: (await get(projectId, "take", takeId)).data };
   };
-  const left = (usedPercent: number, more: object = {}) => ({ rateLimits: { primary: { usedPercent, resetsAt: 1_798_322_338 }, secondary: null, credits: { hasCredits: true } }, ...more });
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const left = (usedPercent: number, more: object = {}) => ({ rateLimits: { primary: { usedPercent, resetsAt }, secondary: null, credits: { hasCredits: true } }, ...more });
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
   await agents.play([{ left: left(79), draw: PNG, say: "Done." }]);
@@ -1056,16 +1057,20 @@ it("draws for free while the subscription has room, and says when it goes on", a
     const takeId = newId();
     const id = newId();
     await owner("/api/jobs", { id, type: "draw", projectId, input: { shotId: shot.id, takeId, recipe } });
-    const waiting = await until(async () => {
-      const { data } = await get(projectId, "job", id);
-      return data.status === "queued" && data.notBefore !== undefined && data;
-    }, "a drawing that waits");
-    assert.match(waiting.progress?.message ?? "", why);
-    assert.equal(waiting.attempt, 0, "Waiting costs it none of its chances.");
-    const inAnHour = Date.parse(waiting.notBefore!) - Date.now();
-    assert(inAnHour > 0 && inAnHour <= 3_600_000, "There can be room before the day it names.");
-    assert.equal((await get(projectId, "take", takeId)).data.status, "waiting");
-    assert.equal((await agents.requests()).length, 0, "Nothing was asked of it.");
+    try {
+      const waiting = await until(async () => {
+        const { data } = await get(projectId, "job", id);
+        return data.status === "queued" && data.notBefore !== undefined && data;
+      }, "a drawing that waits");
+      assert.match(waiting.progress?.message ?? "", why);
+      assert.equal(waiting.attempt, 0, "Waiting costs it none of its chances.");
+      const inAnHour = Date.parse(waiting.notBefore!) - Date.now();
+      assert(inAnHour > 0 && inAnHour <= 3_600_000, "There can be room before the day it names.");
+      assert.equal((await get(projectId, "take", takeId)).data.status, "waiting");
+      assert.equal((await agents.requests()).length, 0, "Nothing was asked of it.");
+    } finally {
+      await owner(`/api/jobs/${id}/cancel`, {}).catch(() => undefined);
+    }
   }
 
   // One of a scene that comes later waits for the one it follows, and goes on alone when that one fails.
@@ -1407,7 +1412,7 @@ it("stops where he says so, keeps what is there, and goes on in a new run", asyn
 it("waits for room with the drawing it follows, and keeps nobody else from going on", async () => {
   const projectId = await drafted(1, "Two people talk.");
   const runId = newId();
-  const FULL = { rateLimits: { primary: { usedPercent: 99, resetsAt: 1_798_322_338 }, secondary: null } };
+  const FULL = { rateLimits: { primary: { usedPercent: 99, resetsAt: Math.floor(Date.now() / 1000) + 86_400 }, secondary: null } };
   await agents.play([...plays(ofSix()), { tool: "codex", when: STILL, left: FULL }]);
   await owner("/api/jobs", { id: newId(), type: "write", projectId, input: { from: "drafts", round: 1, run: runId } });
   const waiting = await until(async () => {
