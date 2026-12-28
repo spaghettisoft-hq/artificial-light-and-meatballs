@@ -42,23 +42,40 @@ it("draws no more at once than he set, and what he waits for comes first", async
 
 it("stops what nobody waits for when a scene comes, and begins it again once no scene is made any more", async () => {
   const order: string[] = [];
+  const started = new Map<string, () => void>();
+  const bothStarted = Promise.all(["the back", "the hands"].map((name) => new Promise<void>((resolve) => started.set(name, resolve))));
+  const scene1Done = Promise.withResolvers<void>();
+  const scenesDone = Promise.withResolvers<void>();
+  const waitUntilDone = (until: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (until.aborted) return reject(until.reason);
+      const onAbort = () => reject(until.reason);
+      until.addEventListener("abort", onAbort, { once: true });
+      void scenesDone.promise.then(() => {
+        until.removeEventListener("abort", onAbort);
+        resolve();
+      });
+    });
   const sheet = (name: string) => inSpareTime({ signal }, 2, async (until) => {
     order.push(name);
-    await sleep(60, undefined, { signal: until });
+    started.get(name)?.();
+    await waitUntilDone(until);
     order.push(`${name} is there`);
     return name;
   });
-  const scene = (name: string, before = 0) => forAScene(async () => {
+  const scene = (name: string, waitFor?: Promise<void>, onDone?: () => void) => forAScene(async () => {
     // It is on its way, and what it needs isn't there yet.
-    await sleep(before);
+    if (waitFor) await waitFor;
     await inTurn({ signal }, { rank: STORYBOARD, most: 2 }, async () => {
       order.push(name);
-      await sleep(20);
+      await sleep(10);
     });
+    onDone?.();
   });
   const sheets = [sheet("the back"), sheet("the hands")];
-  await sleep(10);
-  await Promise.all([scene("scene 1"), scene("scene 2", 40)]);
+  await bothStarted;
+  await Promise.all([scene("scene 1", undefined, () => scene1Done.resolve()), scene("scene 2", scene1Done.promise)]);
+  scenesDone.resolve();
   assert.deepEqual(await Promise.all(sheets), ["the back", "the hands"]);
   // The one that began last made room at once. The other one was left alone, because one place was enough.
   assert.deepEqual(order.slice(0, 3), ["the back", "the hands", "scene 1"]);
