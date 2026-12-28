@@ -24,7 +24,8 @@ test("a visitor loses a few dollars, and finds out what they could have saved", 
   expect(await page.locator("#thread .lit").evaluate((path) => path instanceof SVGPathElement && Math.abs(Number.parseFloat(path.style.strokeDashoffset) - path.getTotalLength()) < 1)).toBe(true);
   const says = page.locator("#says");
   const hint = page.locator(".hint");
-  // He shows once what the lever does. The pointer stays, because nobody else has pulled it yet.
+  // He shows once what the lever does. Clicking while that spin runs is ignored and keeps the pointer visible.
+  await page.locator('#pull[aria-disabled="true"]').evaluate((button: HTMLButtonElement) => button.click());
   await expect(says).toHaveText("Nonna has three arms.");
   await expect(page.locator("#spent")).toHaveText("$1.18");
   await expect(hint).toHaveCSS("opacity", "1");
@@ -177,4 +178,11 @@ test("nothing plays by itself for whoever asked for less motion", async ({ page 
   await expect(page.locator("#tally")).toHaveText("0 clips");
   await page.getByRole("button", { name: /^Pull the lever/ }).click();
   await expect(page.locator("#says")).toHaveText("Nonna has three arms.", { timeout: 2_000 });
+});
+
+test("switching to less motion before the auto-pull fires cancels it", async ({ page }) => {
+  await visit(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(2_000);
+  await expect(page.locator("#tally")).toHaveText("0 clips");
 });

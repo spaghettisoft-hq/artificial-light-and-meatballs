@@ -17,11 +17,15 @@ export async function startMachine(): Promise<void> {
   let pulls = 0;
   let isBusy = false;
   let hasShown = false;
+  let isVisible = false;
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** `isShown` is the one he does himself, so everybody sees what the lever is for. The pointer stays until somebody has pulled it. */
   async function pull(isShown = false): Promise<void> {
-    if (!isShown) machine.dataset.pulled = "";
     if (isBusy) return;
+    clearTimeout(showTimer);
+    showTimer = undefined;
+    if (!isShown) machine.dataset.pulled = "";
     // Nobody asked for that one, so it isn't read out.
     says.ariaLive = isShown ? "off" : "polite";
     isBusy = true;
@@ -49,10 +53,17 @@ export async function startMachine(): Promise<void> {
   });
 
   whenSeen(machine, (isSeen) => {
-    if (!isSeen || hasShown || isCalm()) return;
-    hasShown = true;
-    setTimeout(() => {
-      if (pulls > 0) return;
+    isVisible = isSeen;
+    if (!isSeen) {
+      clearTimeout(showTimer);
+      showTimer = undefined;
+      return;
+    }
+    if (hasShown || pulls > 0 || isCalm() || showTimer !== undefined) return;
+    showTimer = setTimeout(() => {
+      showTimer = undefined;
+      if (pulls > 0 || hasShown || !isVisible || isCalm()) return;
+      hasShown = true;
       kick();
       void pull(true);
     }, SHOWS_AFTER_MS);
