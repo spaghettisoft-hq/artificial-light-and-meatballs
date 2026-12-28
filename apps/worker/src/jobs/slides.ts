@@ -15,7 +15,7 @@ export async function renderSlides(ctx: JobContext, type: DeckType): Promise<str
   const actions = new Map(entities.flatMap((one) => (one.kind === "beat" && one.data.action ? [[one.id, one.data.action] as const] : [])));
   const target = placeFor(ctx, `slides.${type}`);
   await inTurn(ctx, production, async () => {
-    await using stage = new Stage();
+    await using stage = new Stage(undefined, ctx.signal);
     await makeDeck({ film, title, actions }, type, target, {
       stage, workFolder: ctx.folder, signal: ctx.signal, progress: ctx.progress,
       fetch: (id) => fetchAsset(ctx, production, id),

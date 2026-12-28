@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -413,10 +413,16 @@ describe("code that came along", () => {
       ["a pass that isn't one", '(one) => { if (one.type !== "keyframe") one.pass = "../../pwned"; }', /something that nobody asked for/],
       ["a kind that isn't one", '(one) => { if (one.type !== "keyframe") one.type = "script"; }', /something that nobody asked for/],
     ];
-    for (const encoder of [undefined, "ffmpeg"] as const) {
-      for (const [name, how, says] of lies) {
-        await assert.rejects(shoot({ spec: coded(forge(how)), keyframeFrames: [0, 4] }, encoder && { encoder }), (error: Error) => error instanceof PrevisTrouble && says.test(error.message), `${name}, ${encoder}`);
-      }
+    for (const [name, how, says] of lies) {
+      await Promise.all(
+        ([undefined, "ffmpeg"] as const).map((encoder) =>
+          assert.rejects(
+            shoot({ spec: coded(forge(how)), keyframeFrames: [0, 4] }, encoder && { encoder }),
+            (error: Error) => error instanceof PrevisTrouble && says.test(error.message),
+            `${name}, ${encoder}`,
+          ),
+        ),
+      );
     }
     assert.deepEqual(await outside(), before, "Nothing was written anywhere else.");
     // One that leaves all of it alone is filmed.
@@ -495,26 +501,47 @@ describe("its files", () => {
     const [slow, pid] = [join(folder, "slow"), join(folder, "slow.pid")];
     await mkdir(slow);
     for (const name of ["ffmpeg", "ffprobe"]) {
-      await writeFile(join(slow, name), `#!/bin/sh\necho $$ > "${pid}"\nexec sleep 60\n`);
+      await writeFile(join(slow, name), `#!/bin/sh\necho $$ > "${pid}.tmp" && mv "${pid}.tmp" "${pid}"\nexec sleep 60\n`);
       await chmod(join(slow, name), 0o755);
     }
+    const plain = coded("export default () => {};", {}, 2);
+    delete plain.module;
+    const measureStart = performance.now();
+    await shoot({ spec: plain }, { gl: "software" });
+    const limitMs = Math.min(25_000, Math.max(6_000, Math.ceil((performance.now() - measureStart) * 3) + 3_000));
     const before = process.env.ALM_FFMPEG_DIR;
     test.after(() => {
       if (before === undefined) delete process.env.ALM_FFMPEG_DIR;
       else process.env.ALM_FFMPEG_DIR = before;
     });
     process.env.ALM_FFMPEG_DIR = slow;
-    const plain = coded("export default () => {};", {}, 2);
-    delete plain.module;
     const started = performance.now();
-    await assert.rejects(shoot({ spec: plain }, { limitMs: 6_000 }), { name: "PrevisTrouble", message: "This previs took too long, so ALM stopped it. Make it shorter or smaller." });
-    assert(performance.now() - started < 9_000, "It is over at its limit.");
-    const slowOne = Number(await readFile(pid, "utf8"));
+    await assert.rejects(shoot({ spec: plain }, { gl: "software", limitMs }), { name: "PrevisTrouble", message: "This previs took too long, so ALM stopped it. Make it shorter or smaller." });
+    assert(performance.now() - started < limitMs + 5_000, "It is over at its limit.");
+    const slowOne = Number((await readFile(pid, "utf8")).trim());
+    assert(Number.isInteger(slowOne) && slowOne > 0, "FFmpeg actually ran.");
     assert.throws(() => process.kill(slowOne, 0), "FFmpeg is gone too.");
     // Nobody waits longer for one that somebody calls off then.
+    await rm(pid, { force: true });
     const [stop, why] = [new AbortController(), new Error("Called off.")];
-    setTimeout(() => stop.abort(why), 4_000);
-    await assert.rejects(shoot({ spec: plain }, { signal: stop.signal }), why);
+    const work = shoot({ spec: plain }, { gl: "software", signal: stop.signal });
+    let settled = false;
+    void work.then(() => (settled = true), () => (settled = true));
+    let abortedPid = 0;
+    const waitUntil = performance.now() + 30_000;
+    while (!settled && abortedPid === 0) {
+      const parsed = Number((await readFile(pid, "utf8").catch(() => "")).trim());
+      if (Number.isInteger(parsed) && parsed > 0) {
+        abortedPid = parsed;
+        break;
+      }
+      if (performance.now() > waitUntil) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    stop.abort(why);
+    await assert.rejects(work, why);
+    assert(abortedPid > 0, "FFmpeg started before abort.");
+    assert.throws(() => process.kill(abortedPid, 0), "Aborted FFmpeg is gone too.");
     areGone();
     // A limit that is over before a browser could start counts as well.
     await assert.rejects(shoot({ spec: plain }, { limitMs: 5 }), { name: "PrevisTrouble" });

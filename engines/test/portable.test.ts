@@ -256,4 +256,25 @@ describe("browsers", () => {
     assert.deepEqual(await drawnBy("140.0.1"), []);
     assert.deepEqual(await drawnBy("140.0.2"), ["card"], "No browser had a part in the clip.");
   });
+
+  it("stops a stage right away when its signal aborts", async () => {
+    let opened = 0;
+    const preAborted = new AbortController();
+    preAborted.abort(new Error("already stopped"));
+    await using idle = new Stage(async () => (opened++, launchBrowser()), preAborted.signal);
+    await assert.rejects(idle.use({ width: 320, height: 180 }, async () => undefined), /already stopped/);
+    assert.equal(opened, 0, "An aborted stage never starts a browser.");
+
+    const stop = new AbortController();
+    await using stage = new Stage(launchBrowser, stop.signal);
+    const started = performance.now();
+    await assert.rejects(
+      stage.use({ width: 320, height: 180 }, async (easel) => {
+        await easel.show({ overlays: [], fps: 24 });
+        setTimeout(() => stop.abort(new Error("stopped")), 100);
+        for (let frame = 0; frame < 500; frame++) await easel.snap(frame, "png", false);
+      }),
+    );
+    assert(performance.now() - started < 10_000, "Aborted stage settled promptly.");
+  });
 });

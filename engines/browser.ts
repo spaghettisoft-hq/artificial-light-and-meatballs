@@ -4,11 +4,8 @@ import { type Browser, type BrowserServer, chromium, type Page } from "playwrigh
 import { type Machine, readEnv } from "./paths.ts";
 import { type Disk, findOnPath, killTree, passedOn, realDisk, tellWatcher } from "./process.ts";
 
-/** Without these a busy Mac draws the same frame a little differently from one run to the next. */
+/** Without these a busy machine draws the same frame a little differently from one run to the next. */
 const SAME_EVERY_TIME = [
-  // Finish every stage of a frame before showing it, however long that takes.
-  "--run-all-compositor-stages-before-draw",
-  "--disable-new-content-rendering-timeout",
   "--disable-checker-imaging",
   "--disable-threaded-animation",
   "--disable-partial-raster",
@@ -17,6 +14,7 @@ const SAME_EVERY_TIME = [
   "--force-color-profile=srgb",
   "--font-render-hinting=none",
   "--disable-lcd-text",
+  "--disable-dev-shm-usage",
 ];
 
 /** Edge comes with Windows, and Chrome is what most others have. */
@@ -123,18 +121,24 @@ export type PrevisBrowser = AsyncDisposable & {
   readonly killedFor: unknown;
 };
 
+/** Remembered once a headless machine without a GPU already fell back to SwiftShader, so later shots skip wasted hardware probes. */
+let defaultSoftwareOnly = false;
+
 /**
  * Chromium for a shot in rough 3D, which may bring code that a model wrote. It always stays in its sandbox, and there
  * is no way to start it without. The graphics card draws, and where WebGL2 doesn't start on it, such as on a server without
  * one, the processor does. `usedSoftwareGl` says so. Titles, captions and slides never come here: see `SAME_EVERY_TIME`.
  */
-export async function launchPrevisBrowser({ limitMs, signal, gl, machine = { env: process.env, platform: process.platform, home: homedir() }, disk }: PrevisLimits): Promise<PrevisBrowser> {
+export async function launchPrevisBrowser({ limitMs, signal, gl, machine, disk }: PrevisLimits): Promise<PrevisBrowser> {
   signal?.throwIfAborted();
+  const isDefaultMachine = machine === undefined && disk === undefined;
+  const target = machine ?? { env: process.env, platform: process.platform, home: homedir() };
+  const chosen = readEnv(target.env, "ALM_BROWSER_PATH", target.platform);
+  const skipHardware = gl === "software" || (isDefaultMachine && !chosen && defaultSoftwareOnly);
   const until = performance.now() + limitMs;
-  const hardware = HARDWARE[machine.platform];
-  const ways = [...(gl === "software" ? [] : [[...IN_3D, ...(hardware ? [hardware] : [])]]), [...IN_3D, ...SOFTWARE]];
-  const chosen = readEnv(machine.env, "ALM_BROWSER_PATH", machine.platform);
-  const paths = chosen ? [chosen] : [...installedBrowsers(machine, disk), undefined];
+  const hardware = HARDWARE[target.platform];
+  const ways = [...(skipHardware ? [] : [[...IN_3D, ...(hardware ? [hardware] : [])]]), [...IN_3D, ...SOFTWARE]];
+  const paths = chosen ? [chosen] : [...installedBrowsers(target, disk), undefined];
   let trouble: unknown;
   // Every browser gets to try the card before any of them does without it.
   for (const args of ways) {
@@ -143,7 +147,10 @@ export async function launchPrevisBrowser({ limitMs, signal, gl, machine = { env
       if (performance.now() >= until) throw new TookTooLong("The browser took too long to start.");
       try {
         const opened = await startIn3d({ path, args, until, signal });
-        if (opened) return opened;
+        if (opened) {
+          if (isDefaultMachine && !chosen && !skipHardware && opened.usedSoftwareGl) defaultSoftwareOnly = true;
+          return opened;
+        }
       } catch (error) {
         signal?.throwIfAborted();
         // There is one limit for all of them together.
