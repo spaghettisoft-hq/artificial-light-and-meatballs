@@ -17,7 +17,10 @@ export async function drawSvg(source: string, target: string, signal?: AbortSign
   const { isSized, box } = readTag(svg.toString("utf8"));
   signal?.throwIfAborted();
   const browser = await openBrowser();
+  const stop = (): void => void browser.close().catch(() => undefined);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
+    signal?.throwIfAborted();
     const context = await browser.newContext({ deviceScaleFactor: 1, offline: true });
     await context.route("**/*", (route) => route.abort());
     const page = await context.newPage();
@@ -46,7 +49,8 @@ export async function drawSvg(source: string, target: string, signal?: AbortSign
     await page.screenshot({ path: target, omitBackground: true });
     return isSized ? { width: atLeastOne(size.width), height: atLeastOne(size.height) } : drawn;
   } finally {
-    await browser.close();
+    signal?.removeEventListener("abort", stop);
+    await browser.close().catch(() => undefined);
   }
 }
 

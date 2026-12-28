@@ -10,7 +10,10 @@ export async function drawOver(picture: { path: string; mime: string }, svg: (ra
   const data = (await readFile(picture.path)).toString("base64");
   signal?.throwIfAborted();
   const browser = await openBrowser();
+  const stop = (): void => void browser.close().catch(() => undefined);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
+    signal?.throwIfAborted();
     const context = await browser.newContext({ deviceScaleFactor: 1, offline: true });
     const page = await context.newPage();
     await page.setContent(`<style>*{margin:0}img,svg{position:absolute;inset:0}</style><img src="data:${picture.mime};base64,${data}">`);
@@ -22,6 +25,7 @@ export async function drawOver(picture: { path: string; mime: string }, svg: (ra
     signal?.throwIfAborted();
     await page.screenshot({ path: target });
   } finally {
-    await browser.close();
+    signal?.removeEventListener("abort", stop);
+    await browser.close().catch(() => undefined);
   }
 }

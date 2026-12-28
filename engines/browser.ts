@@ -4,11 +4,8 @@ import { type Browser, type BrowserServer, chromium, type Page } from "playwrigh
 import { type Machine, readEnv } from "./paths.ts";
 import { type Disk, findOnPath, killTree, passedOn, realDisk, tellWatcher } from "./process.ts";
 
-/** Without these a busy Mac draws the same frame a little differently from one run to the next. */
+/** Without these a busy machine draws the same frame a little differently from one run to the next. */
 const SAME_EVERY_TIME = [
-  // Finish every stage of a frame before showing it, however long that takes.
-  "--run-all-compositor-stages-before-draw",
-  "--disable-new-content-rendering-timeout",
   "--disable-checker-imaging",
   "--disable-threaded-animation",
   "--disable-partial-raster",
@@ -17,6 +14,7 @@ const SAME_EVERY_TIME = [
   "--force-color-profile=srgb",
   "--font-render-hinting=none",
   "--disable-lcd-text",
+  "--disable-dev-shm-usage",
 ];
 
 /** Edge comes with Windows, and Chrome is what most others have. */

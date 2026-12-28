@@ -14,6 +14,10 @@ const TYPES: Readonly<Record<string, string>> = { html: "text/html", js: "text/j
 export type Size = { width: number; height: number };
 /** Long side of a printed page. */
 const PRINT_INCHES = 13.333;
+/** CDP screenshot and print calls have no Playwright timeout of their own, so bound them here. */
+const CAPTURE_MS = 60_000;
+/** How long `browser.close()` gets during teardown before we stop waiting on a stuck browser. */
+const CLOSE_MS = 5_000;
 /** A file that never moves. A PDF keeps its letters as letters. */
 export type StillFile = "png" | "jpg" | "pdf";
 type Picture = { path: string; mime: string };
@@ -54,9 +58,15 @@ export class Stage implements AsyncDisposable {
   private opened: Promise<OpenBrowser> | undefined;
   private readonly idle: Easel[] = [];
   private readonly open: () => Promise<OpenBrowser>;
+  private readonly signal: AbortSignal | undefined;
+  private readonly onAbort: () => void;
+  private disposed = false;
 
-  constructor(open: () => Promise<OpenBrowser> = launchBrowser) {
+  constructor(open: () => Promise<OpenBrowser> = launchBrowser, signal?: AbortSignal) {
     this.open = open;
+    this.signal = signal;
+    this.onAbort = () => void this.closeBrowser();
+    signal?.addEventListener("abort", this.onAbort, { once: true });
   }
 
   /**
@@ -64,31 +74,54 @@ export class Stage implements AsyncDisposable {
    * running, because Chrome and Edge update themselves in place, and one film must not show both versions.
    */
   async version(): Promise<string> {
+    this.signal?.throwIfAborted();
     const [{ hash }, { browser, path }] = await Promise.all([pageBundle(), this.launch()]);
+    this.signal?.throwIfAborted();
     return createHash("sha256").update(JSON.stringify([hash, path, browser.version()])).digest("hex");
   }
 
   /** Lends out a page of the right size. */
   async use<T>(size: Size, work: (easel: Easel) => Promise<T>): Promise<T> {
+    this.signal?.throwIfAborted();
     const at = this.idle.findIndex((one) => one.size.width === size.width && one.size.height === size.height);
     const easel = at >= 0 ? this.idle.splice(at, 1)[0] : undefined;
-    const mine = easel ?? (await Easel.open((await this.launch()).browser, size));
+    const mine = easel ?? (await Easel.open((await this.launch()).browser, size, this.signal));
     try {
       const result = await work(mine);
-      this.idle.push(mine);
+      if (this.disposed || this.signal?.aborted) await withLimit(mine.close(), CLOSE_MS, "Closing a page").catch(() => undefined);
+      else this.idle.push(mine);
       return result;
     } catch (error) {
-      await mine.close();
+      await withLimit(mine.close(), CLOSE_MS, "Closing a page").catch(() => undefined);
       throw error;
     }
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
-    await (await this.opened?.catch(() => undefined))?.browser.close();
+    this.disposed = true;
+    this.signal?.removeEventListener("abort", this.onAbort);
+    await this.closeBrowser();
+  }
+
+  private async closeBrowser(): Promise<void> {
+    const opened = await this.opened?.catch(() => undefined);
+    if (!opened) return;
+    await withLimit(opened.browser.close().catch(() => undefined), CLOSE_MS, "Closing the browser").catch(() => undefined);
   }
 
   private launch(): Promise<OpenBrowser> {
-    this.opened ??= this.open();
+    this.signal?.throwIfAborted();
+    if (!this.opened) {
+      this.opened = this.open().then(async (opened) => {
+        if (this.disposed || this.signal?.aborted) {
+          await withLimit(opened.browser.close().catch(() => undefined), CLOSE_MS, "Closing the browser").catch(() => undefined);
+          this.signal?.throwIfAborted();
+          throw new Error("The stage was closed while the browser was starting.");
+        }
+        return opened;
+      });
+      void this.opened.catch(() => undefined);
+    }
     return this.opened;
   }
 }
@@ -100,27 +133,35 @@ export class Easel {
   readonly size: Size;
   private readonly page: Page;
   private readonly devtools: CDPSession;
+  private readonly signal: AbortSignal | undefined;
 
-  private constructor(size: Size, page: Page, devtools: CDPSession) {
+  private constructor(size: Size, page: Page, devtools: CDPSession, signal: AbortSignal | undefined) {
     this.size = size;
     this.page = page;
     this.devtools = devtools;
+    this.signal = signal;
   }
 
-  static async open(browser: Browser, size: Size): Promise<Easel> {
+  static async open(browser: Browser, size: Size, signal?: AbortSignal): Promise<Easel> {
+    signal?.throwIfAborted();
     const { files } = await pageBundle();
     const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
-    const easel = new Easel(size, page, await page.context().newCDPSession(page));
-    await page.route("**/*", async (route) => {
-      const { origin, pathname } = new URL(route.request().url());
-      const file = origin === ORIGIN ? (files.get(pathname) ?? easel.images.get(pathname)) : undefined;
-      // Nothing on this page may reach the network.
-      await (file ? route.fulfill({ body: file.body, contentType: file.type }) : route.abort());
-    });
-    await page.goto(`${ORIGIN}/`);
-    await page.evaluate(() => window.stage.start());
-    await easel.devtools.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
-    return easel;
+    try {
+      const easel = new Easel(size, page, await page.context().newCDPSession(page), signal);
+      await page.route("**/*", async (route) => {
+        const { origin, pathname } = new URL(route.request().url());
+        const file = origin === ORIGIN ? (files.get(pathname) ?? easel.images.get(pathname)) : undefined;
+        // Nothing on this page may reach the network.
+        await (file ? route.fulfill({ body: file.body, contentType: file.type }) : route.abort()).catch(() => undefined);
+      });
+      await page.goto(`${ORIGIN}/`);
+      await page.evaluate(() => window.stage.start());
+      await easel.devtools.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+      return easel;
+    } catch (error) {
+      await page.close().catch(() => undefined);
+      throw error;
+    }
   }
 
   /** Puts up a section. `image` is the file behind its picture, `logo` the mark on its card and `font` the file of its typeface. */
@@ -148,6 +189,7 @@ export class Easel {
     const last = looks.findLastIndex((look, frame) => look !== looks[frame - 1]);
     let picture: Buffer | undefined;
     for (let frame = 0; frame <= last; frame++) {
+      this.signal?.throwIfAborted();
       if (!picture || looks[frame] !== looks[frame - 1]) {
         await this.page.evaluate((at) => window.stage.draw(at), frame);
         picture = await this.capture();
@@ -189,7 +231,7 @@ export class Easel {
     const inches = (side: number): string => `${((side * PRINT_INCHES) / Math.max(width, height)).toFixed(4)}in`;
     const paper = { width: inches(width), height: inches(height) };
     await this.page.evaluate(([all, size]) => window.stage.pages(all, size), [drawings, paper] as const);
-    const file = await this.page.pdf({ ...paper, printBackground: true });
+    const file = await withLimit(this.page.pdf({ ...paper, printBackground: true }), CAPTURE_MS, "Printing slides", this.signal);
     await this.page.evaluate((size) => window.stage.pages([], size), paper);
     return file;
   }
@@ -199,7 +241,7 @@ export class Easel {
     if (file !== "pdf") return this.snap(frame, file === "jpg" ? "jpeg" : "png", false);
     await this.page.evaluate((at) => window.stage.draw(at), frame);
     const { width, height } = this.size;
-    return this.page.pdf({ width: `${width}px`, height: `${height}px`, printBackground: true, pageRanges: "1" });
+    return withLimit(this.page.pdf({ width: `${width}px`, height: `${height}px`, printBackground: true, pageRanges: "1" }), CAPTURE_MS, "Printing a still", this.signal);
   }
 
   async close(): Promise<void> {
@@ -208,7 +250,29 @@ export class Easel {
 
   private async capture(format: "png" | "jpeg" = "png"): Promise<Buffer> {
     const quality = format === "jpeg" ? { quality: 92 } : { optimizeForSpeed: true };
-    const { data } = await this.devtools.send("Page.captureScreenshot", { format, ...quality });
+    const { data } = await withLimit(this.devtools.send("Page.captureScreenshot", { format, ...quality }), CAPTURE_MS, "Capturing a frame", this.signal);
     return Buffer.from(data, "base64");
   }
+}
+
+/** Bounds a browser call that has no Playwright timeout of its own, and stops waiting when `signal` aborts. */
+function withLimit<T>(work: Promise<T>, ms: number, what: string, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) {
+    work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const finish = (settle: () => void): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      settle();
+    };
+    const onAbort = (): void => finish(() => reject(signal?.reason));
+    const timer = setTimeout(() => finish(() => reject(new Error(`${what} took longer than ${Math.round(ms / 1000)} seconds.`))), ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error)),
+    );
+  });
 }

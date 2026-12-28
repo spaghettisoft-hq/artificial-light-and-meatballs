@@ -14,7 +14,7 @@ type Context = Pick<JobContext, "library" | "files" | "signal" | "providers">;
 const roles = z.record(z.string(), z.string());
 
 /** A file dropped in a moment ago is still being prepared. */
-const READY_WITHIN_MS = 20_000;
+const READY_WITHIN_MS = 60_000;
 
 export function providerOf({ providers }: Pick<Context, "providers">, { provider }: Recipe): Provider {
   checkStays(provider);

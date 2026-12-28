@@ -45,7 +45,7 @@ const { api, sessionFile } = await new Promise<{ api: string; sessionFile: strin
   stack.stdout.once("data", (line: Buffer) => resolve(JSON.parse(line.toString())));
   stack.once("exit", () => reject(new Error("The dev stack didn't start.")));
 });
-const worker = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: join(folder, "work"), ALM_WORKER_NAME: "test-worker" }), [pitch, write, crew, notes, panel, draw, derive, place]);
+const worker = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: join(folder, "work"), ALM_WORKER_NAME: "test-worker", ALM_CONCURRENCY: "derive=2" }), [pitch, write, crew, notes, panel, draw, derive, place]);
 after(async () => {
   await worker.stop();
   const gone = new Promise((resolve) => stack.once("exit", resolve));
@@ -55,6 +55,12 @@ after(async () => {
 });
 
 const http = new Http(signedFor(api), "tester");
+const library = new Library(http);
+const derived = (id: string) =>
+  until(async () => {
+    const asset = await library.find("asset", id, null);
+    return asset && Object.keys(asset.data.derived).length > 0 && asset;
+  }, "an asset to be prepared", 60_000);
 /** Without an agent's name on it, a change is the director's. */
 async function owner(path: string, json: object, method = "POST"): Promise<void> {
   const response = await fetch(api + path, { method, headers: { "content-type": "application/json", "x-alm": "1" }, body: JSON.stringify(json) });
@@ -1030,7 +1036,8 @@ it("draws for free while the subscription has room, and says when it goes on", a
     const job = await run(projectId, "draw", { shotId: shot.id, takeId, recipe });
     return { job, take: (await get(projectId, "take", takeId)).data };
   };
-  const left = (usedPercent: number, more: object = {}) => ({ rateLimits: { primary: { usedPercent, resetsAt: 1_798_322_338 }, secondary: null, credits: { hasCredits: true } }, ...more });
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const left = (usedPercent: number, more: object = {}) => ({ rateLimits: { primary: { usedPercent, resetsAt }, secondary: null, credits: { hasCredits: true } }, ...more });
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
   await agents.play([{ left: left(79), draw: PNG, say: "Done." }]);
@@ -1050,16 +1057,20 @@ it("draws for free while the subscription has room, and says when it goes on", a
     const takeId = newId();
     const id = newId();
     await owner("/api/jobs", { id, type: "draw", projectId, input: { shotId: shot.id, takeId, recipe } });
-    const waiting = await until(async () => {
-      const { data } = await get(projectId, "job", id);
-      return data.status === "queued" && data.notBefore !== undefined && data;
-    }, "a drawing that waits");
-    assert.match(waiting.progress?.message ?? "", why);
-    assert.equal(waiting.attempt, 0, "Waiting costs it none of its chances.");
-    const inAnHour = Date.parse(waiting.notBefore!) - Date.now();
-    assert(inAnHour > 0 && inAnHour <= 3_600_000, "There can be room before the day it names.");
-    assert.equal((await get(projectId, "take", takeId)).data.status, "waiting");
-    assert.equal((await agents.requests()).length, 0, "Nothing was asked of it.");
+    try {
+      const waiting = await until(async () => {
+        const { data } = await get(projectId, "job", id);
+        return data.status === "queued" && data.notBefore !== undefined && data;
+      }, "a drawing that waits");
+      assert.match(waiting.progress?.message ?? "", why);
+      assert.equal(waiting.attempt, 0, "Waiting costs it none of its chances.");
+      const inAnHour = Date.parse(waiting.notBefore!) - Date.now();
+      assert(inAnHour > 0 && inAnHour <= 3_600_000, "There can be room before the day it names.");
+      assert.equal((await get(projectId, "take", takeId)).data.status, "waiting");
+      assert.equal((await agents.requests()).length, 0, "Nothing was asked of it.");
+    } finally {
+      await owner(`/api/jobs/${id}/cancel`, {}).catch(() => undefined);
+    }
   }
 
   // One of a scene that comes later waits for the one it follows, and goes on alone when that one fails.
@@ -1096,6 +1107,7 @@ it("draws for free while the subscription has room, and says when it goes on", a
 
   // It hears whose picture each one is, so that nobody does what somebody else is said to do.
   const [face] = (await Snapshot.read(http, projectId)).list("take").flatMap(({ data }) => (data.status === "ready" ? data.assetId! : []));
+  if (face) await derived(face);
   await agents.play([{ left: left(1), draw: PNG, say: "Done." }]);
   await run(projectId, "draw", { shotId: shot.id, takeId: newId(), recipe: { ...recipe, prompt: "Percy holds the phone.", referenceAssetIds: [face], params: { roles: { [face!]: "image_references" }, pictures: ["Percy"] } } });
   assert.match((await agents.requests())[0]?.prompt ?? "", /^Percy holds the phone\.\n\nPicture 1 is Percy\. .*nobody else does it/);
@@ -1199,6 +1211,7 @@ it("draws for free while the subscription has room, and says when it goes on", a
   assert.match(now.emptyFrom ?? "", /before anybody is here\..*\n\nLate-night set\. Two armchairs\./);
   assert.equal((await run(projectId, "place", { setId: set.id })).result?.assetId, now.emptyAssetId);
   assert.equal((await agents.requests()).length, 1);
+  if (now.emptyAssetId) await derived(now.emptyAssetId);
   // Two at once: the first one saved counts, and the other one takes it.
   await agents.play([{ left: left(1), waitFor: "slower", draw: PNG, say: "Done." }]);
   const slower = run(projectId, "place", { setId: set.id, over: now.emptyAssetId });
@@ -1213,6 +1226,7 @@ it("draws for free while the subscription has room, and says when it goes on", a
   const picture = join(folder, "nose.png");
   await writeFile(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQqDgBAAI0AWkYRiUPAAAAAElFTkSuQmCC", "base64"));
   const nose = await new Files(http, new FileCache(join(folder, "mine"))).upload(picture, { name: "nose.png", mime: "image/png", workspace: "studio", projectId: null, rights: "cleared" } as NewAsset);
+  await derived(nose);
   await change([{ op: "create", kind: "brand", id: newId(), projectId: null, data: { name: "Felt", version: 1, logoAssetIds: [], colors: [], fonts: [], voice: "", claims: [], bannedWords: [], endCards: [], sonicAssetIds: [], lookAssetIds: [nose] } }]);
   const kit = (await Snapshot.read(http, projectId)).list("brand").find(({ data }) => data.name === "Felt")!;
   await patch(await get(projectId, "project", projectId), { brandId: kit.id });
@@ -1224,6 +1238,7 @@ it("draws for free while the subscription has room, and says when it goes on", a
   const drawn = (await agents.requests()).at(-1)?.prompt ?? "";
   assert.match(drawn, /Picture 1 that comes with this is the place.*\n\nPicture 2 that comes with this is from this studio's finished films\. .* another person who isn't in this frame/);
   const felt = (await get(projectId, "set", set.id)).data.emptyAssetId!;
+  await derived(felt);
   // With a face for everybody only the place needs the look, and there is a picture of it now.
   await agents.play([{ left: left(1), draw: PNG, say: "Done." }]);
   const known = await run(projectId, "draw", { ...inPlace({}), recipe: { ...inPlace({}).recipe, ...looks, params: { ...looks.params, empty: "A set of felt.", lookFor: "place" } } });
@@ -1397,7 +1412,7 @@ it("stops where he says so, keeps what is there, and goes on in a new run", asyn
 it("waits for room with the drawing it follows, and keeps nobody else from going on", async () => {
   const projectId = await drafted(1, "Two people talk.");
   const runId = newId();
-  const FULL = { rateLimits: { primary: { usedPercent: 99, resetsAt: 1_798_322_338 }, secondary: null } };
+  const FULL = { rateLimits: { primary: { usedPercent: 99, resetsAt: Math.floor(Date.now() / 1000) + 86_400 }, secondary: null } };
   await agents.play([...plays(ofSix()), { tool: "codex", when: STILL, left: FULL }]);
   await owner("/api/jobs", { id: newId(), type: "write", projectId, input: { from: "drafts", round: 1, run: runId } });
   const waiting = await until(async () => {
@@ -1532,7 +1547,9 @@ it("draws somebody or a scene from a picture he put with what he said, and takes
     const takeId = newId();
     const job = await run(projectId, "draw", { shotId: shot.id, takeId, recipe: { ...recipe, params } });
     assert.equal(job.status, "succeeded", job.error);
-    return { takeId, file: (await get(projectId, "asset", String(job.result?.assetId))).data, id: String(job.result?.assetId) };
+    const id = String(job.result?.assetId);
+    await derived(id);
+    return { takeId, file: (await get(projectId, "asset", id)).data, id };
   };
   await agents.play([draws()]);
   const { id: his, takeId } = await drawing();
@@ -1570,6 +1587,7 @@ it("draws somebody or a scene from a picture he put with what he said, and takes
   assert.deepEqual(sheets.map(({ prompt }) => /This one is (?:the|a) (?:\w+ )?(?:portrait|caricature)/.test(prompt)), [true, true, true]);
   assert.equal(sheets.filter(({ prompt }) => prompt.includes("the beard, red and wide")).length, 2);
   // One thing from it: the version he looks at with that, and the words know it too.
+  await derived(fresh[0]!.assetId);
   await agents.play([draws("for the character sheet"), { tool: "codex", left: ROOM, when: "A round man", say: { ...seen, wardrobe: "A brown leather jacket." } }]);
   const jacket = await run(projectId, "mockup", { characterId: who.id, count: 1, over: fresh[0]!.assetId, note: said("A jacket like this.", { what: "the jacket" }) });
   assert.equal(jacket.status, "succeeded", jacket.error);
@@ -1580,6 +1598,7 @@ it("draws somebody or a scene from a picture he put with what he said, and takes
 
   // He has said yes, and only then finds the right photo. What was drawn of him before doesn't go along with it.
   const front = (await mockups()).at(-1)!.assetId;
+  await derived(front);
   await patch(await get(projectId, "character", who.id), { stage: "approved", referenceAssetIds: [front], sheet: [{ id: "f", place: "front", assetId: front, candidateIds: [] }] });
   const count = (await mockups()).length;
   await agents.play([...["This one is the portrait", "This one is a caricature", "the boldest caricature"].map(draws), { tool: "codex", left: ROOM, when: "A round man", say: { ...seen, typical: ["the beard"] } }]);

@@ -92,7 +92,7 @@ export async function run(
     });
   });
   try {
-    const [code] = await Promise.all([closed, feed && child.stdin ? feedInput(child.stdin, feed) : undefined]);
+    const [code] = await Promise.all([closed, feed && child.stdin ? feedInput(child.stdin, feed, signal) : undefined]);
     signal?.throwIfAborted();
     if (code === 0) return Buffer.concat(out);
     const last = said.trim().split("\n").slice(-4).join("\n");
@@ -116,21 +116,24 @@ export function yieldToSpeech(pid: number): void {
 async function feedInput(
   input: NodeJS.WritableStream,
   feed: NonNullable<RunOptions["feed"]>,
+  signal: AbortSignal | undefined,
 ): Promise<void> {
   let broken = false;
   // A tool that stops early closes its input. Its exit code says why, so that is what we report.
   input.on("error", () => (broken = true));
   await feed(async (chunk) => {
-    if (broken) return;
+    if (broken || signal?.aborted) return;
     if (!input.write(chunk)) {
       await new Promise<void>((resolve) => {
         const done = (): void => {
           input.off("drain", done);
           input.off("close", done);
+          signal?.removeEventListener("abort", done);
           resolve();
         };
         input.once("drain", done);
         input.once("close", done);
+        signal?.addEventListener("abort", done, { once: true });
       });
     }
   });

@@ -107,7 +107,7 @@ export async function gather({ projectId, library, signal }: JobContext, cutId?:
 export async function renderTo(ctx: JobContext, production: Production, preset: Preset, target: string): Promise<void> {
   const { film, targetLufs, captions, isTemp } = production;
   await inTurn(ctx, production, async () => {
-    await using stage = new Stage();
+    await using stage = new Stage(undefined, ctx.signal);
     await renderFilm(
       {
         film,
@@ -129,7 +129,7 @@ export async function renderTo(ctx: JobContext, production: Production, preset: 
 export async function drawTo(ctx: JobContext, production: Production, look: StillLook, target: string): Promise<string[]> {
   let unread: string[] = [];
   await inTurn(ctx, production, async () => {
-    await using stage = new Stage();
+    await using stage = new Stage(undefined, ctx.signal);
     unread = await drawStill(production.film, look, target, { stage, signal: ctx.signal, fetch: (id) => fetchAsset(ctx, production, id, STILL_IMAGE) });
   });
   return unread;
