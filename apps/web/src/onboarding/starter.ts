@@ -211,8 +211,7 @@ async function doAddSampleScenes(store: Store, projectId: string, signal?: Abort
     const spec = SAMPLE_SCENES[index];
     if (spec && !hasSpecLocally(spec) && !serverHasUnremoved(spec)) missingIndexes.push(index);
   }
-  const anchorIndex = missingIndexes[0];
-  if (anchorIndex === undefined) {
+  if (missingIndexes.length === 0) {
     await settled(store, () => Boolean(signal?.aborted) || hasAllLocally());
     return !signal?.aborted;
   }
@@ -225,22 +224,19 @@ async function doAddSampleScenes(store: Store, projectId: string, signal?: Abort
       candidate.scenes.some(({ scene }) => store.replica.serverCopy(scene) !== undefined);
     if (locallyUsed) continue;
 
-    const anchor = candidate.scenes[anchorIndex];
-    if (!anchor) return false;
-    const state = await entityState(store, anchor.scene);
+    const states = await Promise.all(candidate.scenes.map(({ scene }) => entityState(store, scene)));
     if (signal?.aborted || !store.get("project", projectId)) return false;
-    if (state === null) {
+    if (states.some((state) => state === null)) {
       unreachable(store);
       return false;
     }
-    if (state === "live") {
+    if (states.some((state) => state === "deleted")) continue;
+    if (states.some((state) => state === "live")) {
       await settled(store, () => Boolean(signal?.aborted) || hasAllLocally());
       return !signal?.aborted;
     }
-    if (state === "never") {
-      chosen = candidate;
-      break;
-    }
+    chosen = candidate;
+    break;
   }
 
   if (!chosen) {

@@ -417,6 +417,42 @@ describe("the way through", () => {
     }
   });
 
+  it("skips a partially used sample generation after partial delete, restore, full delete, and fresh reload", async () => {
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+
+    const id = film();
+    const knock = store.list("scene", id).find(({ data }) => data.title === "The knock");
+    expect(knock).toBeDefined();
+    act(() => void deleteScenes(store, [knock!.id]));
+    await settled(store);
+    expect(await addSampleScenes(store, id)).toBe(true);
+    await settled(store);
+    expect(store.list("scene", id).map(({ data }) => data.title).sort()).toEqual(["Launch", "The call", "The knock"]);
+
+    const bothSamples = store.list("scene", id).filter(({ data }) => data.title !== "The call").map(({ id: sceneId }) => sceneId);
+    act(() => void deleteScenes(store, bothSamples));
+    await settled(store);
+
+    // Fresh device/context with no local outbox or undo history.
+    cleanup();
+    store.close();
+    database = `welcome-fresh-${newId()}`;
+    await open();
+    show();
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+    const liveScenes = [...studio.entities.values()].filter(({ kind, projectId, deleted }) => kind === "scene" && projectId === id && !deleted);
+    expect(liveScenes.map(({ data }) => (data as { title?: string }).title).sort()).toEqual(["Launch", "The call", "The knock"]);
+  });
+
   it("does not jump to Shoot when I’ll write them is chosen while sample frames are still loading", async () => {
     let releaseLaunch: (() => void) | undefined;
     vi.stubGlobal("fetch", vi.fn(async (path: string) => {
