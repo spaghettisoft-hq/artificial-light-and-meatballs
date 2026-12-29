@@ -3,7 +3,13 @@ import { type Onboarding, ONBOARDING_STEPS, type OnboardingStep } from "../proto
 import type { Reader } from "../store/reader";
 
 /** What a first film says and how long it takes, before anybody changed it. */
-export const STARTER = { title: "My first film", line: "Nobody touched the last meatball.", frames: 72 } as const;
+export const STARTER = {
+  title: "Are You Eating?",
+  sceneTitle: "The call",
+  action: "Nonna peers over her glasses at a tablet propped against a tomato can, a steaming red pot on the stove behind her.",
+  line: "Are you eating?",
+  frames: 72,
+} as const;
 
 /** The film itself. Whatever was written down about the steps gives way to it. */
 export type Facts = {
@@ -60,7 +66,11 @@ export function next(saved: Onboarding, facts: Facts): Onboarding {
 /** Setup is over, and the film stays as it is. */
 export const finish = (saved: Onboarding, facts: Facts): Onboarding => ({ ...saved, status: "done", passed: facts.hasTake ? saved.passed : pass(saved.passed, "shoot") });
 
-const isAsStarted = ({ line, move, advance }: DataOf<"beat">): boolean => line === STARTER.line && move === undefined && advance.type === "frames" && advance.frames === STARTER.frames;
+/** Previous v1 starter line, kept recognized so an untouched existing first film doesn't look edited after upgrade. */
+const LEGACY_STARTER_LINE = "Nobody touched the last meatball.";
+
+const isAsStarted = ({ line, move, advance }: DataOf<"beat">): boolean =>
+  (line === STARTER.line || line === LEGACY_STARTER_LINE) && move === undefined && advance.type === "frames" && advance.frames === STARTER.frames;
 
 const NO_FILM: Facts = { hasPicture: false, isChanged: false, scenes: 0, hasTake: false };
 

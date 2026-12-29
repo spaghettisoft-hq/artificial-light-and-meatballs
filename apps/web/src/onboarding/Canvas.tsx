@@ -7,7 +7,7 @@ import { Boundary } from "../shell/Boundary";
 import { film, lazily } from "../shell/rooms";
 import { useSelect } from "../store";
 import { writingOf } from "./writing";
-import starter from "./starter.webp";
+import starter from "./frames/call.webp";
 
 type CanvasProps = {
   /** Undefined until all of the film is on this device. */
@@ -20,7 +20,7 @@ export function Canvas({ projectId, at }: CanvasProps) {
   return (
     <>
       <section className="welcome-canvas" aria-label="Your film">
-        {projectId ? <Film projectId={projectId} /> : <img className="welcome-preview" src={starter} alt="A cat beside a plate of spaghetti, with sauce on its chin. There is a dent where the meatball was." />}
+        {projectId ? <Film projectId={projectId} /> : <img className="welcome-preview" src={starter} alt="Nonna peers over her glasses at a tablet propped against a tomato can, a steaming red pot on the stove behind her and her astronaut grandson’s portrait on the wall." />}
       </section>
       <div className="welcome-projector">{projectId ? <Operator projectId={projectId} at={at} /> : <Projectionist state="idle" size="100%" />}</div>
     </>

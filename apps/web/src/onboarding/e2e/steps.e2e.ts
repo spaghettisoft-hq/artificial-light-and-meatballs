@@ -4,7 +4,7 @@ import type { Recipe } from "../../protocol";
 import { expect, type Page } from "../../test/browser";
 import { button, heading, type Outside, type Studio, test, type Worker } from "./studio";
 
-const LINE = "Nobody touched the last meatball.";
+const LINE = "Are you eating?";
 const scene = (title: string, line: string) => ({
   title, action: "The cat looks away.", sound: "", place: "Kitchen", camera: "Close on the cat, holding still.", who: ["Cat"],
   beats: [{ speaker: "Cat", line, action: "", pause: 0.5, seconds: 0 }],
@@ -63,7 +63,7 @@ test("a writer who is signed in here adds two scenes, and their own stays as it 
   await expect(mood(page)).toHaveAttribute("data-state", "done");
 
   expect(await firstScene(studio)).toBe(before);
-  expect(await script(studio)).toEqual({ lines: GROWN, titles: ["", "The denial", "The chin"] });
+  expect(await script(studio)).toEqual({ lines: GROWN, titles: ["The call", "The denial", "The chin"] });
   expect(await studio.jobs("write")).toHaveLength(1);
   const asked = await worker.agents.requests();
   expect(asked.map(({ tool, pictures }) => [tool, pictures])).toEqual([["claude", 0]]);
@@ -88,7 +88,7 @@ test("a worker that dies in the middle leaves three scenes in the end, and not f
   studio.expireLeases();
   await worker.start();
   await expect(page.getByText("Two new scenes are in your film.")).toBeVisible({ timeout: 30_000 });
-  expect(await script(studio)).toEqual({ lines: GROWN, titles: ["", "The denial", "The chin"] });
+  expect(await script(studio)).toEqual({ lines: GROWN, titles: ["The call", "The denial", "The chin"] });
   expect(await firstScene(studio)).toBe(before);
   const [job, ...more] = await studio.jobs("write");
   expect([job?.data.status, job?.data.attempt, more]).toEqual(["succeeded", 2, []]);
@@ -151,7 +151,7 @@ test("without the final take they are on Home with a film that plays, and nothin
   for (const type of ["write", "quote", "generate", "draw"]) expect(await studio.jobs(type), type).toEqual([]);
   expect(await studio.all("approval")).toEqual([]);
   expect([outside.to("openai"), outside.to("fal"), worker.higgsfield(), await worker.agents.requests()]).toEqual([[], [], [], []]);
-  await page.getByRole("link", { name: "My first film" }).first().click();
+  await page.getByRole("link", { name: "Are You Eating?" }).first().click();
   await expect(page.locator(".stage img").first()).toBeVisible();
 });
 

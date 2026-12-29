@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Onboarding, ONBOARDING_STEPS } from "../protocol/settings";
-import { begin, type Facts, finish, next, reconcile } from "./flow";
+import { begin, type Facts, factsOf, finish, next, reconcile } from "./flow";
 
 const NOTHING: Facts = { hasPicture: false, isChanged: false, scenes: 0, hasTake: false };
 const STARTED: Facts = { ...NOTHING, hasPicture: true, scenes: 1 };
@@ -54,5 +54,18 @@ describe("what is there has the last word", () => {
         }
       }
     }
+  });
+
+  it("still treats an untouched legacy v1 starter line as unedited", () => {
+    const project = { id: "p1", kind: "project" as const, projectId: null, rev: 1, data: { type: "commercial" as const, title: "My first film", stage: "board" as const, workspace: "studio" as const, fps: 24, aspect: "16:9" as const, archived: false } };
+    const asset = { id: "a1", kind: "asset" as const, projectId: null, rev: 1, data: { sha256: "0".repeat(64), name: "starter.webp", mime: "image/webp", media: "image" as const, bytes: 100, workspace: "studio" as const, silentOnly: false, rights: "cleared" as const } };
+    const scene = { id: "s1", kind: "scene" as const, projectId: "p1", rev: 1, data: { order: "a0", title: "", status: "open" as const, action: "", sound: "", frameAssetId: "a1" } };
+    const beat = { id: "b1", kind: "beat" as const, projectId: "p1", rev: 1, data: { sceneId: "s1", order: "a0", line: "Nobody touched the last meatball.", action: "", advance: { type: "frames" as const, frames: 72 }, gapFrames: 0, alternates: [] } };
+    const byId = new Map<string, unknown>([["p1", project], ["a1", asset], ["s1", scene], ["b1", beat]]);
+    const reader = {
+      get: (_kind: string, id: string | null | undefined) => (id ? byId.get(id) : undefined),
+      list: (kind: string) => (kind === "scene" ? [scene] : kind === "beat" ? [beat] : []),
+    } as Parameters<typeof factsOf>[0];
+    expect(factsOf(reader, "p1")).toEqual({ hasPicture: true, isChanged: false, scenes: 1, hasTake: false });
   });
 });

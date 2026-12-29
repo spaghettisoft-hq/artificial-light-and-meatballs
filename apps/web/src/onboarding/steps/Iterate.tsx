@@ -66,6 +66,7 @@ export function Iterate({ projectId, onNext, onFinish }: IterateProps) {
           Finish setup
         </Button>
       </div>
+      <p className="welcome-small">In the studio: 3D Previs and pre-shoot checks in Rough Cut; local GPU Post-FX and beat-sync in Edit ($0).</p>
     </>
   );
 }

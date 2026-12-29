@@ -73,7 +73,7 @@ export function Shoot({ projectId, onNext }: ShootProps) {
           </Button>
         )}
       </div>
-      <p className="welcome-small">Your rough cut is a film already, and it stays as it is.</p>
+      <p className="welcome-small">Your rough cut is already a film — open it across Script, Rough Cut, Produce, Edit and Publish anytime.</p>
       <ApproveDialog booking={booking} hasWatched={() => true} onPlay={() => undefined} purpose={PURPOSE} allowSecondTake={false} asksByItself={false} />
     </>
   );
