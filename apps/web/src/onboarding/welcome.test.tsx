@@ -14,7 +14,7 @@ import { keepWords } from "../idea/said";
 import { deleteScenes } from "../story/scenes";
 import { settled } from "../test/film";
 import { begin, factsOf, STARTER } from "./flow";
-import { idsOf, startFilm } from "./starter";
+import { addSampleScenes, idsOf, startFilm } from "./starter";
 
 const PICTURE = readFileSync(join(process.cwd(), "src/onboarding/frames/call.webp"));
 const LAUNCH = readFileSync(join(process.cwd(), "src/onboarding/frames/launch.webp"));
@@ -384,6 +384,37 @@ describe("the way through", () => {
     await reload();
     await heading("This is your rough cut.");
     expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call", "Launch", "The knock"]);
+  });
+
+  it("keeps concurrent retries after undo idempotent across two stores", async () => {
+    await start();
+    await aimAt(0.7, 0.45);
+    await press("Continue");
+    await heading("Grow it to three scenes.");
+    await press("Use sample scenes");
+    await heading("This is your rough cut.");
+    await settled(store);
+
+    await userEvent.keyboard(UNDO);
+    await heading("Grow it to three scenes.");
+    await settled(store);
+    expect(store.list("scene", film()).map(({ data }) => data.title)).toEqual(["The call"]);
+
+    const id = film();
+    const other = await Store.open({ database: `welcome-other-${newId()}`, api: new Api(studio.fetch), pauseMs: 20 });
+    other.start();
+    await waitFor(() => expect(other.hasProject(id)).toBe(true));
+
+    try {
+      const [first, second] = await Promise.all([addSampleScenes(store, id), addSampleScenes(other, id)]);
+      expect([first, second]).toEqual([true, true]);
+      await settled(store);
+      await settled(other);
+      const liveScenes = [...studio.entities.values()].filter(({ kind, projectId, deleted }) => kind === "scene" && projectId === id && !deleted);
+      expect(liveScenes.map(({ data }) => (data as { title?: string }).title).sort()).toEqual(["Launch", "The call", "The knock"]);
+    } finally {
+      other.close();
+    }
   });
 
   it("does not jump to Shoot when I’ll write them is chosen while sample frames are still loading", async () => {

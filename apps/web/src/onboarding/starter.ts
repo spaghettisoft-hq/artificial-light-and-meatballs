@@ -1,4 +1,5 @@
 import { digest } from "../media/digest";
+import type { EntityOf } from "../protocol";
 import type { Onboarding } from "../protocol/settings";
 import { idFrom } from "../protocol/uuid";
 import { RequestError, same, settled, type Store } from "../store";
@@ -37,18 +38,25 @@ export const SAMPLE_SCENES = [
   },
 ] as const;
 
+const MAX_SAMPLE_GENERATIONS = 64;
+
+const sampleIdsOf = (projectId: string, generation: number) => {
+  const suffix = generation === 0 ? "" : ` ${generation}`;
+  return {
+    change: idFrom(`${projectId} sample scenes${suffix}`),
+    scenes: [
+      { scene: idFrom(`${projectId} sample scene 2${suffix}`), beat: idFrom(`${projectId} sample beat 2${suffix}`) },
+      { scene: idFrom(`${projectId} sample scene 3${suffix}`), beat: idFrom(`${projectId} sample beat 3${suffix}`) },
+    ] as const,
+  };
+};
+
 /** Everything in a first film has an id that comes from the film's own, so making it twice makes it once. */
 export const idsOf = (projectId: string) => ({
   scene: idFrom(`${projectId} first scene`),
   beat: idFrom(`${projectId} first line`),
   change: idFrom(`${projectId} first film`),
-  sample: {
-    change: idFrom(`${projectId} sample scenes`),
-    scenes: [
-      { scene: idFrom(`${projectId} sample scene 2`), beat: idFrom(`${projectId} sample beat 2`) },
-      { scene: idFrom(`${projectId} sample scene 3`), beat: idFrom(`${projectId} sample beat 3`) },
-    ] as const,
-  },
+  sample: sampleIdsOf(projectId, 0),
 });
 
 /** Writes down where they are, and says whether the studio has it. */
@@ -152,8 +160,8 @@ const addingSamples = new WeakMap<Store, Promise<boolean>>();
 
 /**
  * Appends Scenes 2 and 3 of "Are You Eating?" locally with cleared frames and zero LLM calls.
- * Deterministic ids make concurrent first adds across windows idempotent; if those ids were
- * undone or deleted, fresh ids are allocated so retrying always restores the sample scenes.
+ * Each attempt picks the next unused deterministic generation (via one atomic sync snapshot and
+ * one anchor history check) so concurrent windows stay idempotent on both first add and retries after undo.
  */
 export function addSampleScenes(store: Store, projectId: string, { signal }: { signal?: AbortSignal } = {}): Promise<boolean> {
   const existing = addingSamples.get(store);
@@ -165,57 +173,93 @@ export function addSampleScenes(store: Store, projectId: string, { signal }: { s
 
 async function doAddSampleScenes(store: Store, projectId: string, signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted || !store.get("project", projectId)) return false;
-  const { sample } = idsOf(projectId);
-  const hasLocally = (spec: (typeof SAMPLE_SCENES)[number], ids: (typeof sample.scenes)[number]): boolean =>
-    store.get("scene", ids.scene) !== undefined || scenesOf(store, projectId).some((scene) => scene.data.title === spec.title);
-  if (SAMPLE_SCENES.every((spec, index) => {
-    const ids = sample.scenes[index];
-    return ids !== undefined && hasLocally(spec, ids);
-  })) return true;
+  const hasSpecLocally = (spec: (typeof SAMPLE_SCENES)[number]): boolean =>
+    scenesOf(store, projectId).some((scene) => scene.data.title === spec.title);
+  const hasAllLocally = (): boolean => SAMPLE_SCENES.every(hasSpecLocally);
+  if (hasAllLocally()) return true;
 
   const assetIds = await Promise.all(SAMPLE_SCENES.map(({ src, file }) => bringAsset(store, src, file, signal)));
   if (signal?.aborted || !store.get("project", projectId)) return false;
+  if (assetIds.some((id) => !id)) return false;
+  if (hasAllLocally()) return true;
 
-  const states = await Promise.all(sample.scenes.map(({ scene }) => entityState(store, scene)));
-  if (signal?.aborted || !store.get("project", projectId)) return false;
-  if (states.some((state) => state === null)) {
+  let snapshot: Awaited<ReturnType<Store["api"]["sync"]>>;
+  try {
+    snapshot = await store.api.sync({ project: projectId });
+  } catch {
+    if (signal?.aborted) return false;
     unreachable(store);
     return false;
   }
+  if (signal?.aborted || !store.get("project", projectId)) return false;
 
-  const existing = scenesOf(store, projectId);
-  const wasUndone = store.isTakenBack(sample.change);
-  const missing: { spec: (typeof SAMPLE_SCENES)[number]; ids: (typeof sample.scenes)[number]; frameAssetId: string; canReuseId: boolean }[] = [];
-  let waitingForOtherWindow = false;
-  for (let index = 0; index < SAMPLE_SCENES.length; index++) {
-    const spec = SAMPLE_SCENES[index];
-    const ids = sample.scenes[index];
-    const frameAssetId = assetIds[index];
-    const state = states[index];
-    if (!spec || !ids || !frameAssetId || !state) return false;
-    if (hasLocally(spec, ids)) continue;
-    const locallyRemoved = wasUndone || store.replica.serverCopy(ids.scene) !== undefined;
-    if (state === "live" && !locallyRemoved) {
-      waitingForOtherWindow = true;
-      continue;
-    }
-    missing.push({ spec, ids, frameAssetId, canReuseId: state === "never" && !locallyRemoved });
-  }
+  const serverScenes = snapshot.entities.filter((entity): entity is EntityOf<"scene"> => entity.kind === "scene" && !entity.deleted);
+  const serverHasUnremoved = (spec: (typeof SAMPLE_SCENES)[number]): boolean =>
+    serverScenes.some((scene) => {
+      if (scene.data.title !== spec.title) return false;
+      const locallyRemoved = store.get("scene", scene.id) === undefined && store.replica.serverCopy(scene.id) !== undefined;
+      return !locallyRemoved;
+    });
 
-  if (missing.length === 0) {
-    if (waitingForOtherWindow) {
-      await settled(store, () =>
-        Boolean(signal?.aborted) ||
-        SAMPLE_SCENES.every((spec, index) => {
-          const ids = sample.scenes[index];
-          return ids !== undefined && hasLocally(spec, ids);
-        }),
-      );
-    }
+  if (SAMPLE_SCENES.every(serverHasUnremoved)) {
+    await settled(store, () => Boolean(signal?.aborted) || hasAllLocally());
     return !signal?.aborted;
   }
 
-  const useDeterministic = missing.length === SAMPLE_SCENES.length && missing.every(({ canReuseId }) => canReuseId);
+  const missingIndexes: number[] = [];
+  for (let index = 0; index < SAMPLE_SCENES.length; index++) {
+    const spec = SAMPLE_SCENES[index];
+    if (spec && !hasSpecLocally(spec) && !serverHasUnremoved(spec)) missingIndexes.push(index);
+  }
+  const anchorIndex = missingIndexes[0];
+  if (anchorIndex === undefined) {
+    await settled(store, () => Boolean(signal?.aborted) || hasAllLocally());
+    return !signal?.aborted;
+  }
+
+  let chosen: ReturnType<typeof sampleIdsOf> | null = null;
+  for (let generation = 0; generation < MAX_SAMPLE_GENERATIONS; generation++) {
+    const candidate = sampleIdsOf(projectId, generation);
+    const locallyUsed =
+      store.isTakenBack(candidate.change) ||
+      candidate.scenes.some(({ scene }) => store.replica.serverCopy(scene) !== undefined);
+    if (locallyUsed) continue;
+
+    const anchor = candidate.scenes[anchorIndex];
+    if (!anchor) return false;
+    const state = await entityState(store, anchor.scene);
+    if (signal?.aborted || !store.get("project", projectId)) return false;
+    if (state === null) {
+      unreachable(store);
+      return false;
+    }
+    if (state === "live") {
+      await settled(store, () => Boolean(signal?.aborted) || hasAllLocally());
+      return !signal?.aborted;
+    }
+    if (state === "never") {
+      chosen = candidate;
+      break;
+    }
+  }
+
+  if (!chosen) {
+    unreachable(store);
+    return false;
+  }
+  if (hasAllLocally()) return true;
+
+  const existing = scenesOf(store, projectId);
+  const missing: { spec: (typeof SAMPLE_SCENES)[number]; ids: (typeof chosen.scenes)[number]; frameAssetId: string }[] = [];
+  for (const index of missingIndexes) {
+    const spec = SAMPLE_SCENES[index];
+    const ids = chosen.scenes[index];
+    const frameAssetId = assetIds[index];
+    if (!spec || !ids || !frameAssetId) return false;
+    if (!hasSpecLocally(spec)) missing.push({ spec, ids, frameAssetId });
+  }
+  if (missing.length === 0) return true;
+
   const orders = ranksAt(existing.map(({ data }) => data.order), existing.length, missing.length);
   store.change(
     "Add sample scenes",
@@ -223,16 +267,11 @@ async function doAddSampleScenes(store: Store, projectId: string, signal?: Abort
       missing.forEach(({ spec, ids, frameAssetId }, index) => {
         const order = orders[index];
         if (!order) return;
-        if (useDeterministic) {
-          tx.create("scene", { id: ids.scene, projectId, data: { order, title: spec.title, status: "open", action: spec.action, sound: "", frameAssetId } });
-          tx.create("beat", { id: ids.beat, projectId, data: { sceneId: ids.scene, order: "a0", line: spec.line, action: "", advance: { type: "frames", frames: spec.frames }, gapFrames: 0, alternates: [] } });
-        } else {
-          const sceneId = tx.create("scene", { projectId, data: { order, title: spec.title, status: "open", action: spec.action, sound: "", frameAssetId } });
-          tx.create("beat", { projectId, data: { sceneId, order: "a0", line: spec.line, action: "", advance: { type: "frames", frames: spec.frames }, gapFrames: 0, alternates: [] } });
-        }
+        tx.create("scene", { id: ids.scene, projectId, data: { order, title: spec.title, status: "open", action: spec.action, sound: "", frameAssetId } });
+        tx.create("beat", { id: ids.beat, projectId, data: { sceneId: ids.scene, order: "a0", line: spec.line, action: "", advance: { type: "frames", frames: spec.frames }, gapFrames: 0, alternates: [] } });
       });
     },
-    useDeterministic ? sample.change : undefined,
+    chosen.change,
   );
   return true;
 }

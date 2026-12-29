@@ -142,17 +142,48 @@ test("two windows clicking Use sample scenes with a delayed upload stay on Rough
     await route.continue();
   });
 
-  await Promise.all([button(page, "Use sample scenes").click(), button(other, "Use sample scenes").click()]);
-  await heading(page, "This is your rough cut.");
+  await button(other, "Use sample scenes").click();
   await expect.poll(() => held).toBe(true);
+  await button(page, "Use sample scenes").click();
+  await heading(page, "This is your rough cut.");
   releaseOther?.();
   await heading(other, "This is your rough cut.");
   await expect.poll(async () => (await studio.place())?.at).toBe("iterate");
-  await expect.poll(async () =>
+  const sceneTitles = async () =>
     (await studio.inFilm("scene"))
       .toSorted((a, b) => (a.data.order < b.data.order ? -1 : 1))
-      .map(({ data }) => data.title),
-  ).toEqual(["The call", "Launch", "The knock"]);
+      .map(({ data }) => data.title);
+  await expect.poll(sceneTitles).toEqual(["The call", "Launch", "The knock"]);
+
+  // After undoing sample scenes, concurrent retries from two windows stay idempotent (3 scenes, never 5).
+  await page.keyboard.press(`${await modOf(page)}+z`);
+  await heading(page, "Grow it to three scenes.");
+  await heading(other, "Grow it to three scenes.");
+  await expect.poll(sceneTitles).toEqual(["The call"]);
+
+  await other.unroute("**/api/uploads");
+  let releaseChanges: (() => void) | undefined;
+  const bothChanges = new Promise<void>((resolve) => {
+    releaseChanges = resolve;
+  });
+  let heldChanges = 0;
+  const holdChange = async (route: Parameters<Parameters<Page["route"]>[1]>[0]) => {
+    if (route.request().method() === "POST") {
+      heldChanges += 1;
+      await bothChanges;
+    }
+    await route.continue();
+  };
+  await page.route("**/api/changes", holdChange);
+  await other.route("**/api/changes", holdChange);
+
+  await Promise.all([button(page, "Use sample scenes").click(), button(other, "Use sample scenes").click()]);
+  await expect.poll(() => heldChanges).toBe(2);
+  releaseChanges?.();
+  await heading(page, "This is your rough cut.");
+  await heading(other, "This is your rough cut.");
+  await expect.poll(async () => (await studio.place())?.at).toBe("iterate");
+  await expect.poll(sceneTitles).toEqual(["The call", "Launch", "The knock"]);
   await other.close();
 });
 
