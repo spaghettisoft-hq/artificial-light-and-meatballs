@@ -18,7 +18,7 @@ import { composePrompt } from "./prompt";
 import { materialsOf, promptSource, shotsInOrder } from "./read";
 import { pickTake, rejectTake, suggestShots } from "./shots";
 import { needsTake } from "./standing";
-import { drawnFrom, isOldDrawing, peopleShown, stillRecipe } from "./drawing";
+import { drawnFrom, isForDrawing, isOldDrawing, peopleShown, stillRecipe } from "./drawing";
 import { canRedraw, faceless, undrawn, drawingsFor as freeDrawings } from "./stills";
 
 let open: { store: Store; studio: FakeStudio } | undefined;
@@ -103,6 +103,17 @@ describe("what a drawing is told", () => {
 });
 
 describe("a free drawing", () => {
+  it("isn't old because somebody else drew it", async () => {
+    const store = await film();
+    suggestShots(store, store.list("scene", PROJECT));
+    await drawn(store, "step");
+    const shot = firstShot(store, "step");
+    const { data } = store.get("take", "step-still1")!;
+    await add("take", "by-gemini", { ...data, number: 2, recipe: { ...data.recipe, provider: "google" } });
+    const theirs = store.get("take", "by-gemini")!;
+    expect([isForDrawing(theirs.data), isOldDrawing(store, shot, theirs)]).toEqual([true, false]);
+  });
+
   it("takes along who he approved on somebody's sheet, or else who they came as, and his own photo only until there is a drawing", async () => {
     const store = await film();
     for (const [id, origin] of [["uploaded", "upload"], ["still", "import"], ["side", "upload"], ["front", "upload"]] as const) await add("asset", id, { ...file("image"), origin }, null);

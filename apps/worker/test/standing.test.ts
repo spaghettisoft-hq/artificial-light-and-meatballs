@@ -12,7 +12,8 @@ import { reportStandings } from "../src/standing-report.ts";
 import { fakeAgents } from "./fake-agents.ts";
 import { signedFor, until } from "./fake-api.ts";
 
-type Status = { models: { vendor: string; model: string; state: string; says: string; until: string | null }[]; chatgpt: { windows: { usedPercent: number; minutes: number | null }[]; drawUntil: number } | null };
+type Status = { models: { vendor: string; model: string; state: string; says: string; until: string | null }[]; chatgpt: Used | null; allowances: Record<string, Used> };
+type Used = { windows: { usedPercent: number; minutes: number | null }[]; drawUntil: number };
 
 const folder = await mkdtemp(join(tmpdir(), "alm-standing-"));
 const agents = await fakeAgents(folder);
@@ -59,6 +60,13 @@ it("says who is signed in without asking anybody anything, and follows what happ
     await agents.play([{ say: "Toast." }, { left: WEEK }]);
     await askWords({ model: claude, role: "", prompt: "A toaster." }, limits);
     await until(() => states() === "anthropic ready, openai ready, google ready", "Claude to work");
+
+    // Whoever draws has a week of their own.
+    await agents.play([{ left: WEEK }, { geminiLeft: [{ window: "weekly", fraction: 0.3 }, { window: "5h", fraction: 0.9 }] }]);
+    await until(() => heard.at(-1)?.body.allowances.google !== undefined, "what is left of Gemini");
+    assert.deepEqual(heard.at(-1)?.body.allowances.google?.windows.map(({ usedPercent, minutes }) => [usedPercent, minutes]), [[70, 10_080], [10, 300]]);
+    assert.deepEqual(heard.at(-1)?.body.allowances.codex, heard.at(-1)?.body.chatgpt);
+    assert.deepEqual(await agents.requests(), []);
   } finally {
     stop.abort();
   }

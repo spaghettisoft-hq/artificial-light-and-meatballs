@@ -44,8 +44,9 @@ export class StudioSettings {
     return this.known?.models ?? NONE;
   }
 
-  get chatgpt(): SettingsResponse["chatgpt"] {
-    return this.known?.chatgpt ?? null;
+  /** How much of each subscription is used, by the provider's id. */
+  get allowances(): SettingsResponse["allowances"] {
+    return this.known?.allowances ?? NOTHING_USED;
   }
 
   /** Reads them again. An answer from before a choice of his says nothing about that choice, so it is left out. */
@@ -98,6 +99,7 @@ export class StudioSettings {
 const isTooOld = (error: unknown): boolean => error instanceof RequestError && error.status === 404;
 
 const NONE: SettingsResponse["models"] = [];
+const NOTHING_USED: SettingsResponse["allowances"] = {};
 
 function readKept(key: string): SettingsResponse | null {
   try {

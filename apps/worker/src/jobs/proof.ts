@@ -2,11 +2,10 @@ import * as z from "zod/mini";
 import type { Kit } from "../../../web/src/kit/kit-of.ts";
 import { emptySetPrompt } from "../../../web/src/production/prompt.ts";
 import { proofTag } from "../../../web/src/kit/proof-tag.ts";
-import { settingsIn, settingsResponse } from "../../../web/src/protocol/settings.ts";
-import { DRAWN } from "../agents/draw.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
 import { materialOf } from "../kits/material.ts";
 import { detail, log } from "../log.ts";
+import { drawerNow, madeBy } from "../people/drawer.ts";
 import { type Along, drawOnly } from "../people/draw-person.ts";
 import { assetIds, styleOf } from "../people/person.ts";
 import { showsHow } from "../people/style.ts";
@@ -39,8 +38,8 @@ export const proof = defineJob({
     const style = await styleOf(ctx, productId, undefined, campaignId);
     // A picture of the look says how everything is made. One of somebody ALM knows says that only of people.
     const look = style.isPerson ? [] : style.assetIds;
-    const { settings } = await ctx.http.json(settingsResponse, "/api/settings", { signal: ctx.signal });
-    const most = settingsIn({ settings }).drawingsAtOnce;
+    // It is for no film, so it goes by today's settings.
+    const drawer = await drawerNow(ctx.http, ctx.signal);
     let done = 0;
     ctx.progress(0, "Drawing");
     const settled = await Promise.allSettled(
@@ -48,7 +47,7 @@ export const proof = defineJob({
         // The words for a place speak of the pictures themselves.
         const things = look.map((assetId): Along => ({ assetId, words: is === "card" ? ofTheWorkshop : () => "" }));
         const along = is === "person" ? style.assetIds.map(showsHow(style, "The person described above")) : things;
-        const assetId = await keepOne(ctx, `${kit.name}, ${title.toLowerCase()}`, proofTag(campaignId ?? productId), await drawOnly(ctx, { prompt, along, aspect: "16:9, lying", rank: FIRST, most, hasText: is === "card" }));
+        const assetId = await keepOne(ctx, `${kit.name}, ${title.toLowerCase()}`, proofTag(campaignId ?? productId), await drawOnly(ctx, { prompt, along, aspect: "16:9, lying", rank: FIRST, ...drawer, hasText: is === "card" }));
         ctx.progress((done += 1) / 3, "Drawing");
         return assetId;
       }),
@@ -72,8 +71,8 @@ const ofTheWorkshop = (picture: number): string => `Picture ${picture} that come
 type Drawn = Awaited<ReturnType<typeof drawOnly>>;
 
 /** The page finds them by this, also on a device that never saw the job. */
-async function keepOne(ctx: JobContext, title: string, tag: string, { path, prompt, from, aspect }: Drawn): Promise<string> {
-  const assetId = await store(ctx, { name: "codex" }, { path, ...DRAWN }, { title, recipe: { provider: "codex", model: "image_generation", prompt, params: { aspect_ratio: aspect }, referenceAssetIds: from } }, from);
+async function keepOne(ctx: JobContext, title: string, tag: string, { made, by, prompt, from, aspect }: Drawn): Promise<string> {
+  const assetId = await store(ctx, { name: by }, made, { title, recipe: { ...madeBy(by), prompt, params: { aspect_ratio: aspect }, referenceAssetIds: from } }, from);
   await ctx.writes.edit(`tag/${assetId}`, { kind: "asset", id: assetId, projectId: null }, "Kept a test picture", ({ tags }) => (tags.includes(tag) ? undefined : { tags: [...tags, tag] }));
   return assetId;
 }

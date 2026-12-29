@@ -1,3 +1,4 @@
+import { retryDraw } from "../agents/draw.ts";
 import { JobError } from "../job.ts";
 import type { Made, Order } from "./provider.ts";
 import { adapterFor, checkStays, getProvider, isFreeDrawingProvider } from "./registry.ts";
@@ -23,5 +24,5 @@ export async function drawWith(provider: string, order: Order, limits: DrawLimit
   checkDraws(provider);
   const { draw } = await adapterFor(provider);
   if (!draw) throw new JobError(`ALM can't draw with ${getProvider(provider)?.label ?? provider}.`);
-  return draw(order, limits);
+  return retryDraw(() => draw(order, limits));
 }

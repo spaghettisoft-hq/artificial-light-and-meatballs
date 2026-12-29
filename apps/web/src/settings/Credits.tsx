@@ -1,10 +1,11 @@
 import "./settings.css";
 import { type ReactNode, useId } from "react";
-import { canonicalId, PROVIDERS, vendorName } from "../protocol/providers";
+import { canonicalId, drawerName, PROVIDERS, vendorName, writtenName } from "../protocol/providers";
 import type { Allowance, ModelStanding, Settings, Vendor } from "../protocol/settings";
 import type { Connections } from "../store/providers";
 import { does } from "../ui/is";
-import { hasKey, missingFor, MOST_WRITERS, standingOfApi, WRITERS } from "./connections";
+import { DRAWERS, hasKey, missingFor, MOST_WRITERS, standingOfApi, WRITERS } from "./connections";
+import { sentTo } from "./sent";
 import { COUNTS, listed, type Standing, standingOf, weekOf } from "./words";
 
 type CreditsProps = {
@@ -12,7 +13,8 @@ type CreditsProps = {
   /** Who has an API key and a cap. */
   connections: Connections;
   models: readonly ModelStanding[];
-  chatgpt: Allowance | null;
+  /** How much of each subscription is used, by the provider's id. */
+  allowances: Readonly<Record<string, Allowance>>;
   /** None on a device without a keyboard. */
   talkKeys: readonly { value: string; label: string }[];
   onChange: (change: Partial<Settings>) => void;
@@ -21,8 +23,8 @@ type CreditsProps = {
 };
 
 /** The settings, as the credits every film from here on will have. */
-export function Credits({ settings, connections, models, chatgpt, talkKeys, onChange, splicey }: CreditsProps) {
-  const { writers, editor, drawingsAtOnce, roughVoices, talkKey } = settings;
+export function Credits({ settings, connections, models, allowances, talkKeys, onChange, splicey }: CreditsProps) {
+  const { writers, editor, imagesBy, drawingsAtOnce, roughVoices, talkKey } = settings;
   const standing = (vendor: Vendor): Standing => {
     const heard = standingOf(models.find((each) => each.vendor === vendor));
     const info = PROVIDERS.get(canonicalId(vendor));
@@ -41,7 +43,8 @@ export function Credits({ settings, connections, models, chatgpt, talkKeys, onCh
     const info = PROVIDERS.get(canonicalId(vendor));
     return info !== undefined && missingFor(info, connections) !== undefined;
   };
-  const week = weekOf(chatgpt);
+  const week = weekOf(allowances[imagesBy]);
+  const drawer = PROVIDERS.get(imagesBy);
   const toggle = (vendor: Vendor) => {
     const next = names.filter((each) => (each === vendor ? !writers.includes(each) : writers.includes(each)));
     // Somebody has to write it.
@@ -60,10 +63,10 @@ export function Credits({ settings, connections, models, chatgpt, talkKeys, onCh
           <Name key={vendor} among="editor" text={vendorName(vendor)} standing={standing(vendor)} on={vendor === editor} isOff={vendor !== editor && isShut(vendor)} onPick={() => onChange({ editor: vendor })} says={`Has ${vendorName(vendor)} choose and edit`} />
         ))}
       </Credit>
-      <Credit role="Drawn by" isOne note={`This many at once, for all projects together. More is faster and uses up the ChatGPT week sooner.${week ? ` At ${week.floor}% drawings wait, so your other agents have room.` : ""}`}>
-        <p className="credit-word" data-lit="">
-          ChatGPT, {COUNTS[drawingsAtOnce - 1]?.toLowerCase()} at a time
-        </p>
+      <Credit role="Drawn by" isOne note={`${drawer ? `${sentTo(drawer, drawerName(imagesBy), ["draw"])} ` : ""}The number is how many are drawn at once, for all projects together. More is faster and uses up what ${drawerName(imagesBy)} gives you sooner.${week ? ` At ${week.floor}% drawings wait, so your other agents have room.` : ""}`}>
+        {DRAWERS.map(({ id }) => (
+          <Name key={id} among="drawer" text={drawerName(id)} standing={standing(writtenName(id))} on={id === imagesBy} onPick={() => onChange({ imagesBy: id })} says={`Has ${drawerName(id)} draw the rough cut, and sends it the pictures that go along`} />
+        ))}
         <div className="credit-drawn">
           <div className="credit-frames">
             {COUNTS.map((count, index) => (

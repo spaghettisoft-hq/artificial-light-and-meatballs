@@ -1,6 +1,7 @@
 import { posterOf } from "../media";
 import type { EntityOf } from "../protocol";
 import { DraftText } from "../shell/DraftText";
+import { drawerName, isFreeDrawer } from "../protocol/providers";
 import { useSelect, useStore } from "../store";
 import { MenuButton } from "../ui";
 import { Ellipsis } from "../ui/icons";
@@ -29,7 +30,7 @@ function OneRecipe({ character: { id, data }, recipe }: { character: Character; 
   const store = useStore();
   const inLook = useInLook(id);
   const { provider, model, words, params, referenceAssetIds, proofAssetId } = recipe;
-  const name = provider === "codex" ? "ChatGPT" : model;
+  const name = isFreeDrawer(provider) ? drawerName(provider) : model;
   const proof = useSelect((each) => each.get("asset", proofAssetId));
   const pictures = useSelect((each) => referenceAssetIds.flatMap((ref) => each.get("asset", ref) ?? []));
   const write = (label: string, change: (one: Recipe) => Recipe[]) =>

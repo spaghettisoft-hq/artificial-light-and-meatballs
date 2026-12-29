@@ -3,19 +3,18 @@ import * as z from "zod/mini";
 import { type Chain, chainIn, type Link, lockIn } from "../../../web/src/production/chain.ts";
 import { lookPictureWords } from "../../../web/src/production/prompt.ts";
 import { type Recipe, recipe } from "../../../web/src/protocol/index.ts";
-import { settingsIn, settingsResponse } from "../../../web/src/protocol/settings.ts";
 import { AgentError } from "../agents/types.ts";
 import { drawNext, settings } from "../chain.ts";
 import { defineJob, type JobContext, JobError, Later } from "../job.ts";
-import { type Http, Refused } from "../http.ts";
+import { Refused } from "../http.ts";
 import { detail, log } from "../log.ts";
-import { checkDraws, drawWith } from "../providers/drawing.ts";
+import { checkDraws } from "../providers/drawing.ts";
 import type { Order, Reference } from "../providers/provider.ts";
 import { type CloseUp, drawEmptySet, emptyOf, MINUTES } from "./empty-set.ts";
 import { store } from "./generate.ts";
 import { drawMarks, marksWords, wishWords } from "./marks.ts";
 import { orderOf, toSend } from "./order.ts";
-import { atOnce } from "../people/person.ts";
+import { drawerIn, drawerNow, haveOrderDrawn } from "../people/drawer.ts";
 import { forAScene, inTurn, STORYBOARD } from "../people/turns.ts";
 import { listOf, type Wish, wish } from "../../../web/src/cards/note.ts";
 
@@ -24,8 +23,8 @@ export const draw = defineJob({
   type: "draw",
   /** The most he can set. */
   slots: 4,
-  /** What he set counts for all films together, because they share this Mac and the ChatGPT week. */
-  atOnce: drawingsAtOnce,
+  /** What he set counts for all films together, because they share this Mac and one subscription. */
+  atOnce: async (http, signal) => (await drawerNow(http, signal)).most,
   input: z.object({ shotId: z.string(), takeId: z.string(), recipe, run: z.optional(z.string()), settings, sceneIds: z.optional(z.array(z.string())) }),
   result: z.object({ assetId: z.string() }),
   run: (ctx, input) => forAScene(async () => {
@@ -49,16 +48,6 @@ export const draw = defineJob({
     }
   }),
 });
-
-/** How many drawings he lets this Mac make at once, for all films together. */
-export async function drawingsAtOnce(http: Http, signal: AbortSignal): Promise<number> {
-  const { settings } = await http.json(settingsResponse, "/api/settings", { signal, patienceMs: 0 }).catch((error: unknown) => {
-    // An ALM from before Settings, as after a rollback.
-    if (error instanceof Refused && error.status === 404) return { settings: settingsIn({}) };
-    throw error;
-  });
-  return settings.drawingsAtOnce;
-}
 
 type Input = { shotId: string; takeId: string; recipe: Recipe; settings?: Record<string, unknown> | undefined };
 
@@ -84,19 +73,20 @@ async function drawOne(ctx: JobContext, input: Input): Promise<{ assetId: string
   };
   ctx.progress(undefined, "Drawing");
   return oneAtATime(ctx, await groupOf(ctx, input, chain), async () => {
-    const { made, from } = await inTurn(ctx, { rank: STORYBOARD, most: atOnce(input.settings) }, async () => {
-      // He may have blocked something while this one waited for its turn, so all of it is asked about once more.
-      const { order, from } = compose(input.recipe, await stillAllowed(ctx, parts));
+    const { by, made, from } = await inTurn(ctx, { rank: STORYBOARD, most: drawerIn(input.settings).most }, async () => {
+      // He may have blocked something while this one waited for its turn, or before a switch to another provider.
+      const build = async () => compose(input.recipe, await stillAllowed(ctx, parts));
+      const { order, from: initialFrom } = await build();
       const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(MINUTES * 60_000)]);
-      const made = await drawWith(provider, order, { folder: ctx.folder, signal, until: ctx.drawUntil }).catch((error: unknown) => {
+      const { by, from, ...made } = await haveOrderDrawn(ctx, provider, order, { folder: ctx.folder, signal, onSwitch: build }).catch((error: unknown) => {
         ctx.signal.throwIfAborted();
         if (signal.aborted) throw new JobError(`The drawing took longer than ${MINUTES} minutes, so it was stopped.`, { cause: error });
         throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
       });
-      return { made, from };
+      return { by, made, from: from ?? initialFrom };
     });
     // A clip that starts from it is as free as it is.
-    return { assetId: await store(ctx, { name: provider }, made, input, from) };
+    return { assetId: await store(ctx, { name: by }, made, input, from) };
   });
 }
 

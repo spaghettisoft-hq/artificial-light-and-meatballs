@@ -18,6 +18,8 @@ pub struct Settings {
     pub writers: Vec<ProviderId>,
     /// Who recommends one of the pitches.
     pub editor: ProviderId,
+    /// Who draws, by the registry's id. One that costs nothing for each picture.
+    pub images_by: String,
     pub drawings_at_once: u8,
     pub rough_voices: RoughVoices,
     pub talk_key: TalkKey,
@@ -129,6 +131,20 @@ impl RoughVoices {
     }
 }
 
+/// Nobody is asked before a drawing, so only somebody who draws for nothing can be chosen.
+fn check_draws(id: &str) -> Result<(), Refusal> {
+    let provider = providers::by_id(id)
+        .filter(|provider| provider.can(Capability::Draw))
+        .ok_or_else(|| Refusal::invalid(format!("ALM knows nobody called `{id}` who draws.")))?;
+    if provider.billing.kind.is_free() && provider.enabled_by_default {
+        return Ok(());
+    }
+    Err(Refusal::invalid(format!(
+        "{} can't be chosen to draw. It costs money, or this release can't use it yet.",
+        provider.label
+    )))
+}
+
 /// The key he holds to talk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -215,6 +231,7 @@ impl Default for Settings {
         Self {
             writers: ["claude", "codex", "google"].map(ProviderId::new).into(),
             editor: ProviderId::new("claude"),
+            images_by: "codex".to_owned(),
             drawings_at_once: 4,
             rough_voices: RoughVoices::Own,
             talk_key: TalkKey::Alt,
@@ -260,6 +277,7 @@ impl Settings {
         if !(1..=4).contains(&self.drawings_at_once) {
             return Err(Refusal::invalid("ALM makes 1 to 4 drawings at once."));
         }
+        check_draws(&self.images_by)?;
         self.rough_voices.check()?;
         self.onboarding.as_ref().map_or(Ok(()), Onboarding::check)
     }
@@ -334,7 +352,7 @@ pub fn choose(chosen: &Value, new: Fields) -> Result<Fields, Refusal> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkerStatus {
     pub models: Vec<VendorModel>,
-    /// How much of the `ChatGPT` subscription is used. The drawings live on it. It is also in `allowances`, under
+    /// How much of the `ChatGPT` subscription is used. It is also in `allowances`, under
     /// `codex`, and stays here for whoever is from before those.
     #[serde(default)]
     pub chatgpt: Option<Usage>,
@@ -466,9 +484,9 @@ mod tests {
     #[test]
     fn whatever_cannot_be_read_is_the_default() {
         let plan = json!({
-            "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "drawingsAtOnce": 4,
-            "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false, "onboarding": null,
-            "updateChannel": "stable"
+            "writers": ["anthropic", "openai", "google"], "editor": "anthropic", "imagesBy": "codex",
+            "drawingsAtOnce": 4, "roughVoices": "own", "talkKey": "alt", "goAllTheWay": false,
+            "onboarding": null, "updateChannel": "stable"
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), plan);
         for bad in [
@@ -477,6 +495,7 @@ mod tests {
             json!("no"),
             json!({ "writers": [], "editor": "mistral", "drawingsAtOnce": 9, "talkKey": 3,
                 "roughVoices": "elevenlabs", "goAllTheWay": "yes", "updateChannel": "beta",
+                "imagesBy": "fal",
                 "newer": 1 }),
         ] {
             assert_eq!(Settings::read(&bad), Settings::default(), "{bad}");
@@ -490,9 +509,9 @@ mod tests {
     #[test]
     fn choices_are_checked_and_can_be_taken_back() {
         let before = json!({ "editor": "google", "newer": 1 });
-        let new = json!({ "drawingsAtOnce": 4, "talkKey": "alt-right", "editor": null });
+        let new = json!({ "drawingsAtOnce": 4, "talkKey": "alt-right", "editor": null, "imagesBy": "google" });
         let after = choose(&before, fields(new)).unwrap();
-        let wanted = json!({ "drawingsAtOnce": 4, "talkKey": "alt-right", "newer": 1 });
+        let wanted = json!({ "drawingsAtOnce": 4, "talkKey": "alt-right", "newer": 1, "imagesBy": "google" });
         assert_eq!(Value::Object(after), wanted);
         for bad in [
             json!({ "writers": [] }),
@@ -515,6 +534,12 @@ mod tests {
             json!({ "roughVoices": "higgsfield" }),
             json!({ "roughVoices": "codex" }),
             json!({ "roughVoices": "nobody" }),
+            // Who costs money for each picture, doesn't draw or isn't there.
+            json!({ "imagesBy": "fal" }),
+            json!({ "imagesBy": "higgsfield" }),
+            json!({ "imagesBy": "claude" }),
+            json!({ "imagesBy": "openai" }),
+            json!({ "imagesBy": "" }),
         ] {
             let why = choose(&before, fields(bad.clone())).unwrap_err();
             assert_eq!(why.code, "invalid_data", "{bad}");

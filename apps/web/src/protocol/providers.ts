@@ -31,6 +31,12 @@ export const PROVIDERS: ReadonlyMap<string, ProviderInfo> = new Map(
 /** Whether somebody can write and choose, by what their entry says. */
 export const canWrite = ({ capabilities }: ProviderInfo): boolean => capabilities.includes("text") && capabilities.includes("json");
 
+/** Whether somebody draws for nothing for each picture: on this computer, or on a subscription. */
+export const isFreeDrawer = (id: string): boolean => {
+  const info = PROVIDERS.get(id);
+  return info !== undefined && info.capabilities.includes("draw") && (info.billing === "free" || info.billing === "subscription");
+};
+
 /** Somebody who isn't in the registry is from before it, and everything was in credits then. */
 export const unitOf = (provider: string): Unit => PROVIDERS.get(provider)?.unit ?? "credits";
 
@@ -50,6 +56,9 @@ export const writtenName = (id: string): string => NAME_OF.get(id) ?? id;
 
 /** What the director calls the three that every studio started with. */
 const FAMILIAR: ReadonlyMap<string, string> = new Map([["claude", "Claude"], ["codex", "GPT"], ["google", "Gemini"]]);
+
+/** Who drew a picture, in words. `codex` is the way to ChatGPT, and it is ChatGPT that draws. */
+export const drawerName = (id: string): string => (id === "codex" ? "ChatGPT" : (FAMILIAR.get(id) ?? PROVIDERS.get(id)?.label ?? id));
 
 /** Who somebody in the settings or on a draft is, in words. */
 export function vendorName(written: string): string {

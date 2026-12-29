@@ -20,7 +20,7 @@ export type Config = {
   higgsfield: string;
   /** `ALM_CONFIRMED_PROVIDERS`: names with commas, such as `higgsfield`. The director said their terms allow a commercial. */
   confirmedProviders: ReadonlySet<string>;
-  /** `ALM_DRAW_UNTIL`: how many percent of the ChatGPT subscription may be used up, by anybody, before drawings wait. */
+  /** `ALM_DRAW_UNTIL`: how many percent of the subscription that draws may be used up, by anybody, before drawings wait. */
   drawUntil: number;
 };
 

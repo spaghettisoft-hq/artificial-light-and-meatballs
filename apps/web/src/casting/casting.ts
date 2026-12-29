@@ -245,7 +245,11 @@ export class Casting {
     // Nothing new, and the last one failed. So it is what he wanted then.
     const isSame = !isWish(said) && failed;
     const changeId = isSame ? null : askAgain(store, projectId, person, said, up);
-    if (isSame) startWork(store, "mockup", projectId, failed.input as { characterId: string });
+    if (isSame) {
+      // It goes by today's settings, as anything he asks for now.
+      const { settings: _s, run: _r, ...input } = failed.input;
+      startWork(store, "mockup", projectId, input as { characterId: string });
+    }
     const { left: _, isBack: __, why: ___, ...before } = note;
     this.made.push({ id: person.id, note: before, up: up?.assetId, at: Date.now(), changeIds: changeId ? [changeId] : [] });
     this.pick(person.id, null);

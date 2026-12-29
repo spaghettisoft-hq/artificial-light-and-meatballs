@@ -82,6 +82,36 @@ async fn a_free_drawing_makes_one_take_that_ends_with_its_job() {
     assert_eq!(failed["reason"], why);
 }
 
+/// A window can have the settings of a moment ago, and so can an agent.
+#[sqlx::test]
+async fn whoever_the_director_chose_draws_whatever_the_page_still_thinks() {
+    let alm = Alm::start().await;
+    let story = alm.story().await;
+    let shot = alm.shot(story).await;
+    let choose = async |who: &str| {
+        let request = alm.request(reqwest::Method::PATCH, "/api/settings");
+        let request = request.json(&json!({ "imagesBy": who }));
+        ok::<Value>(request.send().await.unwrap()).await;
+    };
+    for (chosen, stale) in [("google", "codex"), ("codex", "google")] {
+        choose(chosen).await;
+        let (drawing, body, answer) = ask(&alm, story.project, shot, recipe(stale, &[])).await;
+        let made: Entities = ok(answer).await;
+        assert_eq!(made.entities[0].data["input"]["recipe"]["provider"], chosen);
+        assert_eq!(alm.data(drawing.take).await["recipe"]["provider"], chosen);
+        // Asked again after they chose somebody else, because the answer got lost. It is still that one.
+        choose(stale).await;
+        let again: Entities = ok(alm.post("/api/jobs", &body).await).await;
+        assert_eq!(again.entities[0], made.entities[0]);
+        let mut other = body;
+        other["input"]["recipe"]["prompt"] = json!("A hall.");
+        assert_eq!(
+            refusal(alm.post("/api/jobs", &other).await).await.0,
+            "id_reused"
+        );
+    }
+}
+
 #[sqlx::test]
 async fn nothing_that_costs_credits_starts_as_a_free_drawing() {
     let alm = Alm::start().await;

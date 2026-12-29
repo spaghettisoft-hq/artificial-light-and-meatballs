@@ -93,7 +93,8 @@ describe("a job that stays here", { skip: notOnWindows }, () => {
     const tries: [Parameters<typeof stayingHere>[0], () => Promise<unknown>][] = [
       [{}, () => askWords({ model: MODELS.script, role: "", prompt: "Hi" }, limits)],
       [{}, () => openSession(MODELS.card, { role: "", folder })],
-      [here, () => drawFrame({ prompt: "A toaster", images: [], until: 80 }, limits)],
+      [here, () => drawFrame({ by: "codex", prompt: "A toaster", images: [], aspect: "16:9" }, { ...limits, until: 80 })],
+      [here, () => drawFrame({ by: "google", prompt: "A toaster", images: [], aspect: "16:9" }, { ...limits, until: 80 })],
       [here, () => adapterFor("claude")],
       [here, () => adapterFor("openai")],
       // Somebody outside isn't local because a claim says so.

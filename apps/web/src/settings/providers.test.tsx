@@ -60,6 +60,8 @@ it("shows everybody in the registry, each where they belong", async () => {
   }
   for (const { label, billing } of registry.providers) expect(row(label).queryByLabelText(`Monthly cap for ${label}`) !== null, label).toBe(billing.kind === "metered");
   expect(row("Ollama").getByText(/127\.0\.0\.1:11434, so a Private film can use it/)).toBeTruthy();
+  // Before the director connects somebody online, the page says what goes there.
+  for (const { label, locality } of registry.providers) expect(row(label).queryByText(new RegExp(`^Online\\. ${label.replace(".", "\\.")} is sent `)) !== null, label).toBe(locality === "outside");
   expect(row("Ollama").getByText("Not running. Start Ollama and download a model there.")).toBeTruthy();
 });
 

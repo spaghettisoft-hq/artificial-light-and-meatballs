@@ -33,11 +33,11 @@
       "category": "llm",
       "adapter": "agy-cli",
       "auth": { "kind": "cli", "helpUrl": "https://antigravity.google" },
-      "capabilities": ["text", "json", "tools"],
+      "capabilities": ["text", "json", "tools", "draw"],
       "locality": "outside",
       "billing": { "kind": "subscription", "unit": "none" },
-      "limits": { "concurrent": 2 },
-      "models": { "writer": "gemini-4-neon", "editor": "gemini-4-neon" },
+      "limits": { "concurrent": 4 },
+      "models": { "writer": "gemini-4-neon", "editor": "gemini-4-neon", "draw": "gemini-4-hydrogen" },
       "enabledByDefault": true
     },
     {

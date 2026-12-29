@@ -1,9 +1,9 @@
 import { isGoing, startWork, type Work, workOf } from "../crew/jobs";
-import { canonicalId, PROVIDERS, type ProviderInfo, writtenName } from "../protocol/providers";
+import { canonicalId, isFreeDrawer, PROVIDERS, type ProviderInfo, writtenName } from "../protocol/providers";
 import type { ModelStanding, Vendor } from "../protocol/settings";
 import { idFrom } from "../protocol/uuid";
 import { isSignedIn } from "../settings/connect";
-import { MOST_WRITERS, WRITERS } from "../settings/connections";
+import { DRAWERS, MOST_WRITERS, WRITERS } from "../settings/connections";
 import { settled, type Store } from "../store";
 
 /** How many scenes the writers add. ALM takes no other number. */
@@ -41,13 +41,18 @@ export async function startWriting(store: Store, projectId: string, vendor: Vend
   return true;
 }
 
-/** ALM takes the job only for whoever Settings says, so the choice has to be there first. Writers who can't write yet make room. */
+/**
+ * ALM takes the job only for whoever Settings says, so the choice has to be there first. Writers who can't write yet
+ * make room. Whoever can draw draws the new scenes too, as the page has said, so they are chosen for that as well.
+ */
 async function choose(store: Store, vendor: Vendor): Promise<boolean> {
-  const isThere = () => store.settings.told?.editor === vendor;
+  const id = canonicalId(vendor);
+  const draws = isFreeDrawer(id);
+  const isThere = () => store.settings.told?.editor === vendor && (!draws || store.settings.told.imagesBy === id);
   if (isThere()) return true;
   const { writers } = store.settings.now;
   const able = writers.filter((one) => one !== vendor && isSignedIn(standing(store, one)));
-  store.settings.change({ editor: vendor, writers: [vendor, ...able].slice(0, MOST_WRITERS) });
+  store.settings.change({ editor: vendor, writers: [vendor, ...able].slice(0, MOST_WRITERS), ...(draws && { imagesBy: id }) });
   // One that the studio refuses goes back to what it was, and it says why.
   await settled(store, () => isThere() || store.settings.now.editor !== vendor);
   return isThere();
@@ -72,6 +77,16 @@ export function groupsOf(store: Store): Group[] {
 
 export const infoOf = (vendor: Vendor | undefined): ProviderInfo | undefined => (vendor === undefined ? undefined : PROVIDERS.get(canonicalId(vendor)));
 
-/** Somebody connected who draws for nothing, by the name the settings have for them. */
+/** Whoever would draw, by the name the settings have for them: the one the director chose, or else another one who is connected. */
 export const drawerIn = (store: Store): Vendor | undefined =>
-  [...PROVIDERS.values()].filter(({ capabilities, billing }) => capabilities.includes("draw") && (billing === "free" || billing === "subscription")).map(({ id }) => writtenName(id)).find((vendor) => isSignedIn(standing(store, vendor)));
+  [store.settings.now.imagesBy, ...DRAWERS.map(({ id }) => id)].map(writtenName).find((vendor) => isSignedIn(standing(store, vendor)));
+
+/** Chooses who draws from now on, unless they do already. It says whether the studio has it. */
+export async function chooseDrawer(store: Store, vendor: Vendor): Promise<boolean> {
+  const id = canonicalId(vendor);
+  const isThere = () => store.settings.told?.imagesBy === id;
+  if (isThere()) return true;
+  store.settings.change({ imagesBy: id });
+  await settled(store, () => isThere() || store.settings.now.imagesBy !== id);
+  return isThere();
+}

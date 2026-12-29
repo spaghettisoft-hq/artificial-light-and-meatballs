@@ -193,7 +193,7 @@ pub fn destination(r#type: JobType, input: &Fields) -> Destination {
             Some(settings) => Destination::of_all(Settings::read(settings).asks()),
             None => Destination::unknown(),
         },
-        // Who draws these isn't a setting. It is whoever draws for nothing, and today nobody on this machine does.
+        // It can be anybody the director could choose, also after this was asked for. Today nobody on this machine draws.
         JobType::Place | JobType::Mockup | JobType::Develop | JobType::Proof => {
             let draws = |one: &&providers::Provider| {
                 one.can(Capability::Draw) && one.billing.kind.is_free()

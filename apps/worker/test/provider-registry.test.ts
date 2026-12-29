@@ -35,11 +35,11 @@ describe("the registry", () => {
     }
     assert.deepEqual([entryOf("codex").models?.writer, entryOf("codex").models?.draw], [MODELS.writerCodex.model, MODELS.drawing.model]);
     assert.equal(entryOf("claude").models?.writer, MODELS.writerClaude.model);
-    assert.equal(entryOf("google").models?.writer, MODELS.writerGemini.model);
+    assert.deepEqual([entryOf("google").models?.writer, entryOf("google").models?.draw], [MODELS.writerGemini.model, MODELS.drawingGemini.model]);
   });
 
   it("finds providers by what they can do", () => {
-    assert.deepEqual(ids(providersByCapability("draw")), ["codex", "higgsfield", "fal", "kie"]);
+    assert.deepEqual(ids(providersByCapability("draw")), ["codex", "google", "higgsfield", "fal", "kie"]);
     assert.deepEqual(ids(providersByCapability("video")), ["higgsfield", "fal", "kie"]);
     assert.deepEqual(ids(providersByCapability("tts")), ["higgsfield", "elevenlabs"]);
   });
@@ -52,8 +52,8 @@ describe("the registry", () => {
     assert.deepEqual(ids(providersByCapability("tools")), ["codex", "claude", "google"]);
   });
 
-  it("calls only Codex free to draw with, as `check_free` in crates/core/src/drawing.rs does", () => {
-    assert.deepEqual([...ids(listProviders()), "nobody"].filter(isFreeDrawingProvider), ["codex"]);
+  it("calls ChatGPT and Gemini free to draw with, as `check_free` in crates/core/src/drawing.rs does", () => {
+    assert.deepEqual([...ids(listProviders()), "nobody"].filter(isFreeDrawingProvider), ["codex", "google"]);
   });
 
   it("calls only what stays on this machine local", () => {
@@ -247,7 +247,7 @@ it("gives a model a folder of its own, and clears it away", async () => {
     await writeFile(join(folder, "alm.md"), "What a command line tool leaves behind.");
     throw new AgentError("broken", "It stopped.");
   };
-  assert.deepEqual(await verifyAdapterContract(entryOf("google"), writes("google", { unit: "none", models: { accepts: ["json", "tools"], run } }), bench), []);
+  assert.deepEqual(await verifyAdapterContract(entryOf("claude"), writes("claude", { unit: "none", models: { accepts: ["json", "tools", "images"], run } }), bench), []);
   assert.ok(isAbsolute(folder));
   assert.equal(existsSync(folder), false);
 });

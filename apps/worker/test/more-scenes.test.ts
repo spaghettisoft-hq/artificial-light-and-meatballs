@@ -42,9 +42,9 @@ async function owner(path: string, json: object, method = "POST"): Promise<Respo
 }
 let writer = "";
 /** Chooses who writes, and from here on every job of this test names them. */
-async function choose(editor: string): Promise<void> {
+async function choose(editor: string, more: { imagesBy?: string | null } = {}): Promise<void> {
   writer = editor;
-  const answer = await owner("/api/settings", { writers: [editor], editor }, "PATCH");
+  const answer = await owner("/api/settings", { writers: [editor], editor, ...more }, "PATCH");
   assert(answer.ok, await answer.text());
 }
 let pictures = 0;
@@ -97,6 +97,21 @@ it("adds exactly two scenes, and leaves the first as it is", async () => {
   assert.equal(new Set(boxes).size, 4);
   assert(buildFilm(now.all as Entity[], { projectId }).segments.every(({ picture }) => picture.type === "still"), "All of it plays as pictures.");
   assert.deepEqual(now.list("job").filter(({ data }) => ["draw", "place", "mockup"].includes(data.type)), []);
+});
+
+it("sends nothing to anybody else who draws, and has Gemini draw once Gemini is chosen for it", async () => {
+  for (const [imagesBy, wanted] of [["codex", undefined], ["google", "google"]] as const) {
+    await choose("google", { imagesBy });
+    const { projectId } = await firstScene();
+    await agents.play([{ tool: "agy", say: TWO }, { fail: "Nobody asked for this one." }]);
+    const done = await job(projectId, { run: newId() });
+    assert.equal(done.status, "succeeded", done.error);
+    const now = await read(projectId);
+    const drawn = now.list("job").flatMap(({ data }) => (data.type === "draw" ? [(data.input.recipe as { provider: string }).provider] : []));
+    assert.deepEqual([...new Set(drawn)], wanted ? [wanted] : []);
+    assert.equal(now.scenes.slice(1).every((one) => isStandIn(new Reading(now.all as Entity[]), one)), wanted === undefined, "Without a drawing the first picture stands in.");
+  }
+  await choose("anthropic", { imagesBy: null });
 });
 
 it("has whoever can draw make the pictures, and then nothing stands in", async () => {

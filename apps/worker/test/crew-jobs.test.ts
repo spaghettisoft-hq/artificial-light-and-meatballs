@@ -1026,6 +1026,68 @@ it("keeps his lines when a writer starts over with other words", () => {
   assert.deepEqual(withKept([line("1", "On the bus. It's going round."), line("2", "Something else.")], kept), [line("1", "On the bus. It's going round.", true), line("2", "Gone.", true), line("9", "Third from the left.", true)]);
 });
 
+it("draws with whoever the director chose, and goes on with them when the one before has no room", async () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const FULL = { rateLimits: { primary: { usedPercent: 100, resetsAt: 1_798_322_338 }, secondary: null } };
+  const geminiLeft = [{ window: "weekly" as const, fraction: 0.9 }];
+  const projectId = await newProject();
+  const kitchen = await make(projectId, "scene", scene("a0", "Kitchen"));
+  const shot = await make(projectId, "shot", { sceneId: kitchen.id, order: "a0", beatIds: [], title: "", camera: "", prompt: "", characterIds: [], params: {}, frames: 24 });
+  const hall = await make(projectId, "set", { name: "Hall", category: "location", description: "A long hall.", notes: "", referenceAssetIds: [] });
+  const drawBy = async (provider: string) => {
+    const takeId = newId();
+    const job = await run(projectId, "draw", { shotId: shot.id, takeId, recipe: { provider, model: "image_generation", prompt: "A kitchen.", params: { aspect_ratio: "16:9" }, referenceAssetIds: [] } });
+    assert.equal(job.status, "succeeded", job.error);
+    return get(projectId, "asset", (await get(projectId, "take", takeId)).data.assetId!);
+  };
+  await owner("/api/settings", { imagesBy: "google" }, "PATCH");
+  try {
+    await agents.play([{ tool: "agy", draw: PNG }, { left: FULL }, { geminiLeft }]);
+    assert.match((await drawBy("google")).data.rightsNote ?? "", /^Drawn with Gemini’s image tool/);
+    // This page hasn't heard of it yet.
+    assert.match((await drawBy("codex")).data.rightsNote ?? "", /^Drawn with Gemini’s image tool/);
+    const place = await run(projectId, "place", { setId: hall.id });
+    assert.equal(place.status, "succeeded", place.error);
+    assert.deepEqual((await agents.requests()).map(({ tool }) => tool), ["agy", "agy", "agy"], "ChatGPT was never asked to draw.");
+
+    // Somebody new from a photo, asked for while ChatGPT was the choice. It would put the photo into words first, and has no room.
+    const photo = join(folder, "photo.png");
+    // ALM knows a file by what is in it, so these are no other test's files.
+    const other = (what: string) => Buffer.concat([Buffer.from(PNG, "base64"), Buffer.from(what)]).toString("base64");
+    await writeFile(photo, Buffer.from(other("a photo"), "base64"));
+    const face = await new Files(http, new FileCache(join(folder, "photos"))).upload(photo, { name: "photo.png", mime: "image/png", workspace: "studio", projectId: null, rights: "cleared", origin: "import" } as NewAsset);
+    const gail = await make(projectId, "character", { name: "Gail", description: "Tall.", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [face], likeness: "fictional", stage: "mockup" });
+    await owner("/api/settings", { imagesBy: "codex" }, "PATCH");
+    const id = newId();
+    await owner("/api/jobs", { id, type: "mockup", projectId, input: { characterId: gail.id, count: 1 } });
+    await owner("/api/settings", { imagesBy: "google" }, "PATCH");
+    await agents.play([{ tool: "agy", draw: other("a sketch") }, { left: FULL }, { geminiLeft }]);
+    const sketcher = await startWorker(readConfig({ ALM_SESSION_FILE: sessionFile, ALM_WORK_DIR: join(folder, "sketcher"), ALM_WORKER_NAME: "test-sketcher" }), [mockup]);
+    try {
+      const sketch = await until(async () => {
+        const { data } = await get(projectId, "job", id);
+        return (data.notBefore !== undefined || !["queued", "running"].includes(data.status)) && data;
+      }, "somebody new to be drawn");
+      assert.equal(sketch.status, "succeeded", sketch.error ?? sketch.progress?.message);
+    } finally {
+      await sketcher.stop();
+    }
+    assert.deepEqual((await agents.requests()).map(({ tool, pictures }) => [tool, pictures]), [["agy", 1]], "The photo goes along, and nobody puts it into words.");
+
+    // A film goes on with whom it began with, and so does the empty set that is drawn ahead for it.
+    const theRun = newId();
+    const pier = await make(projectId, "set", { name: "Pier", category: "location", description: "A long pier.", notes: "", referenceAssetIds: [] });
+    const begun = await run(projectId, "draw", { shotId: shot.id, takeId: newId(), run: theRun, recipe: { provider: "google", model: "image_generation", prompt: "A pier.", params: { aspect_ratio: "16:9" }, referenceAssetIds: [] } });
+    await owner("/api/settings", { imagesBy: "codex" }, "PATCH");
+    await agents.play([{ tool: "agy", draw: other("a pier") }, { tool: "codex", left: ROOM, draw: other("another pier"), say: "Done." }, { geminiLeft }]);
+    const ahead = await run(projectId, "place", { setId: pier.id, run: theRun, settings: begun.input.settings });
+    assert.equal(ahead.status, "succeeded", ahead.error);
+    assert.deepEqual((await agents.requests()).map(({ tool }) => tool), ["agy"]);
+  } finally {
+    await owner("/api/settings", { imagesBy: null }, "PATCH");
+  }
+});
+
 it("draws for free while the subscription has room, and says when it goes on", async () => {
   const projectId = await newProject();
   const kitchen = await make(projectId, "scene", scene("a0", "Kitchen"));

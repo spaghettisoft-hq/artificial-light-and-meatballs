@@ -99,7 +99,8 @@ type More = z.infer<typeof fromFilm>;
 const isMore = (asked: Input): asked is More => "from" in asked && asked.from === "film";
 
 /** Whether the drawings may start by themselves. Going on with a film, the director was told who gets its words, and only that one draws. */
-const maySendOn = (asked: Input): boolean => !isMore(asked) || isFreeDrawingProvider(fromVendor(asked.writer) ?? "");
+const maySendOn = (asked: Input): boolean => !isMore(asked) || drawsToo(asked);
+const drawsToo = (asked: More): boolean => isFreeDrawingProvider(fromVendor(asked.writer) ?? "") && fromVendor(asked.writer) === settingsIn(asked).imagesBy;
 
 /**
  * Who goes on with the film: the one the job names, whom the director was told about, or nobody. Settings can have
@@ -198,7 +199,7 @@ async function goOn(ctx: JobContext, now: Snapshot, asked: More): Promise<Draft>
     },
     { folder, signal, minutes: 4, call: { jobId, attempt, step: "film" } },
   );
-  return { label: "Wrote two more scenes", title: "", scenes: written.scenes, looks: written.looks, places: written.places, filmLook: "", cast: [...now.cast, ...now.players], credits: { wroteBy: signed(model).vendor }, goesOn: { isLent: !isFreeDrawingProvider(who) } };
+  return { label: "Wrote two more scenes", title: "", scenes: written.scenes, looks: written.looks, places: written.places, filmLook: "", cast: [...now.cast, ...now.players], credits: { wroteBy: signed(model).vendor }, goesOn: { isLent: !drawsToo(asked) } };
 }
 
 /** How whoever makes scenes describes what we see. The people only when nobody else describes them. */

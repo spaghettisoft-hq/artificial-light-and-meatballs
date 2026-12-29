@@ -33,6 +33,8 @@ export const settings = z.object({
   /** One to three. */
   writers: z.catch(z.array(vendor).check(z.minLength(1)), [...VENDORS]),
   editor: z.catch(vendor, "anthropic"),
+  /** Who draws, by the id in the registry. */
+  imagesBy: z.catch(z.string().check(z.minLength(1)), "codex"),
   /** 1 to 4. */
   drawingsAtOnce: z.catch(z.number().check(z.gte(1), z.lte(4)), 4),
   /** `own`, or a provider's id. */

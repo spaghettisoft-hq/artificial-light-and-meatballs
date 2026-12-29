@@ -1,14 +1,15 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { listOf, type Wish } from "../../../web/src/cards/note.ts";
-import { DRAWN, drawFrame } from "../agents/draw.ts";
 import { AgentError } from "../agents/types.ts";
 import { Refused } from "../http.ts";
 import { type JobContext, JobError } from "../job.ts";
+import type { Made } from "../providers/provider.ts";
 import { MINUTES } from "../jobs/empty-set.ts";
 import { store } from "../jobs/generate.ts";
 import { drawMarks, marksWords } from "../jobs/marks.ts";
 import { toSend } from "../jobs/order.ts";
+import { type Drawer, haveItDrawn, madeBy } from "./drawer.ts";
 import { assetIds as answer, atHome, type Person } from "./person.ts";
 import { inSpareTime, inTurn, LATER } from "./turns.ts";
 
@@ -21,7 +22,7 @@ export type Along = {
   marks?: Wish;
 };
 
-type Wanted = {
+type Wanted = Drawer & {
   person: Person;
   /** What to call the file. */
   title: string;
@@ -29,7 +30,6 @@ type Wanted = {
   along: readonly Along[];
   aspect: string;
   rank: number;
-  most: number;
   /** What counts more than anything the pictures say, so it comes after them. */
   last?: string;
   /** There are words in it, such as on a card. */
@@ -46,7 +46,7 @@ type Wanted = {
 export class NotWanted extends Error {}
 
 /** A finished drawing on this Mac, with what it was made from. */
-export type Drawn = { path: string; prompt: string; from: string[]; aspect: string };
+export type Drawn = { made: Made; by: string; prompt: string; from: string[]; aspect: string };
 
 /** One free drawing of somebody. It answers with the file, which belongs where they do. */
 export async function drawPerson(ctx: JobContext, wanted: Wanted): Promise<string> {
@@ -54,8 +54,8 @@ export async function drawPerson(ctx: JobContext, wanted: Wanted): Promise<strin
 }
 
 /** Keeps a drawing, or a piece that was cut from one. */
-export const keep = (ctx: JobContext, person: Person, title: string, { path, prompt, from, aspect }: Drawn): Promise<string> =>
-  store(atHome(ctx, person), { name: "codex" }, { path, ...DRAWN }, { title, recipe: { provider: "codex", model: "image_generation", prompt, params: { aspect_ratio: aspect }, referenceAssetIds: from } }, from);
+export const keep = (ctx: JobContext, person: Person, title: string, { made, by, prompt, from, aspect }: Drawn): Promise<string> =>
+  store(atHome(ctx, person), { name: by }, made, { title, recipe: { ...madeBy(by), prompt, params: { aspect_ratio: aspect }, referenceAssetIds: from } }, from);
 
 /** Draws without keeping it yet. What goes out is settled when its turn has come, each time, because that can be long after it was asked for. */
 export function drawOnly(ctx: JobContext, wanted: Omit<Wanted, "person" | "title">): Promise<Drawn> {
@@ -68,30 +68,34 @@ export function drawOnly(ctx: JobContext, wanted: Omit<Wanted, "person" | "title
   return rank >= LATER ? inSpareTime(ctx, most, draw) : inTurn(ctx, { rank, most }, () => draw(ctx.signal));
 }
 
-async function drawNow(ctx: JobContext, { prompt, along, last = "", aspect, hasText = false }: Omit<Wanted, "person" | "title">, until: AbortSignal): Promise<Drawn> {
-  const going = await mayGo(ctx, along);
-  const images: string[] = [];
-  const words: string[] = [];
-  for (const one of going) {
-    const { sha256, mime } = await toSend(ctx, one.assetId);
-    const path = await ctx.files.download(sha256, mime, ctx.signal);
-    images.push(path);
-    words.push(one.words(images.length));
-    if (!one.marks?.marks.length) continue;
-    images.push(await drawMarks({ path, mime }, one.marks, { ...ctx, folder: await ownFolder(ctx) }));
-    words.push(marksWords(images.length));
-  }
-  const whole = [prompt, ...words, last, `The picture is ${aspect}.${hasText ? "" : " No text, no lines, no frames and no labels in it."}`].filter(Boolean).join("\n\n");
+async function drawNow(ctx: JobContext, { by: chosen, prompt, along, last = "", aspect, hasText = false }: Omit<Wanted, "person" | "title">, until: AbortSignal): Promise<Drawn> {
+  const prepare = async () => {
+    const going = await mayGo(ctx, along);
+    const images: string[] = [];
+    const words: string[] = [];
+    for (const one of going) {
+      const { sha256, mime } = await toSend(ctx, one.assetId);
+      const path = await ctx.files.download(sha256, mime, ctx.signal);
+      images.push(path);
+      words.push(one.words(images.length));
+      if (!one.marks?.marks.length) continue;
+      images.push(await drawMarks({ path, mime }, one.marks, { ...ctx, folder: await ownFolder(ctx) }));
+      words.push(marksWords(images.length));
+    }
+    const whole = [prompt, ...words, last, `The picture is ${aspect}.${hasText ? "" : " No text, no lines, no frames and no labels in it."}`].filter(Boolean).join("\n\n");
+    return { prompt: whole, images, aspect, from: [...new Set(going.map(({ assetId }) => assetId))] };
+  };
+  const first = await prepare();
   const folder = await ownFolder(ctx);
   const signal = AbortSignal.any([until, AbortSignal.timeout(MINUTES * 60_000)]);
   // It may have been told to make room while it got ready.
   signal.throwIfAborted();
-  const path = await drawFrame({ prompt: whole, images, until: ctx.drawUntil }, { folder, signal }).catch((error: unknown) => {
+  const { by, prompt: usedPrompt, from, ...made } = await haveItDrawn(ctx, { by: chosen, prompt: first.prompt, images: first.images, aspect }, { folder, signal, onSwitch: prepare }).catch((error: unknown) => {
     ctx.signal.throwIfAborted();
     if (signal.aborted) throw new JobError(`The drawing took longer than ${MINUTES} minutes, so it was stopped.`, { cause: error });
     throw error instanceof AgentError ? new JobError(error.message, { cause: error }) : error;
   });
-  return { path, prompt: whole, from: [...new Set(going.map(({ assetId }) => assetId))], aspect };
+  return { made, by, prompt: usedPrompt, from: from ?? first.from, aspect };
 }
 
 /** Several are drawn at once, and each leaves a file of the same name. */

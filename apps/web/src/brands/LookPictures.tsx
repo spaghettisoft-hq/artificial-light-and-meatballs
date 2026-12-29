@@ -28,7 +28,7 @@ export function LookPictures({ kit, readOnly, write }: KitProps) {
         <Row pictures={offers} />
         <p>
           <Button onClick={() => add(offers.map(({ id }) => id), "Use these for every drawing")}>{offers.length > 1 ? "Use these for every drawing" : "Use this for every drawing"}</Button>
-          <span>So ChatGPT sees how everybody is made. Without it, it goes by the words alone.</span>
+          <span>So whoever draws sees how everybody is made. Without it, they go by the words alone.</span>
         </p>
       </div>
     );

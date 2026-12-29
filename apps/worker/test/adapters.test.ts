@@ -14,6 +14,7 @@ import registry from "../../../providers/registry.json" with { type: "json" };
 import { type DataOf, newId } from "../../web/src/protocol/index.ts";
 import { VENDORS } from "../../web/src/protocol/settings.ts";
 import { askWords } from "../src/agents/ask.ts";
+import { drawFrame } from "../src/agents/draw.ts";
 import { HOUSE, MODELS, play, withStandIns } from "../src/agents/models.ts";
 import { openSession, TurnByTurn } from "../src/agents/session.ts";
 import { known, note } from "../src/agents/standing.ts";
@@ -107,7 +108,7 @@ describe("who plays which part", () => {
     const opus = "claude/claude-opus-5-5", sonnet = "claude/claude-sonnet-5-5", astra = "codex/gpt-6.2-astra", sol = "codex/gpt-6.2-sol";
     assert.deepEqual(Object.fromEntries(Object.entries(MODELS).map(([role, { provider, model, effort }]) => [role, `${provider}/${model} ${effort}`])), {
       writerClaude: `${opus} medium`, writerCodex: `${astra} medium`, writerGemini: "google/gemini-4-neon low", script: `${opus} low`, alternates: `${sonnet} low`,
-      memeSituation: `${opus} low`, memeDialogue: `${astra} low`, memeWrong: `${opus} low`, drawing: `${sol} low`, photo: `${sol} low`, character: `${opus} medium`,
+      memeSituation: `${opus} low`, memeDialogue: `${astra} low`, memeWrong: `${opus} low`, drawing: `${sol} low`, drawingGemini: "google/gemini-4-hydrogen low", photo: `${sol} low`, character: `${opus} medium`,
       sameness: `${opus} low`, book: `${opus} medium`, crew: `${sonnet} medium`, tune: `${sonnet} low`, card: `${sonnet} low`, splicey: `${opus} low`, planner: `${opus} low`,
       critic: `${opus} medium`, notes: `${opus} medium`, coldViewer: `${sol} medium`, continuity: `${opus} medium`, brandAndClaims: `${sol} medium`,
       rightsAndLikeness: `${sonnet} medium`, soundOff: `${sol} medium`, pace: `${opus} medium`,
@@ -116,10 +117,10 @@ describe("who plays which part", () => {
 
   it("is never somebody who can't do it", () => {
     assert.throws(() => play("google", "writer", "low", "images"), /needs images/);
-    assert.throws(() => play("google", "draw", "low"), /no draw model/);
+    assert.throws(() => play("claude", "draw", "low"), /no draw model/);
     assert.throws(() => play("nobody", "writer", "low"), /no writer model/);
     assert.deepEqual(["claude", "codex", "google", "nobody"].map((id) => hasCapability(id, "images")), [true, true, false, false]);
-    assert.deepEqual(["claude", "codex", "google"].filter((id) => hasCapability(id, "draw")), ["codex"]);
+    assert.deepEqual(["claude", "codex", "google"].filter((id) => hasCapability(id, "draw")), ["codex", "google"]);
   });
 
   it("has stand-ins, in the order they always had", () => {
@@ -190,10 +191,15 @@ for (const [id, tool, name] of TOOLS) {
 it("draws with Codex through its adapter, and only while there is room", { skip: notOnWindows }, async () => {
   const { draw } = await adapterFor("codex");
   assert(draw);
+  const order = { recipe: { provider: "codex", model: "image_generation", prompt: "A toaster.", params: { aspect_ratio: "16:9" }, referenceAssetIds: [] }, references: [] };
   await agents.play([{ left: ROOM, draw: PNG, say: "" }]);
-  const made = await draw(order("A toaster."), { folder, signal: never, until: 80 });
+  const made = await draw(order, { folder, signal: never, until: 80 });
   assert.deepEqual([made.mime, made.rights, readFileSync(made.path, "base64")], ["image/png", "cleared", PNG]);
-  await assert.rejects(draw(order("A toaster."), { folder, signal: never, until: 5 }), /Drawing waits/);
+  await assert.rejects(draw(order, { folder, signal: never, until: 5 }), /Drawing waits/);
+  assert.equal((await agents.requests()).length, 1);
+  // Its word that there are no more drawings is final, so it is asked once and not twice.
+  await agents.play([{ left: ROOM, drawsNoMore: 1_798_322_338 }]);
+  await assert.rejects(drawFrame({ by: "codex", prompt: "A toaster.", images: [], aspect: "16:9" }, { folder, signal: never, until: 80 }), /^Later: Drawing waits until \w+day/);
   assert.equal((await agents.requests()).length, 1);
 });
 

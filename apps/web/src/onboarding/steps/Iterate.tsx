@@ -16,7 +16,7 @@ import { ArrowDown, ArrowUp } from "../../ui/icons";
 import { does } from "../../ui/is";
 import { drawIt } from "../draw-it";
 import { Next } from "../Next";
-import { drawerIn } from "../writing";
+import { chooseDrawer, drawerIn } from "../writing";
 
 type IterateProps = { projectId: string; onNext: () => void; onFinish: () => void };
 
@@ -96,7 +96,7 @@ function Picture({ scene }: { scene: EntityOf<"scene"> }) {
         <b>Stand-in</b> · {news?.type === "drawing" ? news.words : "a closer look at your first picture"}
       </p>
       {drawer && news?.type !== "drawing" && (
-        <Button look="quiet" onClick={() => drawIt(store, scene)} {...does(`Sends the words of this scene to ${vendorName(drawer)}, who draws it`, { isFinal: true })}>
+        <Button look="quiet" onClick={() => void chooseDrawer(store, drawer).then((isChosen) => isChosen && drawIt(store, scene))} {...does(`Sends the words of this scene to ${vendorName(drawer)}, who draws it`, { isFinal: true })}>
           Draw it with {vendorName(drawer)}
         </Button>
       )}

@@ -1,4 +1,3 @@
-import * as z from "zod/mini";
 import { adapterFor, providersByCategory, toolName } from "../providers/registry.ts";
 import type { Adapter } from "../providers/types.ts";
 import { detail, log } from "../log.ts";
@@ -11,10 +10,10 @@ export type Standing = { state: "ready" | "limit" | "signIn" | "broken"; says: s
 export type Allowance = { windows: { usedPercent: number; resetsAt: string | null; minutes: number | null }[]; checkedAt: string };
 
 const standings = new Map<string, Standing>();
-let allowance: Allowance | undefined;
+const allowances = new Map<string, Allowance>();
 let tell: () => void = () => undefined;
 
-export const known = (): { standings: ReadonlyMap<string, Standing>; allowance: Allowance | undefined } => ({ standings, allowance });
+export const known = (): { standings: ReadonlyMap<string, Standing>; allowances: ReadonlyMap<string, Allowance> } => ({ standings, allowances });
 
 /** Calls back whenever something new is known. */
 export function onNews(listener: () => void): void {
@@ -28,19 +27,9 @@ export function note(provider: string, failure?: AgentError): void {
   set(provider, { state, says: failure?.message ?? `${toolName(provider)} works.`, until: failure?.until?.toISOString() ?? null });
 }
 
-const window = z.nullish(z.object({ usedPercent: z.number(), resetsAt: z.nullish(z.number()), windowDurationMins: z.nullish(z.number()) }));
-const left = z.object({ rateLimits: z.object({ primary: window, secondary: window }) });
-
-/** What Codex says is used of the ChatGPT subscription. */
-export function noteLeft(said: unknown): void {
-  const read = left.safeParse(said);
-  if (!read.success) return;
-  const { primary, secondary } = read.data.rateLimits;
-  const windows = [primary, secondary].flatMap((one) => one ?? []);
-  allowance = {
-    windows: windows.map(({ usedPercent, resetsAt, windowDurationMins }) => ({ usedPercent, resetsAt: resetsAt ? new Date(resetsAt * 1000).toISOString() : null, minutes: windowDurationMins ?? null })),
-    checkedAt: new Date().toISOString(),
-  };
+/** How much of a subscription is used, as its own tool says it. */
+export function noteLeft(provider: string, windows: Allowance["windows"]): void {
+  allowances.set(provider, { windows, checkedAt: new Date().toISOString() });
   tell();
 }
 
