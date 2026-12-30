@@ -11,6 +11,7 @@ import { lookAround } from "../splicey/map";
 import { Api, Store, StoreProvider } from "../store";
 import { FakeStudio } from "../test/studio";
 import Settings from "./Settings";
+import { forget } from "./undo";
 
 let studio: FakeStudio;
 let store: Store;
@@ -20,6 +21,7 @@ let sent: unknown[];
 beforeAll(startUiAgent);
 beforeEach(async () => {
   localStorage.clear();
+  forget();
   studio = new FakeStudio();
   sent = [];
   const listen = (path: string, init?: RequestInit) => {
@@ -34,6 +36,8 @@ beforeEach(async () => {
     </StoreProvider>,
   );
   await waitFor(() => expect(studio.requests).toContain("GET /api/settings"));
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: /^App/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Updates/ }));
 });
 afterEach(() => {
   cleanup();
@@ -48,7 +52,8 @@ const saved = () => studio.settings.settings.updateChannel;
 
 it("is Stable until the director says Nightly, and goes back the same way", async () => {
   expect([stable().checked, nightly().checked]).toEqual([true, false]);
-  expect(screen.getByText(/things may break\. When you go back to Stable, you keep the version you have until a newer Stable release is out/)).toBeTruthy();
+  expect(screen.getByText(/things may break\./)).toBeTruthy();
+  expect(screen.getByText(/^When you go back to Stable, you keep the version you have until a newer Stable release is out/)).toBeTruthy();
   await userEvent.click(stable());
   expect(sent).toEqual([]);
 
@@ -84,7 +89,7 @@ it("leaves the channel to the director, whichever way Splicey tries", async () =
   // Through the UI SDK, by `snapshot` and `act`. It doesn't know a plain input, and so has no way to one.
   const { controls } = controlsNow();
   for (const input of inputs) {
-    const label = input.labels?.[0]?.textContent ?? "";
+    const label = input.getAttribute("aria-label") ?? "";
     expect(input.dataset).toMatchObject({ final: "", agentConfirm: expect.any(String) });
     expect(controls.some((each) => each.label === label && each.actions.length > 0), label).toBe(false);
     for (const step of [{ ref: label, action: "press" }, { ref: label, action: "setValue", args: [true] }]) expect(await executeUiAction(step), label).toMatchObject({ isDone: false });

@@ -1,52 +1,15 @@
 import { type ReactNode, useId, useState } from "react";
 import { sizeText } from "../media/formats";
 import { isDefault, type ToolEntry, type ToolSelection, type ToolsState } from "../protocol/tools";
-import { useSelect, useStore } from "../store";
+import { useStore } from "../store";
 import { Button } from "../ui/Button";
 import { does } from "../ui/is";
 
 /** What goes on this computer is the director's alone to say, so Splicey presses and changes nothing here. */
 const only = (what: string) => does(what, { isFinal: true });
 
-/** The programs and models on the studio's computer: what is chosen, what is here, and what each would bring along. */
-export function Tools() {
-  const state = useSelect((store) => store.tools.now);
-  const id = useId();
-  // An older studio has none to choose from.
-  if (!state) return null;
-  const needed = state.entries.filter(({ kind }) => kind === "tool" || kind === "phonemes");
-  return (
-    <section className="tools" aria-labelledby={id}>
-      <h2 id={id}>On this computer</h2>
-      <p className="settings-line">Rough voices and dictation can work right here, for free. ALM downloads only what you ask for.</p>
-      <div className="tools-quick">
-        <Recommended state={state} />
-        <Skip state={state} />
-      </div>
-      <h3>Choose Models</h3>
-      <p className="settings-line">All of these work right here, for free. What makes music, sounds and moving lips is large, and some of it needs a pack that ALM doesn’t bring along. A model of your own goes into <span className="data">custom-models.json</span>, in the tools folder.</p>
-      <div className="credits">
-        <Models state={state} kind="tts" title="Voice" none="Rough cuts play without a voice." />
-        <Models state={state} kind="stt" title="Dictation" none="You type, because nothing here can write down what you say." />
-        <Models state={state} kind="music" title="Music" none="Films get only the music you bring." empty="No model for music runs on this computer." />
-        <Models state={state} kind="sfx_text" title="Sound Effects" none="Films get only the sounds you bring." empty="No model for sounds runs on this computer." />
-        {state.entries.some(({ kind }) => kind === "sfx_video") && <Models state={state} kind="sfx_video" title="Sound for a Clip" none="Clips keep the sound they have." />}
-        <Models state={state} kind="lipsync" title="Lip-Sync" none="Lips stay as they were filmed." empty="No model that moves lips runs on this computer. The ones there are need a graphics card by NVIDIA." />
-        <Group title="Also needed">
-          {needed.map((entry) => (
-            <li key={entry.id} className="tool">
-              <About entry={entry} name={<strong>{entry.name}</strong>} />
-              <Now entry={entry} />
-            </li>
-          ))}
-        </Group>
-      </div>
-    </section>
-  );
-}
-
 /** The fast way for nearly everybody. Dictation is large, so it comes only when they ask for it too. */
-function Recommended({ state }: { state: ToolsState }) {
+export function Recommended({ state }: { state: ToolsState }) {
   const { tools } = useStore();
   const { entries, selection, decided } = state;
   const ear = entries.find(({ kind, recommended }) => kind === "stt" && recommended);
@@ -87,7 +50,7 @@ function Recommended({ state }: { state: ToolsState }) {
   );
 }
 
-function Skip({ state: { entries, selection, wanted } }: { state: ToolsState }) {
+export function Skip({ state: { entries, selection, wanted } }: { state: ToolsState }) {
   const { tools } = useStore();
   const isSkipped = selection.tts === "none" && selection.stt === "none";
   const skip = async (): Promise<void> => {
@@ -108,7 +71,7 @@ function Skip({ state: { entries, selection, wanted } }: { state: ToolsState }) 
 type ModelsProps = { state: ToolsState; kind: keyof ToolSelection; title: string; none: string; /** For a system that has none. */ empty?: string };
 
 /** The models that do one thing, of which one is chosen. */
-function Models({ state: { entries, selection }, kind, title, none, empty }: ModelsProps) {
+export function Models({ state: { entries, selection }, kind, title, none, empty }: ModelsProps) {
   const { tools } = useStore();
   const name = useId();
   const models = entries.filter((entry) => entry.kind === kind);
@@ -151,7 +114,7 @@ function Models({ state: { entries, selection }, kind, title, none, empty }: Mod
               </label>
             }
           />
-          <Now entry={entry} />
+          <ToolNow entry={entry} />
         </li>
       ))}
       <li className="tool">
@@ -183,7 +146,7 @@ export function Group({ title, isOne, note, children }: GroupProps) {
 }
 
 /** What it is, how large, and on whose terms. */
-function About({ entry, name, needs = [] }: { entry: ToolEntry; name: ReactNode; needs?: readonly ToolEntry[] }) {
+export function About({ entry, name, needs = [] }: { entry: ToolEntry; name: ReactNode; needs?: readonly ToolEntry[] }) {
   const { description, sizeBytes, attribution, source, hardware, fits, missingPack } = entry;
   return (
     <div className="tool-about">
@@ -250,7 +213,7 @@ function tierWords(tier: string): string {
   return chip === "apple-silicon" ? `a Mac with Apple silicon and ${size} GB` : `a graphics card by NVIDIA with ${size} GB`;
 }
 
-function License({ entry: { name, license } }: { entry: ToolEntry }) {
+export function License({ entry: { name, license } }: { entry: ToolEntry }) {
   if (!license.url) return <span>{license.name === "Unknown" ? "License unknown" : license.name}</span>;
   return (
     <a className="link" href={license.url} target="_blank" rel="noreferrer" aria-label={`${license.name}, the license of ${name}`}>
@@ -260,7 +223,7 @@ function License({ entry: { name, license } }: { entry: ToolEntry }) {
 }
 
 /** How it is with an entry right now, and the one thing to do about it. */
-function Now({ entry }: { entry: ToolEntry }) {
+export function ToolNow({ entry }: { entry: ToolEntry }) {
   const { tools } = useStore();
   const { id, name, sizeBytes, status } = entry;
   const download = () => void tools.install({ ids: [id] });
@@ -310,4 +273,4 @@ function progressWords(done: number, total: number | undefined): string {
   return `${sizeText(done)} of ${sizeText(total)}, ${Math.floor((done / total) * 100)}%`;
 }
 
-const sumOf = (entries: readonly ToolEntry[]): number => entries.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+export const sumOf = (entries: readonly ToolEntry[]): number => entries.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);

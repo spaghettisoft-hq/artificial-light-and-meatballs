@@ -468,6 +468,9 @@ it("opens Settings from the rail, and the key he picks there is the one he talks
   act(() => go("/"));
   await userEvent.click(screen.getByRole("button", { name: "Settings, theme and keys" }));
   await userEvent.click(screen.getByRole("menuitem", { name: "Settings", hidden: true }));
+  // The talk key is in Voice control, in a row that opens.
+  await userEvent.click(await screen.findByRole("button", { name: /^Voice control/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Talk key/ }));
   await userEvent.click(await screen.findByRole("radio", { name: /Control|^Ctrl/ }));
   expect(here()).toMatchObject({ kind: "page", page: "settings" });
   const { result } = renderHook(useTalkKeyName);

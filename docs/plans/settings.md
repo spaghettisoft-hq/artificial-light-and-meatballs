@@ -57,17 +57,17 @@ The riskiest one, so it goes first.
 
 ### PR 2: the new page
 
-- [ ] Files: `apps/web/src/settings/`, its tests and `apps/web/e2e/settings.e2e.ts`
-- [ ] The left menu, the paragraph with its pickers, the writers' room with three seats, Accounts, search and filters. It only has settings that work today.
-- [ ] An account can be connected inside the picker that needs it.
-- [ ] Every online provider says what it is sent: scripts, scenes, reference pictures, photos of people, voices. What runs on this computer says that it stays here.
-- [ ] A writer whose account was never connected shows as an empty seat, although the default names all three. The stored setting stays as it is.
-- [ ] Undo sends the value from before. It never takes back a key, a cap or a sign-in.
-- [ ] Keys, caps and who does what stay the director's own finger, and Splicey can't press them.
-- [ ] Result: the approved prototype, with real data.
-- [ ] Unit: search, and what each choice means.
-- [ ] Live: in the browser at 1440, 834 and 390 pixels in all three themes. Every setting of the old page is changed and is there after a reload, with a second window open. Then the first start with no account.
-- [ ] Perf: time until the page can be used, and the longest frame while a picker opens. Baseline: the old page on `main`. It fails when it is more than 100 ms slower, or a frame takes over 50 ms.
+- [x] Files: `apps/web/src/settings/`, its tests and `apps/web/e2e/settings.e2e.ts`
+- [x] The left menu, the paragraph with its pickers, the writers' room with three seats, Accounts, search and filters. It only has settings that work today.
+- [x] An account can be connected inside the picker that needs it.
+- [x] Every online provider says what it is sent: scripts, scenes, reference pictures, photos of people, voices. What runs on this computer says that it stays here.
+- [x] A writer whose account was never connected shows as an empty seat, although the default names all three. The stored setting stays as it is.
+- [x] Undo sends the value from before. It never takes back a key, a cap or a sign-in.
+- [x] Keys, caps and who does what stay the director's own finger, and Splicey can't press them.
+- [x] Result: the approved prototype, with real data.
+- [x] Unit: search, and what each choice means.
+- [x] Live: in the browser at 1440, 834 and 390 pixels in all three themes. Every setting of the old page is changed and is there after a reload, with a second window open. Then the first start with no account.
+- [x] Perf: time until the page can be used, and the longest frame while a picker opens. Baseline: the old page on `main`. It fails when it is more than 100 ms slower, or a frame takes over 50 ms.
 - [ ] **Waits for the director's review.**
 
 ### PR 3: the summary
@@ -87,6 +87,15 @@ The riskiest one, so it goes first.
 - **Terms.** Google's FAQ allows its own program to be run by another one, and not its sign-in to be used directly. ALM only does the first.
 
 ## Later
+
+Small things that review found, and that wait for a change of their own:
+
+- When a drawing goes over to the other provider, ask again whether its pictures may leave. A second try of any drawing has the same gap.
+- An allowance that can't be read any more stays on the page with its old number.
+- "Go on" after a script that failed sends the old `settings` along, and ALM refuses it (`apps/web/src/writers/start.ts`). It is older than this plan, and goes with the new Script room.
+- "Draw all" does nothing on a film that was imported with its cut, because `hasPicture` and `scenePicture` disagree. It is older, too.
+
+Larger ones:
 
 - A provider for the final video that is chosen beforehand. It waits for the new Produce room.
 - Turning the approval of the script off. It waits for the new Script room.
