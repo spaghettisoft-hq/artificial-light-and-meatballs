@@ -259,8 +259,10 @@ describe("the prompt", () => {
     expect(videoGuardrailFor(empty, true)).toBe("");
     // Director-authored Avoid this: and guardrail-like paragraphs inside head are never stripped.
     const head = promptHead({ ...empty, shot: { ...shot(), data: { ...shot().data, prompt: "Start.\n\nAvoid this: pedestrians.\n\nEnd." } } });
-    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.\n\nEnd.", head, true)).toBe("Start.\n\nAvoid this: passing cars.\n\nEnd.");
-    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.", "Start.", false)).toBe("Start.\n\nAvoid this: passing cars.");
+    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.\n\nEnd.", head)).toBe("Start.\n\nAvoid this: passing cars.\n\nEnd.");
+    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.", "Start.\n\nAvoid this: passing cars.")).toBe("Start.\n\nAvoid this: passing cars.");
+    // Refusal notes after head are still stripped even if the rejected take was later brought back.
+    expect(withoutRefusals("Start.\n\nAvoid this: Six fingers.\n\nNo background music or score.", "Start.")).toBe("Start.\n\nNo background music or score.");
     expect(withoutVideoGuardrail("A pianist plays piano.\n\nNo background music or score.\n\nHold on her face.", "A pianist plays piano.\n\nHold on her face.")).toBe("A pianist plays piano.\n\nNo background music or score.\n\nHold on her face.");
     expect(withoutVideoGuardrail("Rain on brick.\n\nSound effects only — no music, no score, no voices. No subtitles or on-screen text.", "Rain on brick.")).toBe("Rain on brick.");
   });

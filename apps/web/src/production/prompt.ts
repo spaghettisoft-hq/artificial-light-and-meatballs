@@ -251,9 +251,8 @@ export function promptHead(source: PromptSource): string {
 }
 
 /** The same prompt without what he said about earlier takes, whether placed right after the head or at the end. */
-export function withoutRefusals(prompt: string, head?: string, allowTailStrip = true): string {
+export function withoutRefusals(prompt: string, head?: string): string {
   if (head !== undefined) {
-    if (!allowTailStrip) return prompt;
     if (head === "") return prompt.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
     if (!prompt.startsWith(`${head}\n\n`)) return prompt;
     const tail = prompt.slice(head.length + 2);

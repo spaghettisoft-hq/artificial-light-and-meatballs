@@ -30,9 +30,8 @@ export function TakeRow({ shot, onHold, onRegenerate }: { shot: Shot; onHold: (i
     const currentLines = linesToSay(source).map(({ text }) => text);
     const currentProvider = modelFor(store, shot).model.provider;
     const head = sanitizePrompt(promptHead(source), currentProvider, currentLines).prompt;
-    const hasKnownRefusal = takesOf(store, shot).some(({ data }) => Boolean(data.reason?.trim()));
     const current = withoutVideoGuardrail(sanitizePrompt(composePrompt({ ...source, refused: [] }), currentProvider, currentLines).prompt, head);
-    const stored = withoutVideoGuardrail(withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt, head, hasKnownRefusal), head);
+    const stored = withoutVideoGuardrail(withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt, head), head);
     return stored !== current;
   });
   if (takes.length === 0) return null;

@@ -195,3 +195,17 @@ it("warns on the shot prompt when the outgoing video prompt passes 1,800 charact
   expect(warning.textContent).toContain("Long prompt");
   expect(warning.textContent).toContain("1,800");
 });
+
+it("does not mark take 2 outdated after bringing back a rejected take 1", async () => {
+  const store = await film();
+  await add("shot", "shot", { ...SHOT, prompt: "Rain on brick." });
+  await add("asset", "clip1", video("clip1"));
+  await add("asset", "clip2", video("clip2"));
+  await add("take", "t1", { shotId: "shot", number: 1, assetId: "clip1", recipe: { ...recipe, prompt: "Rain on brick." }, status: "rejected", reason: "Six fingers" });
+  await add("take", "t2", { shotId: "shot", number: 2, assetId: "clip2", recipe: { ...recipe, prompt: "Rain on brick.\n\nAvoid this: Six fingers.\n\nNo background music or score. No subtitles or on-screen text." }, status: "picked" });
+  store.change("Pick take 2", (tx) => tx.patch("shot", "shot", { pickedTakeId: "t2" }));
+  show({ shot: "shot" });
+  await userEvent.click((await screen.findAllByRole("button", { name: "Bring back take 1" }))[0]!);
+  await waitFor(() => expect(store.get("take", "t1")?.data.status).toBe("ready"));
+  expect(screen.queryByText(/was made before you changed this shot/)).toBeNull();
+});
