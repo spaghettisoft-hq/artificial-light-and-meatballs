@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use alm_core::data::library::{Character, Origin, Rights};
+use alm_core::data::library::{Character, Rights};
 use alm_core::data::{Beat, Data, Kind};
 use alm_core::job::{JobType, SpliceyInput};
 use alm_core::policy::{self, Destination, Parcel, Private, Said};
@@ -101,9 +101,7 @@ async fn pack(
     } else {
         ids_in(r#type, input)
     };
-    // Everything somebody uses, as opposed to what is only behind it.
-    let mut used = ids;
-    let found = named_by(db, project, r#type, &used, prompt_in(input)).await?;
+    let found = named_by(db, project, r#type, &ids, prompt_in(input)).await?;
     check_belongs(&found, project, r#type, is_splicey)?;
     if let Some(project) = project {
         jobs::live_project(db, project).await?;
@@ -121,7 +119,7 @@ async fn pack(
 
     let cast = Cast::load(db, project).await?;
     let shows_only = to == Destination::Public;
-    let (mut parcel, mut seen, models) = follow(db, &cast, found, &mut used, shows_only).await?;
+    let (mut parcel, mut seen, models) = follow(db, &cast, found, shows_only).await?;
     // Whoever is in a picture that only showed how things are made isn't in the film. The picture itself is
     // looked at like any file, and what is blocked stays out however it got there.
     let found = store::load(
@@ -129,7 +127,7 @@ async fn pack(
         &Vec::from_iter(&models - &seen.keys().copied().collect()),
     )
     .await?;
-    let (_, behind, _) = follow(db, &cast, found, &mut BTreeSet::new(), false).await?;
+    let (_, behind, _) = follow(db, &cast, found, false).await?;
     for (id, data) in behind {
         if models.contains(&id) || policy::is_blocked(&data) {
             seen.entry(id).or_insert(data);
@@ -142,7 +140,7 @@ async fn pack(
     parcel.characters = characters(db, people).await?;
     // What it names may be free to go, and still be made from something that isn't.
     parcel.private = private.or_else(|| seen.iter().find_map(|(id, data)| Private::of(*id, data)));
-    fill(&mut parcel, seen, &used);
+    fill(&mut parcel, seen);
     Ok((to, parcel))
 }
 
@@ -301,7 +299,6 @@ async fn follow(
     db: &mut SqliteConnection,
     cast: &Cast,
     mut found: BTreeMap<Uuid, Entity>,
-    used: &mut BTreeSet<Uuid>,
     shows_only: bool,
 ) -> Result<Followed, ApiError> {
     let mut parcel = Parcel::default();
@@ -326,7 +323,6 @@ async fn follow(
             let (only_models, brought): (Vec<_>, Vec<_>) =
                 policy::brings(&data).into_iter().partition(is_model);
             models.extend(only_models);
-            used.extend(&brought);
             next.extend(brought);
             if let Data::Beat(beat) = &data {
                 parcel.named.extend(cast.named_in(beat));
@@ -669,34 +665,20 @@ async fn behind(
 }
 
 /// Sorts what was found into people and files, each file with the strictest rights anybody gave it.
-///
-/// Nobody clears a render, so an unknown one passes as its own cut's render, whose parts are all
-/// here. So does a temporary one that names what it was made from. Neither passes as a clip or a
-/// sound: its cut may have changed since, and a review copy says TEMP across every frame.
-fn fill(parcel: &mut Parcel, seen: BTreeMap<Uuid, Data>, used: &BTreeSet<Uuid>) {
+fn fill(parcel: &mut Parcel, seen: BTreeMap<Uuid, Data>) {
     let mut claims: BTreeMap<Uuid, Rights> = BTreeMap::new();
-    let mut renders = BTreeSet::new();
-    for (id, data) in &seen {
-        if let Data::Cut(cut) = data {
-            let render = cut.render_asset_id.filter(|_| used.contains(id));
-            renders.extend(render.filter(|render| !used.contains(render)));
-            if let Some(score) = policy::playing(cut) {
-                let claim = claims.entry(score.asset_id).or_insert(score.rights);
-                *claim = score.rights.max(*claim);
-            }
+    for data in seen.values() {
+        if let Data::Cut(cut) = data
+            && let Some(score) = policy::playing(cut)
+        {
+            let claim = claims.entry(score.asset_id).or_insert(score.rights);
+            *claim = score.rights.max(*claim);
         }
     }
     for (id, data) in seen {
         if let Data::Character(person) = data {
             parcel.characters.push((id, *person));
         } else if let Data::Asset(mut asset) = data {
-            let is_render = asset.origin == Origin::Render && renders.contains(&id);
-            let has_sources = asset.made_from.as_ref().is_some_and(|all| !all.is_empty());
-            if is_render
-                && (asset.rights == Rights::Unknown || asset.rights == Rights::Temp && has_sources)
-            {
-                asset.rights = Rights::Cleared;
-            }
             let claim = claims.get(&id).copied().unwrap_or(Rights::Cleared);
             asset.rights = asset.rights.max(claim);
             parcel.assets.push((id, *asset));

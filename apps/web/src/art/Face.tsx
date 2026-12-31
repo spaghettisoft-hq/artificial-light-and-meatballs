@@ -2,7 +2,7 @@ import { type ArtProps, useArtId } from "./parts";
 
 /** How a small meatball looks at a film. `on` is what it wears, for a seat on the panel. */
 export type Mood = "laughing" | "loving" | "lost" | "bored" | "startled";
-export type SeatId = "coldViewer" | "continuity" | "brandAndClaims" | "rightsAndLikeness" | "soundOff" | "pace";
+export type SeatId = "coldViewer" | "continuity" | "brandAndClaims" | "soundOff" | "pace";
 
 const INK = "#20100a";
 const LIGHT = "#fbefd4";
@@ -127,20 +127,6 @@ const SEATS: Record<SeatId, React.ReactNode> = {
       <path d="M22 10.5c0-6 20-6.5 20 0Z" fill="#2f3742" />
     </>
   ),
-  // The wig of an English judge.
-  rightsAndLikeness: (
-    <>
-      <Eyes look={[0, 0.8]} lid={0.260} y={33} />
-      <path d="M26.5 45.5c3.6-2 8-2 11.5 0" {...line} />
-      <g fill="#e6edf4" stroke="#aebbcb" strokeWidth="1.2">
-        <path d="M13 28C11 12 24 6 32 6s21 6 19 22c-4-6-8-9-19-9s-15 3-19 9Z" />
-        <circle cx="12" cy="32" r="5" />
-        <circle cx="11.5" cy="41" r="5" />
-        <circle cx="52" cy="32" r="5" />
-        <circle cx="52.5" cy="41" r="5" />
-      </g>
-    </>
-  ),
   // Hears nothing, on purpose.
   soundOff: (
     <>
@@ -163,7 +149,7 @@ const SEATS: Record<SeatId, React.ReactNode> = {
   ),
 };
 
-/** Who said it. Six regulars with one job each. */
+/** Who said it. Five regulars with one job each. */
 export function PanelSeat({ seat, size = 40, ...rest }: ArtProps & { seat: SeatId }) {
   const id = useArtId();
   return (

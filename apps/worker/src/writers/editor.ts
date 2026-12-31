@@ -10,14 +10,13 @@ import { MeterRefused } from "../providers/meter.ts";
 import { type JobContext, JobError } from "../job.ts";
 import type { Snapshot } from "../snapshot.ts";
 import { describeRow, type Row, rowsOf } from "./breakdown.ts";
-import { briefFor, isWholeFilm, kitFor } from "./brief.ts";
+import { briefFor, isWholeFilm } from "./brief.ts";
 import { Card } from "./card.ts";
 import { WRITERS } from "./cast.ts";
 import { type InRow, isHis, isInIt, isSaid, type Others, othersIn, plainly, withRows, wordsOf } from "./lines.ts";
 import { castFilm } from "./casting.ts";
 import { introduced, recast, rolesIn, rolesOf, strayRoles } from "./roles.ts";
 import { called, describeUnseen } from "./shots.ts";
-import { checkSwearing } from "./swearing.ts";
 
 type Pitch = EntityOf<"pitch">;
 type Line = DataOf<"pitch">["lines"][number];
@@ -201,13 +200,10 @@ class Desk {
       list(this.rows.map(({ mark }) => mark).filter((mark) => !covered.has(mark)), "is in no part's `rows` and not in `left`"),
       list(this.kept.map(({ mark }) => mark).filter((mark) => takes.filter((take) => take === mark).length !== 1), "has to be in the script exactly once"),
     ];
-    // A line he kept is in it whatever it says.
-    const kept = new Set(this.kept.map(({ mark }) => mark));
-    const said = lines.filter(({ take }) => !kept.has(take.trim())).map(({ take, text, action }) => ({ text: this.marked.get(take.trim())?.text ?? text, action }));
     const script = this.script({ parts, others: [], people: [], cast }, (step) => step).lines;
     const stray = this.hasHeardOfRoles ? undefined : strayRoles(this.now, script.map(({ speaker = "" }) => speaker), script.flatMap(({ action }) => (action && !isHis(this.now, action) ? action : [])));
     this.hasHeardOfRoles ||= stray !== undefined;
-    return [...wrong, checkSwearing(kitFor(this.now), said), stray].filter(Boolean).join("; ") || undefined;
+    return [...wrong, stray].filter(Boolean).join("; ") || undefined;
   }
 
   /**

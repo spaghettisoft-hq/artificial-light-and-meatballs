@@ -1,6 +1,5 @@
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { IconButton } from "./Button";
-import { does } from "./is";
 import { KeyHint } from "./KeyHint";
 import { Popover } from "./Popover";
 import type { Placement } from "./place";
@@ -19,8 +18,6 @@ export type MenuItem = {
   toggles?: boolean;
   /** Starts a new group with a quiet line above. */
   divide?: boolean;
-  /** What it does, when only the director may choose it. */
-  isTheirs?: string;
   onSelect: () => void;
 };
 
@@ -104,7 +101,6 @@ export function MenuList({ open, onClose, anchor, label, items, ...placement }: 
           data-autofocus={item.checked ? "" : undefined}
           data-danger={item.danger ? "" : undefined}
           data-divide={item.divide ? "" : undefined}
-          {...(item.isTheirs && does(item.isTheirs, { isFinal: true }))}
           onPointerMove={(event) => event.currentTarget.focus({ preventScroll: true })}
           onClick={() => {
             if (!item.toggles) onClose();

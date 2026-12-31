@@ -111,7 +111,7 @@ describe("who plays which part", () => {
       memeSituation: `${opus} low`, memeDialogue: `${astra} low`, memeWrong: `${opus} low`, drawing: `${sol} low`, drawingGemini: "google/gemini-4-hydrogen low", photo: `${sol} low`, character: `${opus} medium`,
       sameness: `${opus} low`, book: `${opus} medium`, crew: `${sonnet} medium`, tune: `${sonnet} low`, card: `${sonnet} low`, splicey: `${opus} low`, planner: `${opus} low`,
       critic: `${opus} medium`, notes: `${opus} medium`, coldViewer: `${sol} medium`, continuity: `${opus} medium`, brandAndClaims: `${sol} medium`,
-      rightsAndLikeness: `${sonnet} medium`, soundOff: `${sol} medium`, pace: `${opus} medium`,
+      soundOff: `${sol} medium`, pace: `${opus} medium`,
     });
   });
 

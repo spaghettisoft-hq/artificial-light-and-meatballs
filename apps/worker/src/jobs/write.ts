@@ -14,8 +14,7 @@ import { fromVendor, signed, type Vendor } from "../providers/legacy.ts";
 import { heldTo } from "../providers/local.ts";
 import { isFreeDrawingProvider, isMetered, toolName } from "../providers/registry.ts";
 import { Snapshot } from "../snapshot.ts";
-import { briefFor, describePitch, kitFor, lookOf } from "../writers/brief.ts";
-import { checkSwearing } from "../writers/swearing.ts";
+import { briefFor, describePitch, lookOf } from "../writers/brief.ts";
 import { WRITERS } from "../writers/cast.ts";
 import { breakdown, breakdownPrompt, castOf, checkRows, describeRow, rowsOf, scenesFrom } from "../writers/breakdown.ts";
 import { Card } from "../writers/card.ts";
@@ -195,7 +194,7 @@ async function goOn(ctx: JobContext, now: Snapshot, asked: More): Promise<Draft>
   const written = await askFor(
     {
       model, role: page(await readRole("next"), await rolesOfPictures(), await readRole("kit")), shape: more, prompt: morePrompt(now),
-      check: (answer) => [checkMore(answer), checkPictures(now, answer.scenes), checkLooks(answer.scenes, answer), checkSwearing(kitFor(now), answer.scenes.flatMap(({ beats }) => beats.map(({ line, action }) => ({ text: line, action }))))].filter(Boolean).join("; ") || undefined,
+      check: (answer) => [checkMore(answer), checkPictures(now, answer.scenes), checkLooks(answer.scenes, answer)].filter(Boolean).join("; ") || undefined,
     },
     { folder, signal, minutes: 4, call: { jobId, attempt, step: "film" } },
   );
@@ -218,7 +217,7 @@ async function writeUp({ folder, signal, progress }: JobContext, now: Snapshot, 
   const written = await askFor(
     {
       model: MODELS.script, role: page(await readRole("script"), await rolesOfPictures(), await readRole("kit")), shape: script,
-      check: (answer) => [checkKept(answer, kept), checkPictures(now, answer.scenes), checkLooks(withHisLines(answer), answer), checkSwearing(kitFor(now), answer.scenes.flatMap(({ beats }) => beats.map(({ line, action }) => ({ text: line, action }))))].filter(Boolean).join("; ") || undefined,
+      check: (answer) => [checkKept(answer, kept), checkPictures(now, answer.scenes), checkLooks(withHisLines(answer), answer)].filter(Boolean).join("; ") || undefined,
       prompt: page(briefFor(now), part("Who may not be seen or named", describeUnseen(now)), part("The pitch they picked", describePitch(picked)), part("Lines they kept", [...kept].map(([mark, line]) => `${mark}. ${line.speaker ? `${line.speaker}: ` : ""}“${line.text}”${line.action ? ` (${line.action})` : ""}`))),
     },
     { folder, signal, minutes: 3 },

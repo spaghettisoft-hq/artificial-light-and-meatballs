@@ -272,7 +272,7 @@ export class Hands {
       case "panel": {
         const cut = this.there("cut", job.input.cutId);
         await this.start("panel", cut.projectId, { cutId: cut.id, seats: [] });
-        return "Started. Six viewers look at it, and their notes come in a few minutes.";
+        return "Started. Five viewers look at it, and their notes come in a few minutes.";
       }
       case "render": {
         const { projectId, cutId } = job.input;

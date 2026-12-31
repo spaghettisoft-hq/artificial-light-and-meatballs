@@ -193,11 +193,11 @@ describe("Edit's Review", () => {
     expect(here()).toMatchObject({ at: { view: "log" } });
   });
 
-  it("asks the six critics, and screens it for the room", async () => {
+  it("asks the five critics, and screens it for the room", async () => {
     const id = await cut({ status: "ready", renderAssetId: "render" });
     go(`/p/${PROJECT}/edit?view=review&cut=${id}`);
     show(CutRoom);
-    await waitFor(() => expect(document.querySelectorAll(".panel li")).toHaveLength(6));
+    await waitFor(() => expect(document.querySelectorAll(".panel li")).toHaveLength(5));
     act(() => film.player.play());
     await userEvent.keyboard("{Shift>}f{/Shift}");
     await waitFor(() => expect(within(stage()).getByRole("region", { name: "Screening" })).toBeTruthy());

@@ -3,7 +3,7 @@ import { Frame, useArtId, type ArtProps } from "./parts";
 
 const PARTS: readonly { seat: SeatId; as: string; x: number; turn: number }[] = [
   { seat: "brandAndClaims", as: "HIM", x: 12, turn: -2 },
-  { seat: "rightsAndLikeness", as: "HER", x: 122, turn: 2 },
+  { seat: "coldViewer", as: "HER", x: 122, turn: 2 },
   { seat: "soundOff", as: "THE DOG", x: 230, turn: -1.5 },
 ];
 

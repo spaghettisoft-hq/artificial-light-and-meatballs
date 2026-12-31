@@ -10,9 +10,7 @@ import { providerIn, signed } from "../providers/legacy.ts";
 import { hasCapability } from "../providers/registry.ts";
 import { Snapshot } from "../snapshot.ts";
 import { describeRow, rowsOf } from "../writers/breakdown.ts";
-import type { Kit } from "../../../web/src/kit/kit-of.ts";
-import { briefFor, earlierRounds, isWholeFilm, kitFor } from "../writers/brief.ts";
-import { checkSwearing } from "../writers/swearing.ts";
+import { briefFor, earlierRounds, isWholeFilm } from "../writers/brief.ts";
 import { Card } from "../writers/card.ts";
 import { LENSES, NO_LENS, type Writer, WRITERS, writersFor } from "../writers/cast.ts";
 import { referencePictures } from "../writers/pictures.ts";
@@ -71,7 +69,7 @@ export const pitch = defineJob({
     const problems = await Promise.all(
       writers.map(async (writer) => {
         const isReady = now.get("pitch", writer.id)?.data.status === "ready";
-        const problem = isReady ? undefined : await write(ctx, writer, brief, kitFor(now), images);
+        const problem = isReady ? undefined : await write(ctx, writer, brief, images);
         if (!problem) next?.oneMore();
         ctx.progress(++done / writers.length);
         return problem ? [problem] : [];
@@ -114,7 +112,7 @@ class NextStep {
 const blank = (round: number, { model, lens }: Writer): Pitch => ({ round, writer: signed(model), title: "", premise: "", lines: [], why: lens ? LENSES[lens] : NO_LENS, status: "writing" });
 
 /** One writer from start to finish. It answers with what went wrong, if anything did. */
-async function write(ctx: JobContext, { id, model, lens, step }: Writer & { id: string; step: string }, brief: string, kit: Kit, images: readonly string[]): Promise<string | undefined> {
+async function write(ctx: JobContext, { id, model, lens, step }: Writer & { id: string; step: string }, brief: string, images: readonly string[]): Promise<string | undefined> {
   const card = new Card(ctx, id, (written) => {
     const read = partial.safeParse(written);
     if (!read.success) return undefined;
@@ -125,7 +123,7 @@ async function write(ctx: JobContext, { id, model, lens, step }: Writer & { id: 
   try {
     const role = page(await readRole("writer"), await readRole("kit"), lens ? await readRole(`lenses/${lens}`) : "");
     const ask = (pictures: { images?: readonly string[] }) => askFor(
-      { model, role, prompt: brief, shape: answer, check: (written) => checkSwearing(kit, written.parts.flatMap(({ lines }) => lines)), ...pictures, onPart: (written) => card.show(written) },
+      { model, role, prompt: brief, shape: answer, ...pictures, onPart: (written) => card.show(written) },
       { folder: ctx.folder, signal: ctx.signal, minutes: MINUTES, call: { jobId: ctx.jobId, attempt: ctx.attempt, step } },
     );
     const written = await ask(hasCapability(providerIn(model), "images") ? { images } : {}).catch((error: unknown) => {
