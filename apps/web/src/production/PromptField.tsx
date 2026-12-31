@@ -6,7 +6,8 @@ import type { Shot } from "../story/read";
 import { addedWords, lookWords, type PromptGroup, wordsFromBoard } from "./prompt";
 import { Button } from "../ui";
 import { coveredBeats, promptSource } from "./read";
-import { clipSource, clipWords } from "./recipe";
+import { clipSource, clipWords, modelFor } from "./recipe";
+import { PromptLength } from "./PromptLength";
 import { Rewordings } from "./Rewordings";
 import type { Reworded } from "./sanitize";
 
@@ -19,7 +20,8 @@ export function PromptField({ shot, name }: { shot: Shot; name: string }) {
   const uncast = useSelect((each) => uncastIn(each, coveredBeats(each, shot)).join("\n"));
   const board = useSelect((each) => wordsFromBoard(promptSource(each, shot)));
   const added = useSelect((each) => JSON.stringify([...lookWords(clipSource(each, shot)), ...addedWords(clipSource(each, shot))]));
-  const changes = JSON.parse(useSelect((each) => JSON.stringify(clipWords(each, shot).changes))) as Reworded[];
+  const outgoing = JSON.parse(useSelect((each) => JSON.stringify(clipWords(each, shot)))) as { prompt: string; changes: Reworded[] };
+  const isVideo = useSelect((each) => modelFor(each, shot).model.makes === "video");
   return (
     <div className="prompt">
       <EditableText kind="shot" id={shot.id} field="prompt" label={`Prompt for ${name}`} start={board} placeholder="What happens in this shot" multiline />
@@ -29,7 +31,8 @@ export function PromptField({ shot, name }: { shot: Shot; name: string }) {
           {href ? <a href={href}>{label}</a> : <b>{label}</b>} {withoutName(text, label)}
         </p>
       ))}
-      <Rewordings changes={changes} />
+      {isVideo && <PromptLength prompt={outgoing.prompt} />}
+      <Rewordings changes={outgoing.changes} />
       {uncast && uncast.split("\n").map((who) => (
         <p key={who} className="prompt-added">
           <b>{who}</b> could look like anyone. <Button look="quiet" onClick={() => addToCast(store, who)}>Cast {who}</Button>

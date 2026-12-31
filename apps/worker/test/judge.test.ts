@@ -8,7 +8,7 @@ import { ffmpeg } from "../../../engines/tool.ts";
 import { type DataOf, type Entity, previsMark, type PrevisSpec } from "../../web/src/protocol/index.ts";
 import { Away } from "../src/http.ts";
 import type { JobContext } from "../src/job.ts";
-import { judge } from "../src/shoot/judge.ts";
+import { judge, sampleTakeFrames } from "../src/shoot/judge.ts";
 import { Snapshot } from "../src/snapshot.ts";
 import { fakeAgents } from "./fake-agents.ts";
 import "./quiet.ts";
@@ -33,7 +33,7 @@ const asset = (id: string, file: string, more: object = {}): Entity => {
   return entity("asset", id, { sha256: `${id}:${file}`, name: id, mime: isClip ? "video/mp4" : "image/png", bytes: 1, media: isClip ? "video" : "image", rights: "cleared", origin: "generated", silentOnly: false, workspace: "studio", tags: [], derived: { proxy: `${id}:${file}` }, ...(isClip && { frames: 48, fps: 24 }), ...more });
 };
 
-type Options = { takes?: { file: string; refs?: Record<string, string> }[]; more?: Entity[]; previs?: string; download?: (sha: string) => Promise<string> | undefined };
+type Options = { takes?: { file: string; refs?: Record<string, string>; frames?: number }[]; more?: Entity[]; previs?: string; download?: (sha: string) => Promise<string> | undefined };
 let written: Map<string, Critic>;
 let shown: () => Promise<number>;
 beforeEach(() => {
@@ -48,11 +48,11 @@ async function judged({ takes = [{ file: "moves.mp4" }], more = [], previs, down
     entity("scene", "scene", { order: "a0", title: "", status: "open", action: "A pot", sound: "", ...(previs && { previs: { mode: "previs-3d", spec: SPEC, assetId: previs, mark: previsMark(SPEC) } }) }),
     entity("beat", "beat", { sceneId: "scene", order: "a0", line: "", action: "It boils", advance: { type: "frames", frames: 48 }, gapFrames: 0, alternates: [] }),
     entity("shot", "shot", { sceneId: "scene", order: "a0", beatIds: ["beat"], title: "", camera: "", prompt: "", characterIds: [], params: {}, frames: 48 }),
-    ...takes.flatMap(({ file, refs = {} }, index) => {
+    ...takes.flatMap(({ file, refs = {}, frames }, index) => {
       const number = index + 1;
       const recipe = { provider: "higgsfield", model: "kling4_0", prompt: "", params: { roles: refs }, referenceAssetIds: Object.keys(refs) };
       return [
-        asset(`clip${number}`, file),
+        asset(`clip${number}`, file, frames === undefined ? {} : { frames }),
         entity("take", `take${number}`, { shotId: "shot", number, assetId: `clip${number}`, recipe, status: "ready" }),
         entity("job", `job${number}`, { type: "generate", status: "succeeded", attempt: 1, input: { quoteId: "quote", shotId: "shot", recipe }, paid: { approvalId: "yes", state: "succeeded" } }),
       ];
@@ -128,5 +128,20 @@ it("shows nobody outside a drawing or a frame in 3D that was made from somebody'
   await say([{}]);
   await judged({ takes, more: [photo, asset("between", "still.png", { madeFrom: ["photo"] }), ...still("drawn", { madeFrom: ["between"] })] });
   assert.equal(await shown(), 1, "only the take");
+  assert.deepEqual(written.get("take1"), { why: "It boils in time." });
+});
+
+it("scales contact sheets past twelve frames on longer takes without exceeding three sheets", async () => {
+  assert.equal(sampleTakeFrames(48, 24).length, 12);
+  assert.equal(sampleTakeFrames(288, 24).length, 12);
+  assert.equal(sampleTakeFrames(480, 24).length, 20);
+  assert.equal(sampleTakeFrames(720, 24).length, 30);
+  assert.equal(sampleTakeFrames(1080, 24).length, 36);
+  assert.deepEqual([sampleTakeFrames(480, 24)[0], sampleTakeFrames(480, 24).at(-1)], [0, 479]);
+
+  await ffmpeg(["-f", "lavfi", "-i", "testsrc=s=320x180:r=24", "-t", "20", "-pix_fmt", "yuv420p", join(folder, "long.mp4")]);
+  await say([{}]);
+  await judged({ takes: [{ file: "long.mp4", frames: 480 }] });
+  assert.equal(await shown(), 2, "two contact sheets for a 20-second take");
   assert.deepEqual(written.get("take1"), { why: "It boils in time." });
 });

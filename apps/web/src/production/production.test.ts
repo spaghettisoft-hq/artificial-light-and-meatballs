@@ -10,7 +10,7 @@ import { fit, moved, resized } from "./boxes";
 import { Booking, leftIn } from "./booking";
 import { GOSSIP, gossipAt } from "./gossip";
 import { missingFor, modelNamed, models, settingsFor } from "./models/models";
-import { composePrompt, isSaidOnCamera, moveWords, withoutRefusals } from "./prompt";
+import { composePrompt, isSaidOnCamera, LONG_PROMPT_CHARS, moveWords, promptLengthWarning, videoGuardrailFor, withoutRefusals } from "./prompt";
 import { materialsOf, peopleIn, promptSource, shotsInOrder, speaksIn, takeInFilm, takesOf, watchable } from "./read";
 import { modelFor, recipeFor, recipeKey } from "./recipe";
 import { framingsOf } from "./guide";
@@ -216,6 +216,47 @@ describe("the prompt", () => {
     expect(moveWords({ from: whole, to: { x: 0, y: 0.25, w: 0.5, h: 0.5 } })).toBe("Slow push in, drifting left.");
     expect(moveWords({ from: { x: 0, y: 0, w: 0.5, h: 0.5 }, to: { x: 0.5, y: 0, w: 0.5, h: 0.5 } })).toBe("Slow pan right.");
     expect(moveWords({ from: whole, to: whole })).toBe("The camera holds still.");
+  });
+
+  it("places refusal notes before cast details and strips them from either position", async () => {
+    const { store } = await film();
+    const notes = [{ id: "n1", text: "She wears a blue coat", author: { type: "owner" as const, name: "Director" }, at: "2026-12-22T00:00:00Z" }];
+    await add("character", "karen", { name: "Karen", description: "A neighbour", notes, wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "fictional" }, null);
+    suggestShots(store, store.list("scene", PROJECT));
+    const shot = shotsInOrder(store, PROJECT)[0] ?? expect.fail("No shot.");
+    const before = composePrompt(promptSource(store, shot));
+    await add("take", "bad", { shotId: shot.id, number: 1, recipe, status: "rejected", reason: "Six fingers\nExtra hand" });
+    const after = composePrompt(promptSource(store, shot));
+    expect(after.indexOf("Avoid this: Six fingers Extra hand.")).toBeGreaterThan(-1);
+    expect(after.indexOf("Avoid this: Six fingers Extra hand.")).toBeLessThan(after.indexOf("She wears a blue coat."));
+    expect(withoutRefusals(after)).toBe(before);
+    expect(withoutRefusals(`${before}\n\nAvoid this: Legacy tail note.`)).toBe(before);
+  });
+
+  it("adds video audio and text guardrails without fighting the director or filling an empty shot", async () => {
+    const { store } = await film([{ id: "alley", action: "Rain falls on brick", beats: [{ id: "b1", line: "", action: "She steps into the puddle" }] }]);
+    suggestShots(store, store.list("scene", PROJECT));
+    const shot = () => shotsInOrder(store, PROJECT)[0] ?? expect.fail("No shot.");
+    expect((await recipeFor(store, shot())).prompt).toContain("Sound effects only — no music, no score, no voices. No subtitles or on-screen text.");
+    // Spoken dialogue keeps voices while still suppressing stray background music.
+    store.change("Add line", (tx) => tx.patch("beat", "b1", { speaker: "Karen", line: "Watch your step." }));
+    expect((await recipeFor(store, shot())).prompt).toContain("No background music or score. No subtitles or on-screen text.");
+    // Explicit music or sign in the director's words leaves that guardrail out.
+    store.edit("shot", shot().id, "prompt", "A neon sign flashes while a violin plays", "");
+    const asked = (await recipeFor(store, shot())).prompt;
+    expect(asked).not.toContain("no music");
+    expect(asked).not.toContain("No background music");
+    expect(asked).not.toContain("on-screen text");
+    // Empty shots stay empty.
+    const empty = { ...promptSource(store, shot()), shot: { ...shot(), data: { ...shot().data, prompt: "", camera: "" } }, beats: [], scene: undefined, people: [], place: undefined, look: undefined, refused: [] };
+    expect(videoGuardrailFor(empty, true)).toBe("");
+    // Disabled audio omits the music rule while keeping text suppression.
+    expect(videoGuardrailFor({ ...empty, shot: { ...shot(), data: { ...shot().data, prompt: "Rain on brick" } } }, false)).toBe("No subtitles or on-screen text.");
+  });
+
+  it("warns only when a prompt passes the video model truncation threshold", () => {
+    expect(promptLengthWarning("a".repeat(LONG_PROMPT_CHARS))).toBeUndefined();
+    expect(promptLengthWarning("a".repeat(LONG_PROMPT_CHARS + 1))).toEqual({ chars: LONG_PROMPT_CHARS + 1, limit: LONG_PROMPT_CHARS });
   });
 });
 

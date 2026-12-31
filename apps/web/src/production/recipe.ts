@@ -5,7 +5,7 @@ import type { Shot } from "../story/read";
 import { beatTimes, clipMaterials, partOfScene, previsFor, stillsByBeat, tagsOf } from "./follow";
 import { framingsOf } from "./guide";
 import { type Model, type Materials, modelNamed, type Role, roleOf, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
-import { composePrompt, type Guide, linesToSay, type PromptSource } from "./prompt";
+import { composePrompt, type Guide, linesToSay, type PromptSource, videoGuardrailFor } from "./prompt";
 import { coveredBeats, faceName, facesIn, pictureOf, promptSource, shotFrames } from "./read";
 import { type Outgoing, sanitizePrompt } from "./sanitize";
 
@@ -40,7 +40,9 @@ export function clipSource(store: Store, shot: Shot, settings: Pick<Recipe, "par
   const guide = guideFor(store, shot, settings);
   // They are told apart by number once a still can come before them.
   const pictured = guide && guide.people.length > 0 ? [] : facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : []));
-  return { ...promptSource(store, shot), pictured, ...(guide && { guide }) };
+  const base: PromptSource = { ...promptSource(store, shot), pictured, ...(guide && { guide }) };
+  const videoGuardrail = modelFor(store, shot).model.makes === "video" ? videoGuardrailFor(base, settings.params.generate_audio !== false) : "";
+  return { ...base, ...(videoGuardrail && { videoGuardrail }) };
 }
 
 /** What each file that goes out is there for, by its number. Only for a model that gets a clip to follow. */

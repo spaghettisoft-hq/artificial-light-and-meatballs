@@ -42,7 +42,38 @@ export type PromptSource = {
   guide?: Guide | undefined;
   /** Why he turned earlier takes down. */
   refused: readonly string[];
+  /** Video-only guardrails (blocking unwanted provider music or burned-in text) on clips. */
+  videoGuardrail?: string | undefined;
 };
+
+/** Video models such as Kling begin dropping details from the end of a prompt past roughly this length. */
+export const LONG_PROMPT_CHARS = 1_800;
+
+export type PromptLengthWarning = { chars: number; limit: number };
+
+export function promptLengthWarning(prompt: string): PromptLengthWarning | undefined {
+  return prompt.length > LONG_PROMPT_CHARS ? { chars: prompt.length, limit: LONG_PROMPT_CHARS } : undefined;
+}
+
+const ASKS_MUSIC = /\b(?:music|musical|score|song|songs|sing|sings|singing|sang|hum|hums|humming|melody|orchestra|band|choir|guitar|piano|violin|drums|soundtrack)\b/i;
+const ASKS_TEXT = /\b(?:subtitle|subtitles|caption|captions|title card|text|words|letter|letters|sign|signs|logo|logos|banner|poster|headline|newspaper|label|labels|watermark)\b/i;
+
+/** Keeps video models from inventing background music or burned-in text unless the director asked for them. */
+export function videoGuardrailFor(source: PromptSource, generatesAudio = true): string {
+  const words = [ownWords(source), source.shot.data.camera, source.scene?.data.sound ?? "", source.look?.text ?? ""].join(" ");
+  const hasContent = Boolean(
+    words.trim() || source.people.length > 0 || (source.onScreen?.length ?? 0) > 0 || source.place || source.product || source.guide || source.refused.length > 0,
+  );
+  if (!hasContent) return "";
+  const parts: string[] = [];
+  if (generatesAudio && !ASKS_MUSIC.test(words)) {
+    parts.push(linesToSay(source).length > 0 ? "No background music or score." : "Sound effects only — no music, no score, no voices.");
+  }
+  if (!ASKS_TEXT.test(words)) {
+    parts.push("No subtitles or on-screen text.");
+  }
+  return parts.join(" ");
+}
 
 /** Words that came from one thing, such as a character. */
 export type PromptGroup = { id: string; label: string; href?: string; text: string };
@@ -125,10 +156,13 @@ export const lookWords = ({ look }: Pick<PromptSource, "look">): PromptGroup[] =
   look?.text.trim() ? [{ id: "look", label: "The look", text: sentence(look.text), ...(look.href && { href: look.href }) }] : [];
 
 /** What ALM adds to his words, and where each part came from. */
-export function addedWords({ shot, beats, people, onScreen = [], place, seats, about, product, pictured = [], guide, refused }: PromptSource): PromptGroup[] {
+export function addedWords({ shot, beats, people, onScreen = [], place, seats, about, product, pictured = [], guide, refused, videoGuardrail }: PromptSource): PromptGroup[] {
   const directed = beats.flatMap(({ data }) => [data.move ? moveWords(data.move) : "", sentence(data.gesture ?? "")]);
   const group = (id: string, label: string, text: string, href?: string): PromptGroup[] => (text ? [{ id, label, text, ...(href && { href }) }] : []);
+  const avoided = refused.map((one) => sentence(one.replace(/\s*\n+\s*/g, " "))).filter(Boolean).join(" ");
   return [
+    ...group("refused", "Last time", avoided ? `Avoid this: ${avoided}` : ""),
+    ...group("guardrail", "Keep out", videoGuardrail ? sentence(videoGuardrail) : ""),
     ...group("directed", "Directed", directed.filter(Boolean).join(" ")),
     ...people.flatMap(({ id, data }) => group(id, data.name || "Someone", partsText(characterWords(data)), `/cast/${id}`)),
     ...onScreen.flatMap(({ person: { id, data }, where }) => group(id, data.name || "Someone", `${data.name || "Someone"} is only a face on ${where} and is not in the room. The face there is this one: ${partsText(characterWords(data))}`, `/cast/${id}`)),
@@ -136,7 +170,6 @@ export function addedWords({ shot, beats, people, onScreen = [], place, seats, a
     ...(place ? group(place.id, place.data.name || "The set", partsText(setWords({ ...place.data, ...about, seating: seats })), `/sets/${place.id}`) : []),
     ...group("pictures", "The other pictures", pictureWords(pictured)),
     ...group("guide", "The files", guide ? guideWords(guide, !shot.data.prompt) : ""),
-    ...group("refused", "Last time", refused.length > 0 ? `Avoid this: ${refused.map(sentence).join(" ")}` : ""),
   ];
 }
 
@@ -206,8 +239,8 @@ export function stillPrompt(source: PromptSource, photos: readonly string[], isI
   ].filter(Boolean).join("\n\n");
 }
 
-/** The same prompt without what he said about earlier takes, which grows with each one he turns down. */
-export const withoutRefusals = (prompt: string): string => prompt.replace(/\n\nAvoid this: [^\n]*$/, "");
+/** The same prompt without what he said about earlier takes, whether placed up front or at the end. */
+export const withoutRefusals = (prompt: string): string => prompt.replace(/(?:^|\n\n)Avoid this: [^\n]*(?=\n\n|$)/g, "").replace(/^\n\n/, "");
 
 /** How we see it. */
 export const cameraWords = ({ shot }: Pick<PromptSource, "shot">): string[] => [sentence(shot.data.camera)].filter(Boolean);

@@ -186,3 +186,12 @@ it("has the voice over the last card to record, and no card to shoot", async () 
   expect(within(lines).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Sloane Call somebody you like.Record"]);
   expect(document.querySelectorAll("[data-shot]")).toHaveLength(1);
 });
+
+it("warns on the shot prompt when the outgoing video prompt passes 1,800 characters", async () => {
+  await film();
+  await add("shot", "shot", { ...SHOT, prompt: "A long quiet hallway. ".repeat(100) });
+  show({ shot: "shot" });
+  const warning = await screen.findByRole("status");
+  expect(warning.textContent).toContain("Long prompt");
+  expect(warning.textContent).toContain("1,800");
+});
