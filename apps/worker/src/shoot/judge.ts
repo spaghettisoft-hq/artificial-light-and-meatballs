@@ -31,9 +31,21 @@ type Shot = EntityOf<"shot">;
 
 const MINUTES = 4;
 const AT_ONCE = 3;
-/** One sheet, which is what somebody can compare at a glance. */
-const FRAMES = 12;
+/** Twelve frames per contact sheet, scaling up to three sheets (~1 fps) for long takes. */
+const FRAMES_PER_SHEET = 12;
+const MAX_SHEETS = 3;
+const MAX_SHEET_FRAMES = FRAMES_PER_SHEET * MAX_SHEETS;
 const MOST_PEOPLE = 3;
+
+/** Picks evenly spaced frame indices: 12 on short takes, scaling to ~1 fps (capped at 36 frames / 3 sheets) on long takes. */
+export function sampleTakeFrames(totalFrames: number, fps: number): number[] {
+  if (totalFrames <= 0) return [];
+  const seconds = fps > 0 ? totalFrames / fps : 0;
+  const target = Math.min(MAX_SHEET_FRAMES, Math.max(FRAMES_PER_SHEET, Math.ceil(seconds)));
+  const count = Math.min(target, totalFrames);
+  if (count === 1) return [0];
+  return Array.from({ length: count }, (_, index) => Math.round((index * (totalFrames - 1)) / (count - 1)));
+}
 
 /** Stills of the shot, and frames of it in 3D. */
 const MOST_STILLS = 4;
@@ -79,9 +91,9 @@ function clipsOf(film: Snapshot, now: Reading, shot: Shot): Take[] {
   });
 }
 
-/** Without a `sheet` nobody can be shown the take, and only what was measured counts. */
-type Look = { take: Take; sheet: string | undefined; heard: string | undefined; flaws: Flaw[] };
-type Seen = Look & { sheet: string };
+/** Without `sheets` nobody can be shown the take, and only what was measured counts. */
+type Look = { take: Take; sheets: readonly string[]; frameCount: number; heard: string | undefined; flaws: Flaw[] };
+type Seen = Look & { sheets: readonly [string, ...string[]] };
 
 /** Without a critic the newest take plays, as it always did. So nobody who is out of reach holds up the film. What was measured counts all the same. */
 async function compare(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot, takes: readonly Take[]): Promise<void> {
@@ -89,7 +101,7 @@ async function compare(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
   const own = join(folder, shot.id);
   await mkdir(own, { recursive: true });
   const looks = await Promise.all(takes.map((take) => develop(ctx, film, now, shot, take, own)));
-  const shown = looks.filter((look): look is Seen => look.sheet !== undefined);
+  const shown = looks.filter((look): look is Seen => look.sheets.length > 0);
   let said: Verdict | undefined;
   try {
     if (shown.length > 0) said = await ask(ctx, film, now, shot, shown, own);
@@ -98,18 +110,23 @@ async function compare(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
     if (!(error instanceof AgentError)) throw error;
     log("nobody could look at a shot", { shot: shot.id, error: detail(error) });
   }
-  const verdicts = said ? [...merge(film, shown, said), ...measuredOnly(looks.filter(({ sheet }) => sheet === undefined))] : measuredOnly(looks);
+  const verdicts = said ? [...merge(film, shown, said), ...measuredOnly(looks.filter(({ sheets }) => sheets.length === 0))] : measuredOnly(looks);
   for (const [take, critic] of verdicts) await ctx.writes.edit(`critic/${take.id}`, take, "Looked at a take", () => ({ critic }));
 }
 
 async function ask(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot, looks: readonly Seen[], folder: string): Promise<Verdict> {
   const pictures = await picturesFor(ctx, film, now, shot, looks.map(({ take }) => take), folder);
-  const legend = [...pictures.map(({ is }) => is), ...looks.map(({ take: { data } }) => `Take ${data.number}, twelve frames of it`)].map((is, index) => `${index + 1}. ${is}`);
+  const takeLabels = looks.flatMap(({ take: { data }, sheets, frameCount }) =>
+    sheets.length === 1
+      ? [`Take ${data.number}, ${frameCount === 12 ? "twelve" : String(frameCount)} frames of it`]
+      : sheets.map((_, index) => `Take ${data.number}, sheet ${index + 1} of ${sheets.length} (${frameCount} frames total)`),
+  );
+  const legend = [...pictures.map(({ is }) => is), ...takeLabels].map((is, index) => `${index + 1}. ${is}`);
   const lines = coveredBeats(now, shot).filter(({ data }) => data.line.trim()).map(({ data }) => `${data.speaker ? `${data.speaker}: ` : ""}${data.line}`);
   const numbers = looks.map(({ take }) => take.data.number);
   return askFor(
     {
-      model: MODELS.critic, role: await readRole("critic"), shape: verdict, images: [...pictures.map(({ path }) => path), ...looks.map(({ sheet }) => sheet)],
+      model: MODELS.critic, role: await readRole("critic"), shape: verdict, images: [...pictures.map(({ path }) => path), ...looks.flatMap(({ sheets }) => sheets)],
       prompt: page(
         part("The shot", [now.get("scene", shot.data.sceneId)?.data.action, shot.data.camera, shot.data.prompt].filter((text): text is string => Boolean(text))),
         part("What is said in it", lines.length > 0 ? lines : "Nothing."),
@@ -219,12 +236,11 @@ async function develop(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
   // Before anything else is under way, because it may have to be fetched first.
   const staging = await orNothing(ctx, id, () => stagingFor(ctx, film, now, shot, take));
   const got = await orNothing(ctx, id, () => Promise.all([download(files, asset?.derived.proxy ?? "", "video/mp4", signal), download(files, asset?.sha256 ?? "", asset?.mime ?? "", signal)]));
-  if (!got) return { take, sheet: undefined, heard: undefined, flaws: [] };
+  if (!got) return { take, sheets: [], frameCount: 0, heard: undefined, flaws: [] };
   const [video, original] = got;
   const own = join(folder, id);
   await mkdir(own, { recursive: true });
-  const count = Math.min(FRAMES, frames);
-  const wanted = Array.from({ length: count }, (_, index) => Math.round((index * (frames - 1)) / Math.max(1, count - 1)));
+  const wanted = sampleTakeFrames(frames, fps);
   const [sheets, words, measured] = await Promise.all([
     orNothing(ctx, id, () => makeSheets({ video, frames: wanted, fps, folder: own, signal: within(signal) })),
     asset?.derived.sound ? hearTake({ listener, signal }, id, video) : undefined,
@@ -232,7 +248,7 @@ async function develop(ctx: JobContext, film: Snapshot, now: Reading, shot: Shot
   ]);
   const hasRecording = coveredBeats(now, shot).some((beat) => recordingOn(now, beat) !== undefined);
   const spoken = words === undefined ? undefined : heardFlaw(linesAsked(data.recipe, hasRecording), words);
-  return { take, sheet: sheets?.[0], heard: words, flaws: [...(measured ?? []), ...(spoken ? [spoken] : [])] };
+  return { take, sheets: sheets ?? [], frameCount: wanted.length, heard: words, flaws: [...(measured ?? []), ...(spoken ? [spoken] : [])] };
 }
 
 async function orNothing<T>({ signal }: JobContext, take: string, work: () => Promise<T>): Promise<T | undefined> {

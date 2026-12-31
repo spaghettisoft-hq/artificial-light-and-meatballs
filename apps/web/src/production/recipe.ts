@@ -5,7 +5,7 @@ import type { Shot } from "../story/read";
 import { beatTimes, clipMaterials, partOfScene, previsFor, stillsByBeat, tagsOf } from "./follow";
 import { framingsOf } from "./guide";
 import { type Model, type Materials, modelNamed, type Role, roleOf, savedFor, settingsFor, suggest, type Suggestion } from "./models/models";
-import { composePrompt, type Guide, linesToSay, type PromptSource } from "./prompt";
+import { composePrompt, type Guide, linesToSay, type PromptSource, videoGuardrailFor } from "./prompt";
 import { coveredBeats, faceName, facesIn, pictureOf, promptSource, shotFrames } from "./read";
 import { type Outgoing, sanitizePrompt } from "./sanitize";
 
@@ -40,7 +40,9 @@ export function clipSource(store: Store, shot: Shot, settings: Pick<Recipe, "par
   const guide = guideFor(store, shot, settings);
   // They are told apart by number once a still can come before them.
   const pictured = guide && guide.people.length > 0 ? [] : facesIn(store, shot).flatMap(({ person, where }) => (isPictured(pictureOf(store, person, shot.projectId)) ? [faceName(person, where)] : []));
-  return { ...promptSource(store, shot), pictured, ...(guide && { guide }) };
+  const base: PromptSource = { ...promptSource(store, shot), pictured, ...(guide && { guide }) };
+  const videoGuardrail = modelFor(store, shot).model.makes === "video" ? videoGuardrailFor(base, settings.params.generate_audio !== false) : "";
+  return { ...base, ...(videoGuardrail && { videoGuardrail }) };
 }
 
 /** What each file that goes out is there for, by its number. Only for a model that gets a clip to follow. */
@@ -86,7 +88,12 @@ export function hasCutPictures(store: Store, shot: Shot): boolean {
 
 /** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */
 const materialsNow = (store: Store, shot: Shot): Materials => ({ ...clipMaterials(store, shot), ...(hasCutPictures(store, shot) && { end: "end" }) });
-const settingsNow = (store: Store, shot: Shot) => settingsFor(modelFor(store, shot).model, secondsOf(store, shot), "16:9", materialsNow(store, shot));
+const settingsNow = (store: Store, shot: Shot): Pick<Recipe, "params" | "referenceAssetIds"> => {
+  const { model } = modelFor(store, shot);
+  const aspect = store.get("project", shot.projectId)?.data.aspect ?? "16:9";
+  const settings = settingsFor(model, secondsOf(store, shot), aspect, materialsNow(store, shot));
+  return { ...settings, params: { ...settings.params, ...savedFor(model, shot.data.params) } };
+};
 
 /**
  * Whether this is what a price for the shot would be asked for now. Pictures that are cut for a camera move are files
@@ -139,14 +146,15 @@ function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
   const { model } = modelFor(store, shot);
   const aspect = store.get("project", shot.projectId)?.data.aspect ?? "16:9";
   const settings = settingsFor(model, secondsOf(store, shot), aspect, materials);
-  const { params, referenceAssetIds } = settings;
-  const source = clipSource(store, shot, settings);
+  const params = { ...settings.params, ...savedFor(model, shot.data.params) };
+  const { referenceAssetIds } = settings;
+  const source = clipSource(store, shot, { params, referenceAssetIds });
   return {
     provider: model.provider,
     model: model.id,
     // What the script says stays as it is. This is what goes out, and what he reads before he says yes.
     prompt: wordsFor(source, model).prompt,
-    params: { ...params, ...savedFor(model, shot.data.params) },
+    params,
     referenceAssetIds,
     // Written down now, because the script can change after the take is made. What a prompt of his own asks for, only he knows.
     ...(model.makes === "video" && !shot.data.prompt && { lines: linesToSay(source) }),

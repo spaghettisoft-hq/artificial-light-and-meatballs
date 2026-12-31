@@ -7,9 +7,9 @@ import { Button, IconButton } from "../ui";
 import { BareButton } from "../ui/Button";
 import { Check, Undo2 } from "../ui/icons";
 import { PostFx, type PostFxTarget, stretch } from "./PostFx";
-import { withoutRefusals } from "./prompt";
+import { composePrompt, linesToSay, promptHead, withoutRefusals, withoutVideoGuardrail } from "./prompt";
 import { type Take, takeInFilm, takesOf } from "./read";
-import { clipWords } from "./recipe";
+import { clipSource, modelFor } from "./recipe";
 import { sanitizePrompt } from "./sanitize";
 import { pickTake, takeBack } from "./shots";
 import { isDrawing, isOldDrawing } from "./drawing";
@@ -26,7 +26,13 @@ export function TakeRow({ shot, onHold, onRegenerate }: { shot: Shot; onHold: (i
     if (!take) return false;
     // One from before ALM put words another way for a filter has them as they were written.
     const { prompt, provider, lines = [] } = take.data.recipe;
-    return withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt) !== withoutRefusals(clipWords(store, shot).prompt);
+    const source = clipSource(store, shot);
+    const currentLines = linesToSay(source).map(({ text }) => text);
+    const currentProvider = modelFor(store, shot).model.provider;
+    const head = sanitizePrompt(promptHead(source), currentProvider, currentLines).prompt;
+    const current = withoutVideoGuardrail(sanitizePrompt(composePrompt({ ...source, refused: [] }), currentProvider, currentLines).prompt, head);
+    const stored = withoutVideoGuardrail(withoutRefusals(sanitizePrompt(prompt, provider, lines.map(({ text }) => text)).prompt, head), head);
+    return stored !== current;
   });
   if (takes.length === 0) return null;
   const turnedDown = takes.filter(({ data }) => data.status === "rejected");

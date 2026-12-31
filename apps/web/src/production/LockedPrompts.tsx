@@ -3,6 +3,7 @@ import type { Locked } from "./locked";
 import { modelNamed } from "./models/models";
 import { clipWords, outboundOf } from "./recipe";
 import { SentFiles } from "./SentFiles";
+import { PromptLength } from "./PromptLength";
 import { Rewordings } from "./Rewordings";
 
 /** The prompt, the settings and the pictures of everything that is about to be bought. One is open, and of several each opens by itself. */
@@ -37,6 +38,7 @@ function LockedPrompt({ locked: { name, recipe, times, shotId, hashes }, isOnly 
         {times > 1 && `, ${times} times`}
       </summary>
       <p className="approve-prompt" translate="no">{recipe.prompt}</p>
+      {modelNamed(recipe.model)?.makes === "video" && <PromptLength prompt={recipe.prompt} />}
       <Rewordings changes={changes} />
       <p>
         <span className="data">{[modelNamed(recipe.model)?.name ?? recipe.model, ...settingsIn(recipe.params)].join(" · ")}</span>

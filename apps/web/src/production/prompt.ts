@@ -42,7 +42,43 @@ export type PromptSource = {
   guide?: Guide | undefined;
   /** Why he turned earlier takes down. */
   refused: readonly string[];
+  /** Video-only guardrails (blocking unwanted provider music or burned-in text) on clips. */
+  videoGuardrail?: string | undefined;
 };
+
+/** Video models such as Kling begin dropping details from the end of a prompt past roughly this length. */
+export const LONG_PROMPT_CHARS = 1_800;
+
+export type PromptLengthWarning = { chars: number; limit: number };
+
+export function promptLengthWarning(prompt: string): PromptLengthWarning | undefined {
+  return prompt.length > LONG_PROMPT_CHARS ? { chars: prompt.length, limit: LONG_PROMPT_CHARS } : undefined;
+}
+
+const ASKS_MUSIC = /\b(?:music|musical|score|song|songs|sing|sings|singing|sang|hum|hums|humming|melody|orchestra|band|choir|guitar|piano|violin|drums|soundtrack)\b/i;
+const ASKS_TEXT = /\b(?:subtitle|subtitles|caption|captions|title card|text|words|letter|letters|sign|signs|logo|logos|banner|poster|headline|newspaper|label|labels|watermark)\b/i;
+const GENERATED_GUARDRAIL = /^(?:(?:Sound effects only — no music, no score, no voices\.|No background music or score\.)(?: No subtitles or on-screen text\.)?|No subtitles or on-screen text\.)$/;
+
+/** Keeps video models from inventing background music or burned-in text unless the director asked for them. */
+export function videoGuardrailFor(source: PromptSource, generatesAudio = true): string {
+  const own = ownWords(source);
+  const visualWords = [own, source.shot.data.camera, source.look?.text ?? ""].join(" ");
+  const hasContent = Boolean(
+    visualWords.trim() || source.people.length > 0 || (source.onScreen?.length ?? 0) > 0 || source.place || source.product || source.guide || source.refused.length > 0,
+  );
+  if (!hasContent) return "";
+  const audioWords = [visualWords, source.scene?.data.sound ?? ""].join(" ");
+  // Only suppress voices when ALM wrote the shot from dialogue-free beats; custom prompts may include dialogue in any phrasing.
+  const isSilentBoardShot = !source.shot.data.prompt.trim() && linesToSay(source).length === 0;
+  const parts: string[] = [];
+  if (generatesAudio && !ASKS_MUSIC.test(audioWords)) {
+    parts.push(isSilentBoardShot ? "Sound effects only — no music, no score, no voices." : "No background music or score.");
+  }
+  if (!ASKS_TEXT.test(visualWords)) {
+    parts.push("No subtitles or on-screen text.");
+  }
+  return parts.join(" ");
+}
 
 /** Words that came from one thing, such as a character. */
 export type PromptGroup = { id: string; label: string; href?: string; text: string };
@@ -125,10 +161,13 @@ export const lookWords = ({ look }: Pick<PromptSource, "look">): PromptGroup[] =
   look?.text.trim() ? [{ id: "look", label: "The look", text: sentence(look.text), ...(look.href && { href: look.href }) }] : [];
 
 /** What ALM adds to his words, and where each part came from. */
-export function addedWords({ shot, beats, people, onScreen = [], place, seats, about, product, pictured = [], guide, refused }: PromptSource): PromptGroup[] {
+export function addedWords({ shot, beats, people, onScreen = [], place, seats, about, product, pictured = [], guide, refused, videoGuardrail }: PromptSource): PromptGroup[] {
   const directed = beats.flatMap(({ data }) => [data.move ? moveWords(data.move) : "", sentence(data.gesture ?? "")]);
   const group = (id: string, label: string, text: string, href?: string): PromptGroup[] => (text ? [{ id, label, text, ...(href && { href }) }] : []);
+  const avoided = refused.map((one) => sentence(one.replace(/\s*\n+\s*/g, " "))).filter(Boolean).join(" ");
   return [
+    ...group("refused", "Last time", avoided ? `Avoid this: ${avoided}` : ""),
+    ...group("guardrail", "Keep out", videoGuardrail ? sentence(videoGuardrail) : ""),
     ...group("directed", "Directed", directed.filter(Boolean).join(" ")),
     ...people.flatMap(({ id, data }) => group(id, data.name || "Someone", partsText(characterWords(data)), `/cast/${id}`)),
     ...onScreen.flatMap(({ person: { id, data }, where }) => group(id, data.name || "Someone", `${data.name || "Someone"} is only a face on ${where} and is not in the room. The face there is this one: ${partsText(characterWords(data))}`, `/cast/${id}`)),
@@ -136,7 +175,6 @@ export function addedWords({ shot, beats, people, onScreen = [], place, seats, a
     ...(place ? group(place.id, place.data.name || "The set", partsText(setWords({ ...place.data, ...about, seating: seats })), `/sets/${place.id}`) : []),
     ...group("pictures", "The other pictures", pictureWords(pictured)),
     ...group("guide", "The files", guide ? guideWords(guide, !shot.data.prompt) : ""),
-    ...group("refused", "Last time", refused.length > 0 ? `Avoid this: ${refused.map(sentence).join(" ")}` : ""),
   ];
 }
 
@@ -206,8 +244,40 @@ export function stillPrompt(source: PromptSource, photos: readonly string[], isI
   ].filter(Boolean).join("\n\n");
 }
 
-/** The same prompt without what he said about earlier takes, which grows with each one he turns down. */
-export const withoutRefusals = (prompt: string): string => prompt.replace(/\n\nAvoid this: [^\n]*$/, "");
+/** The part of a video prompt that comes before `addedWords` (look, action, camera). */
+export function promptHead(source: PromptSource): string {
+  const own = source.guide && !source.shot.data.prompt ? timedWords(source, source.guide) : ownWords(source);
+  return [...lookWords(source).map(({ text }) => text), sentence(own), sentence(source.shot.data.camera)].filter(Boolean).join("\n\n");
+}
+
+/** The same prompt without what he said about earlier takes, whether placed right after the head or at the end. */
+export function withoutRefusals(prompt: string, head?: string): string {
+  if (head !== undefined) {
+    if (head === "") return prompt.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
+    if (!prompt.startsWith(`${head}\n\n`)) return prompt;
+    const tail = prompt.slice(head.length + 2);
+    const stripped = tail.startsWith("Avoid this: ")
+      ? tail.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "")
+      : tail.replace(/(?:^|\n\n)Avoid this: [^\n]*$/, "");
+    return stripped ? `${head}\n\n${stripped}` : head;
+  }
+  return prompt.replace(/(?:^|\n\n)Avoid this: [^\n]*(?=\n\n|$)/g, "").replace(/^\n\n/, "");
+}
+
+/** Strips ALM's auto-added video guardrail paragraph strictly after `head` so director prose is never stripped. */
+export function withoutVideoGuardrail(prompt: string, head?: string): string {
+  if (head !== undefined) {
+    if (head === "") {
+      const parts = prompt.split("\n\n");
+      return parts[0] !== undefined && GENERATED_GUARDRAIL.test(parts[0]) ? parts.slice(1).join("\n\n") : prompt;
+    }
+    if (!prompt.startsWith(`${head}\n\n`)) return prompt;
+    const tail = prompt.slice(head.length + 2).split("\n\n");
+    if (tail[0] !== undefined && GENERATED_GUARDRAIL.test(tail[0])) tail.shift();
+    return tail.length > 0 ? `${head}\n\n${tail.join("\n\n")}` : head;
+  }
+  return prompt.split("\n\n").filter((part) => !GENERATED_GUARDRAIL.test(part)).join("\n\n");
+}
 
 /** How we see it. */
 export const cameraWords = ({ shot }: Pick<PromptSource, "shot">): string[] => [sentence(shot.data.camera)].filter(Boolean);
