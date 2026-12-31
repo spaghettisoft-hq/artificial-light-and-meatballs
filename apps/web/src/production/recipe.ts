@@ -88,7 +88,12 @@ export function hasCutPictures(store: Store, shot: Shot): boolean {
 
 /** A move ends on a picture that is cut from the drawing only when it is priced. Until then its name is enough. */
 const materialsNow = (store: Store, shot: Shot): Materials => ({ ...clipMaterials(store, shot), ...(hasCutPictures(store, shot) && { end: "end" }) });
-const settingsNow = (store: Store, shot: Shot) => settingsFor(modelFor(store, shot).model, secondsOf(store, shot), "16:9", materialsNow(store, shot));
+const settingsNow = (store: Store, shot: Shot): Pick<Recipe, "params" | "referenceAssetIds"> => {
+  const { model } = modelFor(store, shot);
+  const aspect = store.get("project", shot.projectId)?.data.aspect ?? "16:9";
+  const settings = settingsFor(model, secondsOf(store, shot), aspect, materialsNow(store, shot));
+  return { ...settings, params: { ...settings.params, ...savedFor(model, shot.data.params) } };
+};
 
 /**
  * Whether this is what a price for the shot would be asked for now. Pictures that are cut for a camera move are files
@@ -141,14 +146,15 @@ function recipeWith(store: Store, shot: Shot, materials: Materials): Recipe {
   const { model } = modelFor(store, shot);
   const aspect = store.get("project", shot.projectId)?.data.aspect ?? "16:9";
   const settings = settingsFor(model, secondsOf(store, shot), aspect, materials);
-  const { params, referenceAssetIds } = settings;
-  const source = clipSource(store, shot, settings);
+  const params = { ...settings.params, ...savedFor(model, shot.data.params) };
+  const { referenceAssetIds } = settings;
+  const source = clipSource(store, shot, { params, referenceAssetIds });
   return {
     provider: model.provider,
     model: model.id,
     // What the script says stays as it is. This is what goes out, and what he reads before he says yes.
     prompt: wordsFor(source, model).prompt,
-    params: { ...params, ...savedFor(model, shot.data.params) },
+    params,
     referenceAssetIds,
     // Written down now, because the script can change after the take is made. What a prompt of his own asks for, only he knows.
     ...(model.makes === "video" && !shot.data.prompt && { lines: linesToSay(source) }),

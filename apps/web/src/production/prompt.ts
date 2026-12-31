@@ -57,19 +57,24 @@ export function promptLengthWarning(prompt: string): PromptLengthWarning | undef
 
 const ASKS_MUSIC = /\b(?:music|musical|score|song|songs|sing|sings|singing|sang|hum|hums|humming|melody|orchestra|band|choir|guitar|piano|violin|drums|soundtrack)\b/i;
 const ASKS_TEXT = /\b(?:subtitle|subtitles|caption|captions|title card|text|words|letter|letters|sign|signs|logo|logos|banner|poster|headline|newspaper|label|labels|watermark)\b/i;
+const ASKS_SPEECH = /\b(?:says|asks|shouts|whispers|sings|yells|answers|replies|speaks|talking|talks|voice|voices|dialogue|speech|monologue)\b|[“"][^”"]+[”"]/i;
+const GENERATED_GUARDRAIL = /^(?:(?:Sound effects only — no music, no score, no voices\.|No background music or score\.)(?: No subtitles or on-screen text\.)?|No subtitles or on-screen text\.)$/;
 
 /** Keeps video models from inventing background music or burned-in text unless the director asked for them. */
 export function videoGuardrailFor(source: PromptSource, generatesAudio = true): string {
-  const words = [ownWords(source), source.shot.data.camera, source.scene?.data.sound ?? "", source.look?.text ?? ""].join(" ");
+  const own = ownWords(source);
+  const visualWords = [own, source.shot.data.camera, source.look?.text ?? ""].join(" ");
   const hasContent = Boolean(
-    words.trim() || source.people.length > 0 || (source.onScreen?.length ?? 0) > 0 || source.place || source.product || source.guide || source.refused.length > 0,
+    visualWords.trim() || source.people.length > 0 || (source.onScreen?.length ?? 0) > 0 || source.place || source.product || source.guide || source.refused.length > 0,
   );
   if (!hasContent) return "";
+  const audioWords = [visualWords, source.scene?.data.sound ?? ""].join(" ");
+  const hasSpeech = linesToSay(source).length > 0 || ASKS_SPEECH.test(own);
   const parts: string[] = [];
-  if (generatesAudio && !ASKS_MUSIC.test(words)) {
-    parts.push(linesToSay(source).length > 0 ? "No background music or score." : "Sound effects only — no music, no score, no voices.");
+  if (generatesAudio && !ASKS_MUSIC.test(audioWords)) {
+    parts.push(hasSpeech ? "No background music or score." : "Sound effects only — no music, no score, no voices.");
   }
-  if (!ASKS_TEXT.test(words)) {
+  if (!ASKS_TEXT.test(visualWords)) {
     parts.push("No subtitles or on-screen text.");
   }
   return parts.join(" ");
@@ -239,8 +244,29 @@ export function stillPrompt(source: PromptSource, photos: readonly string[], isI
   ].filter(Boolean).join("\n\n");
 }
 
-/** The same prompt without what he said about earlier takes, whether placed up front or at the end. */
-export const withoutRefusals = (prompt: string): string => prompt.replace(/(?:^|\n\n)Avoid this: [^\n]*(?=\n\n|$)/g, "").replace(/^\n\n/, "");
+/** The part of a video prompt that comes before `addedWords` (look, action, camera). */
+export function promptHead(source: PromptSource): string {
+  const own = source.guide && !source.shot.data.prompt ? timedWords(source, source.guide) : ownWords(source);
+  return [...lookWords(source).map(({ text }) => text), sentence(own), sentence(source.shot.data.camera)].filter(Boolean).join("\n\n");
+}
+
+/** The same prompt without what he said about earlier takes, whether placed right after the head or at the end. */
+export function withoutRefusals(prompt: string, head?: string): string {
+  if (head !== undefined) {
+    if (head === "") return prompt.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
+    if (prompt.startsWith(`${head}\n\nAvoid this: `)) {
+      const rest = prompt.slice(head.length + 2).replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
+      return rest ? `${head}\n\n${rest}` : head;
+    }
+    return prompt.replace(/\n\nAvoid this: [^\n]*$/, "");
+  }
+  return prompt.replace(/(?:^|\n\n)Avoid this: [^\n]*(?=\n\n|$)/g, "").replace(/^\n\n/, "");
+}
+
+/** Strips ALM's auto-added video guardrail paragraph so older takes from before guardrails still compare equal. */
+export function withoutVideoGuardrail(prompt: string): string {
+  return prompt.split("\n\n").filter((part) => !GENERATED_GUARDRAIL.test(part)).join("\n\n");
+}
 
 /** How we see it. */
 export const cameraWords = ({ shot }: Pick<PromptSource, "shot">): string[] => [sentence(shot.data.camera)].filter(Boolean);

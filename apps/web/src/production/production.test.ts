@@ -10,7 +10,7 @@ import { fit, moved, resized } from "./boxes";
 import { Booking, leftIn } from "./booking";
 import { GOSSIP, gossipAt } from "./gossip";
 import { missingFor, modelNamed, models, settingsFor } from "./models/models";
-import { composePrompt, isSaidOnCamera, LONG_PROMPT_CHARS, moveWords, promptLengthWarning, videoGuardrailFor, withoutRefusals } from "./prompt";
+import { composePrompt, isSaidOnCamera, LONG_PROMPT_CHARS, moveWords, promptHead, promptLengthWarning, videoGuardrailFor, withoutRefusals, withoutVideoGuardrail } from "./prompt";
 import { materialsOf, peopleIn, promptSource, shotsInOrder, speaksIn, takeInFilm, takesOf, watchable } from "./read";
 import { modelFor, recipeFor, recipeKey } from "./recipe";
 import { framingsOf } from "./guide";
@@ -247,11 +247,20 @@ describe("the prompt", () => {
     expect(asked).not.toContain("no music");
     expect(asked).not.toContain("No background music");
     expect(asked).not.toContain("on-screen text");
-    // Empty shots stay empty.
-    const empty = { ...promptSource(store, shot()), shot: { ...shot(), data: { ...shot().data, prompt: "", camera: "" } }, beats: [], scene: undefined, people: [], place: undefined, look: undefined, refused: [] };
+    // Custom dialogue in shot.prompt keeps voices while still suppressing stray background music.
+    store.edit("shot", shot().id, "prompt", "A woman turns to camera and says: “Wait for me!”", "");
+    expect((await recipeFor(store, shot())).prompt).toContain("No background music or score.");
+    expect((await recipeFor(store, shot())).prompt).not.toContain("no voices");
+    // Saved generate_audio: false suppresses the audio guardrail.
+    store.change("Disable audio", (tx) => tx.patch("shot", shot().id, { model: "kling_o3_flf", params: { generate_audio: false } }));
+    expect(videoGuardrailFor(promptSource(store, shot()), false)).toBe("No subtitles or on-screen text.");
+    // Empty visual shots stay empty even when scene.sound is set.
+    const empty = { ...promptSource(store, shot()), shot: { ...shot(), data: { ...shot().data, prompt: "", camera: "" } }, beats: [], scene: { ...store.get("scene", "alley")!, data: { ...store.get("scene", "alley")!.data, action: "", sound: "Wind" } }, people: [], place: undefined, look: undefined, refused: [] };
     expect(videoGuardrailFor(empty, true)).toBe("");
-    // Disabled audio omits the music rule while keeping text suppression.
-    expect(videoGuardrailFor({ ...empty, shot: { ...shot(), data: { ...shot().data, prompt: "Rain on brick" } } }, false)).toBe("No subtitles or on-screen text.");
+    // Director-authored middle "Avoid this:" paragraphs are preserved when head is passed.
+    const head = promptHead({ ...empty, shot: { ...shot(), data: { ...shot().data, prompt: "Start.\n\nAvoid this: pedestrians.\n\nEnd." } } });
+    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.\n\nEnd.", head)).toBe("Start.\n\nAvoid this: passing cars.\n\nEnd.");
+    expect(withoutVideoGuardrail("Rain on brick.\n\nSound effects only — no music, no score, no voices. No subtitles or on-screen text.")).toBe("Rain on brick.");
   });
 
   it("warns only when a prompt passes the video model truncation threshold", () => {
