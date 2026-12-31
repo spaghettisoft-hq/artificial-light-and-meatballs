@@ -57,7 +57,6 @@ export function promptLengthWarning(prompt: string): PromptLengthWarning | undef
 
 const ASKS_MUSIC = /\b(?:music|musical|score|song|songs|sing|sings|singing|sang|hum|hums|humming|melody|orchestra|band|choir|guitar|piano|violin|drums|soundtrack)\b/i;
 const ASKS_TEXT = /\b(?:subtitle|subtitles|caption|captions|title card|text|words|letter|letters|sign|signs|logo|logos|banner|poster|headline|newspaper|label|labels|watermark)\b/i;
-const ASKS_SPEECH = /\b(?:says|asks|shouts|whispers|sings|yells|answers|replies|speaks|talking|talks|voice|voices|dialogue|speech|monologue)\b|[“"][^”"]+[”"]/i;
 const GENERATED_GUARDRAIL = /^(?:(?:Sound effects only — no music, no score, no voices\.|No background music or score\.)(?: No subtitles or on-screen text\.)?|No subtitles or on-screen text\.)$/;
 
 /** Keeps video models from inventing background music or burned-in text unless the director asked for them. */
@@ -69,10 +68,11 @@ export function videoGuardrailFor(source: PromptSource, generatesAudio = true): 
   );
   if (!hasContent) return "";
   const audioWords = [visualWords, source.scene?.data.sound ?? ""].join(" ");
-  const hasSpeech = linesToSay(source).length > 0 || ASKS_SPEECH.test(own);
+  // Only suppress voices when ALM wrote the shot from dialogue-free beats; custom prompts may include dialogue in any phrasing.
+  const isSilentBoardShot = !source.shot.data.prompt.trim() && linesToSay(source).length === 0;
   const parts: string[] = [];
   if (generatesAudio && !ASKS_MUSIC.test(audioWords)) {
-    parts.push(hasSpeech ? "No background music or score." : "Sound effects only — no music, no score, no voices.");
+    parts.push(isSilentBoardShot ? "Sound effects only — no music, no score, no voices." : "No background music or score.");
   }
   if (!ASKS_TEXT.test(visualWords)) {
     parts.push("No subtitles or on-screen text.");
@@ -251,20 +251,32 @@ export function promptHead(source: PromptSource): string {
 }
 
 /** The same prompt without what he said about earlier takes, whether placed right after the head or at the end. */
-export function withoutRefusals(prompt: string, head?: string): string {
+export function withoutRefusals(prompt: string, head?: string, allowTailStrip = true): string {
   if (head !== undefined) {
+    if (!allowTailStrip) return prompt;
     if (head === "") return prompt.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
-    if (prompt.startsWith(`${head}\n\nAvoid this: `)) {
-      const rest = prompt.slice(head.length + 2).replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "");
-      return rest ? `${head}\n\n${rest}` : head;
-    }
-    return prompt.replace(/\n\nAvoid this: [^\n]*$/, "");
+    if (!prompt.startsWith(`${head}\n\n`)) return prompt;
+    const tail = prompt.slice(head.length + 2);
+    const stripped = tail.startsWith("Avoid this: ")
+      ? tail.replace(/^Avoid this: [^\n]*(?:\n\n|$)/, "")
+      : tail.replace(/(?:^|\n\n)Avoid this: [^\n]*$/, "");
+    return stripped ? `${head}\n\n${stripped}` : head;
   }
   return prompt.replace(/(?:^|\n\n)Avoid this: [^\n]*(?=\n\n|$)/g, "").replace(/^\n\n/, "");
 }
 
-/** Strips ALM's auto-added video guardrail paragraph so older takes from before guardrails still compare equal. */
-export function withoutVideoGuardrail(prompt: string): string {
+/** Strips ALM's auto-added video guardrail paragraph strictly after `head` so director prose is never stripped. */
+export function withoutVideoGuardrail(prompt: string, head?: string): string {
+  if (head !== undefined) {
+    if (head === "") {
+      const parts = prompt.split("\n\n");
+      return parts[0] !== undefined && GENERATED_GUARDRAIL.test(parts[0]) ? parts.slice(1).join("\n\n") : prompt;
+    }
+    if (!prompt.startsWith(`${head}\n\n`)) return prompt;
+    const tail = prompt.slice(head.length + 2).split("\n\n");
+    if (tail[0] !== undefined && GENERATED_GUARDRAIL.test(tail[0])) tail.shift();
+    return tail.length > 0 ? `${head}\n\n${tail.join("\n\n")}` : head;
+  }
   return prompt.split("\n\n").filter((part) => !GENERATED_GUARDRAIL.test(part)).join("\n\n");
 }
 

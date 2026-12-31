@@ -247,8 +247,8 @@ describe("the prompt", () => {
     expect(asked).not.toContain("no music");
     expect(asked).not.toContain("No background music");
     expect(asked).not.toContain("on-screen text");
-    // Custom dialogue in shot.prompt keeps voices while still suppressing stray background music.
-    store.edit("shot", shot().id, "prompt", "A woman turns to camera and says: “Wait for me!”", "");
+    // Custom prompts keep voices regardless of phrasing or quote style while suppressing stray background music.
+    store.edit("shot", shot().id, "prompt", "A woman turns to camera and calls out: ‘Wait for me!’", "");
     expect((await recipeFor(store, shot())).prompt).toContain("No background music or score.");
     expect((await recipeFor(store, shot())).prompt).not.toContain("no voices");
     // Saved generate_audio: false suppresses the audio guardrail.
@@ -257,10 +257,12 @@ describe("the prompt", () => {
     // Empty visual shots stay empty even when scene.sound is set.
     const empty = { ...promptSource(store, shot()), shot: { ...shot(), data: { ...shot().data, prompt: "", camera: "" } }, beats: [], scene: { ...store.get("scene", "alley")!, data: { ...store.get("scene", "alley")!.data, action: "", sound: "Wind" } }, people: [], place: undefined, look: undefined, refused: [] };
     expect(videoGuardrailFor(empty, true)).toBe("");
-    // Director-authored middle "Avoid this:" paragraphs are preserved when head is passed.
+    // Director-authored Avoid this: and guardrail-like paragraphs inside head are never stripped.
     const head = promptHead({ ...empty, shot: { ...shot(), data: { ...shot().data, prompt: "Start.\n\nAvoid this: pedestrians.\n\nEnd." } } });
-    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.\n\nEnd.", head)).toBe("Start.\n\nAvoid this: passing cars.\n\nEnd.");
-    expect(withoutVideoGuardrail("Rain on brick.\n\nSound effects only — no music, no score, no voices. No subtitles or on-screen text.")).toBe("Rain on brick.");
+    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.\n\nEnd.", head, true)).toBe("Start.\n\nAvoid this: passing cars.\n\nEnd.");
+    expect(withoutRefusals("Start.\n\nAvoid this: passing cars.", "Start.", false)).toBe("Start.\n\nAvoid this: passing cars.");
+    expect(withoutVideoGuardrail("A pianist plays piano.\n\nNo background music or score.\n\nHold on her face.", "A pianist plays piano.\n\nHold on her face.")).toBe("A pianist plays piano.\n\nNo background music or score.\n\nHold on her face.");
+    expect(withoutVideoGuardrail("Rain on brick.\n\nSound effects only — no music, no score, no voices. No subtitles or on-screen text.", "Rain on brick.")).toBe("Rain on brick.");
   });
 
   it("warns only when a prompt passes the video model truncation threshold", () => {
