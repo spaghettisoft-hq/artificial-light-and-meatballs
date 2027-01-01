@@ -93,12 +93,30 @@ it("does not lock file rights choices behind director-only Splicey guards", asyn
 });
 
 it("does not lock character likeness controls behind director-only Splicey guards", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 50));
   const musk = store.get("character", "musk");
   render(<StoreProvider store={store}>{musk && <Likeness character={musk} />}</StoreProvider>);
   const signOff = screen.getByRole("button", { name: /Sign off Elon Musk/ });
   expect([signOff.dataset.final, signOff.dataset.agentConfirm]).toEqual([undefined, undefined]);
+  // A stray manual click still requires a deliberate hold.
+  await userEvent.click(signOff);
+  expect(store.get("character", "musk")?.data.likeness).toBe("parodyPending");
   await userEvent.click(screen.getByRole("button", { expanded: false }));
   const choices = screen.getAllByRole("menuitemradio", { hidden: true });
   expect(choices.length).toBeGreaterThan(2);
+  expect(choices.some((choice) => /Signed off/.test(choice.textContent ?? ""))).toBe(true);
   for (const choice of choices) expect([choice.dataset.final, choice.dataset.agentConfirm], choice.outerHTML).toEqual([undefined, undefined]);
+
+  // An authorized Splicey press on Hold to sign off actually persists parodySigned.
+  const answers: AskAnswer[] = [];
+  vi.spyOn(store.api, "takeAsk").mockResolvedValue();
+  vi.spyOn(store.api, "answerAsk").mockImplementation(async (_, { answer }) => void answers.push(answer));
+  const hands = new Hands(store, { page: "me", told: () => ({ words: "Sign off Elon Musk.", known: { map: undefined, replies: [] } }), point: () => undefined, did: () => undefined });
+  const thing = [...lookAround(store).seen.values()].find((each) => each.element === signOff)?.thing;
+  expect(thing).toBeDefined();
+  act(() => store.asks.hear({ id: "ask-likeness", jobId: "job", page: "me", ask: { do: "press", name: thing?.name ?? "" } }));
+  await waitFor(() => expect(answers).toHaveLength(1), { timeout: 5_000 });
+  expect(answers[0]).toMatchObject({ isDone: true });
+  await waitFor(() => expect(store.get("character", "musk")?.data.likeness).toBe("parodySigned"));
+  hands.close();
 });

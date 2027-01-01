@@ -7,7 +7,7 @@ type Asset = EntityOf<"asset">;
 /** In key order: 1 to 4. */
 export const RIGHTS: readonly { value: Rights; label: "Cleared" | "Temp" | "Unknown" | "Blocked"; means: string }[] = [
   { value: "cleared", label: "Cleared", means: "Fine to publish" },
-  { value: "temp", label: "Temp", means: "A stand-in. Never publish it" },
+  { value: "temp", label: "Temp", means: "A temporary stand-in" },
   { value: "unknown", label: "Unknown", means: "Nobody has checked yet" },
   { value: "blocked", label: "Blocked", means: "Do not use it at all" },
 ];

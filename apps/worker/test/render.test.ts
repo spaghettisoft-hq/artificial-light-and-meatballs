@@ -173,7 +173,7 @@ it("packs an approved cut into a page for guests, with the poster he chose", asy
   assert.doesNotMatch(html, /https?:/, "It loads nothing from anywhere else.");
 });
 
-it("keeps what isn't cleared out of a public export, and says which file it is", async () => {
+it("allows temp files in public exports, keeps blocked files out, and says which file it is", async () => {
   await ffmpeg(["-i", at("clip.mp4"), "-vf", "negate", "-t", "2", at("borrowed.mp4")]);
   const borrowed = await upload(at("borrowed.mp4"), { mime: "video/mp4", rights: "cleared" });
   await derived(borrowed);
@@ -182,13 +182,18 @@ it("keeps what isn't cleared out of a public export, and says which file it is",
   const asset = await library.find("asset", borrowed, null);
   assert(asset);
   await patch(asset, { rights: "temp" });
-  // The API refuses the job at its door. If the rights change after that, the worker asks again.
-  await assert.rejects(run("export", input), /borrowed\.mp4/);
-  const signal = new AbortController().signal;
-  await assert.rejects(exportCut.run({ http, signal } as JobContext, input), (error) => error instanceof JobError && /borrowed\.mp4/.test(error.message));
+  const tempPublic = await run("export", input);
+  assert.equal(tempPublic.status, "succeeded", tempPublic.error);
   const here = await run("export", { ...input, audience: "private" });
   assert.equal(here.status, "succeeded", here.error);
   assert.equal((await fileOf((here.result?.assetIds as string[])[0])).data.rights, "temp");
+  // Explicitly blocked files stay out of public exports: the API refuses at its door, and the worker asks again.
+  const latestAsset = await library.find("asset", borrowed, null);
+  assert(latestAsset);
+  await patch(latestAsset, { rights: "blocked" });
+  await assert.rejects(run("export", input), /borrowed\.mp4/);
+  const signal = new AbortController().signal;
+  await assert.rejects(exportCut.run({ http, signal } as JobContext, input), (error) => error instanceof JobError && /borrowed\.mp4/.test(error.message));
 });
 
 it("says what is in every file it makes, so the rules for that still hold", async () => {
@@ -204,8 +209,11 @@ it("says what is in every file it makes, so the rules for that still hold", asyn
     for (const source of [scene.id, line.id, mayor.id]) assert(data.madeFrom?.includes(source), data.name);
   }
   assert((await fileOf(tall.result?.assetId)).data.madeFrom?.includes(clipId));
-  // So a cut that only holds the finished film can't go public either.
+  // A pending parody passes public export; an explicitly blocked person still stops a cut holding that finished film.
   const second = await cutOf("Again", [clip(String(tall.result?.assetId), 0, 24)]);
+  const allowed = await run("export", { cutId: second.id, presets: ["master"], audience: "public" });
+  assert.equal(allowed.status, "succeeded", allowed.error);
+  await patch(mayor, { likeness: "blocked" });
   await assert.rejects(run("export", { cutId: second.id, presets: ["master"], audience: "public" }), /The Mayor/);
 });
 
@@ -339,12 +347,14 @@ it("makes a design into a PNG, a JPG and a PDF, with the kit's own mark and type
   const late = await run("export", { cutId: cut.id, rev: cut.rev, presets: ["picture"], audience: "private" });
   assert.deepEqual([late.status, late.error], ["failed", "This changed while its file was being made. Make it again."]);
 
-  // A typeface has rights like any other file.
+  // A typeface with unknown rights passes public export; an explicitly blocked one is refused.
   const typeface = async () => (await library.find("asset", fontAssetId, null)) ?? assert.fail("The typeface is gone.");
   await patch(await typeface(), { rights: "unknown" });
-  await assert.rejects(run("export", { cutId: cut.id, presets: ["picture"], audience: "public" }), /bebas-neue/);
+  const publicUnknown = await run("export", { cutId: cut.id, presets: ["picture"], audience: "public" });
+  assert.equal(publicUnknown.status, "succeeded", publicUnknown.error);
   const own = await run("export", { cutId: cut.id, presets: ["picture"], audience: "private" });
   assert.equal((await fileOf((own.result?.assetIds as string[])[0])).data.rights, "temp");
   await patch(await typeface(), { rights: "blocked" });
+  await assert.rejects(run("export", { cutId: cut.id, presets: ["picture"], audience: "public" }), /bebas-neue/);
   assert.match((await run("export", { cutId: cut.id, presets: ["picture"], audience: "private" })).error ?? "", /^bebas-neue.*can't be used/);
 });

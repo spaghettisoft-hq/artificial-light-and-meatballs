@@ -63,7 +63,7 @@ export class ScriptedCrew {
     const cutId = job.data.input.cutId as string;
     const cut = (await this.project(job)).find((each): each is EntityOf<"cut"> => each.id === cutId && each.kind === "cut");
     const [first, , third] = cut?.data.sections ?? [];
-    for (const [fraction, message] of [[0.1, "The panel is watching"], [0.6, "3 of 6 seats are in"]] as const) {
+    for (const [fraction, message] of [[0.1, "The panel is watching"], [0.6, "3 of 5 seats are in"]] as const) {
       await this.call(`/api/worker/jobs/${job.id}`, { lease, status: "running", progress: { fraction, message } });
       await sleep(this.paceMs);
     }

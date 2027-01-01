@@ -65,7 +65,8 @@ test("the safe zone lies over the cut on the stage, and every press goes through
 });
 
 test("a Short is taken from an approved film, framed, and goes out with its captions on it", async ({ page }) => {
-  await film.decide("The Host", "parodySigned");
+  // Changing from blocked to parodyPending unblocks public export and starts all 3 cuts.
+  await film.decide("The Host", "parodyPending");
   await film.open(page);
   const made = await film.freshCut(page);
   await film.go(page, "Sound");
@@ -124,9 +125,9 @@ test("a Short is taken from an approved film, framed, and goes out with its capt
   expect(await hashesOf(sha256)).toHaveLength(last + 1 - from);
 });
 
-test("it suggests Shorts, and all cuts go out together once the rights of each are clear", async ({ page }) => {
-  // He takes it back on another device, so nothing with the host in it may go out.
-  await film.decide("The Host", "parodyPending");
+test("it suggests Shorts, and all cuts go out together once explicit blocks are cleared", async ({ page }) => {
+  // He blocks the host on another device, so nothing with the host in it may go out.
+  await film.decide("The Host", "blocked");
   await film.open(page);
   const parent = await film.freshCut(page);
   await film.go(page, "Sound");
@@ -157,7 +158,8 @@ test("it suggests Shorts, and all cuts go out together once the rights of each a
   const exported = async () => (await Promise.all(cuts.map(({ id }) => film.exports(id)))).map((jobs) => jobs.map(({ data }) => [data.status, data.input.presets, data.input.audience]));
   expect(await exported()).toEqual([[], [], []]);
 
-  await film.decide("The Host", "parodySigned");
+  // Changing from blocked to parodyPending unblocks public export and starts all 3 cuts.
+  await film.decide("The Host", "parodyPending");
   // It goes on by itself, one export for each cut.
   await expect.poll(exported, { timeout: 300_000 }).toEqual(cuts.map(() => [["succeeded", ["captions"], "public"]]));
   const files = page.getByRole("list", { name: "Finished files" }).getByRole("link", { name: /^Download Captions, SRT of/ });

@@ -173,10 +173,6 @@ test("makes a commercial, from one line to a file", async ({ page }) => {
   await room("Publish");
   await walk.job("Hand over the file", 1, async () => {
     await walk.press("ControlOrMeta+e");
-    const problems = page.getByRole("region", { name: "Before everyone sees it" });
-    await expect(problems).toContainText("“Slow boil.wav”");
-    // Only he can say it, so it is not friction. The export goes on by itself.
-    await problems.getByRole("button", { name: "We may use it" }).click();
     const tray = page.getByRole("list", { name: "Finished files" });
     await expect(tray.getByRole("listitem")).toHaveCount(4, { timeout: 180_000 });
     const [download] = await Promise.all([page.waitForEvent("download"), tray.getByRole("link", { name: "Download Master" }).click()]);

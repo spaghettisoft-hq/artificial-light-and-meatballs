@@ -18,7 +18,7 @@ const film = (more: Partial<DataOf<"project">>, ...others: Entity[]): Snapshot =
 
 it("tells the writers how far it may go, and lets a campaign say it another way", () => {
   const own = describeBrand(film({}));
-  assert.match(own, /^Whistle-Stop\nHow far it may go\. This wins over everything, also over their idea:\n- Rating: PG-13, .*\n- Swearing: Somebody may swear, and it is bleeped\.\n/);
+  assert.match(own, /^Whistle-Stop\nBrand tone notes \(advisory for what you add; what the director wrote themselves always wins\):\n- Rating: PG-13, .*\n- Swearing: Somebody may swear, and it is bleeped\.\n/);
   assert.match(own, /When to be serious: When somebody says they miss somebody\./);
   assert.match(own, /End cards: Love you\. Can’t talk\./);
 
@@ -26,7 +26,7 @@ it("tells the writers how far it may go, and lets a campaign say it another way"
   const near = film({ campaignId: "grandma" }, grandma);
   const hers = describeBrand(near);
   assert.match(hers, /This is for its campaign “Grandma”\. For people who still call\.\n/);
-  assert.match(hers, /- Rating: PG, for the whole family.*\n- Swearing: Nobody swears.*\n- Never shown or said: smoking, beer\.\n/);
+  assert.match(hers, /- Rating: PG, for the whole family.*\n- Swearing: Nobody swears.*\n- Avoid showing or saying: smoking, beer\.\n/);
   // What it doesn't say comes from the workspace, and its taglines stand in for the end cards.
   assert.match(hers, /How it sounds: Dry\./);
   assert.match(hers, /Its taglines, word for word:\n- Call her\./);

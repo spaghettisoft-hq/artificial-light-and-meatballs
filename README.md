@@ -44,7 +44,7 @@ With most AI video you write a prompt, pull the lever and pay for whatever comes
 | **3. See the storyboard** | Every scene gets a picture, drawn from the same cast and places throughout. Draw on one and say what should change. | Your ChatGPT plan |
 | **4. Watch the rough cut** | Local voices read the lines, and it plays from the first line you write. Nothing has to be rendered. | Free |
 | **5. Then decide** | You see the exact prompts and a quote. If a provider ever charges more than that, ALM sends it nothing else until you've looked. Agents can ask for money, and only you can say yes. | A quote first |
-| **6. Cut, review and export** | Takes land where their drawings were. Six critics look at the cut. Export video, slides, posters or captions. | The critics use your Claude and ChatGPT plans. Exporting is free |
+| **6. Cut, review and export** | Takes land where their drawings were. Five critics look at the cut. Export video, slides, posters or captions. | The critics use your Claude and ChatGPT plans. Exporting is free |
 
 Your projects and media stay on your computer, and only what you ask a provider to work on goes there. Agents work in the same studio as you, every change of theirs is signed, and undo takes back their edits.
 

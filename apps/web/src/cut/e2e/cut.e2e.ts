@@ -23,14 +23,22 @@ async function wantOnlyWeb(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
 }
 
-test("a temp track stops the export, is put right from there, and a new title changes only its own frames", async ({ page, browserName }) => {
-  // The Host reads the news in this film. A parody needs the director's word before the public sees it.
-  await film.decide("The Host", "parodyPending");
+test("a blocked track and blocked likeness stop the export, are put right from there, and a new title changes only its own frames", async ({ page, browserName }) => {
+  // An explicitly blocked character or score stops public export until swapped or unblocked.
+  await film.decide("The Host", "blocked");
   await film.open(page);
   const cut = await film.freshCut(page);
   expect(framesOf(cut)).toBeGreaterThanOrEqual(119 * 24);
   await film.go(page, "Sound");
   await page.getByRole("button", { name: "Rolling boil Temp music" }).click();
+  await expect.poll(async () => (await film.latest()).data.mix.activeScoreId).toBeTruthy();
+  const withScore = await film.latest();
+  await film.patch(withScore.id, {
+    mix: {
+      ...withScore.data.mix,
+      scores: withScore.data.mix.scores.map((score) => (score.id === withScore.data.mix.activeScoreId ? { ...score, rights: "blocked" as const } : score)),
+    },
+  });
   await film.go(page, "Publish");
   await wantOnlyWeb(page);
 
@@ -41,11 +49,12 @@ test("a temp track stops the export, is put right from there, and a new title ch
   }
   await start.click();
   const problems = page.getByRole("region", { name: "Before everyone sees it" });
-  await expect(problems).toContainText("A temporary sound “Rolling boil.wav”");
+  await expect(problems).toContainText("Rolling boil.wav");
   await problems.getByRole("button", { name: "Use Slow boil instead" }).click();
   await expect(problems).not.toContainText("Rolling boil");
   await expect(problems).toContainText("The Host");
-  await film.decide("The Host", "parodySigned");
+  // Unblocking to parodyPending lets the export go on by itself.
+  await film.decide("The Host", "parodyPending");
   // Nothing else is in the way, so it goes on by itself.
   await expect(page.getByRole("progressbar", { name: "Making the files" })).toBeVisible();
   // He keeps working. The film still plays while it renders.
