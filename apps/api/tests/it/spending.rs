@@ -1342,17 +1342,17 @@ async fn somebody_blocked_after_the_yes_stays_here() {
 }
 
 #[sqlx::test]
-async fn a_public_export_finds_an_unsigned_parody_by_name() {
+async fn a_public_export_allows_an_unsigned_parody_and_still_blocks_a_blocked_speaker() {
     let alm = Alm::start().await;
     let story = alm.story().await;
-    let cut = Uuid::now_v7();
+    let (mayor, cut) = (Uuid::now_v7(), Uuid::now_v7());
     let mut line = crate::harness::beat_data(story.scene, "Vote for me.");
     line["speaker"] = json!("The Mayor");
     let sections = json!([{ "id": "a", "sceneId": story.scene, "frames": 48, "type": "card", "template": "title", "text": {} }]);
     alm.change(json!([
         create(
             "character",
-            Uuid::now_v7(),
+            mayor,
             None,
             character_data("The Mayor", "parodyPending")
         ),
@@ -1372,9 +1372,20 @@ async fn a_public_export_finds_an_unsigned_parody_by_name() {
         )
         .await)
     .await;
+    assert_eq!(found, json!({ "problems": [] }));
+
+    alm.change(json!([patch(mayor, 1, json!({ "likeness": "blocked" }))]))
+        .await;
+    let found: Value = ok(alm
+        .post(
+            "/api/exports/check",
+            &json!({ "cutId": cut, "audience": "public" }),
+        )
+        .await)
+    .await;
     let mut problems = found["problems"].as_array().unwrap().iter();
     assert!(
-        problems.any(|problem| problem["code"] == "parody_unsigned"),
+        problems.any(|problem| problem["code"] == "likeness_blocked"),
         "{found}"
     );
 }

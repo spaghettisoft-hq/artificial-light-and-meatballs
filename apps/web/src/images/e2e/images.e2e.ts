@@ -39,11 +39,9 @@ test("an idea and a picture become a finished file that looks like the screen", 
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect.poll(async () => (await versionsOf(projectId))[0]?.version.places.title).toBeDefined();
 
-  // Nobody has said whether he may use the picture, so it says so, in the studio's own words.
+  // Unknown rights on an uploaded picture do not block public export.
   await page.getByRole("button", { name: "Export" }).click();
-  await expect(page.locator(".export-rights")).toContainText("sunset.png");
-  await expect(page.getByRole("button", { name: "Export for yourself only" })).toBeEnabled();
-  await page.getByRole("button", { name: "We may use it" }).click();
+  await expect(page.locator(".export-rights")).toHaveCount(0);
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export the file" }).click()]);
   expect(file.suggestedFilename()).toMatch(/Version 1 1080x1080\.png$/);
   const bytes = await readFile(await file.path());
@@ -226,9 +224,9 @@ for (const kind of ["clip", "still", "studio picture", "picture from the library
     await expect(page.locator(".start-picture:not([data-coming])")).toBeVisible();
     await pick(page, 1);
     await expect.poll(async () => (await versionsOf(projectId))[0]?.version.picture?.id).toBeTruthy();
-    // The file is cleared. The person in it is not.
+    // The file is cleared. The person in it is explicitly blocked.
     await page.getByRole("button", { name: "Export" }).click();
-    await expect(page.locator(".export-rights")).toContainText(`${name} is a parody nobody has signed off.`);
+    await expect(page.locator(".export-rights")).toContainText(`${name}'s likeness is blocked, so ALM can't use it here.`);
     await expect(page.getByRole("button", { name: "Export for yourself only" })).toBeEnabled();
     // The file itself stays free of what one film did with it.
     expect(await sourcesOf(fileId)).toBeUndefined();

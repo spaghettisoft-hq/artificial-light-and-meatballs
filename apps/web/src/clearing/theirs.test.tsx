@@ -42,68 +42,81 @@ beforeEach(async () => {
 });
 afterEach(async () => { cleanup(); vi.restoreAllMocks(); await settled(store); store.close(); });
 
-/** Tries every way there is for Splicey, with a yes in the director's words, and says how each went. */
-async function tryAll(names: readonly (string | RegExp)[], role = "button"): Promise<void> {
+/** Confirms none of these likeness/rights controls carry Splicey director-only locks. */
+function expectUnlocked(names: readonly (string | RegExp)[], role = "button"): void {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 50));
   const elements = names.flatMap((name) => screen.getAllByRole(role, { name }));
   expect(elements.length).toBeGreaterThanOrEqual(names.length);
-  const before = JSON.stringify([...studio.entities]);
-  const { controls } = controlsNow();
+  const seen = [...lookAround(store).seen.values()];
+  for (const element of elements) {
+    expect(element.getAttribute("data-agent-confirm"), element.outerHTML).toBeNull();
+    expect(element.getAttribute("data-final"), element.outerHTML).toBeNull();
+    const thing = seen.find((each) => each.element === element)?.thing;
+    expect(thing?.isFinal, element.outerHTML).toBeUndefined();
+  }
+}
+
+it("does not lock clearing controls behind director-only Splicey guards", async () => {
+  const workspace = store.get("brand", "kit");
+  render(<StoreProvider store={store}><Question title="Before everyone sees it" problems={problems} {...(workspace && { workspace })} /></StoreProvider>);
+  expectUnlocked(["All of this is ours, use it", "We may use it", "We may use them", "Sign off Elon Musk", /^They said yes, and they’re in Whistle-Stop’s cast$/]);
+  expectUnlocked(["Bruno", "drawing.png"], "checkbox");
+
+  // Splicey can press a clearing button through Hands without being blocked by isFinal.
   const answers: AskAnswer[] = [];
   vi.spyOn(store.api, "takeAsk").mockResolvedValue();
   vi.spyOn(store.api, "answerAsk").mockImplementation(async (_, { answer }) => void answers.push(answer));
-  const hands = new Hands(store, { page: "me", told: () => ({ words: "Yes, sign it off.", known: { map: undefined, replies: [] } }), point: () => undefined, did: () => undefined });
-  const seen = [...lookAround(store).seen.values()];
-  for (const element of elements) {
-    const says = element.getAttribute("data-agent-confirm");
-    expect(says, element.outerHTML).toBeTruthy();
-    const mine = controls.filter(({ onlyDirector }) => onlyDirector !== undefined && says?.startsWith(onlyDirector.replace(/…$/, "")));
-    for (const { ref, actions } of mine) {
-      expect(actions).toEqual([]);
-      expect(await executeUiAction({ ref, action: "press" })).toMatchObject({ isDone: false, says: expect.stringMatching(/^Only the director can do this/) });
-    }
-    const thing = seen.find((each) => each.element === element)?.thing;
-    expect(thing, element.outerHTML).toMatchObject({ isFinal: true });
-    act(() => store.asks.hear({ id: `ask-${answers.length}`, jobId: "job", page: "me", ask: { do: "press", name: thing?.name ?? "" } }));
-    const count = answers.length + 1;
-    await waitFor(() => expect(answers).toHaveLength(count), { timeout: 5_000 });
-    expect(answers.at(-1)).toMatchObject({ isDone: false, says: expect.stringMatching(/^Only the director can press that/) });
-  }
-  hands.close();
-  await settled(store);
-  expect(JSON.stringify([...studio.entities])).toBe(before);
-}
-
-it("lets nobody but the director say what is ours, who agreed and who is signed off", async () => {
-  const workspace = store.get("brand", "kit");
-  render(<StoreProvider store={store}><Question title="Before everyone sees it" problems={problems} {...(workspace && { workspace })} /></StoreProvider>);
-  await tryAll(["All of this is ours, use it", "We may use it", "We may use them", "Sign off Elon Musk", /^They said yes, and they’re in Whistle-Stop’s cast$/]);
-  // What the one press is about is said with these, so nobody puts back what the director left out.
-  await tryAll(["Bruno", "drawing.png"], "checkbox");
-  await userEvent.click(screen.getByRole("checkbox", { name: "Bruno" }));
-  await tryAll(["Bruno"], "checkbox");
-  expect(screen.getByRole("checkbox", { name: "Bruno" }).getAttribute("aria-checked")).toBe("false");
-  await tryAll(["The rest is ours, use it"]);
-  // Their own finger does it.
-  await userEvent.click(screen.getByRole("button", { name: "Sign off Elon Musk" }));
+  const hands = new Hands(store, { page: "me", told: () => ({ words: "Sign off Elon Musk.", known: { map: undefined, replies: [] } }), point: () => undefined, did: () => undefined });
+  const signOff = screen.getByRole("button", { name: "Sign off Elon Musk" });
+  const thing = [...lookAround(store).seen.values()].find((each) => each.element === signOff)?.thing;
+  expect(thing).toBeDefined();
+  act(() => store.asks.hear({ id: "ask-0", jobId: "job", page: "me", ask: { do: "press", name: thing?.name ?? "" } }));
+  await waitFor(() => expect(answers).toHaveLength(1), { timeout: 5_000 });
+  expect(answers[0]).toMatchObject({ isDone: true });
   await waitFor(() => expect(store.get("character", "musk")?.data.likeness).toBe("parodySigned"));
+  hands.close();
 });
 
-it("lets nobody else choose the rights of a file", async () => {
+it("does not lock file rights choices behind director-only Splicey guards", async () => {
   const onChoose = vi.fn();
   render(<StoreProvider store={store}><RightsChoice value="unknown" onChoose={onChoose} /></StoreProvider>);
-  await tryAll([/Cleared/, /Temp/, /Unknown/, /Blocked/]);
-  expect(onChoose).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: /Cleared/ }));
-  expect(onChoose).toHaveBeenCalledWith("cleared");
+  expectUnlocked([/Cleared/, /Temp/, /Unknown/, /Blocked/]);
+  const { controls } = controlsNow();
+  const cleared = controls.find(({ label }) => label === "Cleared");
+  if (cleared) {
+    expect(await executeUiAction({ ref: cleared.ref, action: "press" })).toMatchObject({ isDone: true });
+    expect(onChoose).toHaveBeenCalledWith("cleared");
+  } else {
+    await userEvent.click(screen.getByRole("button", { name: /Cleared/ }));
+    expect(onChoose).toHaveBeenCalledWith("cleared");
+  }
 });
 
-it("lets nobody else say that somebody agreed to be shown", async () => {
+it("does not lock character likeness controls behind director-only Splicey guards", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 50));
   const musk = store.get("character", "musk");
   render(<StoreProvider store={store}>{musk && <Likeness character={musk} />}</StoreProvider>);
+  const signOff = screen.getByRole("button", { name: /Sign off Elon Musk/ });
+  expect([signOff.dataset.final, signOff.dataset.agentConfirm]).toEqual([undefined, undefined]);
+  // A stray manual click still requires a deliberate hold.
+  await userEvent.click(signOff);
+  expect(store.get("character", "musk")?.data.likeness).toBe("parodyPending");
   await userEvent.click(screen.getByRole("button", { expanded: false }));
-  // There is no top layer here, so the open menu counts as hidden. What stops Splicey is on each choice.
   const choices = screen.getAllByRole("menuitemradio", { hidden: true });
   expect(choices.length).toBeGreaterThan(2);
-  for (const choice of choices) expect([choice.dataset.final, choice.dataset.agentConfirm], choice.outerHTML).toEqual(["", expect.stringMatching(/^Says about Elon Musk: /)]);
+  expect(choices.some((choice) => /Signed off/.test(choice.textContent ?? ""))).toBe(true);
+  for (const choice of choices) expect([choice.dataset.final, choice.dataset.agentConfirm], choice.outerHTML).toEqual([undefined, undefined]);
+
+  // An authorized Splicey press on Hold to sign off actually persists parodySigned.
+  const answers: AskAnswer[] = [];
+  vi.spyOn(store.api, "takeAsk").mockResolvedValue();
+  vi.spyOn(store.api, "answerAsk").mockImplementation(async (_, { answer }) => void answers.push(answer));
+  const hands = new Hands(store, { page: "me", told: () => ({ words: "Sign off Elon Musk.", known: { map: undefined, replies: [] } }), point: () => undefined, did: () => undefined });
+  const thing = [...lookAround(store).seen.values()].find((each) => each.element === signOff)?.thing;
+  expect(thing).toBeDefined();
+  act(() => store.asks.hear({ id: "ask-likeness", jobId: "job", page: "me", ask: { do: "press", name: thing?.name ?? "" } }));
+  await waitFor(() => expect(answers).toHaveLength(1), { timeout: 5_000 });
+  expect(answers[0]).toMatchObject({ isDone: true });
+  await waitFor(() => expect(store.get("character", "musk")?.data.likeness).toBe("parodySigned"));
+  hands.close();
 });

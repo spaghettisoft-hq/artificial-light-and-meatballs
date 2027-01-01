@@ -173,7 +173,7 @@ flowchart LR
    - **Direct API Runners:** OpenRouter (1-key multi-vendor), Anthropic, OpenAI, Google Gemini, xAI (Grok), and local Ollama / LM Studio—keys stored in OS Keychain.
    - **Paid Production Providers (`quote` / `submit` / `poll` / `fetch` / `cancel`):** Keep **Higgsfield** (in-app login) + add **`fal.ai`** (1 pay-per-use key covering Flux/Nano Banana/GPT-Image storyboard fallback *and* Kling/Veo/Seedance video takes) + direct **ElevenLabs** API key. **Kie AI** joins them on Track A as one more plugin.
 5. **Produce — Locked Prompts & Paid Takes (`quote` → `generate`):** Each shot shows the exact prompt and references that will be sent, and to whom. A quote covers only that, and the director approves it with a cap. If a paid job's outcome is unknown, it is never submitted again.
-6. **Edit — Picture, Sound, Captions & Review:** The cut, its mix and its captions are in one room with the panel of 6 critics, the pinned notes and the approval. Regenerating a clip is a paid take like any other, with its own quote and cap, and it makes a new version of the cut.
+6. **Edit — Picture, Sound, Captions & Review:** The cut, its mix and its captions are in one room with the panel of 5 critics, the pinned notes and the approval. Regenerating a clip is a paid take like any other, with its own quote and cap, and it makes a new version of the cut.
 7. **Publish — Versions & Export:** The approved cut goes out in the shape and length each platform wants, or in part as a Short. Every file passes the rights check first. A Presentation goes through Rehearse and Export instead, and comes out as a PPTX or a PDF.
 
 ---
@@ -211,7 +211,7 @@ To avoid the trap of **5,000 brittle mock unit tests that slow CI down while rea
    - Boot the **real compiled Rust API (SQLite) + real bundled worker + real React UI in Playwright** with deterministic fake AI/video adapters and test actual user workflows end-to-end:
      - **Onboarding & Tools Flow:** Fresh `alm/` directory → SHA-256 `tools/` download & verification → image changed live with no LLM → fake LLM adds 2 scenes → free edits to the rough cut → production skipped, and in a second run quoted, capped and approved, with exactly the locked prompt sent → studio home with the film kept.
      - **Core Film Loop:** Spoken/typed idea → blind parallel writers → editor merge → storyboard draw → edit text & force crash/reload (verify zero lost keystrokes) → local rough voices → FFmpeg MP4 render → **assert actual playable MP4 exact frame count & audio loudness**.
-     - **Spending & Rights Safety:** Quote → human approval cap → paid take → simulated lost reply (`unknown`) → verify blocked duplicate charge; public export refuses uncleared/temp assets.
+     - **Spending & Rights Safety:** Quote → human approval cap → paid take → simulated lost reply (`unknown`) → verify blocked duplicate charge; public export refuses explicitly blocked assets/characters and private workspaces.
      - **Cross-Platform Real Desktop Smoke Test:** Launch the real compiled Tauri binary on **`windows-latest`**, **`macos-latest`**, and **`ubuntu-latest`** → verify embedded API boot, UI render, and clean exit with **zero orphaned child processes**.
 2. **Tier 2 — `anomalyco/tear` Deterministic Simulation & Property Tests (High-Risk State Machines Only):**
    - Run thousands of randomized, interleaved action & crash sequences with deterministic replay tokens on the four subsystems where subtle bugs are catastrophic:

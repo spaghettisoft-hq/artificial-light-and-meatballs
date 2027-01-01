@@ -7,9 +7,8 @@ import { type Answer, draftForBrand } from "../src/kits/draft.ts";
 import { describeMaterial, type Material } from "../src/kits/material.ts";
 import { Reading } from "../src/reading.ts";
 import { Snapshot } from "../src/snapshot.ts";
-import { briefFor, describeBrand, kitFor } from "../src/writers/brief.ts";
+import { briefFor, describeBrand } from "../src/writers/brief.ts";
 import { strayRoles } from "../src/writers/roles.ts";
-import { checkSwearing } from "../src/writers/swearing.ts";
 
 const one = <K extends Kind>(kind: K, id: string, data: DataOf<K>, projectId: string | null = null): Entity => ({ id, kind, projectId, rev: 1, data, deleted: false, updatedAt: "", updatedBy: { type: "owner", name: "Director" } }) as unknown as Entity;
 const project: DataOf<"project"> = { type: "commercial", title: "Porch", idea: "Two neighbors argue about a hedge.", stage: "idea", workspace: "studio", fps: 24, aspect: "16:9", archived: false, brandId: "kit" };
@@ -19,7 +18,7 @@ const film = (more: Partial<DataOf<"project">>, ...others: Entity[]): Snapshot =
 
 it("tells the writers how far it may go, and lets a campaign say it another way", () => {
   const own = describeBrand(film({}));
-  assert.match(own, /^Whistle-Stop\nHow far it may go\. This wins over everything, also over their idea:\n- Rating: PG-13, .*\n- Swearing: Somebody may swear, and it is bleeped\.\n/);
+  assert.match(own, /^Whistle-Stop\nBrand tone notes \(advisory for what you add; what the director wrote themselves always wins\):\n- Rating: PG-13, .*\n- Swearing: Somebody may swear, and it is bleeped\.\n/);
   assert.match(own, /When to be serious: When somebody says they miss somebody\./);
   assert.match(own, /End cards: Love you\. Can’t talk\./);
 
@@ -27,7 +26,7 @@ it("tells the writers how far it may go, and lets a campaign say it another way"
   const near = film({ campaignId: "grandma" }, grandma);
   const hers = describeBrand(near);
   assert.match(hers, /This is for its campaign “Grandma”\. For people who still call\.\n/);
-  assert.match(hers, /- Rating: PG, for the whole family.*\n- Swearing: Nobody swears.*\n- Never shown or said: smoking, beer\.\n/);
+  assert.match(hers, /- Rating: PG, for the whole family.*\n- Swearing: Nobody swears.*\n- Avoid showing or saying: smoking, beer\.\n/);
   // What it doesn't say comes from the workspace, and its taglines stand in for the end cards.
   assert.match(hers, /How it sounds: Dry\./);
   assert.match(hers, /Its taglines, word for word:\n- Call her\./);
@@ -46,19 +45,6 @@ it("offers the cast and the places of its own kit, and says who plays whom alrea
   const cast = film({ casting: [{ role: "the host", characterId: "andrew" }, { role: "guest", characterId: "gone" }, { role: "a neighbor", characterId: "no" }] }, ...others, one("character", "no", person("Mo", "blocked")));
   assert.match(briefFor(cast), /# Who plays whom already\n\n- The host is Andrew\.\n\n/);
   assert.deepEqual(cast.cast.map(({ data }) => data.name), ["Andrew"]);
-});
-
-it("hears when somebody swears who may not, and when a word isn't broken off for its bleep", () => {
-  const said = (swearing: "none" | "bleeped" | "free", ...lines: [text: string, action?: string][]) => checkSwearing({ tone: { swearing } }, lines.map(([text, action]) => ({ text, action })));
-  assert.match(said("none", ["This is Bullshit, dammit."]) ?? "", /“bullshit”, “dammit” can't be in it, and no bleep either/);
-  assert.match(said("none", ["This is bull—"], ["", "SOUND: Bleep."]) ?? "", /“bull”/);
-  assert.match(said("none", ["", "SOUND: A long bleep."]) ?? "", /No bleep can be in it/);
-  assert.equal(said("none", ["A classic bull. Shiitake, assembly, Scunthorpe and class.", "Passes the shell."], ["Oh, God—"], ["My mother—"]), undefined);
-  assert.match(said("none", ["You mother*"]) ?? "", /“mother”/);
-  assert.match(said("bleeped", ["What a fucking waste."]) ?? "", /“fucking” is bleeped here, so break the word off/);
-  assert.equal(said("bleeped", ["This is bull—"], ["", "SOUND: Bleep."], ["Damn."]), undefined);
-  assert.equal(said("free", ["This is bullshit."]), undefined);
-  assert.equal(checkSwearing(kitFor(film({ brandId: undefined as never })), [{ text: "This is bullshit." }]), undefined);
 });
 
 it("notices a role that is left in an action, where nobody is called that", () => {

@@ -17,7 +17,7 @@ type PanelProps = {
 const MINUTES = 6;
 
 /**
- * Six agents with one job each watch the cut. This says what that means before it starts. They watch
+ * Five agents with one job each watch the cut. This says what that means before it starts. They watch
  * a finished film, so a cut without one is rendered first, in the same step.
  */
 export function Panel({ projectId, cut, hasFindings }: PanelProps) {
@@ -59,7 +59,7 @@ export function Panel({ projectId, cut, hasFindings }: PanelProps) {
       <Button onClick={screen}>
         Show {cut.data.name} to the panel{last?.data.type === "panel" ? " again" : ""}
       </Button>
-      <p>{failed ?? `${isRendered ? "Six" : "It is rendered first. Then six"} agents watch it at once, each for one thing. About ${MINUTES} minutes. They find, you decide.`}</p>
+      <p>{failed ?? `${isRendered ? "Five" : "It is rendered first. Then five"} agents watch it at once, each for one thing. About ${MINUTES} minutes. They find, you decide.`}</p>
       {!isRendered && (
         <Button look="quiet" onClick={() => start({ type: "render", input: { cutId: cut.id, preset: "review" } })}>
           Only render it

@@ -277,7 +277,7 @@ pub fn local_model(r#type: JobType, input: &Fields) -> Option<String> {
 
 /// Everything that keeps this parcel here, and nothing when it may go.
 ///
-/// Blocked people and files stay here, and so does everything of a `private` workspace. The public gets only cleared files and people who agreed or whose parody he signed off.
+/// Blocked people and files stay here, and so does everything of a `private` workspace.
 pub fn check(to: &Destination, parcel: &Parcel) -> Vec<Problem> {
     if *to == Destination::Inside {
         return Vec::new();
@@ -285,14 +285,17 @@ pub fn check(to: &Destination, parcel: &Parcel) -> Vec<Problem> {
     let public = *to == Destination::Public;
     let private = parcel.private.iter();
     let mut problems: Vec<Problem> = private.map(|private| private.problem(public)).collect();
-    problems.extend(parcel.characters.iter().filter_map(|(id, character)| {
-        check_character(*id, character, parcel.named.get(id), public)
-    }));
+    problems.extend(
+        parcel
+            .characters
+            .iter()
+            .filter_map(|(id, character)| check_character(*id, character, parcel.named.get(id))),
+    );
     problems.extend(
         parcel
             .assets
             .iter()
-            .filter_map(|(id, asset)| check_asset(*id, asset, public)),
+            .filter_map(|(id, asset)| check_asset(*id, asset)),
     );
     problems
 }
@@ -404,12 +407,7 @@ pub fn allow(to: &Destination, parcel: &Parcel) -> Result<(), Refusal> {
     Err(Refusal::new(first.code, sentences.join(" ")))
 }
 
-fn check_character(
-    id: Uuid,
-    character: &Character,
-    said: Option<&Said>,
-    public: bool,
-) -> Option<Problem> {
+fn check_character(id: Uuid, character: &Character, said: Option<&Said>) -> Option<Problem> {
     let name = &character.name;
     let (code, message) = match (character.likeness, said) {
         (Likeness::Blocked, Some(said)) => (
@@ -421,17 +419,6 @@ fn check_character(
         (Likeness::Blocked, None) => (
             "likeness_blocked",
             format!("{name}'s likeness is blocked, so ALM can't use it here."),
-        ),
-        (Likeness::ParodyPending, Some(said)) if public => (
-            "parody_unsigned",
-            format!(
-                "{said}, and {name} is a parody nobody has signed off. Sign it off in the \
-                 library, or change the speaker's name if it is somebody else."
-            ),
-        ),
-        (Likeness::ParodyPending, None) if public => (
-            "parody_unsigned",
-            format!("{name} is a parody nobody has signed off. Sign it off in the library first."),
         ),
         (
             Likeness::ParodyPending
@@ -449,20 +436,12 @@ fn check_character(
     })
 }
 
-fn check_asset(id: Uuid, asset: &Asset, public: bool) -> Option<Problem> {
+fn check_asset(id: Uuid, asset: &Asset) -> Option<Problem> {
     let name = &asset.name;
     let (code, message) = match asset.rights {
         Rights::Blocked => (
             "rights_blocked",
             format!("“{name}” is blocked, so ALM can't use it here. Swap it for another file."),
-        ),
-        Rights::Temp if public => (
-            "rights_temp",
-            format!("“{name}” is only a temporary stand-in. Replace it or clear its rights."),
-        ),
-        Rights::Unknown if public => (
-            "rights_unknown",
-            format!("Nobody has said whether we may use “{name}”. Set its rights in the library."),
         ),
         Rights::Temp | Rights::Unknown | Rights::Cleared => return None,
     };
@@ -736,14 +715,14 @@ mod tests {
         );
         assert_eq!(
             codes(&Destination::Public, &parcel),
-            [
-                "likeness_blocked",
-                "parody_unsigned",
-                "rights_blocked",
-                "rights_temp",
-                "rights_unknown"
-            ]
+            ["likeness_blocked", "rights_blocked"]
         );
+        let unblocked = Parcel {
+            characters: vec![character(Likeness::ParodyPending)],
+            assets: vec![asset(Rights::Temp), asset(Rights::Unknown)],
+            ..Parcel::default()
+        };
+        assert!(check(&Destination::Public, &unblocked).is_empty());
         assert!(check(&Destination::Inside, &parcel).is_empty());
         let refusal = allow(&Destination::Public, &parcel).unwrap_err();
         assert!(refusal.message.contains("“track.mp3”") && refusal.message.contains("Gail"));

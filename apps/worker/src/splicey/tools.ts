@@ -40,7 +40,7 @@ export const TOOLS = [
 - draw {shotIds, change?}: draws the storyboard pictures of these shots or scenes again, from what the scenes say now. With \`change\` it keeps the picture that is there and makes that one thing different.
 - place {setId}: draws a place with nobody in it.
 - drafts {projectId}: three writers write the film anew.
-- panel {cutId}: six viewers look at a cut and leave notes.
+- panel {cutId}: five viewers look at a cut and leave notes.
 - render {projectId, cutId?}: makes a file of the film.
 - price {shotIds}: asks what real clips of these shots would cost. Nothing is bought.`,
     inputSchema: shape({ type: { type: "string", enum: ["face_or_side", "sheet", "sketches", "draw", "place", "drafts", "panel", "render", "price"] }, input: { type: "object" } }, ["type", "input"]),

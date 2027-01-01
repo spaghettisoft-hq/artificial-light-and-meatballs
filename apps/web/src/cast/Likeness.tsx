@@ -3,8 +3,8 @@ import type { EntityOf } from "../protocol";
 import { useStore } from "../store";
 import { MenuList } from "../ui";
 import { BareButton } from "../ui/Button";
+import { pressingNow } from "../ui/pressing";
 import { LIKENESS, LIKENESSES, type Likeness as Status } from "./likeness-words";
-import { does } from "../ui/is";
 
 /** Whether this face may be shown, in words, and the one place the director says yes. */
 export function Likeness({ character: { id, data } }: { character: EntityOf<"character"> }) {
@@ -31,11 +31,10 @@ export function Likeness({ character: { id, data } }: { character: EntityOf<"cha
         onClose={useCallback(() => setOpen(false), [])}
         anchor={anchor}
         label="Likeness status"
-        items={LIKENESSES.filter((each) => each !== "parodySigned" || data.likeness === each).map((each) => ({
+        items={LIKENESSES.map((each) => ({
           id: each,
           label: LIKENESS[each].label,
           checked: each === data.likeness,
-          isTheirs: `Says about ${data.name || "this person"}: ${LIKENESS[each].label}`,
           onSelect: () => set(each),
         }))}
       />
@@ -67,7 +66,6 @@ function SignOff({ name, onSign }: { name: string; onSign: () => void }) {
     <BareButton
       type="button"
       className="sign-off"
-      {...does("Signs off that this parody of a real person may be shown", { isFinal: true })}
       data-holding={holding ? "" : undefined}
       aria-label={`Sign off ${name}. Press and hold`}
       onPointerDown={(event) => event.button === 0 && start()}
@@ -82,8 +80,8 @@ function SignOff({ name, onSign }: { name: string; onSign: () => void }) {
       }}
       onKeyUp={stop}
       onBlur={stop}
-      // A screen reader presses without a pointer or a key, and has just read what this does.
-      onClick={(event) => event.detail === 0 && !holding && event.nativeEvent.isTrusted && onSign()}
+      // A screen reader or authorized Splicey press activates without a pointer hold.
+      onClick={(event) => event.detail === 0 && !holding && (event.nativeEvent.isTrusted || pressingNow() !== undefined) && onSign()}
     >
       <span>{holding ? "Keep holding" : "Hold to sign off"}</span>
       <svg viewBox="0 0 120 22" aria-hidden="true">

@@ -51,7 +51,6 @@ export const MODELS = {
   coldViewer: play("codex", "fast", "medium", "images"),
   continuity: play("claude", "writer", "medium", "images"),
   brandAndClaims: play("codex", "fast", "medium", "images"),
-  rightsAndLikeness: play("claude", "fast", "medium", "images"),
   soundOff: play("codex", "fast", "medium", "images"),
   pace: play("claude", "writer", "medium", "images"),
 } satisfies Record<string, Played>;

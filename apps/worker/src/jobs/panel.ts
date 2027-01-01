@@ -27,7 +27,7 @@ const findings = z.object({ findings: z.array(finding) });
 const coldAnswer = z.object({ story: z.string(), findings: z.array(finding) });
 type Finding = z.infer<typeof finding>;
 
-/** Six people with one job each watch a finished cut. None of them hears another, and none can approve anything. */
+/** Five people with one job each watch a finished cut. None of them hears another, and none can approve anything. */
 export const panel = defineJob({
   type: "panel",
   slots: 1,

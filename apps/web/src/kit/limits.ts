@@ -12,8 +12,8 @@ const SWEARING: Readonly<Record<NonNullable<Kit["tone"]["swearing"]>, string>> =
   free: "Said out loud, never bleeped",
 };
 
-/** How far it may go. This is a limit and not a taste, so it stands apart from how the brand talks. */
+/** Advisory tone notes for the brand. What the director wrote themselves always wins. */
 export function describeLimits({ tone: { rating, swearing, never = [] } }: Kit): string[] {
-  const limits = [rating && `- Rating: ${RATINGS[rating]}.`, swearing && `- Swearing: ${SWEARING[swearing]}.`, never.length > 0 && `- Never shown or said: ${never.join(", ")}.`].filter((one) => typeof one === "string");
-  return limits.length > 0 ? ["How far it may go. This wins over everything, also over their idea:", ...limits] : [];
+  const limits = [rating && `- Rating: ${RATINGS[rating]}.`, swearing && `- Swearing: ${SWEARING[swearing]}.`, never.length > 0 && `- Avoid showing or saying: ${never.join(", ")}.`].filter((one) => typeof one === "string");
+  return limits.length > 0 ? ["Brand tone notes (advisory for what you add; what the director wrote themselves always wins):", ...limits] : [];
 }

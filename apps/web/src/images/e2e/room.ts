@@ -121,17 +121,17 @@ async function stored(name: string, mime: string, bytes: Buffer, projectId: stri
 export const sourcesOf = async (assetId: string): Promise<readonly string[] | undefined> => (await read(null)).flatMap((each) => (each.id === assetId && each.kind === "asset" ? [each.data.madeFrom] : []))[0];
 
 /**
- * A film of one shot. Its file is cleared, and the person in it is a parody that nobody has signed off. The
+ * A film of one shot. Its file is cleared, and the person in it has the given likeness (defaults to blocked). The
  * file is the film's own take, or the scene's picture out of the studio's library. Returns the file.
  */
-export async function filmWithParody(title: string, name: string, file: { name: string; mime: string; bytes: Buffer }, isStudios: boolean): Promise<string> {
+export async function filmWithParody(title: string, name: string, file: { name: string; mime: string; bytes: Buffer }, isStudios: boolean, likeness: "blocked" | "parodyPending" = "blocked"): Promise<string> {
   const [projectId, sceneId, characterId, beatId, shotId, takeId] = Array.from({ length: 6 }, () => randomUUID()) as [string, string, string, string, string, string];
   await change("A film", { op: "create", kind: "project", id: projectId, projectId: null, data: { type: "commercial", title, stage: "production", workspace: "studio", fps: 24, aspect: "16:9", archived: false } });
   const assetId = await stored(file.name, file.mime, file.bytes, isStudios ? null : projectId);
   const create = (kind: "character" | "scene" | "beat" | "shot" | "take", id: string, data: object): Op => ({ op: "create", kind, id, projectId, data: { ...data } });
   await change(
     "What is in it",
-    create("character", characterId, { name, description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "parodyPending" }),
+    create("character", characterId, { name, description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness }),
     create("scene", sceneId, { order: "a0", title: "Kitchen", status: "open", action: "", sound: "", ...(isStudios && { frameAssetId: assetId }) }),
     create("beat", beatId, { sceneId, order: "a0", line: "", action: "Stirs", advance: { type: "frames", frames: 48 }, gapFrames: 0, alternates: [] }),
     create("shot", shotId, { sceneId, order: "a0", beatIds: [beatId], title: "", camera: "", prompt: "", characterIds: [characterId], params: {}, frames: 48 }),

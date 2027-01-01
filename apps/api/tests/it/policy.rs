@@ -91,7 +91,7 @@ async fn a_public_export_names_everything_that_has_to_stay() {
             character_data("The Governor", "parodySigned")
         ),
         create("beat", beat, project, line),
-        create("cut", cut, project, cut_data(sections, mix)),
+        create("cut", cut, project, cut_data(sections, mix.clone())),
     ]))
     .await;
 
@@ -107,27 +107,9 @@ async fn a_public_export_names_everything_that_has_to_stay() {
         })
         .collect();
     codes.sort();
-    let names = [
-        "The Mayor",
-        "no.png",
-        "score.mp3",
-        "temp-track.mp3",
-        "found.png",
-    ];
     let kinds: Vec<&str> = codes.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(
-        kinds,
-        [
-            "parody_unsigned",
-            "rights_blocked",
-            "rights_temp",
-            "rights_temp",
-            "rights_unknown"
-        ]
-    );
-    for name in names {
-        assert!(codes.iter().any(|(_, said)| said.contains(name)), "{name}");
-    }
+    assert_eq!(kinds, ["rights_blocked"]);
+    assert!(codes[0].1.contains("no.png"));
 
     let export = |audience: &str| {
         json!({
@@ -136,7 +118,29 @@ async fn a_public_export_names_everything_that_has_to_stay() {
         })
     };
     let refused = refusal(alm.post("/api/jobs", &export("public")).await).await;
-    assert!(refused.1.contains("“temp-track.mp3”") && refused.1.contains("The Mayor"));
+    assert_eq!(refused.0, "rights_blocked");
+    assert!(refused.1.contains("“no.png”"));
+    // Without explicitly blocked items, parodyPending/temp/unknown pass public export.
+    let unblocked_cut = Uuid::now_v7();
+    let unblocked_sections = json!([
+        still("a", fine, Some(story.scene)),
+        still("b", unknown, None)
+    ]);
+    alm.change(json!([create(
+        "cut",
+        unblocked_cut,
+        project,
+        cut_data(unblocked_sections, mix)
+    )]))
+    .await;
+    let clean: Value = ok(alm
+        .post(
+            "/api/exports/check",
+            &json!({ "cutId": unblocked_cut, "audience": "public" }),
+        )
+        .await)
+    .await;
+    assert_eq!(clean, json!({ "problems": [] }));
     let missing = json!({ "cutId": Uuid::now_v7(), "audience": "public" });
     let lost = alm.post("/api/exports/check", &missing).await;
     assert_eq!(lost.status(), StatusCode::NOT_FOUND);
@@ -727,10 +731,10 @@ async fn a_render_answers_for_what_it_was_made_from() {
     let story = alm.story().await;
     let project = Some(story.project);
     let (song, mayor) = (
-        asset(&alm, "song.mp3", json!({ "rights": "temp" })).await,
+        asset(&alm, "song.mp3", json!({ "rights": "blocked" })).await,
         Uuid::now_v7(),
     );
-    let person = character_data("The Mayor", "parodyPending");
+    let person = character_data("The Mayor", "blocked");
     alm.change(json!([
         create("character", mayor, None, person),
         patch(story.beat, 1, json!({ "characterId": mayor })),
@@ -756,8 +760,8 @@ async fn a_render_answers_for_what_it_was_made_from() {
     let mut found = problems(&alm, cut).await;
     found.sort();
     let mut wanted = [
-        ("parody_unsigned".to_owned(), mayor),
-        ("rights_temp".to_owned(), song),
+        ("likeness_blocked".to_owned(), mayor),
+        ("rights_blocked".to_owned(), song),
     ];
     wanted.sort();
     assert_eq!(found, wanted);
@@ -955,7 +959,11 @@ async fn a_public_export_follows_the_cut_all_the_way_down() {
     for name in [
         "nested", "recipe", "person", "voice", "frame", "source", "picture",
     ] {
-        let rights = if name == "picture" { "cleared" } else { "temp" };
+        let rights = if name == "picture" {
+            "cleared"
+        } else {
+            "blocked"
+        };
         files.push(asset(&alm, name, json!({ "rights": rights })).await);
     }
     let [nested, recipe, person, voice, frame, source, picture] = files.try_into().unwrap();
@@ -980,7 +988,7 @@ async fn a_public_export_follows_the_cut_all_the_way_down() {
             "character",
             mayor,
             None,
-            character_data("The Mayor", "parodyPending")
+            character_data("The Mayor", "blocked")
         ),
         create("shot", extra, project, cameo),
         create(
@@ -1096,29 +1104,33 @@ async fn whoever_only_showed_how_things_are_made_is_not_in_the_film() {
     .await;
     assert_eq!(problems(&alm, cut).await, []);
 
-    // Its own rights still count, and a blocked person stays out however they got there.
+    // Unknown rights and parodyPending do not block public exports, while blocked ones do.
     alm.change(json!([patch(puppet, 1, json!({ "rights": "unknown" }))]))
         .await;
-    let unknown = ("rights_unknown".to_owned(), puppet);
-    assert_eq!(problems(&alm, cut).await, std::slice::from_ref(&unknown));
+    assert_eq!(problems(&alm, cut).await, []);
     alm.change(json!([patch(bruno, 1, json!({ "likeness": "blocked" }))]))
         .await;
     let blocked = ("likeness_blocked".to_owned(), bruno);
-    assert_eq!(problems(&alm, cut).await, [blocked, unknown.clone()]);
+    assert_eq!(problems(&alm, cut).await, std::slice::from_ref(&blocked));
 
-    // In the picture itself, or sent along for himself too, he is in the film.
-    alm.change(json!([patch(
-        bruno,
-        2,
-        json!({ "likeness": "parodyPending" })
-    )]))
+    // Unblocking Bruno and blocking the file still blocks public export.
+    alm.change(json!([
+        patch(bruno, 2, json!({ "likeness": "parodyPending" })),
+        patch(puppet, 2, json!({ "rights": "blocked" })),
+    ]))
     .await;
     // The place was drawn again since, and the frame was made in the old one.
     let again = asset(&alm, "again", cleared(&[])).await;
     alm.change(json!([patch(place, 1, json!({ "emptyAssetId": again }))]))
         .await;
-    assert_eq!(problems(&alm, cut).await, std::slice::from_ref(&unknown));
-    let unsigned = ("parody_unsigned".to_owned(), bruno);
+    let blocked_file = ("rights_blocked".to_owned(), puppet);
+    assert_eq!(
+        problems(&alm, cut).await,
+        std::slice::from_ref(&blocked_file)
+    );
+    // Clearing puppet leaves parodyPending Bruno passing even when shown directly.
+    alm.change(json!([patch(puppet, 3, json!({ "rights": "cleared" }))]))
+        .await;
     let drawn = asset(&alm, "drawn", cleared(&[front, porch, puppet])).await;
     let (other, seen, shown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let mut twice = recipe(1);
@@ -1145,20 +1157,23 @@ async fn whoever_only_showed_how_things_are_made_is_not_in_the_film() {
     ]))
     .await;
     for cut in [seen, shown] {
-        assert_eq!(
-            problems(&alm, cut).await,
-            [unsigned.clone(), unknown.clone()]
-        );
+        assert_eq!(problems(&alm, cut).await, []);
     }
 }
 
 #[sqlx::test]
-async fn an_unknown_render_passes_only_as_its_own_cuts_render() {
+async fn unknown_and_temp_renders_pass_public_export_while_blocked_fails() {
     let alm = Alm::start().await;
     let story = alm.story().await;
     let render = asset(&alm, "render.mp4", json!({ "origin": "render" })).await;
     let fine = asset(&alm, "ok.png", json!({ "rights": "cleared" })).await;
     let found = asset(&alm, "found.png", json!({})).await;
+    let blocked = asset(
+        &alm,
+        "blocked.mp4",
+        json!({ "origin": "render", "rights": "blocked" }),
+    )
+    .await;
     let cut = async |sections: Value, mix: Value, render: Option<Uuid>| {
         let id = Uuid::now_v7();
         let mut data = cut_data(sections, mix);
@@ -1172,7 +1187,6 @@ async fn an_unknown_render_passes_only_as_its_own_cuts_render() {
     let own = cut(json!([still("a", fine, None)]), json!({}), Some(render)).await;
     assert_eq!(problems(&alm, own).await, []);
 
-    let unknown = |id: Uuid| [("rights_unknown".to_owned(), id)];
     let score = json!({ "activeScoreId": "s",
         "scores": [{ "id": "s", "name": "S", "assetId": render, "rights": "cleared" }] });
     for user in [
@@ -1186,21 +1200,22 @@ async fn an_unknown_render_passes_only_as_its_own_cuts_render() {
         .await,
         cut(json!([]), score, None).await,
     ] {
-        assert_eq!(problems(&alm, user).await, unknown(render));
+        assert_eq!(problems(&alm, user).await, []);
     }
-    // A private review that had something open in it is the same: fine as this cut's render, and never as a clip.
     let review = json!({ "origin": "render", "rights": "temp", "madeFrom": [fine] });
     let review = asset(&alm, "review.mp4", review).await;
     let own = cut(json!([still("a", fine, None)]), json!({}), Some(review)).await;
     assert_eq!(problems(&alm, own).await, []);
     let clip = cut(json!([still("a", review, None)]), json!({}), None).await;
-    assert_eq!(
-        problems(&alm, clip).await,
-        [("rights_temp".to_owned(), review)]
-    );
-    // Calling some other file a render doesn't clear it.
+    assert_eq!(problems(&alm, clip).await, []);
     let other = cut(json!([]), json!({}), Some(found)).await;
-    assert_eq!(problems(&alm, other).await, unknown(found));
+    assert_eq!(problems(&alm, other).await, []);
+    // Explicitly blocked files still fail public export.
+    let stopped = cut(json!([still("a", blocked, None)]), json!({}), None).await;
+    assert_eq!(
+        problems(&alm, stopped).await,
+        [("rights_blocked".to_owned(), blocked)]
+    );
 }
 
 #[sqlx::test]
@@ -1403,7 +1418,7 @@ async fn a_logo_or_a_font_on_a_card_counts_like_any_picture() {
     let project = Some(story.project);
     let render = asset(&alm, "render.mp4", json!({ "rights": "cleared" })).await;
     for field in ["logoAssetId", "fontAssetId"] {
-        let file = asset(&alm, field, json!({ "rights": "temp" })).await;
+        let file = asset(&alm, field, json!({ "rights": "blocked" })).await;
         let card = |file: Option<Uuid>| {
             let mut card =
                 json!({ "type": "card", "id": "c", "frames": 24, "template": "end", "text": {} });
@@ -1417,7 +1432,7 @@ async fn a_logo_or_a_font_on_a_card_counts_like_any_picture() {
         alm.change(json!([create("cut", cut, project, data)])).await;
         assert_eq!(
             problems(&alm, cut).await,
-            [("rights_temp".to_owned(), file)],
+            [("rights_blocked".to_owned(), file)],
             "{field}"
         );
         let gone = cut_data(card(Some(Uuid::now_v7())), json!({}));

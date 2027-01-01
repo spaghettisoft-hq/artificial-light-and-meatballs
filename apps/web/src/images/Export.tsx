@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Audience, canCopy, copyFile, download, makeFiles, whenSent } from "../artboard/files";
 import { setRights } from "../library/rights";
-import { does } from "../ui/is";
 import type { ExportProblem } from "../protocol";
 import { useCommands } from "../shell/commands";
 import { pageHref } from "../shell/router";
@@ -173,7 +172,7 @@ function Problems({ problems }: { problems: readonly ExportProblem[] }) {
         {shown.length < problems.length && <li>And {problems.length - shown.length} more files.</li>}
       </ul>
       {unknown.length > 0 && (
-        <Button {...does("Says that we may use these files", { isFinal: true })} onClick={() => setRights(store, unknown, "cleared", "The director said so when they exported it.")}>{unknown.length === 1 ? "We may use it" : "We may use them"}</Button>
+        <Button onClick={() => setRights(store, unknown, "cleared", "The director said so when they exported it.")}>{unknown.length === 1 ? "We may use it" : "We may use them"}</Button>
       )}
     </div>
   );

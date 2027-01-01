@@ -9,7 +9,6 @@ import { Desk } from "../src/crew/desk.ts";
 import { Http } from "../src/http.ts";
 import type { JobContext } from "../src/job.ts";
 import { crew } from "../src/jobs/crew.ts";
-import { papersFor } from "../src/panel/seats.ts";
 import { wordsIn } from "../src/panel/words.ts";
 import { Snapshot } from "../src/snapshot.ts";
 import { until } from "./fake-api.ts";
@@ -107,32 +106,9 @@ type Sections = DataOf<"cut">["sections"];
 const clip = (assetId: string, frames: number, sceneId?: string): Sections[number] => ({ id: newId(), type: "clip", assetId, in: 0, frames, fit: "cover", muted: false, ...(sceneId && { sceneId }) });
 const cutOf = (sections: Sections, more: Partial<DataOf<"cut">> = {}): EntityOf<"cut"> =>
   entity("cut", { name: "Main", number: 1, status: "ready", sections, mix: { tracks: [], scores: [], duckDb: 0, targetLufs: -14 }, format: { width: 1920, height: 1080, fps: 24 }, basis: {}, ...more });
-const person = (name: string): EntityOf<"character"> =>
-  entity("character", { name, description: "", notes: [], wardrobe: "", mannerisms: "", referenceAssetIds: [], likeness: "parodyPending" });
 const scene = (order: string): EntityOf<"scene"> => entity("scene", { order, title: "Kitchen", status: "open", action: "", sound: "" });
 const beat = (sceneId: string, order: string, line: string, characterId?: string): EntityOf<"beat"> =>
   entity("beat", { sceneId, order, line, action: "", advance: { type: "frames", frames: 24 }, gapFrames: 0, alternates: [], ...(characterId && { characterId }) });
-
-it("shows the rights seat everything behind a cut, also inside a render it uses, and nobody else", () => {
-  const [shot, song, wall, inner] = [entity("asset", file("shot.mp4")), entity("asset", file("song.wav", { media: "audio" })), entity("asset", file("wall.png", { media: "image", rights: "unknown" })), entity("asset", file("inner.mp4", { origin: "render" }))];
-  const [seen, unseen] = [person("Sloane"), person("Percy")];
-  const [kitchen, gone] = [scene("a0"), scene("a1")];
-  const mix = { tracks: [], scores: [{ id: "s", name: "Big Song", assetId: song.id, rights: "temp" as const }], activeScoreId: "s", duckDb: 0, targetLufs: -14 };
-  const first = cutOf([clip(shot.id, 24, kitchen.id), { id: newId(), type: "card", template: "title", text: {}, frames: 24, background: wall.id }], { renderAssetId: inner.id, mix });
-  const cutdown = cutOf([clip(inner.id, 24)], { name: "Short", number: 2 });
-  const now = snapshot(shot, song, wall, inner, seen, unseen, kitchen, gone, beat(kitchen.id, "a0", "Hi.", seen.id), beat(gone.id, "a0", "Bye.", unseen.id), first, cutdown);
-  for (const cut of [first, cutdown]) {
-    const papers = papersFor("rightsAndLikeness", { now, cut, captions: [] }) ?? "";
-    assert.match(papers, /“wall\.png”, image, unknown/);
-    assert.match(papers, /“Big Song”, marked temp. Its file is “song\.wav”, audio, cleared/);
-    assert.match(papers, /Sloane: a parody/);
-    assert.doesNotMatch(papers, /Percy/);
-  }
-  // A track he turned off is not in the film, and neither is what it was made from.
-  const off = { id: "t", role: "effects" as const, name: "Off", clips: [{ assetId: inner.id, at: 0, in: 0, frames: 24, gainDb: 0, fadeIn: 0, fadeOut: 0 }], gainDb: 0, muted: true, solo: false };
-  const plain = cutOf([clip(shot.id, 24)], { name: "Plain", number: 3, mix: { tracks: [off], scores: [], duckDb: 0, targetLufs: -14 } });
-  assert.doesNotMatch(papersFor("rightsAndLikeness", { now, cut: plain, captions: [] }) ?? "", /Big Song|Sloane/);
-});
 
 it("never gives the panel a line that was trimmed out of the cut", async () => {
   const kitchen = scene("a0");
